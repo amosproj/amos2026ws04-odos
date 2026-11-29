@@ -13,6 +13,11 @@ import type { DemoResult } from "./fixtures";
 import { fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation } from "./DigitalTwinValidation";
+import {
+  RuleValidationResults,
+  exampleValidationReport,
+  type ValidationReport,
+} from "./RuleValidationResults";
 import { applyReview, toRuleResults } from "./ruleResults";
 import { STATE_LABEL, marksByElement, type ElementMarks } from "./reviewMarks";
 import { toneOf } from "./sourceMap";
@@ -24,7 +29,26 @@ import "./demo.css";
 
 
 /** `focusId`: a Legal JSON element the result view opens with selected and highlighted (from "Show in PDF" of a rule). */
-type Phase = { kind: "idle" } | { kind: "busy"; stage: string } | { kind: "done"; result: DemoResult; pdfUrl: string; focusId?: string } | { kind: "rules"; result: DemoResult; pdfUrl: string } | { kind: "validation"; result: DemoResult; pdfUrl: string };
+// type Phase = { kind: "idle" } | { kind: "busy"; stage: string } | { kind: "done"; result: DemoResult; pdfUrl: string; focusId?: string } | { kind: "rules"; result: DemoResult; pdfUrl: string } | { kind: "validation"; result: DemoResult; pdfUrl: string };
+
+type Phase =
+  | { kind: "idle" }
+  | { kind: "busy"; stage: string }
+  | {
+      kind: "done";
+      result: DemoResult;
+      pdfUrl: string;
+      focusId?: string;
+    }
+  | { kind: "rules"; result: DemoResult; pdfUrl: string }
+  | { kind: "validation"; result: DemoResult; pdfUrl: string }
+  | {
+      kind: "validation-results";
+      result: DemoResult;
+      pdfUrl: string;
+      report: ValidationReport;
+    };
+
 /** What went wrong: the file cannot be used ("invalid"), its structure was not recognized, or the upload/processing failed. */
 type Problem = { kind: "invalid" | "unsupported" | "failed"; message: string };
 
@@ -36,7 +60,27 @@ const PROBLEM_TITLES: Record<Problem["kind"], string> = {
 
 const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
+// export default function DemoApp() {
 export default function DemoApp() {
+ 
+  // Development-only shortcut for the Rule Validation Results UI.
+  // if (
+  //   import.meta.env.DEV &&
+  //   window.location.hash === "#/validation-demo"
+  // ) {
+  //   return (
+  //     <RuleValidationResults
+  //       report={exampleValidationReport(
+  //         "grundschule_sachsen-120.json",
+  //         "MusterBauVerordnung.rules.json"
+  //       )}
+  //       onBack={() => {
+  //         window.location.hash = "#/library";
+  //         window.location.reload();
+  //       }}
+  //     />
+  //   );
+  // }
   const [file, setFile] = useState<File | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -50,7 +94,14 @@ export default function DemoApp() {
   const running = useRef(false); // processing or opening; set synchronously: the disabled state only follows after the next render
   const processAbort = useRef<AbortController | null>(null);
 
-  const pdfUrl = phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation" ? phase.pdfUrl : null;
+  // const pdfUrl = phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation" ? phase.pdfUrl : null;
+  const pdfUrl =
+  phase.kind === "done" ||
+  phase.kind === "rules" ||
+  phase.kind === "validation" ||
+  phase.kind === "validation-results"
+    ? phase.pdfUrl
+    : null;
   useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
 
   const choose = (f: File | undefined) => {
@@ -140,7 +191,19 @@ export default function DemoApp() {
 
   const reset = () => {
     rulesNav.current = null;
-    if ((phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation") && phase.result.live) releaseJob(phase.result.live.jobId, phase.result.live.persistent);
+    // if ((phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation") && phase.result.live) releaseJob(phase.result.live.jobId, phase.result.live.persistent);
+if (
+  (phase.kind === "done" ||
+    phase.kind === "rules" ||
+    phase.kind === "validation" ||
+    phase.kind === "validation-results") &&
+  phase.result.live
+) {
+  releaseJob(
+    phase.result.live.jobId,
+    phase.result.live.persistent
+  );
+}
     setPhase({ kind: "idle" });
     setFile(null);
     setProblem(null);
@@ -157,11 +220,55 @@ export default function DemoApp() {
     };
     return <ResultView result={result} pdfUrl={pdfUrl} initialSelectedId={focusId} onReset={reset} onContinueToRules={() => setPhase({ kind: "rules", result, pdfUrl })} onOpenRule={openRule} />;
   }
-  if (phase.kind === "validation") {
-    const { result, pdfUrl } = phase;
-    return <DigitalTwinValidation documentName={result.filename ?? result.title} ruleSourceName={result.live?.ruleDownload.name}
-                                  onBack={() => setPhase({ kind: "rules", result, pdfUrl })} />;
-  }
+  // if (phase.kind === "validation") {
+  //   const { result, pdfUrl } = phase;
+  //   return <DigitalTwinValidation documentName={result.filename ?? result.title} ruleSourceName={result.live?.ruleDownload.name}
+  //                                 onBack={() => setPhase({ kind: "rules", result, pdfUrl })} />;
+  // }
+
+if (phase.kind === "validation-results") {
+  const { result, pdfUrl, report } = phase;
+
+  return (
+    <RuleValidationResults
+      report={report}
+      onBack={() =>
+        setPhase({
+          kind: "validation",
+          result,
+          pdfUrl,
+        })
+      }
+    />
+  );
+}
+
+if (phase.kind === "validation") {
+  const { result, pdfUrl } = phase;
+
+  return (
+    <DigitalTwinValidation
+      documentName={result.filename ?? result.title}
+      ruleSourceName={result.live?.ruleDownload.name}
+      onBack={() =>
+        setPhase({
+          kind: "rules",
+          result,
+          pdfUrl,
+        })
+      }
+      onShowExampleResults={(twinName, ruleName) =>
+        setPhase({
+          kind: "validation-results",
+          result,
+          pdfUrl,
+          report: exampleValidationReport(twinName, ruleName),
+        })
+      }
+    />
+  );
+}
+
   if (phase.kind === "rules") {
     const { result, pdfUrl } = phase;
     // Keep the stored rules on the result so reopening Rule Extraction reuses them without a new model call.

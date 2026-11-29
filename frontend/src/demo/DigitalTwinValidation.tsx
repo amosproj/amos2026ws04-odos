@@ -4,7 +4,11 @@ import { Logo } from "../components/Logo";
 import "./digital-twin-validation.css";
 
 /** UI preview only. No file contents, model requests or validation API calls. */
-export function DigitalTwinValidation({ documentName, ruleSourceName, onBack }: { documentName: string; ruleSourceName?: string; onBack: () => void }) {
+export function DigitalTwinValidation({ documentName, ruleSourceName, onBack, onShowExampleResults }: 
+  { documentName: string; ruleSourceName?: string; onBack: () => void; onShowExampleResults?: (
+    twinName: string,
+    ruleName: string
+  ) => void; }) {
   const input = useRef<HTMLInputElement>(null);
   const ruleInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -89,7 +93,20 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, onBack }: 
           </div>}
           {error && <p className="alert error" role="alert">{error}</p>}
           <div className="twin-actions">
-            <button className="btn primary" type="button" disabled={!file || !!ruleError} onClick={() => setDemonstrated(true)}>Validate</button>
+            {/* <button className="btn primary" type="button" disabled={!file || !!ruleError} onClick={() => setDemonstrated(true)}>Validate</button> */}
+
+        <button className="btn primary" type="button" disabled={!file || !!ruleError} onClick={() => { if (!file) return; if (onShowExampleResults) {
+          onShowExampleResults(
+            file.name,
+            ruleFile?.name ?? ruleSourceName ?? documentName
+          );
+        } else {
+          setDemonstrated(true);
+        }
+      }}
+    >
+      Preview Validation Results
+    </button>
           </div>
           <p className="twin-note"><Icon name="info" size={16} /><span>Validation is not connected yet.</span></p>
           {demonstrated && <div className="twin-demo-result" role="status">
