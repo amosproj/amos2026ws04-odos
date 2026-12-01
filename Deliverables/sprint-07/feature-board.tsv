@@ -1,0 +1,47 @@
+Title	URL	Assignees	Status	Estimated size	Real size	Labels	Created	Updated	Closed
+Assess Cyber Resillience Act Compliance for Machine Builders	https://github.com/amosproj/amos2026ws04-odos/issues/109		Product Backlog			sprint-08	2026-11-27T15:14:12Z	2026-11-27T15:35:41Z	
+Extend Parser to Support DIN Norms	https://github.com/amosproj/amos2026ws04-odos/issues/88		Product Backlog			sprint-08	2026-11-23T20:38:21Z	2026-12-01T20:53:23Z	
+SHACL branch: rules to SHACL shapes and pySHACL check	https://github.com/amosproj/amos2026ws04-odos/issues/37		Product Backlog				2026-11-10T17:25:17Z	2026-11-10T17:25:18Z	
+SPARQL branch: rules to SPARQL queries and script check	https://github.com/amosproj/amos2026ws04-odos/issues/38		Product Backlog				2026-11-10T17:28:41Z	2026-11-10T17:28:42Z	
+Leftover branch: LLM and human check for remaining rules	https://github.com/amosproj/amos2026ws04-odos/issues/39		Product Backlog				2026-11-10T17:29:04Z	2026-11-10T17:29:05Z	
+Enforce Integrity and Compliance of Digital Twins	https://github.com/amosproj/amos2026ws04-odos/issues/6		Product Backlog				2026-10-20T13:10:28Z	2026-12-01T20:30:52Z	
+Create Demo Day Video	https://github.com/amosproj/amos2026ws04-odos/issues/90		Product Backlog			sprint-12	2026-11-23T20:46:33Z	2026-11-23T20:46:53Z	
+Finalize Final Project Release Plan	https://github.com/amosproj/amos2026ws04-odos/issues/81		Product Backlog			sprint-13	2026-11-23T20:26:48Z	2026-11-23T20:26:50Z	
+Finalize User Documentation	https://github.com/amosproj/amos2026ws04-odos/issues/82		Product Backlog			sprint-13	2026-11-23T20:27:12Z	2026-11-23T20:27:14Z	
+Finalize (Technical) Design Documentation	https://github.com/amosproj/amos2026ws04-odos/issues/83		Product Backlog			sprint-13	2026-11-23T20:27:53Z	2026-11-23T20:46:45Z	
+Finalize Build/Deploy Documentation	https://github.com/amosproj/amos2026ws04-odos/issues/84		Product Backlog			sprint-13	2026-11-23T20:28:28Z	2026-11-23T20:28:30Z	
+Update SBOM and Legal Notices	https://github.com/amosproj/amos2026ws04-odos/issues/85		Product Backlog			sprint-13	2026-11-23T20:29:06Z	2026-11-23T20:29:07Z	
+Create Demo Day Slide	https://github.com/amosproj/amos2026ws04-odos/issues/86		Product Backlog			sprint-13	2026-11-23T20:33:46Z	2026-11-23T20:33:47Z	
+Create Project Report	https://github.com/amosproj/amos2026ws04-odos/issues/87		Product Backlog			sprint-14	2026-11-23T20:34:39Z	2026-11-23T20:34:40Z	
+Assess DIN Norms and SmartStandards	https://github.com/amosproj/amos2026ws04-odos/issues/99	leones18, moritzbarv	In Progress	3		sprint-07	2026-11-24T17:39:36Z	2026-11-25T20:59:22Z	
+Extend Validation UI With Results Overview, Rule Comparison and Review Actions	https://github.com/amosproj/amos2026ws04-odos/issues/102	leones18, moritzbarv, WasimAkramShuvo	In Progress	3		sprint-07	2026-11-24T18:35:53Z	2026-11-25T21:00:16Z	
+Assess .RUML and law-as-code and Make a Proposal	https://github.com/amosproj/amos2026ws04-odos/issues/97	WindyLeeV, YaraSoli	In Progress	5		sprint-07	2026-11-24T17:24:35Z	2026-12-01T13:07:40Z	
+Implement RAG & Qdrant (Vector DB)	https://github.com/amosproj/amos2026ws04-odos/issues/71	WindyLeeV	In Progress			sprint-06	2026-11-22T12:31:00Z	2026-12-01T13:09:12Z	
+Add Color Coding for Rules in The Legal Structure Panel	https://github.com/amosproj/amos2026ws04-odos/issues/91	leones18	Awaiting Review	2		sprint-06	2026-11-23T20:51:44Z	2026-11-25T21:01:02Z	
+Add Approval Button to The UI	https://github.com/amosproj/amos2026ws04-odos/issues/89	leones18	Awaiting Review	2		sprint-07	2026-11-23T20:43:48Z	2026-11-25T21:01:13Z	
+Initialize Final Project Release Plan	https://github.com/amosproj/amos2026ws04-odos/issues/64	NicoleT02, zeynephaykir	Awaiting Review	3		sprint-07	2026-11-18T11:30:46Z	2026-11-30T20:45:09Z	
+Integrate LLM Interface	https://github.com/amosproj/amos2026ws04-odos/issues/55	leones18	Feature Archive	5	5	sprint-06	2026-11-16T16:29:44Z	2026-11-25T11:37:59Z	2026-11-25T11:37:57Z
+Initialize User Documentation	https://github.com/amosproj/amos2026ws04-odos/issues/58	YaraSoli	Feature Archive	2	2	documentation, sprint-06	2026-11-17T22:05:26Z	2026-11-25T11:42:55Z	2026-11-25T11:42:53Z
+Initialize (Technical) Design Documentation	https://github.com/amosproj/amos2026ws04-odos/issues/59	YaraSoli	Feature Archive	3	3	documentation, sprint-06	2026-11-17T22:05:45Z	2026-11-25T11:43:07Z	2026-11-25T11:43:05Z
+Initialize Build/Deploy Documentation	https://github.com/amosproj/amos2026ws04-odos/issues/60	moritzbarv	Feature Archive	2	2	documentation, sprint-06	2026-11-17T22:06:16Z	2026-11-25T11:44:30Z	2026-11-25T11:44:28Z
+Add extraction controls and digital-twin validation preview	https://github.com/amosproj/amos2026ws04-odos/issues/101	moritzbarv	Feature Archive	5	5	sprint-06	2026-11-24T18:26:11Z	2026-11-25T11:45:29Z	2026-11-25T11:45:27Z
+Build the LLM rule interpreter and compare it with hand-written rules	https://github.com/amosproj/amos2026ws04-odos/issues/36	leones18, WasimAkramShuvo, WindyLeeV	Feature Archive	5	8	sprint-05, sprint-06	2026-11-10T17:23:22Z	2026-11-25T11:52:30Z	2026-11-25T11:50:49Z
+Create a Legal JSON Schema for Normative Documents	https://github.com/amosproj/amos2026ws04-odos/issues/12	leones18, moritzbarv	Feature Archive	5	8	sprint-03, sprint-06	2026-10-26T21:16:11Z	2026-11-25T11:58:39Z	2026-11-25T11:58:37Z
+Update Review Page to 1) Definitions and  2) Rules	https://github.com/amosproj/amos2026ws04-odos/issues/95	leones18	Feature Archive	2	2	sprint-06	2026-11-24T17:09:15Z	2026-11-25T11:59:32Z	2026-11-25T11:59:30Z
+Update Review Page With Side-by-Side View for Text, Structure and Rules	https://github.com/amosproj/amos2026ws04-odos/issues/96	leones18	Feature Archive	5	2	sprint-06	2026-11-24T17:19:39Z	2026-11-25T12:01:52Z	2026-11-25T12:01:50Z
+Create Mid Project SBOM	https://github.com/amosproj/amos2026ws04-odos/issues/62	leones18	Feature Archive	2	3	sprint-06	2026-11-18T10:30:34Z	2026-11-25T12:06:36Z	2026-11-25T12:06:35Z
+Add Legal Notices to the UI	https://github.com/amosproj/amos2026ws04-odos/issues/63	leones18	Feature Archive	2	2	sprint-06	2026-11-18T10:31:15Z	2026-11-25T12:06:49Z	2026-11-25T12:06:47Z
+Clean Up Mid Project Release Plan	https://github.com/amosproj/amos2026ws04-odos/issues/61	NicoleT02, zeynephaykir	Feature Archive	2	2	sprint-06	2026-11-18T10:12:26Z	2026-11-25T12:08:21Z	2026-11-25T12:08:19Z
+Create an Automatically Updated Burndown Chart	https://github.com/amosproj/amos2026ws04-odos/issues/23	zeynephaykir	Feature Archive	1	1	sprint-05	2026-11-03T17:31:59Z	2026-11-18T11:40:34Z	2026-11-18T11:40:33Z
+Create the Mid-Project Release Plan	https://github.com/amosproj/amos2026ws04-odos/issues/22	zeynephaykir	Feature Archive	2	2	sprint-05	2026-11-03T17:31:18Z	2026-11-18T11:40:42Z	2026-11-18T11:40:40Z
+Create a Video Documenting The Build Process	https://github.com/amosproj/amos2026ws04-odos/issues/33	moritzbarv	Feature Archive	3	3	sprint-05	2026-11-05T21:17:27Z	2026-11-18T11:40:22Z	2026-11-18T11:40:21Z
+Define the Rule JSON schema	https://github.com/amosproj/amos2026ws04-odos/issues/34	leones18, WasimAkramShuvo, WindyLeeV, YaraSoli	Feature Archive	5	8	sprint-05	2026-11-10T16:40:04Z	2026-11-18T11:44:57Z	2026-11-18T11:44:55Z
+Update and maintain the product glossary	https://github.com/amosproj/amos2026ws04-odos/issues/44	moritzbarv	Feature Archive	1	2	sprint-05	2026-11-11T09:39:50Z	2026-11-18T11:57:27Z	2026-11-18T11:57:26Z
+Draw the pipeline path diagram	https://github.com/amosproj/amos2026ws04-odos/issues/41	moritzbarv	Feature Archive	1	2	sprint-05	2026-11-10T17:37:20Z	2026-11-18T11:58:38Z	2026-11-18T11:58:36Z
+Decide the validation-layer approach and rule format	https://github.com/amosproj/amos2026ws04-odos/issues/46	WindyLeeV	Feature Archive	2	2	sprint-05	2026-11-11T14:35:38Z	2026-11-18T11:52:35Z	2026-11-18T11:52:34Z
+Continue evaluating LLM-based digital-twin validation	https://github.com/amosproj/amos2026ws04-odos/issues/47	WindyLeeV	Feature Archive	3	3	sprint-05	2026-11-11T14:35:48Z	2026-11-18T11:52:29Z	2026-11-18T11:52:27Z
+Create PoC/Prototype for the GUI	https://github.com/amosproj/amos2026ws04-odos/issues/26	leones18	Feature Archive	2	3	sprint-05	2026-11-04T07:17:15Z	2026-11-18T11:51:11Z	2026-11-18T11:51:09Z
+Create Definition of Done for Features	https://github.com/amosproj/amos2026ws04-odos/issues/17	NicoleT02	Feature Archive	1	1	sprint-04	2026-11-03T12:30:23Z	2026-11-11T11:40:08Z	2026-11-11T11:40:07Z
+Create Definition of Done for Sprints	https://github.com/amosproj/amos2026ws04-odos/issues/18	NicoleT02	Feature Archive	1	1	sprint-04	2026-11-03T12:59:06Z	2026-11-11T11:40:20Z	2026-11-11T11:40:18Z
+Create Definition of Done for Project Releases	https://github.com/amosproj/amos2026ws04-odos/issues/19	NicoleT02	Feature Archive	1	1	sprint-04	2026-11-03T13:25:08Z	2026-11-11T11:40:28Z	2026-11-11T11:40:27Z
+Agree on a project mission	https://github.com/amosproj/amos2026ws04-odos/issues/21	zeynephaykir	Feature Archive	1	1	sprint-04	2026-11-03T17:30:31Z	2026-11-11T11:50:57Z	2026-11-11T11:50:56Z
