@@ -1,21 +1,38 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
-import { Logo } from "../components/Logo";
+import type { ResultsPlace, ValidationReport } from "./RuleValidationResults";
 import "./digital-twin-validation.css";
 
+/** What the reviewer chose and saw on the validation step of one document, kept by the app (in memory only) while other
+ *  workflow steps are open. */
+export interface TwinSession {
+  file: File | null;
+  ruleFile: File | null;
+  /** The example results made from these files; `open`: they were on screen when the step was left. */
+  results: { report: ValidationReport; place: ResultsPlace | null; open: boolean } | null;
+}
+
+export const newTwinSession = (): TwinSession => ({ file: null, ruleFile: null, results: null });
+
 /** UI preview only. No file contents, model requests or validation API calls. */
-export function DigitalTwinValidation({ documentName, ruleSourceName, onBack, onShowExampleResults }: 
-  { documentName: string; ruleSourceName?: string; onBack: () => void; onShowExampleResults?: (
+export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onShowExampleResults }: 
+  { documentName: string; ruleSourceName?: string; header?: ReactNode; session?: MutableRefObject<TwinSession>; onBack: () => void; onShowExampleResults?: (
     twinName: string,
     ruleName: string
   ) => void; }) {
   const input = useRef<HTMLInputElement>(null);
   const ruleInput = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [ruleFile, setRuleFile] = useState<File | null>(null);
+  const [file, setFile] = useState<File | null>(session?.current.file ?? null);
+  const [ruleFile, setRuleFile] = useState<File | null>(session?.current.ruleFile ?? null);
   const [error, setError] = useState<string | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [demonstrated, setDemonstrated] = useState(false);
+
+  useEffect(() => {
+    const kept = session?.current;
+    if (!kept || (kept.file === file && kept.ruleFile === ruleFile)) return;
+    Object.assign(kept, { file, ruleFile, results: null }); // results belong to the files they were made from
+  }, [session, file, ruleFile]);
 
   const choose = (next: File | undefined) => {
     if (!next) return;
@@ -48,16 +65,12 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, onBack, on
 
   return (
     <main className="workspace twin-validation">
-      <header className="docbar">
-        <Logo compact />
-        <span className="docbar-sep" aria-hidden="true" />
-        <h2>Digital Twin Validation</h2>
-        <span className="demo-status">Preview</span>
-        <span className="spacer" />
-        <button className="btn" type="button" onClick={onBack}><Icon name="back" size={16} />Back to rule extraction</button>
-      </header>
+      {header}
       <div className="twin-body">
-        <h1>Validate your digital twin</h1>
+        <div className="twin-heading">
+          <h1>Compliance Validation</h1>
+          <span className="demo-status">Preview</span>
+        </div>
         <p className="muted">Choose your digital twin data and Rule JSON source.</p>
         <section className="twin-card" aria-labelledby="twin-upload-heading">
           <div className="twin-source">
@@ -107,6 +120,7 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, onBack, on
     >
       Preview Validation Results
     </button>
+            <button className="btn" type="button" onClick={onBack}><Icon name="back" size={16} />Back to Rule Review</button>
           </div>
           <p className="twin-note"><Icon name="info" size={16} /><span>Validation is not connected yet.</span></p>
           {demonstrated && <div className="twin-demo-result" role="status">

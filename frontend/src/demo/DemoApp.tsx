@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppHeader } from "../components/AppHeader";
 import { Icon } from "../components/Icon";
-import { BrandButton } from "../components/BrandButton";
+import type { WorkflowStep } from "../components/WorkflowSteps";
 import { PdfViewer } from "../components/PdfViewer";
 import { ProcessingStatus } from "../components/ProcessingStatus";
 import { RecentDocuments, type DocumentProblem } from "../components/RecentDocuments";
@@ -12,7 +12,8 @@ import type { DocElement } from "../types";
 import type { DemoResult } from "./fixtures";
 import { fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
-import { DigitalTwinValidation } from "./DigitalTwinValidation";
+import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
+import { WorkflowNav } from "./WorkflowNav";
 import {
   RuleValidationResults,
   exampleValidationReport,
@@ -40,7 +41,7 @@ type Phase =
       pdfUrl: string;
       focusId?: string;
     }
-  | { kind: "rules"; result: DemoResult; pdfUrl: string }
+  | { kind: "rules"; result: DemoResult; pdfUrl: string; view?: "extraction" | "review" }
   | { kind: "validation"; result: DemoResult; pdfUrl: string }
   | {
       kind: "validation-results";
@@ -91,6 +92,7 @@ export default function DemoApp() {
   const [confirmStopDoc, setConfirmStopDoc] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const rulesNav = useRef<RulesNav | null>(null); // the reviewer's place on the Rule Extraction page while it is left for Document Review
+  const twinSession = useRef<TwinSession>(newTwinSession()); // the validation step's files and example results, kept across steps
   const running = useRef(false); // processing or opening; set synchronously: the disabled state only follows after the next render
   const processAbort = useRef<AbortController | null>(null);
 
@@ -191,6 +193,7 @@ export default function DemoApp() {
 
   const reset = () => {
     rulesNav.current = null;
+    twinSession.current = newTwinSession();
     // if ((phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation") && phase.result.live) releaseJob(phase.result.live.jobId, phase.result.live.persistent);
 if (
   (phase.kind === "done" ||
@@ -211,6 +214,18 @@ if (
     if (input.current) input.current.value = "";
   };
 
+  /** Opens a workflow step of the document on screen. Only the view changes: nothing is uploaded, processed or extracted. */
+  const goToStep = (result: DemoResult, pdfUrl: string) => (step: WorkflowStep) => {
+    window.scrollTo?.(0, 0); // a step starts at its header (Rule Review then restores the reviewer's own place)
+    if (step === "document") return setPhase({ kind: "done", result, pdfUrl });
+    if (step !== "validation") return setPhase({ kind: "rules", result, pdfUrl, view: step });
+    const results = twinSession.current.results;
+    setPhase(results?.open ? { kind: "validation-results", result, pdfUrl, report: results.report } : { kind: "validation", result, pdfUrl });
+  };
+  const validationHeader = (result: DemoResult, pdfUrl: string) => (
+    <WorkflowNav current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
+  );
+
   if (phase.kind === "done") {
     const { result, pdfUrl, focusId } = phase;
     // "Open rule": Rule Validation with that rule selected (the reviewer's earlier filters are replaced, so the rule is certainly in view)
@@ -218,64 +233,54 @@ if (
       if (result.live) rulesNav.current = { jobId: result.live.jobId, filter: "all", search: "", selectedId: ruleId, category: "all", pageScroll: 0 };
       setPhase({ kind: "rules", result, pdfUrl });
     };
-    return <ResultView result={result} pdfUrl={pdfUrl} initialSelectedId={focusId} onReset={reset} onContinueToRules={() => setPhase({ kind: "rules", result, pdfUrl })} onOpenRule={openRule} />;
+    return <ResultView result={result} pdfUrl={pdfUrl} initialSelectedId={focusId} onReset={reset} onContinueToRules={() => setPhase({ kind: "rules", result, pdfUrl })} onOpenRule={openRule} onStep={goToStep(result, pdfUrl)} />;
   }
-  // if (phase.kind === "validation") {
-  //   const { result, pdfUrl } = phase;
-  //   return <DigitalTwinValidation documentName={result.filename ?? result.title} ruleSourceName={result.live?.ruleDownload.name}
-  //                                 onBack={() => setPhase({ kind: "rules", result, pdfUrl })} />;
-  // }
+  if (phase.kind === "validation-results") {
+    const { result, pdfUrl, report } = phase;
+    const kept = twinSession.current;
 
-if (phase.kind === "validation-results") {
-  const { result, pdfUrl, report } = phase;
+    return (
+      <RuleValidationResults
+        report={report}
+        header={validationHeader(result, pdfUrl)}
+        initialPlace={kept.results?.place}
+        onPlaceChange={(place) => { if (kept.results) kept.results.place = place; }}
+        onBack={() => {
+          if (kept.results) kept.results.open = false;
+          setPhase({ kind: "validation", result, pdfUrl });
+        }}
+      />
+    );
+  }
 
-  return (
-    <RuleValidationResults
-      report={report}
-      onBack={() =>
-        setPhase({
-          kind: "validation",
-          result,
-          pdfUrl,
-        })
-      }
-    />
-  );
-}
+  if (phase.kind === "validation") {
+    const { result, pdfUrl } = phase;
 
-if (phase.kind === "validation") {
-  const { result, pdfUrl } = phase;
-
-  return (
-    <DigitalTwinValidation
-      documentName={result.filename ?? result.title}
-      ruleSourceName={result.live?.ruleDownload.name}
-      onBack={() =>
-        setPhase({
-          kind: "rules",
-          result,
-          pdfUrl,
-        })
-      }
-      onShowExampleResults={(twinName, ruleName) =>
-        setPhase({
-          kind: "validation-results",
-          result,
-          pdfUrl,
-          report: exampleValidationReport(twinName, ruleName),
-        })
-      }
-    />
-  );
-}
+    return (
+      <DigitalTwinValidation
+        documentName={result.filename ?? result.title}
+        ruleSourceName={result.live?.ruleDownload.name}
+        header={validationHeader(result, pdfUrl)}
+        session={twinSession}
+        onBack={() => setPhase({ kind: "rules", result, pdfUrl })}
+        onShowExampleResults={(twinName, ruleName) => {
+          const kept = twinSession.current;
+          // the same files again: their results, with the demo decisions made on them
+          const report = kept.results?.report ?? exampleValidationReport(twinName, ruleName);
+          kept.results = { report, place: kept.results?.place ?? null, open: true };
+          setPhase({ kind: "validation-results", result, pdfUrl, report });
+        }}
+      />
+    );
+  }
 
   if (phase.kind === "rules") {
     const { result, pdfUrl } = phase;
     // Keep the stored rules on the result so reopening Rule Extraction reuses them without a new model call.
     const rulesLoaded = (ruleJson: unknown) => setPhase((p) => (p.kind === "rules" && p.result.live ? { ...p, result: { ...p.result, live: { ...p.result.live, ruleJson } } } : p));
-    return <RuleExtractionView result={result} pdfUrl={pdfUrl} onBack={() => setPhase({ kind: "done", result, pdfUrl })} onHome={reset}
+    return <RuleExtractionView result={result} pdfUrl={pdfUrl} initialView={phase.view} onBack={() => setPhase({ kind: "done", result, pdfUrl })} onHome={reset}
                                onShowInPdf={(focusId) => setPhase({ kind: "done", result, pdfUrl, focusId })} onRulesLoaded={rulesLoaded} nav={rulesNav}
-                               onContinueToValidation={() => setPhase({ kind: "validation", result, pdfUrl })} />;
+                               onContinueToValidation={() => goToStep(result, pdfUrl)("validation")} />;
   }
 
   const busy = phase.kind === "busy";
@@ -345,7 +350,7 @@ if (phase.kind === "validation") {
   );
 }
 
-export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onContinueToRules, onOpenRule }: { result: DemoResult; pdfUrl: string; initialSelectedId?: string; onReset: () => void; onContinueToRules?: () => void; onOpenRule?: (ruleId: string) => void }) {
+export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onContinueToRules, onOpenRule, onStep }: { result: DemoResult; pdfUrl: string; initialSelectedId?: string; onReset: () => void; onContinueToRules?: () => void; onOpenRule?: (ruleId: string) => void; onStep?: (step: WorkflowStep) => void }) {
   const { model } = result;
   const [tab, setTab] = useState<"structure" | "artifacts">("structure");
   // opened from a rule's "Show in PDF": that element is selected (the PDF shows its page and highlights it)
@@ -385,9 +390,8 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
 
   return (
     <main className="workspace demo-result">
+      <WorkflowNav current="document" hasRules={ruleResults !== null} onStep={(step) => onStep?.(step)} onHome={onReset} />
       <div className="docbar">
-        <BrandButton onClick={onReset} />
-        <span className="docbar-sep" aria-hidden="true" />
         <h2 title={result.filename ? `${result.filename} · ${result.title}` : result.title}>{result.filename ?? result.title}</h2>
         <span className="demo-status ok">Completed</span>{/* a result is only ever shown for a completed document */}
         <span className="spacer" />
@@ -464,7 +468,7 @@ function RuleRow({ rule, mark, sentenceIds, index, review, onOpenRule }: { rule:
       {r.issues && (
         <div className="elrule-invalid" role="note">
           <ul>{r.issues.map((i) => <li key={i}>{i}</li>)}</ul>
-          <p>It cannot be accepted until it is valid: correct it in Rule Validation (Edit), or reject it if the passage is not a rule.</p>
+          <p>It cannot be accepted until it is valid: correct it in Rule Review (Edit), or reject it if the passage is not a rule.</p>
         </div>
       )}
       {sentenceIds.length > 0 && <p className="elrule-src"><Icon name="link" size={12} />Source: {sentenceIds.map((id) => `Satz ${id.split("/").pop()?.replace(/^satz-/, "") ?? id}`).join(", ")}</p>}
@@ -485,7 +489,7 @@ function RuleRow({ rule, mark, sentenceIds, index, review, onOpenRule }: { rule:
       )}
       {r.error && <p className="elrule-error" role="alert">{r.error}</p>}
       {onOpenRule && (
-        <button type="button" className="elrule-open" onClick={() => onOpenRule(rule.id)} aria-label={`Open rule ${rule.id} in Rule Validation`} title="Opens Rule Validation: conditions, exceptions and source references">
+        <button type="button" className="elrule-open" onClick={() => onOpenRule(rule.id)} aria-label={`Open rule ${rule.id} in Rule Review`} title="Opens Rule Review: conditions, exceptions and source references">
           <Icon name="file" size={15} />View full rule details<Icon name="chevron-right" size={14} />
         </button>
       )}
