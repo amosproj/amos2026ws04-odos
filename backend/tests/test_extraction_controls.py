@@ -42,6 +42,8 @@ class Model:
         return BedrockResponse(json.dumps({'rules':[value]}),'end_turn',100,50,1,self.config.model_id)
 
 
+# Keep an explicit exclusion here to exercise controls with filtered input.
+@patch("odos.llm_input.applicability.MBO_SECTIONS", {"24"})
 class ControlTests(unittest.TestCase):
     def test_sample_validation_and_preview_plan_match(self):
         for size in (1,3,None):

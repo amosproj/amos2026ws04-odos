@@ -18,6 +18,9 @@ def eu():
         'sentences':[],'footnotes':[]}
 
 
+# Sampling must also respect future explicitly configured exclusions.
+@patch("odos.llm_input.applicability.EU_ARTICLES", {"12"})
+@patch("odos.llm_input.applicability.MBO_SECTIONS", {"24"})
 class RandomSampleTests(unittest.TestCase):
     def preview(self, request, legal=None):
         with patch.object(rx,'load_bedrock_env'),patch.object(rx.BedrockConfig,'from_env',return_value=BedrockConfig()):

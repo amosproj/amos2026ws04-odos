@@ -1,6 +1,7 @@
 """Whole-document rule extraction when applicability filtering removes parts of the document.
 
-Regression: the Musterbauordnung's procedural sections (here § 52) are filtered out before anything is sent. Each such
+Regression: explicitly configured exclusions (here MBO § 52) are filtered out before anything is sent.
+The production default now keeps all provisions; this module enables its exclusion only for the test. Each such
 part became an empty chunk that raised "The selected element IDs are not part of this document" and rejected the whole
 document, although no element IDs were selected. No request reaches AWS (FakeBedrock).
 """
@@ -38,6 +39,11 @@ RULE = {"schemaVersion": "2.0", "id": "par-6-abs-1",
         "classification": {"type": "obligation", "summary": "Gebäude halten mindestens 3 m Abstand."},
         "requirements": [{"kind": "numeric", "fact": "distance_to_boundary", "operator": ">=", "value": 3, "unit": "m"}],
         "review": {"status": "draft"}}
+
+
+@pytest.fixture(autouse=True)
+def configured_exclusion(monkeypatch):
+    monkeypatch.setattr("odos.llm_input.applicability.MBO_SECTIONS", {"52"})
 
 
 # ── pre-flight (no request, no API) ────────────────────────────────────────────────────────────────────────────────────
