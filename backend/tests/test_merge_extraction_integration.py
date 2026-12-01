@@ -97,6 +97,28 @@ class MergeIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["_generation"]["selection"]["articleIds"], ["doc/par-6"])
 
+    def test_saved_views_checklist_and_extraction_keep_formerly_excluded_section(self):
+        directory = api._storage / self.job_id
+        original = (directory / LEGAL_JSON).read_bytes()
+        # Reopening an existing job must replace a stale, formerly filtered V2 view.
+        (directory / "llm_applicability_input_v2.json").write_text('{"structure": []}')
+        v1 = self.client.get(f"/api/jobs/{self.job_id}/files/llm_input_v1.json")
+        v2 = self.client.get(f"/api/jobs/{self.job_id}/files/llm_applicability_input_v2.json?download=true")
+        self.assertEqual(v1.status_code, 200)
+        self.assertEqual(v2.status_code, 200)
+        self.assertEqual(v2.json(), v1.json())
+        self.assertIn("doc/par-24", [n["id"] for n in v2.json()["structure"]])
+        self.assertEqual((directory / LEGAL_JSON).read_bytes(), original)
+        patch.object(rx, "load_bedrock_env").start()
+        preview = self.client.post(self.url + "/preview", json={"articleIds": []})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertIn("doc/par-24", [a["id"] for a in preview.json()["availableArticles"]])
+        model = Model()
+        self.start(model, articleIds=["doc/par-24"])
+        self.assertEqual(self.wait()["status"], "completed")
+        target_ids = [n["id"] for n in _walk(model.calls[0]["target"]["structure"])]
+        self.assertIn("doc/par-24", target_ids)
+
     def test_cancel_discards_new_result_and_preserves_previous_file(self):
         self.start(Model(), articleIds=["doc/par-6"])
         self.assertEqual(self.wait()["status"], "completed")
@@ -144,7 +166,8 @@ class MergeIntegrationTests(unittest.TestCase):
         result = json.loads((api._storage / self.job_id / RULE_JSON).read_text())
         self.assertEqual(len(result["rules"]), 2)
 
-    def test_unknown_and_excluded_scopes_are_distinguished(self):
+    @patch("odos.llm_input.applicability.MBO_SECTIONS", {"24"})
+    def test_unknown_and_explicitly_excluded_scopes_are_distinguished(self):
         response = self.client.post(self.url, json={"elementIds": ["doc/par-999"]})
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.headers["X-ODOS-Error"], "invalid_scope")

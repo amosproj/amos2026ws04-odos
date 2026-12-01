@@ -15,22 +15,31 @@ Empties the top-level front matter and table of contents/entries. Drops typed pr
 
 Sentences wholly referring to retained elements remain with their original IDs and offsets. A sentence spanning a removed element is omitted from the sentence index, not shortened; retained node text stays. Footnotes exclusively anchored to removed nodes are omitted; mixed anchors/references are filtered. Unanchored footnotes are retained conservatively. Empty structural containers left by exclusions are pruned, without renumbering anything.
 
-## V2: applicability parser
+## V2: optional applicability parser (keep all by default)
 
-Source: `ODOS_LLM_Ausschlussliste_Deutsch_Aktualisiert(1).xlsx` supplied by the team. The executable policy is in `backend/src/odos/llm_input/applicability.py`.
+**V2 currently keeps every provision from V1.** All EU articles, all MBO sections and all annexes, including MBO Anlage 1, remain after V1 reduction. The previous fixed Excel exclusions are disabled. No role-based sorting or filtering is implemented, and no Excel file is read automatically.
 
-| Document | Excluded whole provisions |
-| --- | --- |
-| EU Machinery Regulation 2023/1230 | Articles 12, 26–42, 44, 47–48, 50, 53 |
-| Musterbauordnung (MBO) | §§ 24, 52, 54, 56–57, 65–65d, 69–71, 84; Anlage 1 |
+V2 remains a separate saved/downloadable JSON and the actual input to rule extraction. With empty exclusion lists it is an independent copy of V1 with identical content and character count. V1 still removes the document material described above; V2 does not restore anything V1 removed. The report records `applicability.mode: "keep_all"` and an empty `removed` list.
 
-MBO §§ 22–23, 25, 53, 55, 58, 68, 74–75, 77–80 and all other unlisted provisions remain in full. Rows marked partially keep are **not** partially deleted automatically: their technical evidence/context requirements remain. The EU annexes, including correspondence tables, stay intact. No additional applicability exclusions are inferred.
+### Configure exclusions later
 
-Policies match identified documents only (MBO ID plus title, or EU Regulation type plus ID/document number 2023/1230). An unrelated law gets the generic V1 reduction but no document-specific V2 exclusions. Future document versions and the Excel list should be reviewed together before extending the policy. This is a project-scope choice, not a declaration that an article has no legal relevance. Retained text may still reference an excluded article: references are not rewritten; consult the full original for that context.
+Edit the clearly marked configuration at the top of `backend/src/odos/llm_input/applicability.py`:
+
+```python
+EU_ARTICLES: set[str] = set()
+MBO_SECTIONS: set[str] = set()
+MBO_ANNEXES: set[str] = set()
+```
+
+Keep these sets empty for the current behaviour. To deliberately exclude a reviewed provision later, use its number as a string, for example `MBO_SECTIONS = {"24"}` or `MBO_ANNEXES = {"1"}`. These are configuration examples, not recommendations to exclude those provisions. Rebuild the backend after changes. There is no new frontend configuration control.
+
+Configured exclusions apply only to identified documents (MBO ID plus title, or EU Regulation type plus ID/document number 2023/1230). They remove entire matching provisions and their children. They also clean sentence and footnote references to removed nodes and prune empty structural containers without renumbering. An unrelated document receives no document-specific exclusions. The report then records `mode: "configured_exclusions"` and lists actual removals with reasons.
+
+These are project-scope choices, not legal determinations. For future applicability roles, keeping definitions, procedures, responsibilities and cross-references is useful; do not infer irrelevance merely because a provision concerns people or authorities. Any role-based selection needs its own reviewed mapping and is outside this change.
 
 ## Frontend and persistence
 
-Under Custom Legal JSON, two additional sections show the **full** V1/V2 JSON (expand “Show full JSON”) and separate Download buttons. They do not change with the original's selected-element toggle. The original and Rule JSON tabs and raw Docling view remain available. A reduction report download gives exact removals and character counts. Character/token estimates exclude the system prompt and response, and are not a model-tokenizer measurement.
+Under Custom Legal JSON, the V1 and V2 sections continue to show their JSON and separate download buttons. The original Legal JSON and raw Docling output remain available. No frontend change is required. The reduction report remains a separate saved artifact with removal details and character counts; estimates exclude prompts and responses and are not model-tokenizer measurements.
 
 Newly processed documents save all views in the existing job directory/volume, alongside `document.json`. Existing stored documents generate the derived views from their saved original when loaded; no PDF reprocessing is required. All views follow the original job's retention/deletion lifecycle. The database still stores the original Legal JSON; derived views are files, not replacement database records. No database migration or new Python dependency is needed.
 
@@ -53,7 +62,7 @@ $env:PYTHONPATH = Join-Path (Get-Location) "backend/src"
 python -m odos.llm_input "C:/path/document.legal.json" --output-dir "C:/path/reduced-inputs"
 ```
 
-The input file is never overwritten; the output folder receives V1, V2 and the report. The delivery ZIP also contains example exports for the two supplied documents, outside the project folder.
+The input file is never overwritten; the output folder receives V1, V2 and the report. There is no need to reprocess the PDF to regenerate derived views from an existing original Legal JSON.
 
 ## Verification
 
@@ -76,6 +85,6 @@ npm test
 npm run build
 ```
 
-No test should use a real AWS key. Parser tests check exact exclusion lists, original immutability, retained text, unknown-document fallback, sentence/footnote integrity and idempotence. Existing model-request and frontend loading tests were updated for V2 and the new artifacts.
+No test should use a real AWS key. Parser tests check default preservation of all provisions and MBO Anlage 1, V1/V2 equality, original immutability, optional explicit exclusions, metadata and sentence/footnote integrity. Model-payload, checklist, preview and API regressions verify that formerly excluded provisions can be selected and sent through V2. Tests that cover filtering explicitly enable a temporary exclusion; production defaults remain empty.
 
-Verification in the delivery environment: 11 parser tests and 3 offline model-payload/schema contract tests passed (14 total); both supplied documents were transformed and checked for original-byte preservation, exact expected exclusions, unchanged retained node fields except the explicitly omitted type labels and printed markers, no dangling sentence/footnote anchors and idempotence. The contract tests exercised the actual ODOS request preparation, output handling and schema/provenance code with canned model responses; missing boto3/botocore transport imports were stubbed for this offline run. No AWS call was made. Full pytest, TypeScript/Vitest and the Docker application were not run here: dependency downloads are blocked (pip unavailable packages / npm HTTP 403). Run the commands above locally before merging.
+Verification for this change: 14 dependency-free parser tests passed. A total of 68 focused offline tests passed, including those 14, with canned model responses and temporary stand-ins for unavailable boto3/botocore, psycopg and Docling imports. They exercised V2 request preparation, Rule JSON schema/provenance handling, article selection, previews, stored-artifact downloads and extraction controls. No model or database connection was made. Full pytest and Docker application checks could not run here because those dependencies are unavailable; run the project checks in your normal environment before merging.
