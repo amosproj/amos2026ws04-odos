@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Icon } from "../components/Icon";
-import { WorkflowHeader } from "../components/WorkflowHeader";
+import type { WorkflowStep } from "../components/WorkflowSteps";
+import { WorkflowNav, stepsWithoutRules } from "./WorkflowNav";
 import type { DemoResult } from "./fixtures";
 import {
   ExtractionWaitError, HttpError, UnreachableError, downloadApprovedRules, extractionActive, getRuleExtraction, loadRules, previewRuleExtraction, startRuleExtraction, stopRuleExtraction, watchRuleExtraction,
@@ -10,7 +11,7 @@ import type { DocElement } from "../types";
 import type { RuleReviewEntry } from "./live";
 import { useReviewActions } from "./ReviewControls";
 import { RuleQueue } from "./RuleQueue";
-import { Dialog, HelpContent, MoreMenu, ReviewMain, ReviewSidebar, STATUS_LABEL, ValidationFooter, ValidationHeader, reviewProgress } from "./RuleReview";
+import { Dialog, MoreMenu, ReviewMain, ReviewSidebar, STATUS_LABEL, ValidationFooter, ValidationHeader, reviewProgress } from "./RuleReview";
 import { RuleContextPanel, type ContextTab } from "./RuleContext";
 import { planHighlights, type SourceHighlight } from "./sourceMap";
 import { ComponentNavContext, exceptionElements, matchComponent, type ComponentNav, type ComponentSource } from "./componentSource";
@@ -83,6 +84,9 @@ interface Props {
   pdfUrl?: string;
   onBack: () => void;
   onContinueToValidation?: () => void;
+  /** The workflow step the page opens on. `extraction` shows the extraction itself even when rules are already stored;
+   *  by default stored rules are shown for review. */
+  initialView?: "extraction" | "review";
   /** The ODOS logo: back to the document workspace (falls back to `onBack`). */
   onHome?: () => void;
   /** Back to Document Review with this Legal JSON element selected and highlighted in the PDF. */
@@ -96,11 +100,12 @@ interface Props {
 /** LLM Rule Extraction & Review: starts the backend's Amazon Bedrock extraction for the processed document, shows its
  *  progress as the backend reports it and then the Rule JSON it stored. Nothing on this page is simulated: a stored
  *  `rules.json` is shown at once without a request to the model, and an extraction only starts on an explicit click. */
-export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf, onRulesLoaded, nav, onContinueToValidation }: Props) {
+export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf, onRulesLoaded, nav, onContinueToValidation, initialView = "review" }: Props) {
   const live = result.live;
   const [stored, setStored] = useState<unknown>(live?.ruleJson ?? null); // the job's rules.json: from opening, or loaded after an extraction
   const results = useMemo(() => toRuleResults(stored), [stored]);
   const [stage, setStage] = useState<Stage>(results ? { kind: "results" } : live ? { kind: "checking" } : { kind: "ready" });
+  const [view, setView] = useState(initialView);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -194,6 +199,7 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
   const start = async (maxModelCalls: 1 | 3, articleIds: string[] | null) => {
     if (!live || starting.current) return;
     starting.current = true;
+    setView("review"); // a run started here ends on its results
     setPreviewOpen(false);
     setConfirmRestart(false);
     setStage({ kind: "active", status: { status: "queued" } });
@@ -225,9 +231,26 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
     }
   };
 
+  const showStored = () => { setView("review"); setStage({ kind: "results" }); };
+  const step: WorkflowStep = stage.kind === "results" && view === "review" ? "review" : "extraction";
+  const unavailable = {
+    ...stepsWithoutRules(hasStored),
+    ...(stage.kind === "active" ? { review: "Available when the running extraction has ended" } : {}),
+    ...(onContinueToValidation ? {} : { validation: "Compliance Validation is not available here" }),
+  };
+  /** Moves between the workflow steps. It only changes what is shown: nothing here starts, stops or repeats an extraction. */
+  const goToStep = (next: WorkflowStep) => {
+    if (next === "document") return onBack();
+    if (next === "validation") return onContinueToValidation?.();
+    setPreviewOpen(false);
+    setConfirmRestart(false);
+    setView(next);
+    if (next === "review" && hasStored && stage.kind !== "results") setStage({ kind: "results" });
+  };
+
   return (
     <main className="workspace rex">
-      <TopBar step={stage.kind === "results" ? 3 : 2} onBack={onBack} onHome={onHome ?? onBack} />
+      <WorkflowNav current={step} hasRules={hasStored} unavailable={unavailable} onStep={goToStep} onHome={onHome ?? onBack} />
 
       <div className="rex-body">
         {previewOpen && live && (
@@ -237,11 +260,17 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
         <div className="rex-fade" key={stage.kind}>
           {stage.kind === "checking" && <p className="rex-checking" role="status"><span className="spinner" aria-hidden="true" /> Checking for an earlier extraction…</p>}
           {stage.kind === "ready" && !previewOpen && <StartPanel result={result} notice={stage.notice} onStart={() => setPreviewOpen(true)} />}
+          {stage.kind === "results" && results && view === "extraction" && !previewOpen && (
+            <>
+              <StartPanel result={result} notice={stage.notice} extracted={results.items.length} onOpenReview={() => goToStep("review")} onStart={() => setConfirmRestart(true)} />
+              {confirmRestart && <RestartConfirm onConfirm={() => { setConfirmRestart(false); setPreviewOpen(true); }} onCancel={() => setConfirmRestart(false)} />}
+            </>
+          )}
           {stage.kind === "active" && <ProgressPanel status={stage.status} onCancel={live ? () => setConfirmCancel(true) : undefined} confirmCancel={confirmCancel} onConfirmCancel={() => void cancel()} onDismissCancel={() => setConfirmCancel(false)} />}
           {stage.kind === "waiting" && (
             <StatusPanel tone="warn" title="Still waiting for the extraction" message={stage.error.message}>
               <button type="button" className="btn primary" onClick={() => live && void watch(live.jobId)}><Icon name="refresh" size={16} />Check status</button>
-              {hasStored && <button type="button" className="btn" onClick={() => setStage({ kind: "results" })}>Show previous results</button>}
+              {hasStored && <button type="button" className="btn" onClick={showStored}>Show previous results</button>}
             </StatusPanel>
           )}
           {stage.kind === "failed" && (() => {
@@ -250,12 +279,12 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
               <StatusPanel tone="error" title="Finding rules did not work" message={why.message} hint={why.hint}>
                 {why.retry && <button type="button" className="btn primary" onClick={() => (hasStored ? setConfirmRestart(true) : setPreviewOpen(true))}><Icon name="refresh" size={16} />Try again</button>}
                 {!why.retry && <button type="button" className="btn primary" onClick={onBack}><Icon name="back" size={16} />Back to Document</button>}
-                {hasStored && <button type="button" className="btn" onClick={() => setStage({ kind: "results" })}>Show previous results</button>}
+                {hasStored && <button type="button" className="btn" onClick={showStored}>Show previous results</button>}
                 {hasStored && confirmRestart && <RestartConfirm onConfirm={() => { setConfirmRestart(false); setPreviewOpen(true); }} onCancel={() => setConfirmRestart(false)} />}
               </StatusPanel>
             );
           })()}
-          {stage.kind === "results" && results && (
+          {stage.kind === "results" && results && view === "review" && (
             <ResultsPanel result={result} results={results} notice={stage.notice} confirmRestart={confirmRestart} canRestart={!!live}
                           onAskRestart={() => setConfirmRestart(true)} onCancelRestart={() => setConfirmRestart(false)} onRestart={() => { setConfirmRestart(false); setPreviewOpen(true); }} onShowInPdf={onShowInPdf}
                           onReloadRules={reloadRules} nav={nav} pdfUrl={pdfUrl} onBack={onBack} onContinueToValidation={onContinueToValidation}
@@ -264,38 +293,6 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
         </div>
       </div>
     </main>
-  );
-}
-
-/** The page's header: the logo, the three steps of the workflow and help. "Document" leads back to Document Review. */
-function TopBar({ step, onBack, onHome }: { step: 2 | 3; onBack: () => void; onHome: () => void }) {
-  const [help, setHelp] = useState(false);
-  const steps: Array<{ label: string; state: "done" | "current" | "upcoming" }> = [
-    { label: "Document", state: "done" },
-    { label: "Rules extracted", state: step === 3 ? "done" : "current" },
-    { label: "Rule validation", state: step === 3 ? "current" : "upcoming" },
-  ];
-  return (
-    <WorkflowHeader onHome={onHome} onBack={onBack}
-                    end={<>
-                      <button type="button" className="rex-icon-btn rex-help-btn" onClick={() => setHelp(true)} aria-label="Help" title="How reviewing works"><Icon name="help" size={26} /></button>
-                      {help && <Dialog title="How reviewing works" onClose={() => setHelp(false)} className="small"><HelpContent /></Dialog>}
-                    </>}>
-      <nav className="rex-steps" aria-label="Rule extraction workflow">
-        <ol>
-          {steps.map((s, i) => {
-            const mark = <span className="rex-step-circle">{s.state === "done" ? <Icon name="check" size={16} /> : i + 1}</span>;
-            return (
-              <li key={s.label} className={`rex-step ${s.state}`} aria-current={s.state === "current" ? "step" : undefined}>
-                {i === 0
-                  ? <button type="button" className="rex-step-link" onClick={onBack} aria-label="Back to Document Review" title="Back to Document Review">{mark}<span className="rex-step-label">{s.label}</span></button>
-                  : <>{mark}<span className="rex-step-label">{s.label}</span></>}
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
-    </WorkflowHeader>
   );
 }
 
@@ -408,7 +405,8 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
   );
 }
 
-function StartPanel({ result, notice, onStart }: { result: DemoResult; notice?: string; onStart: () => void }) {
+/** The extraction step. `extracted`: rules are already stored, so reviewing them comes first and a new run asks for confirmation. */
+function StartPanel({ result, notice, extracted, onOpenReview, onStart }: { result: DemoResult; notice?: string; extracted?: number; onOpenReview?: () => void; onStart: () => void }) {
   const filename = result.filename ?? result.title;
   const pages = result.model.source.num_pages;
   const legal = result.live?.legal;
@@ -432,8 +430,10 @@ function StartPanel({ result, notice, onStart }: { result: DemoResult; notice?: 
       </dl>
       {notice && <div className="alert warn" role="status"><Icon name="info" size={14} />{notice}</div>}
       <p className="rex-note"><Icon name="info" size={14} />The reduced V2 input is split into chunks and sent to Amazon Bedrock. You can preview the size and choose the correction limit before starting this paid extraction. The result is a set of drafts that a person has to review.</p>
-      <div>
-        <button type="button" className="btn primary rex-start-btn" onClick={onStart} disabled={!legalReady}>
+      {extracted !== undefined && <p className="rex-note" role="status"><Icon name="check" size={14} />{extracted} extracted {extracted === 1 ? "rule is" : "rules are"} stored for this document.</p>}
+      <div className="rex-actions">
+        {onOpenReview && <button type="button" className="btn primary rex-start-btn" onClick={onOpenReview}>Open Rule Review<Icon name="chevron-right" size={16} /></button>}
+        <button type="button" className={`btn rex-start-btn${onOpenReview ? "" : " primary"}`} onClick={onStart} disabled={!legalReady}>
           <Icon name="sparkle" size={18} />Preview Rule Extraction
         </button>
       </div>

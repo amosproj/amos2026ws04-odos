@@ -38,7 +38,7 @@ export function ValidationHeader({ filename, numPages, total, decided, tally }: 
       <div className="rv-pagehead-title">
         <span className="rv-pagehead-icon"><Icon name="scale" size={34} /></span>
         <div>
-          <h1 className="rv-h1">Rule Validation</h1>
+          <h1 className="rv-h1">Rule Review</h1>
           <p className="rv-lead">Review, validate and refine the extracted rules. Select a rule, check its source in the PDF and its Rule JSON, then accept, edit or reject it.</p>
         </div>
       </div>
@@ -76,7 +76,7 @@ export function ValidationFooter({ decided, total, percent, onBack, onContinue }
         <span className="rv-progress-pct">{percent} %</span>
       </div>
       {onContinue
-        ? <button type="button" className="btn primary" onClick={onContinue}>Continue to Digital Twin Validation<Icon name="chevron-right" size={16} /></button>
+        ? <button type="button" className="btn primary" onClick={onContinue}>Continue to Compliance Validation<Icon name="chevron-right" size={16} /></button>
         : <span />}
     </footer>
   );
