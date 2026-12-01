@@ -1,0 +1,221 @@
+{
+  "$format": "RUML",
+  "$specVersion": "1.0",
+  "metadata": {
+    "id": "d68318e1-e25d-4317-bcb4-7c86672c7615",
+    "title": "MBO § 6(5) — minimum setback depth",
+    "description": "Numerical rule with exceptions; extracted source sentences from ODOS report and mapped by node metadata.",
+    "version": "0.1.0",
+    "created": "2026-11-29T13:22:50Z",
+    "modified": "2026-11-29T13:22:50Z",
+    "status": "draft",
+    "documentType": "decision",
+    "language": "en",
+    "comment": "AMOS ODOS issue #97 proof of concept; not a legally authoritative or runtime-tested model. Format reference: https://github.com/Law-as-Code-Institute/ruml"
+  },
+  "capabilities": [
+    {
+      "id": "ruml:datapoints",
+      "required": true,
+      "payload": {
+        "data": {
+          "measure_h": {
+            "name": "Measure H",
+            "type": "number",
+            "description": "Legally calculated H under MBO § 6(4); not raw building height.",
+            "binding": {
+              "type": "input"
+            },
+            "unit": "m",
+            "validation": {
+              "min": 0
+            }
+          },
+          "setback_depth": {
+            "name": "Available setback depth",
+            "type": "number",
+            "description": "Measured available setback in metres in front of the exterior wall.",
+            "binding": {
+              "type": "input"
+            },
+            "unit": "m",
+            "validation": {
+              "min": 0
+            }
+          },
+          "building_zone": {
+            "name": "Building zone",
+            "type": "enum",
+            "description": "Classified planning zone.",
+            "binding": {
+              "type": "input"
+            },
+            "options": [
+              {
+                "value": "commercial_zone"
+              },
+              {
+                "value": "industrial_zone"
+              },
+              {
+                "value": "other"
+              }
+            ]
+          },
+          "is_residential_building": {
+            "name": "Residential building",
+            "type": "boolean",
+            "description": "Whether the building is residential.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "building_class": {
+            "name": "Building class",
+            "type": "integer",
+            "description": "MBO building class 1–5.",
+            "binding": {
+              "type": "input"
+            },
+            "validation": {
+              "min": 1,
+              "max": 5
+            }
+          },
+          "above_ground_storeys": {
+            "name": "Above-ground storeys",
+            "type": "count",
+            "description": "Number of above-ground storeys.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "statute_prescribes_different_depth": {
+            "name": "Qualifying local statute",
+            "type": "boolean",
+            "description": "Whether a statute under the conditions of sentence 4 permits or requires this exterior wall with a different setback depth.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "statute_requires_mbo": {
+            "name": "Statute retains MBO rules",
+            "type": "boolean",
+            "description": "Whether that statute explicitly orders continued application of sentences 1–3. Required only if a qualifying statute exists.",
+            "binding": {
+              "type": "input"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ruml:query",
+      "required": true
+    },
+    {
+      "id": "ruml:text-reference",
+      "payload": {
+        "data": {
+          "text_mbo_s1": {
+            "title": "Musterbauordnung § 6 Abs. 5 Satz 1 (ODOS source, p. 10)",
+            "uri": "https://www.bauministerkonferenz.de/verzeichnis.aspx?id=23576&o=759O986O23576",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "draft",
+            "type": "embedded",
+            "text": "Die Tiefe der Abstandsflächen beträgt 0,4 H, mindestens 3 m.",
+            "version": "2002-11 (version label in ODOS fixture; amendment date unverified)",
+            "language": "de"
+          },
+          "text_mbo_s2": {
+            "title": "Musterbauordnung § 6 Abs. 5 Satz 2 (ODOS source, p. 10)",
+            "uri": "https://www.bauministerkonferenz.de/verzeichnis.aspx?id=23576&o=759O986O23576",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "draft",
+            "type": "embedded",
+            "text": "In Gewerbe- und Industriegebieten genügt eine Tiefe von 0,2 H, mindestens 3 m.",
+            "version": "2002-11 (version label in ODOS fixture; amendment date unverified)",
+            "language": "de"
+          },
+          "text_mbo_s3": {
+            "title": "Musterbauordnung § 6 Abs. 5 Satz 3 (ODOS source, p. 10)",
+            "uri": "https://www.bauministerkonferenz.de/verzeichnis.aspx?id=23576&o=759O986O23576",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "draft",
+            "type": "embedded",
+            "text": "Vor den Außenwänden von Wohngebäuden der Gebäudeklassen 1 und 2 mit nicht mehr als drei oberirdischen Geschossen genügt als Tiefe der Abstandsfläche 3 m.",
+            "version": "2002-11 (version label in ODOS fixture; amendment date unverified)",
+            "language": "de"
+          },
+          "text_mbo_s4": {
+            "title": "Musterbauordnung § 6 Abs. 5 Satz 4 (ODOS source, p. 10)",
+            "uri": "https://www.bauministerkonferenz.de/verzeichnis.aspx?id=23576&o=759O986O23576",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "draft",
+            "type": "embedded",
+            "text": "Werden von einer städtebaulichen Satzung oder einer Satzung nach § 86 Außenwände zugelassen oder vorgeschrieben, vor denen Abstandsflächen größerer oder geringerer Tiefe als nach den Sätzen 1 bis 3 liegen müssten, finden die Sätze 1 bis 3 keine Anwendung, es sei denn, die Satzung ordnet die Geltung dieser Vorschriften an.",
+            "version": "2002-11 (version label in ODOS fixture; amendment date unverified)",
+            "language": "de"
+          }
+        }
+      }
+    }
+  ],
+  "rulemap": {
+    "nodes": {
+      "1": {
+        "id": "a173ac5c-265d-4daa-bee7-f37a71026cd2",
+        "label": "Minimum setback depth under MBO § 6(5)",
+        "description": "Checks one exterior wall, assuming setback rules apply. Uses >= for actual available depth versus the statutory minimum. The 3 m residential exception takes precedence; otherwise 0.2H for commercial/industrial zones or 0.4H elsewhere, minimum 3 m. Missing facts or disapplication by sentence 4 return undefined (null), not a pass. Separate local-statute assessment needed.",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_mbo_s1",
+                  "type": "represents"
+                },
+                {
+                  "id": "text_mbo_s2",
+                  "type": "refers-to"
+                },
+                {
+                  "id": "text_mbo_s3",
+                  "type": "refers-to"
+                },
+                {
+                  "id": "text_mbo_s4",
+                  "type": "refers-to"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(statute_prescribes_different_depth) ? (statute_prescribes_different_depth ? ($exists(statute_requires_mbo) ? (statute_requires_mbo ? (($exists(setback_depth) and $exists(measure_h) and $exists(building_zone) and $exists(is_residential_building) and $exists(building_class) and $exists(above_ground_storeys)) ? (setback_depth >= ((is_residential_building and (building_class in [1,2]) and above_ground_storeys <= 3) ? 3 : $max([(building_zone in [\"commercial_zone\",\"industrial_zone\"] ? 0.2 : 0.4) * measure_h, 3]))) : null) : null) : null) : (($exists(setback_depth) and $exists(measure_h) and $exists(building_zone) and $exists(is_residential_building) and $exists(building_class) and $exists(above_ground_storeys)) ? (setback_depth >= ((is_residential_building and (building_class in [1,2]) and above_ground_storeys <= 3) ? 3 : $max([(building_zone in [\"commercial_zone\",\"industrial_zone\"] ? 0.2 : 0.4) * measure_h, 3]))) : null)) : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "doc-edf3ddf4fbff",
+            "elementId": "doc/teil-2/par-6/abs-5",
+            "sentenceIds": [
+              "doc/teil-2/par-6/abs-5/satz-1",
+              "doc/teil-2/par-6/abs-5/satz-2",
+              "doc/teil-2/par-6/abs-5/satz-3",
+              "doc/teil-2/par-6/abs-5/satz-4"
+            ],
+            "pdfPages": [
+              10
+            ],
+            "repositoryPath": "dev-fixtures/Reports_for_results/mbo_2026-11-21_16-55-16-461041Z.report.json"
+          },
+          "scope": "H is supplied from § 6(4); applicability outside § 6(5) is not evaluated."
+        }
+      }
+    }
+  }
+}

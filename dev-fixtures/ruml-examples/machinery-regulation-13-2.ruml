@@ -1,0 +1,582 @@
+{
+  "$format": "RUML",
+  "$specVersion": "1.0",
+  "metadata": {
+    "id": "dbe60d1b-2ff7-4570-81ba-c128e99fd536",
+    "title": "Machinery Regulation (EU) 2023/1230 Art. 13(2)",
+    "description": "Pre-market evidence and risk-notification checks. Boolean evidence flags must be established externally; the rule does not inspect documents itself. Source anchors use provision URLs and ODOS sentence IDs, not fabricated structured GUIDs.",
+    "version": "0.1.0",
+    "created": "2026-11-29T13:22:50Z",
+    "modified": "2026-11-29T13:22:50Z",
+    "status": "draft",
+    "documentType": "decision",
+    "language": "en",
+    "comment": "AMOS ODOS issue #97 proof of concept; not a legally authoritative or runtime-tested model. Format reference: https://github.com/Law-as-Code-Institute/ruml"
+  },
+  "capabilities": [
+    {
+      "id": "ruml:datapoints",
+      "required": true,
+      "payload": {
+        "data": {
+          "conformity_assessment_completed": {
+            "name": "Conformity assessment completed",
+            "type": "boolean",
+            "description": "Appropriate Article 25 conformity assessment carried out by manufacturer (verified evidence).",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "technical_documentation_prepared": {
+            "name": "Technical documentation prepared",
+            "type": "boolean",
+            "description": "Manufacturer has drawn up technical documentation under Annex IV Part A (verified evidence).",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "ce_marking_present": {
+            "name": "Ce marking present",
+            "type": "boolean",
+            "description": "Required CE marking under Article 23 is present.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "required_documents_present": {
+            "name": "Required documents present",
+            "type": "boolean",
+            "description": "Product is accompanied by the required documents.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "manufacturer_art10_5_compliant": {
+            "name": "Manufacturer art10 5 compliant",
+            "type": "boolean",
+            "description": "Manufacturer compliance with Article 10(5) verified.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "manufacturer_art10_6_compliant": {
+            "name": "Manufacturer art10 6 compliant",
+            "type": "boolean",
+            "description": "Manufacturer compliance with Article 10(6) verified.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "manufacturer_art10_8_compliant": {
+            "name": "Manufacturer art10 8 compliant",
+            "type": "boolean",
+            "description": "Manufacturer compliance with Article 10(8) verified.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "suspected_nonconformity": {
+            "name": "Suspected nonconformity",
+            "type": "boolean",
+            "description": "Importer considers or has reason to believe product is non-conforming.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "conformity_restored": {
+            "name": "Conformity restored",
+            "type": "boolean",
+            "description": "Identified or suspected non-conformity has been resolved and conformity verified; needed only if suspicion exists.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "risk_present": {
+            "name": "Risk present",
+            "type": "boolean",
+            "description": "Product presents a risk within the scope of Article 13(2), sentence 4.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "manufacturer_notified": {
+            "name": "Manufacturer notified",
+            "type": "boolean",
+            "description": "Manufacturer has been informed of the risk.",
+            "binding": {
+              "type": "input"
+            }
+          },
+          "market_surveillance_authorities_notified": {
+            "name": "Market surveillance authorities notified",
+            "type": "boolean",
+            "description": "Relevant market surveillance authorities have been informed of the risk.",
+            "binding": {
+              "type": "input"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ruml:query",
+      "required": true
+    },
+    {
+      "id": "ruml:text-reference",
+      "payload": {
+        "data": {
+          "text_art13_s1": {
+            "title": "Regulation (EU) 2023/1230, Article 13(2), sentence 1",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          },
+          "text_art13_s2": {
+            "title": "Regulation (EU) 2023/1230, Article 13(2), sentence 2",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          },
+          "text_art13_s3": {
+            "title": "Regulation (EU) 2023/1230, Article 13(2), sentence 3",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          },
+          "text_art13_s4": {
+            "title": "Regulation (EU) 2023/1230, Article 13(2), sentence 4",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          },
+          "text_art25": {
+            "title": "Regulation (EU) 2023/1230, Article 25 — conformity assessment procedures",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          },
+          "text_annex_iv_a": {
+            "title": "Regulation (EU) 2023/1230, Annex IV, Part A — technical documentation",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          },
+          "text_art23": {
+            "title": "Regulation (EU) 2023/1230, Article 23 — CE marking",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          },
+          "text_art10_5": {
+            "title": "Regulation (EU) 2023/1230, Article 10(5) — manufacturer obligation",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          },
+          "text_art10_6": {
+            "title": "Regulation (EU) 2023/1230, Article 10(6) — manufacturer obligation",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          },
+          "text_art10_8": {
+            "title": "Regulation (EU) 2023/1230, Article 10(8) — manufacturer obligation",
+            "uri": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "timestamp": "2026-11-29T13:22:50Z",
+            "status": "inForce",
+            "type": "url",
+            "url": "https://eur-lex.europa.eu/eli/reg/2023/1230/2026-07-27/eng",
+            "language": "en",
+            "version": "Consolidated text 2026-07-27"
+          }
+        }
+      }
+    }
+  ],
+  "rulemap": {
+    "nodes": {
+      "1": {
+        "id": "4f18391e-3091-4de8-b5f4-d40777ab0b71",
+        "label": "Pre-market readiness and risk-notification checks under Article 13(2)",
+        "operator": "AND",
+        "children": [
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9",
+          "10"
+        ],
+        "description": "Assumes an importer is evaluating machinery or a related product before proposed placement on the market. True means these modeled checks pass on supplied evidence, not legal certification or permission under the whole Regulation. False blocks readiness or indicates an unmet duty; undefined requires more evidence.",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s1",
+                  "type": "represents"
+                },
+                {
+                  "id": "text_art13_s2",
+                  "type": "refers-to"
+                },
+                {
+                  "id": "text_art13_s3",
+                  "type": "refers-to"
+                },
+                {
+                  "id": "text_art13_s4",
+                  "type": "refers-to"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "2": {
+        "id": "e280a3c0-2c7c-4416-ba34-f713ff7b81fc",
+        "label": "Conformity assessment",
+        "description": "Appropriate Article 25 conformity assessment carried out by manufacturer (verified evidence).",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s1",
+                  "type": "represents"
+                },
+                {
+                  "id": "text_art25",
+                  "type": "refers-to"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(conformity_assessment_completed) ? conformity_assessment_completed : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "verordnung-2023-1230",
+            "elementId": "doc/chp-2/art-13/para-2",
+            "sentenceId": "doc/chp-2/art-13/para-2/s1"
+          }
+        }
+      },
+      "3": {
+        "id": "ec77755c-aad8-46c2-b9ee-98caf5add2e1",
+        "label": "Technical documentation",
+        "description": "Manufacturer has drawn up technical documentation under Annex IV Part A (verified evidence).",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s2",
+                  "type": "represents"
+                },
+                {
+                  "id": "text_annex_iv_a",
+                  "type": "refers-to"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(technical_documentation_prepared) ? technical_documentation_prepared : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "verordnung-2023-1230",
+            "elementId": "doc/chp-2/art-13/para-2",
+            "sentenceId": "doc/chp-2/art-13/para-2/s2"
+          }
+        }
+      },
+      "4": {
+        "id": "b1041b62-2aa2-402a-a626-27e94d45950c",
+        "label": "CE marking",
+        "description": "Required CE marking under Article 23 is present.",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s2",
+                  "type": "represents"
+                },
+                {
+                  "id": "text_art23",
+                  "type": "refers-to"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(ce_marking_present) ? ce_marking_present : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "verordnung-2023-1230",
+            "elementId": "doc/chp-2/art-13/para-2",
+            "sentenceId": "doc/chp-2/art-13/para-2/s2"
+          }
+        }
+      },
+      "5": {
+        "id": "6ce16b52-cb67-45ad-8820-e4d230c9c620",
+        "label": "Accompanying documents",
+        "description": "Product is accompanied by the required documents.",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s2",
+                  "type": "represents"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(required_documents_present) ? required_documents_present : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "verordnung-2023-1230",
+            "elementId": "doc/chp-2/art-13/para-2",
+            "sentenceId": "doc/chp-2/art-13/para-2/s2"
+          }
+        }
+      },
+      "6": {
+        "id": "e4814f81-9675-4f32-8ea8-2115028163c1",
+        "label": "Manufacturer Article 10(5)",
+        "description": "Manufacturer compliance with Article 10(5) verified.",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s2",
+                  "type": "represents"
+                },
+                {
+                  "id": "text_art10_5",
+                  "type": "refers-to"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(manufacturer_art10_5_compliant) ? manufacturer_art10_5_compliant : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "verordnung-2023-1230",
+            "elementId": "doc/chp-2/art-13/para-2",
+            "sentenceId": "doc/chp-2/art-13/para-2/s2"
+          }
+        }
+      },
+      "7": {
+        "id": "39d8fb61-bf28-495e-9dd4-906e5f2abc9e",
+        "label": "Manufacturer Article 10(6)",
+        "description": "Manufacturer compliance with Article 10(6) verified.",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s2",
+                  "type": "represents"
+                },
+                {
+                  "id": "text_art10_6",
+                  "type": "refers-to"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(manufacturer_art10_6_compliant) ? manufacturer_art10_6_compliant : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "verordnung-2023-1230",
+            "elementId": "doc/chp-2/art-13/para-2",
+            "sentenceId": "doc/chp-2/art-13/para-2/s2"
+          }
+        }
+      },
+      "8": {
+        "id": "0dd1eeaf-f270-41e8-a109-0ca123b24c9f",
+        "label": "Manufacturer Article 10(8)",
+        "description": "Manufacturer compliance with Article 10(8) verified.",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s2",
+                  "type": "represents"
+                },
+                {
+                  "id": "text_art10_8",
+                  "type": "refers-to"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(manufacturer_art10_8_compliant) ? manufacturer_art10_8_compliant : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "verordnung-2023-1230",
+            "elementId": "doc/chp-2/art-13/para-2",
+            "sentenceId": "doc/chp-2/art-13/para-2/s2"
+          }
+        }
+      },
+      "9": {
+        "id": "1232c8d4-46fb-4c39-8066-d1e0bea7166f",
+        "label": "No unresolved suspected non-conformity",
+        "description": "If suspicion exists, placement must wait until conformity is restored. This is a readiness check, not a judgment that withholding a product is itself non-compliant.",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s3",
+                  "type": "represents"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(suspected_nonconformity) ? (suspected_nonconformity ? ($exists(conformity_restored) ? conformity_restored : null) : true) : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "verordnung-2023-1230",
+            "elementId": "doc/chp-2/art-13/para-2",
+            "sentenceId": "doc/chp-2/art-13/para-2/s3"
+          }
+        }
+      },
+      "10": {
+        "id": "eca17027-e349-4e35-9997-f0c55e83a264",
+        "label": "Risk notification fulfilled",
+        "description": "When risk exists both notifications are required. When no risk exists this conditional duty does not apply; absent facts yield undefined.",
+        "capabilities": [
+          {
+            "id": "ruml:text-reference",
+            "payload": {
+              "refs": [
+                {
+                  "id": "text_art13_s4",
+                  "type": "represents"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ruml:query",
+            "payload": {
+              "expression": "($exists(risk_present) ? (risk_present ? (($exists(manufacturer_notified) and $exists(market_surveillance_authorities_notified)) ? (manufacturer_notified and market_surveillance_authorities_notified) : null) : true) : null)"
+            }
+          }
+        ],
+        "metadata": {
+          "odosSource": {
+            "documentId": "verordnung-2023-1230",
+            "elementId": "doc/chp-2/art-13/para-2",
+            "sentenceId": "doc/chp-2/art-13/para-2/s4"
+          }
+        }
+      }
+    }
+  }
+}

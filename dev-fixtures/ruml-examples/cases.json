@@ -1,0 +1,334 @@
+[
+  {
+    "id": "MBO-01-compliant",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "measure_h": 10,
+      "setback_depth": 5,
+      "building_zone": "other",
+      "is_residential_building": false,
+      "building_class": 3,
+      "above_ground_storeys": 4,
+      "statute_prescribes_different_depth": false,
+      "statute_requires_mbo": false
+    },
+    "expected": "true"
+  },
+  {
+    "id": "MBO-02-too-small",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "measure_h": 10,
+      "setback_depth": 3.5,
+      "building_zone": "other",
+      "is_residential_building": false,
+      "building_class": 3,
+      "above_ground_storeys": 4,
+      "statute_prescribes_different_depth": false,
+      "statute_requires_mbo": false
+    },
+    "expected": "false"
+  },
+  {
+    "id": "MBO-03-missing-H",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "setback_depth": 5,
+      "building_zone": "other",
+      "is_residential_building": false,
+      "building_class": 3,
+      "above_ground_storeys": 4,
+      "statute_prescribes_different_depth": false,
+      "statute_requires_mbo": false
+    },
+    "expected": "undefined"
+  },
+  {
+    "id": "MBO-04-exact-boundary",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "measure_h": 10,
+      "setback_depth": 4,
+      "building_zone": "other",
+      "is_residential_building": false,
+      "building_class": 3,
+      "above_ground_storeys": 4,
+      "statute_prescribes_different_depth": false,
+      "statute_requires_mbo": false
+    },
+    "expected": "true"
+  },
+  {
+    "id": "MBO-05-minimum-3m",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "measure_h": 5,
+      "setback_depth": 2.9,
+      "building_zone": "other",
+      "is_residential_building": false,
+      "building_class": 3,
+      "above_ground_storeys": 4,
+      "statute_prescribes_different_depth": false,
+      "statute_requires_mbo": false
+    },
+    "expected": "false"
+  },
+  {
+    "id": "MBO-06-commercial",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "measure_h": 20,
+      "setback_depth": 4,
+      "building_zone": "commercial_zone",
+      "is_residential_building": false,
+      "building_class": 3,
+      "above_ground_storeys": 4,
+      "statute_prescribes_different_depth": false,
+      "statute_requires_mbo": false
+    },
+    "expected": "true"
+  },
+  {
+    "id": "MBO-07-residential",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "measure_h": 10,
+      "setback_depth": 3,
+      "building_zone": "other",
+      "is_residential_building": true,
+      "building_class": 2,
+      "above_ground_storeys": 3,
+      "statute_prescribes_different_depth": false,
+      "statute_requires_mbo": false
+    },
+    "expected": "true"
+  },
+  {
+    "id": "MBO-08-local-statute",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "measure_h": 10,
+      "setback_depth": 5,
+      "building_zone": "other",
+      "is_residential_building": false,
+      "building_class": 3,
+      "above_ground_storeys": 4,
+      "statute_prescribes_different_depth": true,
+      "statute_requires_mbo": false
+    },
+    "expected": "undefined"
+  },
+  {
+    "id": "MBO-09-statute-retains-MBO",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "measure_h": 10,
+      "setback_depth": 3.5,
+      "building_zone": "other",
+      "is_residential_building": false,
+      "building_class": 3,
+      "above_ground_storeys": 4,
+      "statute_prescribes_different_depth": true,
+      "statute_requires_mbo": true
+    },
+    "expected": "false"
+  },
+  {
+    "id": "MBO-10-missing-statute",
+    "rule": "mbo-setback-6-5.ruml",
+    "input": {
+      "measure_h": 10,
+      "setback_depth": 5,
+      "building_zone": "other",
+      "is_residential_building": false,
+      "building_class": 3,
+      "above_ground_storeys": 4,
+      "statute_prescribes_different_depth": true
+    },
+    "expected": "undefined"
+  },
+  {
+    "id": "EU-01-compliant",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "technical_documentation_prepared": true,
+      "ce_marking_present": true,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "suspected_nonconformity": false,
+      "conformity_restored": false,
+      "risk_present": false,
+      "manufacturer_notified": false,
+      "market_surveillance_authorities_notified": false
+    },
+    "expected": "true"
+  },
+  {
+    "id": "EU-02-no-CE",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "technical_documentation_prepared": true,
+      "ce_marking_present": false,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "suspected_nonconformity": false,
+      "conformity_restored": false,
+      "risk_present": false,
+      "manufacturer_notified": false,
+      "market_surveillance_authorities_notified": false
+    },
+    "expected": "false"
+  },
+  {
+    "id": "EU-03-missing-documentation",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "ce_marking_present": true,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "suspected_nonconformity": false,
+      "conformity_restored": false,
+      "risk_present": false,
+      "manufacturer_notified": false,
+      "market_surveillance_authorities_notified": false
+    },
+    "expected": "undefined"
+  },
+  {
+    "id": "EU-04-unresolved-suspicion",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "technical_documentation_prepared": true,
+      "ce_marking_present": true,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "suspected_nonconformity": true,
+      "conformity_restored": false,
+      "risk_present": false,
+      "manufacturer_notified": false,
+      "market_surveillance_authorities_notified": false
+    },
+    "expected": "false"
+  },
+  {
+    "id": "EU-05-restored-conformity",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "technical_documentation_prepared": true,
+      "ce_marking_present": true,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "suspected_nonconformity": true,
+      "conformity_restored": true,
+      "risk_present": false,
+      "manufacturer_notified": false,
+      "market_surveillance_authorities_notified": false
+    },
+    "expected": "true"
+  },
+  {
+    "id": "EU-06-risk-notified",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "technical_documentation_prepared": true,
+      "ce_marking_present": true,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "suspected_nonconformity": false,
+      "conformity_restored": false,
+      "risk_present": true,
+      "manufacturer_notified": true,
+      "market_surveillance_authorities_notified": true
+    },
+    "expected": "true"
+  },
+  {
+    "id": "EU-07-risk-not-notified",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "technical_documentation_prepared": true,
+      "ce_marking_present": true,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "suspected_nonconformity": false,
+      "conformity_restored": false,
+      "risk_present": true,
+      "manufacturer_notified": true,
+      "market_surveillance_authorities_notified": false
+    },
+    "expected": "false"
+  },
+  {
+    "id": "EU-08-missing-notification",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "technical_documentation_prepared": true,
+      "ce_marking_present": true,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "suspected_nonconformity": false,
+      "conformity_restored": false,
+      "risk_present": true,
+      "manufacturer_notified": true
+    },
+    "expected": "undefined"
+  },
+  {
+    "id": "EU-09-no-risk-optional-data",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "technical_documentation_prepared": true,
+      "ce_marking_present": true,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "suspected_nonconformity": false,
+      "risk_present": false
+    },
+    "expected": "true"
+  },
+  {
+    "id": "EU-10-missing-suspicion",
+    "rule": "machinery-regulation-13-2.ruml",
+    "input": {
+      "conformity_assessment_completed": true,
+      "technical_documentation_prepared": true,
+      "ce_marking_present": true,
+      "required_documents_present": true,
+      "manufacturer_art10_5_compliant": true,
+      "manufacturer_art10_6_compliant": true,
+      "manufacturer_art10_8_compliant": true,
+      "conformity_restored": false,
+      "risk_present": false,
+      "manufacturer_notified": false,
+      "market_surveillance_authorities_notified": false
+    },
+    "expected": "undefined"
+  }
+]
