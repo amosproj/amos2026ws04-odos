@@ -137,13 +137,14 @@ describe("before an extraction", () => {
     expect(backend.calls).toEqual(["GET /api/jobs/j1/rule-extraction"]);
   });
 
-  it("has no Ontology / Digital Twin section, upload area, Coming Soon label, mock rules or validation step", async () => {
+  it("has no Ontology / Digital Twin section, upload area, Coming Soon label or mock rules outside the workflow steps", async () => {
     installBackend();
     await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    for (const gone of ["Ontology", "Digital Twin", "Coming Soon", "Upload", "mock", "Auto-Accepted", "80%", "Confidence", "Validation"]) expect(text(), gone).not.toContain(gone);
+    const body = q(".rex-body")!.textContent ?? "";
+    for (const gone of ["Ontology", "Digital Twin", "Coming Soon", "Upload", "mock", "Auto-Accepted", "80%", "Confidence", "Validation"]) expect(body, gone).not.toContain(gone);
     expect(q('input[type="file"]')).toBeNull();
-    expect(qa(".rex-step").map((s) => s.querySelector(".rex-step-label")?.textContent)).toEqual(["Document", "Rules extracted", "Rule validation"]);
-    expect(qa(".rex-step")[1].className).toContain("current"); // before the rules exist, "Rules extracted" is the step in progress
+    expect(qa(".rex-step").map((s) => s.querySelector(".rex-step-label")?.textContent)).toEqual(["Document", "Rule Extraction", "Rule Review", "Compliance Validation"]);
+    expect(qa(".rex-step")[1].className).toContain("current"); // before the rules exist, "Rule Extraction" is the step in progress
     expect(qa(".rex-step")[1].getAttribute("aria-current")).toBe("step");
   });
 
@@ -434,7 +435,7 @@ describe("a stored rules.json", () => {
   it("is rendered on the first paint, before the backend answered anything", () => {
     installBackend();
     const html = renderToStaticMarkup(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} />);
-    expect(html).toContain("Rule Validation");
+    expect(html).toContain('<h1 class="rv-h1">Rule Review</h1>');
     expect(html).toContain("Türen müssen eine lichte Breite");
   });
 
@@ -466,9 +467,9 @@ describe("the review page: one rule at a time", () => {
   it("shows the original text and ODOS's suggestion of one rule, and the three decisions in the mockup's order", async () => {
     await openStored();
     expect(qa(".rex-card")).toHaveLength(1);
-    expect(q(".rv-h1")?.textContent).toBe("Rule Validation");
+    expect(q(".rv-h1")?.textContent).toBe("Rule Review");
     expect(q(".rv-id")?.textContent).toBe("tuer-breite");
-    expect(q(".rv-center-head .rex-cite")?.textContent).toBe("§ 1 tuer-breite");
+    expect(q(".rv-title .rex-cite")?.textContent).toBe("§ 1 tuer-breite");
     // the document text is in the PDF beside the rule, not repeated in the page; the cited passage is named in the source control
     expect(q(".rex-quote, .rv-origtext, .rex-source")).toBeNull();
     expect(goTitle()).toContain("Absatz (1)");

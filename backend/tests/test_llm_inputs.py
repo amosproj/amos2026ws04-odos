@@ -4,9 +4,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from odos.llm_input.artifacts import build_inputs, write_input_artifacts
-from odos.llm_input.applicability import EU_ARTICLES, MBO_SECTIONS
+from odos.llm_input.applicability import apply_applicability
 
 
 def node(kind, number, **extra):
@@ -65,19 +66,51 @@ class InputParserTests(unittest.TestCase):
         d["structure"] = [{"id": "unusual", "type": "text", "marker": "*", "text": "Keep this label"}]
         self.assertEqual(build_inputs(d)[0]["structure"], d["structure"])
 
-    def test_eu_exact_article_list(self):
-        _, v2, report = build_inputs(document("verordnung-2023-1230"))
-        self.assertEqual({str(n) for n in range(1, 88)} - {n["number"] for n in v2["structure"]}, EU_ARTICLES)
+    def test_all_eu_articles_are_kept_by_default(self):
+        v1, v2, report = build_inputs(document("verordnung-2023-1230"))
+        self.assertEqual(v2, v1)
+        self.assertEqual(len(v2["structure"]), 87)
         self.assertEqual(report["applicability"]["policy"], "eu-machinery-2023-1230")
+        self.assertEqual(report["applicability"]["mode"], "keep_all")
+        self.assertEqual(report["applicability"]["removed"], [])
+        self.assertEqual(report["characters"]["v1"], report["characters"]["v2"])
 
-    def test_mbo_list_and_keep_rows(self):
+    def test_all_mbo_sections_and_annex_1_are_kept_by_default(self):
         d = document()
         d["structure"] += [node("section", n) for n in ("65a", "65b", "65c", "65d", "85a")] + [node("annex", 1)]
+        v1, v2, report = build_inputs(d)
+        self.assertEqual(v2, v1)
+        self.assertEqual(v2["structure"][-1], node("annex", 1))
+        self.assertEqual(report["applicability"]["mode"], "keep_all")
+        self.assertEqual(report["applicability"]["removed"], [])
+
+    def test_keep_all_returns_an_independent_exact_copy(self):
+        d = document()
+        d["sentences"] = [{"id": "unusual", "ranges": []}]
+        d["footnotes"] = [{"id": "f", "anchorElementIds": ["outside-this-view"]}]
+        v2, report = apply_applicability(d)
+        self.assertEqual(v2, d)
+        v2["structure"][0]["text"] = "Changed only in V2"
+        self.assertNotEqual(v2["structure"][0]["text"], d["structure"][0]["text"])
+        self.assertEqual(report["removed"], [])
+
+    @patch("odos.llm_input.applicability.EU_ARTICLES", {"12", "50"})
+    def test_explicit_eu_exclusions_still_work_and_do_not_filter_mbo(self):
+        _, v2, report = build_inputs(document("verordnung-2023-1230"))
+        self.assertEqual({str(n) for n in range(1, 88)} - {n["number"] for n in v2["structure"]}, {"12", "50"})
+        self.assertEqual(report["applicability"]["mode"], "configured_exclusions")
+        v1, v2, _ = build_inputs(document())
+        self.assertEqual(v2, v1)
+
+    @patch("odos.llm_input.applicability.MBO_SECTIONS", {"24", "65a"})
+    @patch("odos.llm_input.applicability.MBO_ANNEXES", {"1"})
+    def test_explicit_mbo_section_and_annex_exclusions_still_work(self):
+        d = document()
+        d["structure"] += [node("section", "65a"), node("annex", 1), node("annex", 2)]
         _, v2, report = build_inputs(d)
-        self.assertEqual({x["number"] for x in report["applicability"]["removed"] if x["type"] == "section"}, MBO_SECTIONS)
-        remaining = {n["number"] for n in v2["structure"]}
-        self.assertTrue({"22", "23", "25", "53", "55", "58", "68", "74", "75", "77", "78", "79", "80", "85a"} <= remaining)
-        self.assertFalse(any(n["type"] == "annex" for n in v2["structure"]))
+        self.assertEqual({(x["type"], x["number"]) for x in report["applicability"]["removed"]},
+                         {("section", "24"), ("section", "65a"), ("annex", "1")})
+        self.assertIn(node("annex", 2), v2["structure"])
 
     def test_unknown_document_does_not_get_mbo_or_eu_exclusions(self):
         d = document("unrelated-eu-regulation")
@@ -85,6 +118,7 @@ class InputParserTests(unittest.TestCase):
         self.assertEqual(v1, v2)
         self.assertIsNone(report["applicability"]["policy"])
 
+    @patch("odos.llm_input.applicability.MBO_SECTIONS", {"24"})
     def test_sentences_and_footnotes_do_not_point_to_deleted_nodes(self):
         d = document()
         d["sentences"] = [{"id": f"s-{n}", "ranges": [{"elementId": f"doc/section-{n}", "start": 0, "end": 3}]} for n in (1, 24)]
@@ -99,6 +133,7 @@ class InputParserTests(unittest.TestCase):
         _, v2, _ = build_inputs(document())
         self.assertEqual(v2, build_inputs(v2)[1])
 
+    @patch("odos.llm_input.applicability.MBO_SECTIONS", {"24"})
     def test_empty_containers_are_pruned_but_retained_numbers_are_not_renumbered(self):
         d = document()
         d["structure"] = [{"id": "chapter", "type": "chapter", "children": [node("section", 24)]}, node("section", 25)]

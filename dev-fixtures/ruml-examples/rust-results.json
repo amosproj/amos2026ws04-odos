@@ -1,0 +1,142 @@
+[
+  {
+    "case": "MBO-01-compliant",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "MBO-02-too-small",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "MBO-03-missing-H",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "MBO-04-exact-boundary",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "MBO-05-minimum-3m",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "MBO-06-commercial",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "MBO-07-residential",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "MBO-08-local-statute",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "MBO-09-statute-retains-MBO",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "MBO-10-missing-statute",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-01-compliant",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-02-no-CE",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-03-missing-documentation",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-04-unresolved-suspicion",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-05-restored-conformity",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-06-risk-notified",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-07-risk-not-notified",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-08-missing-notification",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-09-no-risk-optional-data",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "error": null
+  },
+  {
+    "case": "EU-10-missing-suspicion",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "error": null
+  }
+]

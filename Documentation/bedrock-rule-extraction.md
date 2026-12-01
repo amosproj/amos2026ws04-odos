@@ -174,7 +174,7 @@ The job ID is the one the web UI shows (also the directory name in the `backend_
 
 ## What goes to the model
 
-The system prompt holds the instructions, the complete Rule JSON schema (`backend/schemas/rule-json/rule.schema.json`) and one example. The user message holds applicability input **V2** derived non-destructively from the original Legal JSON, or, with `--element-id`, selected V2 subtrees with ancestors and their surviving sentences/footnotes. The system prompt still includes the full Rule JSON schema and example. There is no chunking. See [llm-input-reduction.md](llm-input-reduction.md) for the exact reduction and Excel policy.
+The system prompt holds the instructions, the complete Rule JSON schema (`backend/schemas/rule-json/rule.schema.json`) and one example. The user message holds applicability input **V2** derived non-destructively from the original Legal JSON, or, with `--element-id`, selected V2 subtrees with ancestors and their surviving sentences/footnotes. The system prompt still includes the full Rule JSON schema and example. There is no chunking. See [llm-input-reduction.md](llm-input-reduction.md) for the exact reduction and optional applicability exclusions (disabled by default).
 
 If the estimated input plus the answer limit exceeds the context window, the command stops before sending anything (`DocumentTooLargeError`). The estimate uses 3 characters per token, which errs towards refusing; the real count is reported after a request.
 

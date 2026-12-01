@@ -403,13 +403,19 @@ export interface RuleReviewEntry {
   reason: string | null;
   at: string | null;
   effectiveRule: Record<string, unknown> | null;
+  /** Whether the record in force is valid Rule JSON 2.0, and if not, why (`path: what is wrong`). Not a decision and not a check. */
+  validity?: { valid: boolean; issues: string[] };
 }
+
+/** Which accepted rules stop the approved export (they are not valid Rule JSON 2.0). */
+export interface ExportReadiness { accepted: number; invalid: number; blockedBy: string[]; ready: boolean }
 
 export interface RuleReviews {
   extractionId: string;
   criteriaVersion: number;
   counts: { pending: number; accepted: number; rejected: number; edited: number };
   rules: Record<string, RuleReviewEntry>;
+  export?: ExportReadiness;
   /** Decisions of other extractions of this document: kept as history, never applied to these rules. */
   earlierExtractionEvents: number;
 }
@@ -510,3 +516,30 @@ export function nodeJson(live: LiveData, element: DocElement | null): string | n
   const node = element && findNode([live.legal.structure, live.legal.frontMatter, live.legal.tableOfContents], element.id);
   return node ? toJsonText(forPresentation(node)) : null;
 }
+
+
+export interface StructureReviewEntry {
+  status: "pending" | "accepted" | "rejected";
+  editedText: string | null;
+  comment: string;
+  reviewer: string;
+  at: string;
+}
+export interface StructureReviewState {
+  sourceSha256: string;
+  revision: number;
+  textRevision: number;
+  entries: Record<string, StructureReviewEntry>;
+  counts: { pending: number; accepted: number; rejected: number };
+  total: number;
+  workingFile: string;
+}
+export type StructureAction = "accept" | "reject" | "edit" | "comment" | "reset";
+export const getStructureReview = (job: string) => call<StructureReviewState>(`${API}/jobs/${job}/legal-structure-review`);
+export const postStructureReview = (job: string, state: StructureReviewState, body: {
+  elementId: string; action: StructureAction; reviewer: string; comment: string; text?: string;
+}) => call<StructureReviewState>(`${API}/jobs/${job}/legal-structure-review`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ ...body, expectedRevision: state.revision, sourceSha256: state.sourceSha256 }),
+});
+

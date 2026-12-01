@@ -1,27 +1,57 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppHeader } from "../components/AppHeader";
 import { Icon } from "../components/Icon";
-import { BrandButton } from "../components/BrandButton";
+import type { WorkflowStep } from "../components/WorkflowSteps";
 import { PdfViewer } from "../components/PdfViewer";
 import { ProcessingStatus } from "../components/ProcessingStatus";
 import { RecentDocuments, type DocumentProblem } from "../components/RecentDocuments";
-import { DEFAULT_SPLIT, SplitDivider, splitVars } from "../components/SplitDivider";
+import { DEFAULT_ROW_SPLIT, DEFAULT_SPLIT, RowDivider, SplitDivider, splitVars } from "../components/SplitDivider";
 import { StructureTree } from "../components/StructureTree";
-import { TYPE_LABELS, firstPage, fullText, highlightsOf } from "../structure";
+import { TYPE_LABELS, firstPage, fullText, highlightsOf, legalReference } from "../structure";
 import type { DocElement } from "../types";
 import type { DemoResult } from "./fixtures";
 import { fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
-import { DigitalTwinValidation } from "./DigitalTwinValidation";
+import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
+import { WorkflowNav } from "./WorkflowNav";
+import { WorkflowProgressProvider } from "./WorkflowProgress";
+import { LegalStructureReview } from "./LegalStructureReview";
+import {
+  RuleValidationResults,
+  exampleValidationReport,
+  type ValidationReport,
+} from "./RuleValidationResults";
 import { applyReview, toRuleResults } from "./ruleResults";
 import { STATE_LABEL, marksByElement, type ElementMarks } from "./reviewMarks";
 import { toneOf } from "./sourceMap";
-import { useRuleReviews } from "./useRuleReviews";
+import { useReviewerName, useRuleReviews, type ReviewApi } from "./useRuleReviews";
+import { NOT_ACCEPTABLE, useReviewActions } from "./ReviewControls";
+import type { RuleReviewEntry } from "./live";
+import type { RuleItem } from "./ruleResults";
 import "./demo.css";
 
 
 /** `focusId`: a Legal JSON element the result view opens with selected and highlighted (from "Show in PDF" of a rule). */
-type Phase = { kind: "idle" } | { kind: "busy"; stage: string } | { kind: "done"; result: DemoResult; pdfUrl: string; focusId?: string } | { kind: "rules"; result: DemoResult; pdfUrl: string } | { kind: "validation"; result: DemoResult; pdfUrl: string };
+// type Phase = { kind: "idle" } | { kind: "busy"; stage: string } | { kind: "done"; result: DemoResult; pdfUrl: string; focusId?: string } | { kind: "rules"; result: DemoResult; pdfUrl: string } | { kind: "validation"; result: DemoResult; pdfUrl: string };
+
+type Phase =
+  | { kind: "idle" }
+  | { kind: "busy"; stage: string }
+  | {
+      kind: "done";
+      result: DemoResult;
+      pdfUrl: string;
+      focusId?: string;
+    }
+  | { kind: "rules"; result: DemoResult; pdfUrl: string; view?: "extraction" | "review" }
+  | { kind: "validation"; result: DemoResult; pdfUrl: string }
+  | {
+      kind: "validation-results";
+      result: DemoResult;
+      pdfUrl: string;
+      report: ValidationReport;
+    };
+
 /** What went wrong: the file cannot be used ("invalid"), its structure was not recognized, or the upload/processing failed. */
 type Problem = { kind: "invalid" | "unsupported" | "failed"; message: string };
 
@@ -33,7 +63,31 @@ const PROBLEM_TITLES: Record<Problem["kind"], string> = {
 
 const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
+/** Keep per-document progress mounted while navigating between workflow pages. */
 export default function DemoApp() {
+  return <WorkflowProgressProvider><DemoWorkspace /></WorkflowProgressProvider>;
+}
+
+function DemoWorkspace() {
+ 
+  // Development-only shortcut for the Rule Validation Results UI.
+  // if (
+  //   import.meta.env.DEV &&
+  //   window.location.hash === "#/validation-demo"
+  // ) {
+  //   return (
+  //     <RuleValidationResults
+  //       report={exampleValidationReport(
+  //         "grundschule_sachsen-120.json",
+  //         "MusterBauVerordnung.rules.json"
+  //       )}
+  //       onBack={() => {
+  //         window.location.hash = "#/library";
+  //         window.location.reload();
+  //       }}
+  //     />
+  //   );
+  // }
   const [file, setFile] = useState<File | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -44,10 +98,18 @@ export default function DemoApp() {
   const [confirmStopDoc, setConfirmStopDoc] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const rulesNav = useRef<RulesNav | null>(null); // the reviewer's place on the Rule Extraction page while it is left for Document Review
+  const twinSession = useRef<TwinSession>(newTwinSession()); // the validation step's files and example results, kept across steps
   const running = useRef(false); // processing or opening; set synchronously: the disabled state only follows after the next render
   const processAbort = useRef<AbortController | null>(null);
 
-  const pdfUrl = phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation" ? phase.pdfUrl : null;
+  // const pdfUrl = phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation" ? phase.pdfUrl : null;
+  const pdfUrl =
+  phase.kind === "done" ||
+  phase.kind === "rules" ||
+  phase.kind === "validation" ||
+  phase.kind === "validation-results"
+    ? phase.pdfUrl
+    : null;
   useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
 
   const choose = (f: File | undefined) => {
@@ -137,13 +199,38 @@ export default function DemoApp() {
 
   const reset = () => {
     rulesNav.current = null;
-    if ((phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation") && phase.result.live) releaseJob(phase.result.live.jobId, phase.result.live.persistent);
+    twinSession.current = newTwinSession();
+    // if ((phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation") && phase.result.live) releaseJob(phase.result.live.jobId, phase.result.live.persistent);
+if (
+  (phase.kind === "done" ||
+    phase.kind === "rules" ||
+    phase.kind === "validation" ||
+    phase.kind === "validation-results") &&
+  phase.result.live
+) {
+  releaseJob(
+    phase.result.live.jobId,
+    phase.result.live.persistent
+  );
+}
     setPhase({ kind: "idle" });
     setFile(null);
     setProblem(null);
     setOpenProblem(null);
     if (input.current) input.current.value = "";
   };
+
+  /** Opens a workflow step of the document on screen. Only the view changes: nothing is uploaded, processed or extracted. */
+  const goToStep = (result: DemoResult, pdfUrl: string) => (step: WorkflowStep) => {
+    window.scrollTo?.(0, 0); // a step starts at its header (Rule Review then restores the reviewer's own place)
+    if (step === "document") return setPhase({ kind: "done", result, pdfUrl });
+    if (step !== "validation") return setPhase({ kind: "rules", result, pdfUrl, view: step });
+    const results = twinSession.current.results;
+    setPhase(results?.open ? { kind: "validation-results", result, pdfUrl, report: results.report } : { kind: "validation", result, pdfUrl });
+  };
+  const validationHeader = (result: DemoResult, pdfUrl: string) => (
+    <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
+  );
 
   if (phase.kind === "done") {
     const { result, pdfUrl, focusId } = phase;
@@ -152,20 +239,54 @@ export default function DemoApp() {
       if (result.live) rulesNav.current = { jobId: result.live.jobId, filter: "all", search: "", selectedId: ruleId, category: "all", pageScroll: 0 };
       setPhase({ kind: "rules", result, pdfUrl });
     };
-    return <ResultView result={result} pdfUrl={pdfUrl} initialSelectedId={focusId} onReset={reset} onContinueToRules={() => setPhase({ kind: "rules", result, pdfUrl })} onOpenRule={openRule} />;
+    return <ResultView result={result} pdfUrl={pdfUrl} initialSelectedId={focusId} onReset={reset} onContinueToRules={() => setPhase({ kind: "rules", result, pdfUrl })} onOpenRule={openRule} onStep={goToStep(result, pdfUrl)} />;
   }
+  if (phase.kind === "validation-results") {
+    const { result, pdfUrl, report } = phase;
+    const kept = twinSession.current;
+
+    return (
+      <RuleValidationResults
+        report={report}
+        header={validationHeader(result, pdfUrl)}
+        initialPlace={kept.results?.place}
+        onPlaceChange={(place) => { if (kept.results) kept.results.place = place; }}
+        onBack={() => {
+          if (kept.results) kept.results.open = false;
+          setPhase({ kind: "validation", result, pdfUrl });
+        }}
+      />
+    );
+  }
+
   if (phase.kind === "validation") {
     const { result, pdfUrl } = phase;
-    return <DigitalTwinValidation documentName={result.filename ?? result.title} ruleSourceName={result.live?.ruleDownload.name}
-                                  onBack={() => setPhase({ kind: "rules", result, pdfUrl })} />;
+
+    return (
+      <DigitalTwinValidation
+        documentName={result.filename ?? result.title}
+        ruleSourceName={result.live?.ruleDownload.name}
+        header={validationHeader(result, pdfUrl)}
+        session={twinSession}
+        onBack={() => setPhase({ kind: "rules", result, pdfUrl })}
+        onShowExampleResults={(twinName, ruleName) => {
+          const kept = twinSession.current;
+          // the same files again: their results, with the demo decisions made on them
+          const report = kept.results?.report ?? exampleValidationReport(twinName, ruleName);
+          kept.results = { report, place: kept.results?.place ?? null, open: true };
+          setPhase({ kind: "validation-results", result, pdfUrl, report });
+        }}
+      />
+    );
   }
+
   if (phase.kind === "rules") {
     const { result, pdfUrl } = phase;
     // Keep the stored rules on the result so reopening Rule Extraction reuses them without a new model call.
     const rulesLoaded = (ruleJson: unknown) => setPhase((p) => (p.kind === "rules" && p.result.live ? { ...p, result: { ...p.result, live: { ...p.result.live, ruleJson } } } : p));
-    return <RuleExtractionView result={result} pdfUrl={pdfUrl} onBack={() => setPhase({ kind: "done", result, pdfUrl })} onHome={reset}
+    return <RuleExtractionView result={result} pdfUrl={pdfUrl} initialView={phase.view} onBack={() => setPhase({ kind: "done", result, pdfUrl })} onHome={reset}
                                onShowInPdf={(focusId) => setPhase({ kind: "done", result, pdfUrl, focusId })} onRulesLoaded={rulesLoaded} nav={rulesNav}
-                               onContinueToValidation={() => setPhase({ kind: "validation", result, pdfUrl })} />;
+                               onContinueToValidation={() => goToStep(result, pdfUrl)("validation")} />;
   }
 
   const busy = phase.kind === "busy";
@@ -235,9 +356,10 @@ export default function DemoApp() {
   );
 }
 
-export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onContinueToRules, onOpenRule }: { result: DemoResult; pdfUrl: string; initialSelectedId?: string; onReset: () => void; onContinueToRules?: () => void; onOpenRule?: (ruleId: string) => void }) {
+export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onContinueToRules, onOpenRule, onStep }: { result: DemoResult; pdfUrl: string; initialSelectedId?: string; onReset: () => void; onContinueToRules?: () => void; onOpenRule?: (ruleId: string) => void; onStep?: (step: WorkflowStep) => void }) {
   const { model } = result;
   const [tab, setTab] = useState<"structure" | "artifacts">("structure");
+  const [structureReview, setStructureReview] = useState(false);
   // opened from a rule's "Show in PDF": that element is selected (the PDF shows its page and highlights it)
   const initial = initialSelectedId ? model.elements.find((e) => e.id === initialSelectedId) : undefined;
   const [selected, setSelected] = useState<string | null>(initial?.id ?? null);
@@ -245,11 +367,18 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   const [full, setFull] = useState(false); // live Artifacts: the complete document instead of the selected element
   const [split, setSplit] = useState(DEFAULT_SPLIT); // the PDF panel's share of the width
   const splitRef = useRef<HTMLDivElement>(null);
+  const [rowSplit, setRowSplit] = useState(DEFAULT_ROW_SPLIT); // the tree's share of the panel; kept while other elements are selected
+  const structureRef = useRef<HTMLDivElement>(null);
+  const [anim, setAnim] = useState(false); // the panel animates only while the details open or close, never while the divider is dragged
+  const detailsOpen = selected !== null;
+  useEffect(() => { setAnim(true); const t = setTimeout(() => setAnim(false), 320); return () => clearTimeout(t); }, [detailsOpen]);
   const element = useMemo(() => model.elements.find((e) => e.id === selected) ?? null, [model, selected]);
   // the persisted review decisions of the document's rules (loaded again whenever the document is opened); nothing without review storage
   const ruleResults = useMemo(() => toRuleResults(result.live?.ruleJson ?? null), [result.live?.ruleJson]);
   const reviewJob = result.live && ruleResults && ruleResults.items.length ? result.live.jobId : undefined;
-  const { api: reviewApi } = useRuleReviews(reviewJob, ruleResults?.generation?.generatedAt ?? null);
+  const { api: reviewApi, reload: reloadReviews, setEntry } = useRuleReviews(reviewJob, ruleResults?.generation?.generatedAt ?? null);
+  const [reviewer, setReviewer] = useReviewerName();
+  const review: RuleReview | undefined = reviewJob ? { jobId: reviewJob, api: reviewApi, reviewer, setReviewer, onEntry: setEntry, onReload: reloadReviews } : undefined;
   const elementsById = useMemo(() => new Map(model.elements.map((e) => [e.id, e])), [model]);
   const marks = useMemo(() => (ruleResults && reviewApi.kind === "ready"
     ? marksByElement(ruleResults.items.map((r) => applyReview(r, reviewApi.data.rules[r.id])), elementsById) : undefined), [ruleResults, reviewApi, elementsById]);
@@ -266,11 +395,13 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
     if (page !== null) setPage(page);
   }, [model]);
 
+  if (structureReview) return <LegalStructureReview result={result} pdfUrl={pdfUrl} onHome={onReset}
+    onBack={(elementId) => { if (elementId) select(elementId); setStructureReview(false); }} />;
+
   return (
     <main className="workspace demo-result">
+      <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="document" hasRules={ruleResults !== null} onStep={(step) => onStep?.(step)} onHome={onReset} />
       <div className="docbar">
-        <BrandButton onClick={onReset} />
-        <span className="docbar-sep" aria-hidden="true" />
         <h2 title={result.filename ? `${result.filename} · ${result.title}` : result.title}>{result.filename ?? result.title}</h2>
         <span className="demo-status ok">Completed</span>{/* a result is only ever shown for a completed document */}
         <span className="spacer" />
@@ -283,15 +414,19 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
         </section>
         <SplitDivider containerRef={splitRef} value={split} onCommit={setSplit} />
         <section className="pane right" aria-label="Recognized legal structure">
-          <div className="tabs" role="tablist">
+          <div className="lsr-document-toolbar"><div className="tabs" role="tablist" aria-label="Document views">
             <button role="tab" aria-selected={tab === "structure"} className={tab === "structure" ? "active" : ""} onClick={() => setTab("structure")}>Legal structure</button>
             <button role="tab" aria-selected={tab === "artifacts"} className={tab === "artifacts" ? "active" : ""} onClick={() => setTab("artifacts")}>Artifacts</button>
-          </div>
+          </div><button type="button" className="btn small lsr-open-review" disabled={!result.live} onClick={() => setStructureReview(true)}
+            title={result.live ? "Review the recognized legal text" : "Available for a document processed by the backend"}>Review legal structure</button></div>
           <div className="tabbody">
             {tab === "structure" && (
-              <div className="structure">
+              <div className={`structure${element ? " open" : ""}${anim ? " anim" : ""}`} ref={structureRef} style={{ "--tree": `${(rowSplit * 1000).toFixed(0)}fr`, "--det": `${((1 - rowSplit) * 1000).toFixed(0)}fr` } as React.CSSProperties}>
                 <StructureTree model={model} selectedId={selected} onSelect={select} marks={marks} />
-                <SourceDetail element={element} page={page} onGoToPage={setPage} marks={elementMarks} onOpenRule={onOpenRule} />
+                <RowDivider containerRef={structureRef} value={rowSplit} onChange={setRowSplit} />
+                {element
+                  ? <SourceDetail element={element} elements={elementsById} page={page} onGoToPage={setPage} marks={elementMarks} onOpenRule={onOpenRule} review={review} onClose={() => setSelected(null)} />
+                  : <div className="detail-hint"><Icon name="info" size={16} /><span>Select an element to highlight its source text in the PDF.</span></div>}
               </div>
             )}
             {tab === "artifacts" && <Artifacts result={result} element={element} full={full} onFull={result.live ? setFull : undefined} />}
@@ -302,35 +437,124 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   );
 }
 
-export function SourceDetail({ element: e, page, onGoToPage, marks, onOpenRule }: { element: DocElement | null; page: number; onGoToPage: (page: number) => void; marks?: ElementMarks; onOpenRule?: (ruleId: string) => void }) {
-  if (!e) return <div className="detail empty"><Icon name="info" size={20} /><span>Select an element to highlight its source text in the PDF.</span></div>;
+/** What the rule rows need to save a decision: the same review state and actions Rule Validation uses (one source of truth). */
+export interface RuleReview {
+  jobId: string; api: ReviewApi; reviewer: string; setReviewer: (name: string) => void;
+  onEntry: (ruleId: string, entry: RuleReviewEntry) => void; onReload: () => Promise<void>;
+}
+
+/** One extracted rule of the selected element as a card: type, state, a four-line preview of its text, and the review actions. A decision
+ *  can be changed later: only the button of the current state is disabled. Nothing changes on screen until the backend has answered. */
+function RuleRow({ rule, mark, sentenceIds, index, review, onOpenRule }: { rule: RuleItem; mark: { state: "accepted" | "pending" | "rejected"; edited: boolean }; sentenceIds: string[]; index: number; review?: RuleReview; onOpenRule?: (ruleId: string) => void }) {
+  const r = useReviewActions({ jobId: review?.jobId ?? "", rule, api: review?.api ?? { kind: "unavailable", reason: null }, reviewer: review?.reviewer ?? "", onEntry: review?.onEntry ?? (() => {}), onReload: review?.onReload ?? (async () => {}) });
+  const [full, setFull] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const text = useRef<HTMLParagraphElement>(null);
+  // "Show full text" only when the preview really cuts the text (measured, so it follows the panel's width)
+  useLayoutEffect(() => {
+    const el = text.current;
+    if (!el || full) return;
+    const check = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [full, rule.title]);
+  const can = !!review && !!r.entry && !r.busy;
+  const icon = mark.state === "accepted" ? "check" : mark.state === "rejected" ? "x" : "clock";
+  const kind = rule.type ? rule.type.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : null;
   return (
-    <div className="detail">
-      <h3>{TYPE_LABELS[e.type] ?? e.type} {e.marker ?? ""}</h3>
-      {e.title && <p className="title">{e.title}</p>}
-      <blockquote className="origtext">{fullText(e) || <em>(no text)</em>}</blockquote>
-      <dl className="kv">
-        <dt>Pages</dt>
-        <dd>{e.pages.length ? e.pages.map((p) => (
+    <li className={`elrule ${mark.state}`} data-state={mark.state}>
+      <div className="elrule-head">
+        <span className="elrule-no">Rule {String(index + 1).padStart(2, "0")}{kind ? <> · <span className="elrule-kind">{kind}</span></> : null}</span>
+        <span className="elrule-chips">
+          <span className={`rm-chip ${mark.state}`}><Icon name={icon} size={12} />{STATE_LABEL[mark.state]}</span>
+          {mark.edited && <span className="rm-chip edited"><Icon name="edit" size={12} />Edited</span>}
+          {r.issues && <span className="rm-chip invalid" title="The record is not valid Rule JSON 2.0"><Icon name="braces" size={12} />Invalid Rule JSON</span>}
+        </span>
+      </div>
+      <p ref={text} className={`elrules-title${full ? "" : " clamp"}`}>{rule.title}</p>
+      {(overflows || full) && <button type="button" className="elrule-more" aria-expanded={full} onClick={() => setFull(!full)}>{full ? "Show less" : "Show full text"}</button>}
+      {r.issues && (
+        <div className="elrule-invalid" role="note">
+          <ul>{r.issues.map((i) => <li key={i}>{i}</li>)}</ul>
+          <p>It cannot be accepted until it is valid: correct it in Rule Review (Edit), or reject it if the passage is not a rule.</p>
+        </div>
+      )}
+      {sentenceIds.length > 0 && <p className="elrule-src"><Icon name="link" size={12} />Source: {sentenceIds.map((id) => `Satz ${id.split("/").pop()?.replace(/^satz-/, "") ?? id}`).join(", ")}</p>}
+      {review && (
+        <div className="elrule-actions">
+          <button type="button" className="rv-act accept" disabled={!can || mark.state === "accepted" || !!r.issues} aria-busy={r.busy || undefined} title={r.issues ? NOT_ACCEPTABLE : undefined}
+                  onClick={() => void r.send("accept")} aria-label={`Accept rule ${rule.id}`}><Icon name="check" size={16} />Accept</button>
+          <button type="button" className="rv-act reject" disabled={!can || mark.state === "rejected"} aria-expanded={r.form === "reject"}
+                  onClick={() => r.setForm(r.form === "reject" ? null : "reject")} aria-label={`Reject rule ${rule.id}`}><Icon name="x" size={16} />Reject</button>
+        </div>
+      )}
+      {r.form === "reject" && (
+        <form className="elrule-reject" onSubmit={(ev) => { ev.preventDefault(); if (r.rejectReason.trim()) void r.send("reject", { reason: r.rejectReason.trim() }); }}>
+          <textarea autoFocus value={r.rejectReason} onChange={(ev) => r.setRejectReason(ev.target.value)} rows={2} placeholder="Why is this rule incorrect? (required)" aria-label={`Reason for rejecting ${rule.id}`} />
+          <span><button type="submit" className="btn small reject" disabled={!can || !r.rejectReason.trim()}>Reject rule</button>
+          <button type="button" className="btn small" onClick={() => r.setForm(null)}>Cancel</button></span>
+        </form>
+      )}
+      {r.error && <p className="elrule-error" role="alert">{r.error}</p>}
+      {onOpenRule && (
+        <button type="button" className="elrule-open" onClick={() => onOpenRule(rule.id)} aria-label={`Open rule ${rule.id} in Rule Review`} title="Opens Rule Review: conditions, exceptions and source references">
+          <Icon name="file" size={15} />View full rule details<Icon name="chevron-right" size={14} />
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** Copies the complete original text of the selected element. */
+function CopyText({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return <button type="button" className="srctext-copy" onClick={() => { void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {}); }}>{copied ? "Copied" : "Copy text"}</button>;
+}
+
+export function SourceDetail({ element: e, elements, page, onGoToPage, marks, onOpenRule, review, onClose }: { onClose?: () => void; element: DocElement | null; elements?: Map<string, DocElement>; page: number; onGoToPage: (page: number) => void; marks?: ElementMarks; onOpenRule?: (ruleId: string) => void; review?: RuleReview }) {
+  if (!e) return <div className="detail empty"><Icon name="info" size={20} /><span>Select an element to highlight its source text in the PDF.</span></div>;
+  const reference = elements ? legalReference(e, elements) : `${TYPE_LABELS[e.type] ?? e.type} ${e.marker ?? ""}`.trim();
+  const text = fullText(e);
+  return (
+    <div className="detail" key={e.id}>{/* keyed: another element starts at the top of the details */}
+      <div className="detail-head">
+        <h3>{reference}</h3>
+        <span className="detail-pages">{e.pages.length ? e.pages.map((p) => (
           <button key={p} className="link" onClick={() => onGoToPage(p)} aria-current={p === page ? "page" : undefined}
-                  title={`Show page ${p} with the highlighted source text`}>p. {p}</button>
-        )) : "—"}</dd>
-        <dt>Source</dt><dd><code>{e.source_refs.join(", ") || "—"}</code></dd>
-        <dt>Element id</dt><dd><code>{e.id}</code></dd>
-      </dl>
+                  title={`Show page ${p} with the highlighted source text`}><Icon name="file" size={13} />Page {p}</button>
+        )) : null}</span>
+        {onClose && <button type="button" className="detail-close" onClick={onClose} aria-label="Close details" title="Close details"><Icon name="x" size={16} /></button>}
+      </div>
+      {e.title && <p className="title">{e.title}</p>}
+      <details className="srctext">
+        <summary><span className="detail-label">Original source text</span><small>Highlighted in the PDF</small></summary>
+        <blockquote className="origtext">{text || <em>(no text)</em>}</blockquote>
+        {text && <CopyText key={e.id} text={text} />}
+      </details>
+      <details className="techref">
+        <summary>Technical details</summary>
+        <dl className="kv">
+          <dt>Source</dt><dd><code>{e.source_refs.join(", ") || "—"}</code></dd>
+          <dt>Element id</dt><dd><code>{e.id}</code></dd>
+        </dl>
+      </details>
       {marks && marks.rules.length > 0 && (
-        <section className="elrules" aria-label="Rules citing this element">
-          <h4>Rules ({marks.rules.length})</h4>
+        <section className="elrules" aria-label="Extracted rules linked to this element">
+          <div className="elrules-head">
+            <h4>Extracted rules</h4>
+            <span className="elrules-count">{marks.rules.length} rule{marks.rules.length === 1 ? "" : "s"}</span>
+            {review && (
+              <label className="elrules-name">Reviewer
+                <input value={review.reviewer} onChange={(ev) => review.setReviewer(ev.target.value)} placeholder="Your name" maxLength={100} aria-label="Reviewing as (your name, saved with each decision)" title="Saved with each decision; not a login." />
+              </label>
+            )}
+          </div>
+          <p className="elrules-hint">AI-extracted rules linked to this legal text. Review them before use.</p>
           <ul>
-            {marks.rules.map(({ rule, mark, sentenceIds }) => (
-              <li key={rule.id}>
-                <span className={`rm-chip ${mark.state}`}>{STATE_LABEL[mark.state]}</span>
-                {mark.edited && <span className="rm-chip edited">Edited</span>}
-                <span className="elrules-title">{rule.title}</span>
-                {sentenceIds.length > 0 && <span className="muted"> · {sentenceIds.map((id) => `Satz ${id.split("/").pop()?.replace(/^satz-/, "") ?? id}`).join(", ")}</span>}
-                {onOpenRule && <button type="button" className="btn small" onClick={() => onOpenRule(rule.id)} aria-label={`Open rule ${rule.id} in Rule Validation`}>Open rule</button>}
-              </li>
-            ))}
+            {marks.rules.map(({ rule, mark, sentenceIds }, i) => <RuleRow key={rule.id} rule={rule} mark={mark} sentenceIds={sentenceIds} index={i} review={review} onOpenRule={onOpenRule} />)}
           </ul>
         </section>
       )}

@@ -43,9 +43,9 @@ class PreviewTests(unittest.TestCase):
         _, chunks = plan_chunks(legal)
         expected = sum(prepare_chunk(legal, c, config)[0].estimated_input_tokens for c in chunks)
         self.assertEqual(result['estimatedInitialInputTokens'], expected)
-        self.assertEqual(result['chunks'], 2)  # excluded MBO section 24 is absent
-        self.assertEqual(result['maximumModelCalls'], 2)
-        self.assertEqual(result['maximumOutputTokens'], 2 * config.max_tokens)
+        self.assertEqual(result['chunks'], 3)  # V2 now also retains MBO section 24
+        self.assertEqual(result['maximumModelCalls'], 3)
+        self.assertEqual(result['maximumOutputTokens'], 3 * config.max_tokens)
         self.assertTrue(result['canStart'])
         self.assertEqual(legal, original)
 
@@ -61,7 +61,7 @@ class PreviewTests(unittest.TestCase):
             preview = rx.preview_request(document(), rx.RuleExtractionRequest())
         self.assertFalse(preview['canStart'])
         self.assertEqual(preview['readyChunks'], 0)
-        self.assertEqual(preview['blockedChunks'], 2)
+        self.assertEqual(preview['blockedChunks'], 3)
         self.assertEqual(preview['maximumModelCalls'], 0)
 
     def test_default_stops_after_initial_response_and_keeps_validation_report(self):
@@ -82,7 +82,7 @@ class PreviewTests(unittest.TestCase):
         for limit in (1, 3):
             model = InvalidModel()
             result = extract_document(document(), client=model, max_workers=1, max_model_calls=limit)
-            self.assertEqual(model.calls, 2 * limit)
+            self.assertEqual(model.calls, 3 * limit)
             self.assertEqual(result.generation['workflow']['maxModelCallsPerChunk'], limit)
             self.assertTrue(all(c['report']['maxModelCalls'] == limit for c in result.report['chunks']))
 
@@ -96,7 +96,7 @@ class PreviewTests(unittest.TestCase):
             (directory / LEGAL_JSON).write_text(json.dumps(document()))
             (directory / RULE_JSON).write_text('previous rules')
             request = rx.RuleExtractionRequest(maxModelCalls=3)
-            request._context = {"chunks": plan_chunks(document())[1], "previous": {}, "reviews": {}, "skipped": [], "eligible": 2}
+            request._context = {"chunks": plan_chunks(document())[1], "previous": {}, "reviews": {}, "skipped": [], "eligible": 3}
             with patch.object(rx, 'bedrock_client', return_value=object()), \
                  patch.object(rx, 'extract_rules', side_effect=BedrockUnavailableError('offline')) as extract:
                 state = rx.RuleExtraction.queued(request)

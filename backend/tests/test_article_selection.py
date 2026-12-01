@@ -24,8 +24,8 @@ class ArticleSelectionTests(unittest.TestCase):
         result=self.preview(rx.RuleExtractionRequest(articleIds=[]))
         self.assertFalse(result['canStart']);self.assertEqual(result['maximumModelCalls'],0)
         self.assertEqual(result['estimatedInitialInputTokens'],0)
-        self.assertEqual(len(result['availableArticles']),19)
-        self.assertNotIn('doc/art-12',[a['id'] for a in result['availableArticles']])
+        self.assertEqual(len(result['availableArticles']),20)
+        self.assertIn('doc/art-12',[a['id'] for a in result['availableArticles']])
         self.assertTrue(all(a['title'] and a['eligible'] for a in result['availableArticles']))
 
     def test_selected_ids_only_are_sent_and_preview_matches_start(self):
@@ -68,14 +68,26 @@ class ArticleSelectionTests(unittest.TestCase):
 
     def test_mbo_checklist_uses_sections(self):
         preview=self.preview(rx.RuleExtractionRequest(articleIds=[]),mbo())
-        self.assertEqual([a['id'] for a in preview['availableArticles']],['doc/par-6','doc/par-7'])
+        self.assertEqual([a['id'] for a in preview['availableArticles']],['doc/par-6','doc/par-7','doc/par-24'])
         self.assertEqual(preview['availableArticles'][0]['type'],'section')
 
-    def test_duplicates_unknown_excluded_or_conflicting_scope_are_rejected(self):
-        for ids in [['doc/art-3','doc/art-3'],['doc/art-12'],['unknown']]:
+    def test_duplicates_unknown_or_conflicting_scope_are_rejected(self):
+        for ids in [['doc/art-3','doc/art-3'],['doc/art-999'],['unknown']]:
             with self.assertRaises(HTTPException):rx.plan_request(eu(),rx.RuleExtractionRequest(articleIds=ids))
         with self.assertRaises(HTTPException):rx.plan_request(eu(),rx.RuleExtractionRequest(articleIds=['doc/art-3'],sampleChunks=1))
         with self.assertRaises(ValidationError):rx.RuleExtractionRequest(articleIds=['x']*101)
+
+    def test_formerly_excluded_article_can_be_selected_by_default(self):
+        result = self.preview(rx.RuleExtractionRequest(articleIds=['doc/art-12']))
+        self.assertEqual(result['selectedArticleIds'], ['doc/art-12'])
+        self.assertTrue(result['canStart'])
+
+    @patch("odos.llm_input.applicability.EU_ARTICLES", {"12"})
+    def test_explicitly_excluded_article_is_not_listed_or_selectable(self):
+        result = self.preview(rx.RuleExtractionRequest(articleIds=[]))
+        self.assertNotIn('doc/art-12', [a['id'] for a in result['availableArticles']])
+        with self.assertRaises(HTTPException):
+            rx.plan_request(eu(), rx.RuleExtractionRequest(articleIds=['doc/art-12']))
 
     def test_checklist_discovery_and_preview_do_not_mutate_source(self):
         import copy

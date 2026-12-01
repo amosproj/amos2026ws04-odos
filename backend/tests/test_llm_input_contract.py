@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.rule_extraction import extract_rules, prepare_request, rule_validator, InvalidScopeError
@@ -60,7 +61,7 @@ class V2RuleContractTests(unittest.TestCase):
                 result = extract_rules(document, client=model)
                 sent = json.loads(model.calls[0][1].split("<legal_json>\n")[1].split("\n</legal_json>")[0])
                 self.assertEqual(sent, saved)
-                self.assertNotIn("Excluded material", model.calls[0][1])
+                self.assertIn("Excluded material", model.calls[0][1])  # formerly excluded provision is retained
                 self.assertNotIn("nativeType", sent["structure"][0])
                 self.assertNotIn("marker", sent["structure"][0])
                 self.assertEqual(document, original)
@@ -74,7 +75,8 @@ class V2RuleContractTests(unittest.TestCase):
                 self.assertTrue(next(iter(source.sentences.values())).startswith("The clearance"))
                 self.assertEqual(result.generation["inputView"], "llm_applicability_input_v2.json")
 
-    def test_source_cannot_point_to_an_excluded_provision(self):
+    @patch("odos.llm_input.applicability.EU_ARTICLES", {"50"})
+    def test_source_cannot_point_to_an_explicitly_excluded_provision(self):
         d = legal_document(True)
         rule = candidate(d)
         rule["source"]["elements"] = [{"elementId": "excluded"}]
@@ -82,6 +84,11 @@ class V2RuleContractTests(unittest.TestCase):
         self.assertEqual(result.rules, [])
         self.assertEqual(len(result.rejected), 1)
 
+    def test_formerly_excluded_provision_can_be_selected_by_default(self):
+        prepared = prepare_request(legal_document(True), BedrockConfig(), ["excluded"])
+        self.assertIn("Excluded material", prepared.user)
+
+    @patch("odos.llm_input.applicability.EU_ARTICLES", {"50"})
     def test_explicit_scope_cannot_restore_excluded_text(self):
         with self.assertRaises(InvalidScopeError):
             prepare_request(legal_document(True), BedrockConfig(), ["excluded"])

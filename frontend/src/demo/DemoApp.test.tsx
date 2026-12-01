@@ -102,11 +102,15 @@ describe("result view", () => {
     expect(html).toContain('aria-label="Original PDF"');
     expect(html).toContain('data-url="blob:pdf"');
     expect(html).toContain('aria-label="Recognized legal structure"');
+    // the shared workflow header: the same clickable branding as on every page, then the four steps
+    const header = /<header class="rex-top">([\s\S]*?)<\/header>/.exec(html)![1];
+    expect(header).toContain('aria-label="ODOS home"');
+    expect(header).toContain("ONTOLOGY-DRIVEN<br/>OPERATING SYSTEM");
+    for (const step of ["Document", "Rule Extraction", "Rule Review", "Compliance Validation"]) expect(header).toContain(`>${step}</span>`);
+    expect(html.match(/aria-label="ODOS home"/g)).toHaveLength(1);
     // the docbar: no "precomputed result" chip since the prepared example mode was removed, every result is live
     const docbar = /<div class="docbar">([\s\S]*?)<\/div>/.exec(html)![1];
-    expect(docbar).toContain('aria-label="ODOS home"'); // the same clickable branding as on every page: logo and subtitle
-    expect(docbar).toContain("ONTOLOGY-DRIVEN<br/>OPERATING SYSTEM");
-    expect(docbar.replace(/<span class="logo-mark"[\s\S]*?<\/span><\/span>/, "").replace(/<[^>]+>/g, "|").split("|").filter((t) => t.trim())).toEqual(["ONTOLOGY-DRIVEN", "OPERATING SYSTEM", "Musterbauordnung (MBO)", "Completed", "Back to documents"]);
+    expect(docbar.replace(/<[^>]+>/g, "|").split("|").filter((t) => t.trim())).toEqual(["Musterbauordnung (MBO)", "Completed", "Back to documents"]);
     expect(html).toContain("Legal structure");
     expect(html).toContain("Artifacts");
     expect(html.match(/role="tab"/g)).toHaveLength(2); // Legal structure and Artifacts only
@@ -164,15 +168,15 @@ describe("Legal structure detail of an element that runs over a page break (MBO 
     const html = renderToStaticMarkup(<SourceDetail element={merged} page={9} onGoToPage={() => {}} />);
     expect(html).toContain("(1) 1 Vor den Außenwänden sind Abstandsflächen von oberirdischen Gebäuden freizuhalten.");
     expect(html).not.toContain("von\noberirdischen");
-    expect(html.match(/>p\. \d+</g)).toEqual([">p. 9<", ">p. 10<"]);
-    expect(html).toMatch(/aria-current="page"[^>]*>p\. 9</); // the page the viewer shows
+    expect(html.match(/Page (?:<!-- -->)?\d+</g)?.map((m) => m.replace(/<!-- -->|</g, ""))).toEqual(["Page 9", "Page 10"]);
+    expect(html).toMatch(/aria-current="page"[^>]*>.*?Page (?:<!-- -->)?9</); // the page the viewer shows
   });
 
   it("navigates the PDF to the clicked page", () => {
     const visited: number[] = [];
     const tree = SourceDetail({ element: merged, page: 9, onGoToPage: (p) => visited.push(p) });
     const buttons = allElements(tree).filter((n) => n.type === "button");
-    expect(buttons.map((b) => b.props.children)).toEqual([["p. ", 9], ["p. ", 10]]);
+    expect(buttons.map((b) => (b.props.children as unknown[]).slice(1))).toEqual([["Page ", 9], ["Page ", 10]]);
     (buttons[1].props.onClick as () => void)();
     (buttons[0].props.onClick as () => void)();
     expect(visited).toEqual([10, 9]);

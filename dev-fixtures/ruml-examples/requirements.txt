@@ -1,0 +1,3 @@
+ruml-schema==1.0.0
+jsonschema>=4.18,<5
+lark==1.3.1

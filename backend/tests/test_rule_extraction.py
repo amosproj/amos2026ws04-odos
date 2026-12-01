@@ -457,14 +457,32 @@ def _walk(nodes):
         yield from _walk(n.get("children", []))
 
 
-def test_model_payload_excludes_excel_articles_and_their_scope_cannot_be_requested():
-    legal = {"id": "verordnung-2023-1230", "documentType": "eu_regulation", "title": "Machinery", "structure": [
+def _eu_document_with_formerly_excluded_article():
+    return {"id": "verordnung-2023-1230", "documentType": "eu_regulation", "title": "Machinery", "structure": [
         {"id": "art-10", "type": "article", "number": "10", "text": "Keep technical duty."},
-        {"id": "art-50", "type": "article", "number": "50", "text": "Excluded penalties."},
+        {"id": "art-50", "type": "article", "number": "50", "text": "Penalties provision retained by default."},
     ]}
+
+
+def test_model_payload_keeps_all_articles_and_their_scope_can_be_requested_by_default():
+    legal = _eu_document_with_formerly_excluded_article()
+    original = copy.deepcopy(legal)
+    request = prepare_request(legal, BedrockConfig())
+    assert [n["id"] for n in request.document["structure"]] == ["art-10", "art-50"]
+    assert "Penalties provision retained by default." in request.user
+    selected = prepare_request(legal, BedrockConfig(), ["art-50"])
+    assert [n["id"] for n in selected.document["structure"]] == ["art-50"]
+    assert "Penalties provision retained by default." in selected.user
+    assert legal == original
+
+
+def test_model_payload_respects_explicit_article_exclusions(monkeypatch):
+    monkeypatch.setattr("odos.llm_input.applicability.EU_ARTICLES", {"50"})
+    legal = _eu_document_with_formerly_excluded_article()
+    original = copy.deepcopy(legal)
     request = prepare_request(legal, BedrockConfig())
     assert [n["id"] for n in request.document["structure"]] == ["art-10"]
-    assert "Excluded penalties" not in request.user
-    assert len(legal["structure"]) == 2
+    assert "Penalties provision retained by default." not in request.user
+    assert legal == original
     with pytest.raises(InvalidScopeError):
         prepare_request(legal, BedrockConfig(), ["art-50"])

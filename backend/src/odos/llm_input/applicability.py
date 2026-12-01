@@ -1,13 +1,20 @@
-"""V2: project-scope exclusions from the team's supplied German Excel list.
+"""V2: optional project-scope exclusions; keep all V1 provisions by default.
 
-This is not a legal applicability decision. Only explicit 'Raus' rows are applied;
-all partial/keep rows stay in full. Policies are limited to the two identified documents.
+The former Excel exclusions are disabled. Role-based applicability is not yet
+implemented. These lists are configuration, not a legal applicability decision;
+only explicitly configured provisions of the two identified documents are removed.
 """
+from copy import deepcopy
+
 from odos.llm_input.common import prune_document
 
-POLICY_SOURCE = "ODOS_LLM_Ausschlussliste_Deutsch_Aktualisiert(1).xlsx"
-EU_ARTICLES = {"12", *map(str, range(26, 43)), "44", "47", "48", "50", "53"}
-MBO_SECTIONS = {"24", "52", "54", "56", "57", "65", "65a", "65b", "65c", "65d", "69", "70", "71", "84"}
+POLICY_SOURCE = "backend/src/odos/llm_input/applicability.py"
+# Keep these sets empty to retain every provision that survives V1.
+# For a future reviewed exclusion, add its number as a string, e.g. {"24"}.
+# These lists do not read an Excel file and do not assign applicability roles.
+EU_ARTICLES: set[str] = set()
+MBO_SECTIONS: set[str] = set()
+MBO_ANNEXES: set[str] = set()
 
 
 def policy_for(document):
@@ -23,17 +30,24 @@ def policy_for(document):
 
 def apply_applicability(document):
     policy = policy_for(document)
+    configured = (policy == "eu-machinery-2023-1230" and bool(EU_ARTICLES)
+                  or policy == "musterbauordnung" and bool(MBO_SECTIONS or MBO_ANNEXES))
+    if not configured:
+        # A true pass-through: do not clean indexes or otherwise alter V1 here.
+        return deepcopy(document), {"policy": policy, "source": POLICY_SOURCE,
+                                    "mode": "keep_all", "removed": []}
 
     def exclude(node):
         kind, number = node.get("type"), str(node.get("number", "")).lower()
         if policy == "eu-machinery-2023-1230" and kind == "article" and number in EU_ARTICLES:
-            return "Excel exclusion: administrative/institutional provision outside ODOS checking scope"
+            return "Configured project-scope article exclusion"
         if policy == "musterbauordnung":
             if kind == "section" and number in MBO_SECTIONS:
-                return "Excel exclusion: professional qualifications, administration or penalties"
-            if kind == "annex" and number == "1":
-                return "Excel exclusion: Anlage 1, professional training requirements"
+                return "Configured project-scope section exclusion"
+            if kind == "annex" and number in MBO_ANNEXES:
+                return "Configured project-scope annex exclusion"
         return None
 
     result, removed = prune_document(document, exclude)
-    return result, {"policy": policy, "source": POLICY_SOURCE, "removed": removed}
+    return result, {"policy": policy, "source": POLICY_SOURCE,
+                    "mode": "configured_exclusions", "removed": removed}

@@ -1,0 +1,272 @@
+[
+  {
+    "case": "MBO-01-compliant",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "nodes": {
+      "1": "true"
+    }
+  },
+  {
+    "case": "MBO-02-too-small",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "nodes": {
+      "1": "false"
+    }
+  },
+  {
+    "case": "MBO-03-missing-H",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "nodes": {
+      "1": "undefined"
+    }
+  },
+  {
+    "case": "MBO-04-exact-boundary",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "nodes": {
+      "1": "true"
+    }
+  },
+  {
+    "case": "MBO-05-minimum-3m",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "nodes": {
+      "1": "false"
+    }
+  },
+  {
+    "case": "MBO-06-commercial",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "nodes": {
+      "1": "true"
+    }
+  },
+  {
+    "case": "MBO-07-residential",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "nodes": {
+      "1": "true"
+    }
+  },
+  {
+    "case": "MBO-08-local-statute",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "nodes": {
+      "1": "undefined"
+    }
+  },
+  {
+    "case": "MBO-09-statute-retains-MBO",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "nodes": {
+      "1": "false"
+    }
+  },
+  {
+    "case": "MBO-10-missing-statute",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "nodes": {
+      "1": "undefined"
+    }
+  },
+  {
+    "case": "EU-01-compliant",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "true",
+      "4": "true",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "true",
+      "10": "true",
+      "1": "true"
+    }
+  },
+  {
+    "case": "EU-02-no-CE",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "true",
+      "4": "false",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "true",
+      "10": "true",
+      "1": "false"
+    }
+  },
+  {
+    "case": "EU-03-missing-documentation",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "undefined",
+      "4": "true",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "true",
+      "10": "true",
+      "1": "undefined"
+    }
+  },
+  {
+    "case": "EU-04-unresolved-suspicion",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "true",
+      "4": "true",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "false",
+      "10": "true",
+      "1": "false"
+    }
+  },
+  {
+    "case": "EU-05-restored-conformity",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "true",
+      "4": "true",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "true",
+      "10": "true",
+      "1": "true"
+    }
+  },
+  {
+    "case": "EU-06-risk-notified",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "true",
+      "4": "true",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "true",
+      "10": "true",
+      "1": "true"
+    }
+  },
+  {
+    "case": "EU-07-risk-not-notified",
+    "expected": "false",
+    "actual": "false",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "true",
+      "4": "true",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "true",
+      "10": "false",
+      "1": "false"
+    }
+  },
+  {
+    "case": "EU-08-missing-notification",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "true",
+      "4": "true",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "true",
+      "10": "undefined",
+      "1": "undefined"
+    }
+  },
+  {
+    "case": "EU-09-no-risk-optional-data",
+    "expected": "true",
+    "actual": "true",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "true",
+      "4": "true",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "true",
+      "10": "true",
+      "1": "true"
+    }
+  },
+  {
+    "case": "EU-10-missing-suspicion",
+    "expected": "undefined",
+    "actual": "undefined",
+    "passed": true,
+    "nodes": {
+      "2": "true",
+      "3": "true",
+      "4": "true",
+      "5": "true",
+      "6": "true",
+      "7": "true",
+      "8": "true",
+      "9": "undefined",
+      "10": "true",
+      "1": "undefined"
+    }
+  }
+]
