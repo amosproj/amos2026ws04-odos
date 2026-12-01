@@ -1,0 +1,80 @@
+"""A successful model response must remain publishable with standalone source reviews."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from odos import legal_structure_reviews as reviews
+from odos import rule_extraction_jobs as jobs
+from odos.artifact_names import LEGAL_JSON, RULE_JSON
+from odos.llm.bedrock import BedrockConfig, BedrockResponse
+from odos.llm.rule_extraction import _walk
+
+
+def legal():
+    return {"id": "eu-2023-1230", "title": "VERORDNUNG (EU) 2023/1230", "documentType": "eu_regulation", "language": "de",
+            "frontMatter": [], "tableOfContents": [], "sentences": [], "footnotes": [],
+            "structure": [{"id": f"doc/art-{n}", "type": "article", "number": str(n), "pages": [2],
+                           "germanType": "Artikel", "marker": f"Artikel {n}",
+                           "text": "Die lichte Breite muss mindestens 3 m betragen."} for n in (2, 6)]}
+
+
+class Model:
+    config = BedrockConfig()
+
+    def __init__(self):
+        self.calls = []
+
+    def converse(self, system, user, **kwargs):
+        body = json.loads(user.split("\n", 1)[1]); self.calls.append(body)
+        rules = [{"schemaVersion": "2.0", "id": node["id"].replace("/", "-"),
+                  "source": {"documentId": "eu-2023-1230", "elements": [{"elementId": node["id"], "pdfPages": [2]}]},
+                  "classification": {"type": "obligation", "summary": "Die lichte Breite muss mindestens 3 m betragen."},
+                  "requirements": [{"kind": "numeric", "fact": "clear_width", "operator": ">=", "value": 3, "unit": "m"}],
+                  "review": {"status": "draft"}}
+                 for node in _walk(body["target"]["structure"]) if node.get("text")]
+        return BedrockResponse(json.dumps({"rules": rules}), "end_turn", 100, 50, 1, self.config.model_id)
+
+
+class ReviewOnlyExtractionCompatibilityTests(unittest.TestCase):
+    def run_selected(self, directory):
+        model = Model()
+        request = jobs.RuleExtractionRequest(articleIds=["doc/art-2", "doc/art-6"], maxModelCalls=1)
+        state = jobs.RuleExtraction.queued(request)
+        result = jobs.run(directory, request, state, client=model)
+        self.assertIsNotNone(result, state.model_dump())
+        self.assertEqual(state.status, "completed")
+        self.assertEqual(len(result.rules), 2)
+        jobs.save_rules(result, directory)
+        stored = json.loads((directory / RULE_JSON).read_text())
+        self.assertEqual(len(stored["rules"]), 2)
+        self.assertEqual(stored["_generation"]["inputView"], "llm_applicability_input_v2.json")
+        return model
+
+    def test_selected_articles_2_and_6_complete_and_save_after_model_response(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / LEGAL_JSON).write_text(json.dumps(legal()), encoding="utf-8")
+            model = self.run_selected(directory)
+            ids = {node["id"] for call in model.calls for node in _walk(call["target"]["structure"]) if node.get("text")}
+            self.assertEqual(ids, {"doc/art-2", "doc/art-6"})
+
+    def test_source_review_edits_stay_separate_from_extraction_and_do_not_break_saving(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp); original = json.dumps(legal()).encode()
+            (directory / LEGAL_JSON).write_bytes(original)
+            initial = reviews.review_view(directory)
+            reviews.record_decision(directory, reviews.StructureDecision(elementId="doc/art-2", action="edit",
+                reviewer="Reviewer", expectedRevision=initial["revision"], sourceSha256=initial["sourceSha256"],
+                text="Standalone correction: at least 99 m."))
+            review_before = (directory / reviews.STATE_FILE).read_bytes()
+            model = self.run_selected(directory)
+            self.assertNotIn("Standalone correction", json.dumps(model.calls))
+            self.assertNotIn('"germanType"', json.dumps(model.calls))
+            self.assertNotIn('"marker"', json.dumps(model.calls))
+            self.assertEqual((directory / LEGAL_JSON).read_bytes(), original)
+            self.assertEqual((directory / reviews.STATE_FILE).read_bytes(), review_before)
+
+
+if __name__ == "__main__":
+    unittest.main()
