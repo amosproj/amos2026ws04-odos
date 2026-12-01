@@ -102,11 +102,15 @@ describe("result view", () => {
     expect(html).toContain('aria-label="Original PDF"');
     expect(html).toContain('data-url="blob:pdf"');
     expect(html).toContain('aria-label="Recognized legal structure"');
+    // the shared workflow header: the same clickable branding as on every page, then the four steps
+    const header = /<header class="rex-top">([\s\S]*?)<\/header>/.exec(html)![1];
+    expect(header).toContain('aria-label="ODOS home"');
+    expect(header).toContain("ONTOLOGY-DRIVEN<br/>OPERATING SYSTEM");
+    for (const step of ["Document", "Rule Extraction", "Rule Review", "Compliance Validation"]) expect(header).toContain(`>${step}</span>`);
+    expect(html.match(/aria-label="ODOS home"/g)).toHaveLength(1);
     // the docbar: no "precomputed result" chip since the prepared example mode was removed, every result is live
     const docbar = /<div class="docbar">([\s\S]*?)<\/div>/.exec(html)![1];
-    expect(docbar).toContain('aria-label="ODOS home"'); // the same clickable branding as on every page: logo and subtitle
-    expect(docbar).toContain("ONTOLOGY-DRIVEN<br/>OPERATING SYSTEM");
-    expect(docbar.replace(/<span class="logo-mark"[\s\S]*?<\/span><\/span>/, "").replace(/<[^>]+>/g, "|").split("|").filter((t) => t.trim())).toEqual(["ONTOLOGY-DRIVEN", "OPERATING SYSTEM", "Musterbauordnung (MBO)", "Completed", "Back to documents"]);
+    expect(docbar.replace(/<[^>]+>/g, "|").split("|").filter((t) => t.trim())).toEqual(["Musterbauordnung (MBO)", "Completed", "Back to documents"]);
     expect(html).toContain("Legal structure");
     expect(html).toContain("Artifacts");
     expect(html.match(/role="tab"/g)).toHaveLength(2); // Legal structure and Artifacts only

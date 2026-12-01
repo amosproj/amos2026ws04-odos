@@ -166,7 +166,7 @@ describe("review decisions in Document Review", () => {
     install({ "regel-a": { state: "accepted" } });
     const onOpenRule = vi.fn();
     await mount(<ResultView result={result()} pdfUrl="blob:pdf" initialSelectedId={ABS1} onReset={() => {}} onOpenRule={onOpenRule} />);
-    await click(q('button[aria-label="Open rule regel-b in Rule Validation"]'));
+    await click(q('button[aria-label="Open rule regel-b in Rule Review"]'));
     expect(onOpenRule).toHaveBeenCalledWith("regel-b");
   });
 });

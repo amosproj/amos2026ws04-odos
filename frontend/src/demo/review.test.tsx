@@ -99,7 +99,7 @@ describe("review header", () => {
   it("shows the logo, the file name, the status and Back to documents, and links nowhere outside the app", async () => {
     await mount();
     const bar = q(".docbar")!;
-    expect(bar.querySelector('[aria-label="ODOS, ontology-driven operating system"]')).not.toBeNull();
+    expect(q('.rex-top [aria-label="ODOS, ontology-driven operating system"]')).not.toBeNull();
     expect(bar.querySelector("h2")?.textContent).toBe("MusterBauVerordnung.pdf");
     expect(bar.querySelector("h2")?.getAttribute("title")).toContain("MUSTERBAUORDNUNG"); // the document's own title stays available
     expect(bar.querySelector(".demo-status.ok")?.textContent).toBe("Completed");
