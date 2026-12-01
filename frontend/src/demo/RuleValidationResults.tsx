@@ -1,6 +1,5 @@
 
-import { useMemo, useState } from "react";
-import { Logo } from "../components/Logo";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import "./rule-validation-results.css";
 
 export type ValidationStatus =
@@ -43,6 +42,14 @@ export function exampleValidationReport(
 
 type Filter = "needs_data" | "fail" | "pass" | "all";
 type DemoDecision = "accepted" | "rejected";
+
+/** Where the reviewer was on the results, with the demo decisions and comments made there. */
+export type ResultsPlace = {
+  filter: Filter;
+  selectedId: string;
+  decisions: Record<string, DemoDecision>;
+  comments: Record<string, string>;
+};
 
 type DemoItem = {
   id: string;
@@ -163,25 +170,41 @@ function statusLabel(status: ValidationStatus) {
 
 export function RuleValidationResults({
   report,
+  header,
+  initialPlace,
+  onPlaceChange,
   onBack,
 }: {
   report: ValidationReport;
+  header?: ReactNode;
+  initialPlace?: ResultsPlace | null;
+  onPlaceChange?: (place: ResultsPlace) => void;
   onBack: () => void;
 }) {
-  const [filter, setFilter] = useState<Filter>("needs_data");
-  const [selectedId, setSelectedId] = useState("R-024");
+  const [filter, setFilter] = useState<Filter>(
+    initialPlace?.filter ?? "needs_data"
+  );
+  const [selectedId, setSelectedId] = useState(
+    initialPlace?.selectedId ?? "R-024"
+  );
 
   // UI-only decisions. Nothing is sent to the backend.
   const [decisions, setDecisions] = useState<
     Record<string, DemoDecision>
-  >({});
+  >(initialPlace?.decisions ?? {});
 
   const [editing, setEditing] = useState(false);
   const [comments, setComments] = useState<
     Record<string, string>
-  >({});
+  >(initialPlace?.comments ?? {});
 
   const [draftComment, setDraftComment] = useState("");
+
+  useEffect(() => {
+    onPlaceChange?.({ filter, selectedId, decisions, comments });
+    // the callback only stores the place; it is not a reason to run again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter, selectedId, decisions, comments]);
 
   const visible = useMemo(
     () =>
@@ -245,344 +268,311 @@ export function RuleValidationResults({
   }
 
   return (
-    <main className="vr-page">
-      {/* ODOS header */}
-      <header className="vr-header">
-        <div className="vr-brand">
-          <Logo compact />
-          <span>
-            ONTOLOGY-DRIVEN
-            <br />
-            OPERATING SYSTEM
-          </span>
-        </div>
+    <main className="workspace vr-shell">
+      {header}
+      <div className="vr-page">
+        <div className="vr-content">
+          {/* Title and document metadata */}
+          <section className="vr-intro">
+            <div className="vr-intro-copy">
+              <h1>
+                <span className="vr-shield">⬡</span>
+                Compliance Validation Results
+                <span className="vr-twin-tag">with Digital Twin</span>
+              </h1>
+              <p>
+                Review extracted legal requirements against
+                detected Digital Twin properties.
+              </p>
+            </div>
 
-        <nav className="vr-topnav" aria-label="Demo navigation">
-          <span className="vr-nav-active">Documents</span>
-          <span>Processing</span>
-          <span className="vr-avatar">LH</span>
-        </nav>
-      </header>
+            <div className="vr-source-cards">
+              <div className="vr-source-card">
+                <span className="vr-source-icon">▤</span>
+                <div>
+                  <strong>Demo legal document</strong>
+                  <small>{report.ruleSourceName}</small>
+                </div>
+              </div>
 
-      {/* Workflow progress */}
-      <div className="vr-workflow" aria-label="Workflow progress">
-        <span className="vr-step">
-          <b className="vr-step-done">✓</b>
-          Document
-        </span>
-        <span className="vr-step-line" />
-        <span className="vr-step">
-          <b className="vr-step-done">✓</b>
-          Rules extracted
-        </span>
-        <span className="vr-step-line" />
-        <span className="vr-step vr-step-active">
-          <b>3</b>
-          Rule validation
-        </span>
-      </div>
+              <div className="vr-source-card">
+                <span className="vr-source-icon">⬡</span>
+                <div>
+                  <strong>Digital Twin</strong>
+                  <small>{report.twinName}</small>
+                </div>
+              </div>
+            </div>
+          </section>
 
-      <div className="vr-content">
-        {/* Title and document metadata */}
-        <section className="vr-intro">
-          <div className="vr-intro-copy">
-            <h1>
-              <span className="vr-shield">⬡</span>
-              Rule Validation
-              <span className="vr-twin-tag">with Digital Twin</span>
-            </h1>
-            <p>
-              Review extracted legal requirements against
-              detected Digital Twin properties.
-            </p>
+          <div className="vr-demo-label" role="status">
+            DEMO / PLACEHOLDER — All counts and findings below
+            are illustrative. No files have been evaluated.
           </div>
 
-          <div className="vr-source-cards">
-            <div className="vr-source-card">
-              <span className="vr-source-icon">▤</span>
+          {/* Leon's summary bar */}
+          <section className="vr-summary" aria-label="Demo summary">
+            <div className="vr-total">
+              <div className="vr-donut" aria-hidden="true" />
               <div>
-                <strong>Demo legal document</strong>
-                <small>{report.ruleSourceName}</small>
+                <strong>142</strong>
+                <span>Rules</span>
               </div>
             </div>
 
-            <div className="vr-source-card">
-              <span className="vr-source-icon">⬡</span>
+            <div className="vr-metric">
+              <span className="vr-round vr-green">✓</span>
               <div>
-                <strong>Digital Twin</strong>
-                <small>{report.twinName}</small>
+                <strong>118</strong>
+                <span>Compliant</span>
+                <small>83.1%</small>
               </div>
             </div>
-          </div>
-        </section>
 
-        <div className="vr-demo-label" role="status">
-          DEMO / PLACEHOLDER — All counts and findings below
-          are illustrative. No files have been evaluated.
+            <div className="vr-metric">
+              <span className="vr-round vr-red">×</span>
+              <div>
+                <strong>12</strong>
+                <span>Non-compliant</span>
+                <small>8.5%</small>
+              </div>
+            </div>
+
+            <div className="vr-metric vr-needs-metric">
+              <span className="vr-round vr-yellow">?</span>
+              <div>
+                <strong>8</strong>
+                <span>Needs review</span>
+                <small>5.6%</small>
+              </div>
+            </div>
+
+            <button
+              className="vr-main-button"
+              type="button"
+              onClick={() => chooseFilter("needs_data")}
+            >
+              Review 20 items →
+            </button>
+          </section>
+
+          {/* Sidebar + detailed rule */}
+          <div className="vr-layout">
+            <aside className="vr-sidebar">
+              <h2>▥ &nbsp; Validation Overview</h2>
+
+              <div className="vr-filters">
+                {filters.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`vr-filter ${
+                      filter === item.key ? "vr-filter-active" : ""
+                    }`}
+                    onClick={() => chooseFilter(item.key)}
+                    aria-pressed={filter === item.key}
+                  >
+                    <span
+                      className={`vr-filter-symbol vr-${item.key}`}
+                    >
+                      {item.symbol}
+                    </span>
+                    <span>{item.label}</span>
+                    <strong>{item.count}</strong>
+                  </button>
+                ))}
+              </div>
+
+              <p className="vr-sidebar-note">
+                Sample findings are available for exploring
+                the interface. Counts reproduce the mockup.
+              </p>
+            </aside>
+
+            <section className="vr-review">
+              <div className="vr-review-top">
+                <div className="vr-navigation">
+                  <button
+                    type="button"
+                    onClick={() => goToItem(index - 1)}
+                    disabled={index === 0}
+                    aria-label="Previous rule"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goToItem(index + 1)}
+                    disabled={index >= visible.length - 1}
+                    aria-label="Next rule"
+                  >
+                    ›
+                  </button>
+                  <span>
+                    {visible.length ? index + 1 : 0} of{" "}
+                    {visible.length}
+                  </span>
+                  {selected && (
+                    <span className={`vr-status vr-${selected.status}`}>
+                      ● {statusLabel(selected.status)}
+                    </span>
+                  )}
+                </div>
+
+                {selected && (
+                  <span className="vr-citation">
+                    {selected.id} · {selected.citation}
+                  </span>
+                )}
+              </div>
+
+              {selected ? (
+                <>
+                  <div className="vr-comparison">
+                    <div className="vr-comparison-column">
+                      <h3>▤ &nbsp; Requirement (from law)</h3>
+                      <div className="vr-requirement-box">
+                        {selected.requirement}
+                      </div>
+                    </div>
+
+                    <div className="vr-swap" aria-hidden="true">
+                      ⇄
+                    </div>
+
+                    <div className="vr-comparison-column">
+                      <h3>⬡ &nbsp; Digital Twin (detected)</h3>
+                      <div className="vr-property-box">
+                        <span>{selected.property}</span>
+                        <strong>{selected.value}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={`vr-assessment vr-${selected.status}`}>
+                    <span className="vr-assessment-symbol">
+                      {selected.status === "pass"
+                        ? "✓"
+                        : selected.status === "fail"
+                          ? "×"
+                          : "?"}
+                    </span>
+                    <div>
+                      <strong>{statusLabel(selected.status)}</strong>
+                      <p>{selected.explanation}</p>
+                    </div>
+                  </div>
+
+                  {decision && (
+                    <p className="vr-local-message" role="status">
+                      Demo decision: {decision}. This change
+                      exists only in this browser session.
+                    </p>
+                  )}
+
+                  {currentComment && (
+                    <p className="vr-local-message">
+                      Demo comment: {currentComment}
+                    </p>
+                  )}
+
+                  <div className="vr-actions">
+                    <button
+                      className="vr-accept"
+                      type="button"
+                      onClick={() => chooseDecision("accepted")}
+                    >
+                      ✓ &nbsp; Accept
+                    </button>
+                    <button
+                      className="vr-reject"
+                      type="button"
+                      onClick={() => chooseDecision("rejected")}
+                    >
+                      × &nbsp; Reject
+                    </button>
+                    <button
+                      className="vr-edit"
+                      type="button"
+                      onClick={() => {
+                        setDraftComment(
+                          comments[selected.id] ?? ""
+                        );
+                        setEditing((previous) => !previous);
+                      }}
+                    >
+                      ▢ &nbsp; Edit / Comment
+                    </button>
+                  </div>
+
+                  {editing && (
+                    <div className="vr-comment-panel">
+                      <label htmlFor="vr-comment">
+                        Demo review comment
+                      </label>
+                      <textarea
+                        id="vr-comment"
+                        rows={3}
+                        value={draftComment}
+                        onChange={(event) =>
+                          setDraftComment(event.target.value)
+                        }
+                        placeholder="Enter a sample review note..."
+                      />
+                      <div className="vr-comment-actions">
+                        <button
+                          type="button"
+                          onClick={saveComment}
+                        >
+                          Keep comment locally
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditing(false)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="vr-empty">
+                  No sample findings in this category.
+                </div>
+              )}
+            </section>
+          </div>
         </div>
 
-        {/* Leon's summary bar */}
-        <section className="vr-summary" aria-label="Demo summary">
-          <div className="vr-total">
-            <div className="vr-donut" aria-hidden="true" />
-            <div>
-              <strong>142</strong>
-              <span>Rules</span>
-            </div>
-          </div>
+        {/* Mockup footer */}
+        <footer className="vr-footer">
+          <button
+            type="button"
+            className="vr-back"
+            onClick={onBack}
+          >
+            ← Back to Validation Upload
+          </button>
 
-          <div className="vr-metric">
-            <span className="vr-round vr-green">✓</span>
-            <div>
-              <strong>118</strong>
-              <span>Compliant</span>
-              <small>83.1%</small>
+          <div className="vr-progress">
+            <span>122 / 142 validated</span>
+            <div className="vr-progress-track">
+              <div className="vr-progress-fill" />
             </div>
-          </div>
-
-          <div className="vr-metric">
-            <span className="vr-round vr-red">×</span>
-            <div>
-              <strong>12</strong>
-              <span>Non-compliant</span>
-              <small>8.5%</small>
-            </div>
-          </div>
-
-          <div className="vr-metric vr-needs-metric">
-            <span className="vr-round vr-yellow">?</span>
-            <div>
-              <strong>8</strong>
-              <span>Needs review</span>
-              <small>5.6%</small>
-            </div>
+            <strong>86%</strong>
           </div>
 
           <button
-            className="vr-main-button"
+            className="vr-save"
             type="button"
-            onClick={() => chooseFilter("needs_data")}
+            disabled
+            title="Saving requires backend integration"
           >
-            Review 20 items →
+            ✓ &nbsp; Save Results
           </button>
-        </section>
-
-        {/* Sidebar + detailed rule */}
-        <div className="vr-layout">
-          <aside className="vr-sidebar">
-            <h2>▥ &nbsp; Validation Overview</h2>
-
-            <div className="vr-filters">
-              {filters.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  className={`vr-filter ${
-                    filter === item.key ? "vr-filter-active" : ""
-                  }`}
-                  onClick={() => chooseFilter(item.key)}
-                  aria-pressed={filter === item.key}
-                >
-                  <span
-                    className={`vr-filter-symbol vr-${item.key}`}
-                  >
-                    {item.symbol}
-                  </span>
-                  <span>{item.label}</span>
-                  <strong>{item.count}</strong>
-                </button>
-              ))}
-            </div>
-
-            <p className="vr-sidebar-note">
-              Sample findings are available for exploring
-              the interface. Counts reproduce the mockup.
-            </p>
-          </aside>
-
-          <section className="vr-review">
-            <div className="vr-review-top">
-              <div className="vr-navigation">
-                <button
-                  type="button"
-                  onClick={() => goToItem(index - 1)}
-                  disabled={index === 0}
-                  aria-label="Previous rule"
-                >
-                  ‹
-                </button>
-                <button
-                  type="button"
-                  onClick={() => goToItem(index + 1)}
-                  disabled={index >= visible.length - 1}
-                  aria-label="Next rule"
-                >
-                  ›
-                </button>
-                <span>
-                  {visible.length ? index + 1 : 0} of{" "}
-                  {visible.length}
-                </span>
-                {selected && (
-                  <span className={`vr-status vr-${selected.status}`}>
-                    ● {statusLabel(selected.status)}
-                  </span>
-                )}
-              </div>
-
-              {selected && (
-                <span className="vr-citation">
-                  {selected.id} · {selected.citation}
-                </span>
-              )}
-            </div>
-
-            {selected ? (
-              <>
-                <div className="vr-comparison">
-                  <div className="vr-comparison-column">
-                    <h3>▤ &nbsp; Requirement (from law)</h3>
-                    <div className="vr-requirement-box">
-                      {selected.requirement}
-                    </div>
-                  </div>
-
-                  <div className="vr-swap" aria-hidden="true">
-                    ⇄
-                  </div>
-
-                  <div className="vr-comparison-column">
-                    <h3>⬡ &nbsp; Digital Twin (detected)</h3>
-                    <div className="vr-property-box">
-                      <span>{selected.property}</span>
-                      <strong>{selected.value}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                <div className={`vr-assessment vr-${selected.status}`}>
-                  <span className="vr-assessment-symbol">
-                    {selected.status === "pass"
-                      ? "✓"
-                      : selected.status === "fail"
-                        ? "×"
-                        : "?"}
-                  </span>
-                  <div>
-                    <strong>{statusLabel(selected.status)}</strong>
-                    <p>{selected.explanation}</p>
-                  </div>
-                </div>
-
-                {decision && (
-                  <p className="vr-local-message" role="status">
-                    Demo decision: {decision}. This change
-                    exists only in this browser session.
-                  </p>
-                )}
-
-                {currentComment && (
-                  <p className="vr-local-message">
-                    Demo comment: {currentComment}
-                  </p>
-                )}
-
-                <div className="vr-actions">
-                  <button
-                    className="vr-accept"
-                    type="button"
-                    onClick={() => chooseDecision("accepted")}
-                  >
-                    ✓ &nbsp; Accept
-                  </button>
-                  <button
-                    className="vr-reject"
-                    type="button"
-                    onClick={() => chooseDecision("rejected")}
-                  >
-                    × &nbsp; Reject
-                  </button>
-                  <button
-                    className="vr-edit"
-                    type="button"
-                    onClick={() => {
-                      setDraftComment(
-                        comments[selected.id] ?? ""
-                      );
-                      setEditing((previous) => !previous);
-                    }}
-                  >
-                    ▢ &nbsp; Edit / Comment
-                  </button>
-                </div>
-
-                {editing && (
-                  <div className="vr-comment-panel">
-                    <label htmlFor="vr-comment">
-                      Demo review comment
-                    </label>
-                    <textarea
-                      id="vr-comment"
-                      rows={3}
-                      value={draftComment}
-                      onChange={(event) =>
-                        setDraftComment(event.target.value)
-                      }
-                      placeholder="Enter a sample review note..."
-                    />
-                    <div className="vr-comment-actions">
-                      <button
-                        type="button"
-                        onClick={saveComment}
-                      >
-                        Keep comment locally
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditing(false)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="vr-empty">
-                No sample findings in this category.
-              </div>
-            )}
-          </section>
-        </div>
+        </footer>
       </div>
-
-      {/* Mockup footer */}
-      <footer className="vr-footer">
-        <button
-          type="button"
-          className="vr-back"
-          onClick={onBack}
-        >
-          ← Back to Validation Upload
-        </button>
-
-        <div className="vr-progress">
-          <span>122 / 142 validated</span>
-          <div className="vr-progress-track">
-            <div className="vr-progress-fill" />
-          </div>
-          <strong>86%</strong>
-        </div>
-
-        <button
-          className="vr-save"
-          type="button"
-          disabled
-          title="Saving requires backend integration"
-        >
-          ✓ &nbsp; Save Results
-        </button>
-      </footer>
     </main>
   );
 }

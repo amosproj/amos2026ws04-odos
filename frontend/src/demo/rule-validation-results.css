@@ -1,6 +1,11 @@
 
 /* ODOS Rule Validation Results — UI-only demo */
 
+/* the shared workflow header sits above the page, outside its styles */
+.vr-shell {
+  min-height: 100vh;
+}
+
 .vr-page {
   --vr-bg: #03131d;
   --vr-panel: #061d2a;
@@ -10,7 +15,7 @@
   --vr-muted: #9ab2c0;
   --vr-accent: #12d6c3;
 
-  min-height: 100vh;
+  flex: 1;
   background: var(--vr-bg);
   color: var(--vr-text);
   font-family: inherit;
@@ -29,120 +34,6 @@
 .vr-page textarea:focus-visible {
   outline: 2px solid var(--vr-accent);
   outline-offset: 3px;
-}
-
-/* Header */
-
-.vr-header {
-  min-height: 72px;
-  padding: 12px 30px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: #041722;
-  border-bottom: 1px solid var(--vr-border);
-}
-
-.vr-brand {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.vr-brand > span {
-  border-left: 1px solid var(--vr-border);
-  padding-left: 18px;
-  font-size: 11px;
-  letter-spacing: 1px;
-  line-height: 1.6;
-  color: #c0d0da;
-}
-
-.vr-topnav {
-  display: flex;
-  align-items: center;
-  gap: 30px;
-  color: var(--vr-muted);
-  font-size: 14px;
-}
-
-.vr-nav-active {
-  position: relative;
-  color: var(--vr-accent);
-  font-weight: 700;
-}
-
-.vr-nav-active::after {
-  content: "";
-  position: absolute;
-  height: 3px;
-  background: var(--vr-accent);
-  left: -8px;
-  right: -8px;
-  bottom: -24px;
-}
-
-.vr-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: #0c3941;
-  border: 1px solid var(--vr-border);
-  color: #b6e6e5;
-}
-
-/* Workflow */
-
-.vr-workflow {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 22px;
-  padding: 18px;
-  border-bottom: 1px solid var(--vr-border);
-  font-size: 13px;
-}
-
-.vr-step {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  white-space: nowrap;
-}
-
-.vr-step b {
-  width: 36px;
-  height: 36px;
-  border: 1px solid #185260;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: var(--vr-muted);
-}
-
-.vr-step .vr-step-done {
-  background: #117d78;
-  color: white;
-  border: none;
-}
-
-.vr-step-active {
-  font-weight: 700;
-}
-
-.vr-step-active b {
-  background: var(--vr-accent);
-  color: #03252b;
-  border: 3px solid #116c70;
-  box-shadow: 0 0 14px #12d6c355;
-}
-
-.vr-step-line {
-  height: 2px;
-  width: 48px;
-  background: #12646a;
 }
 
 /* Main content */
@@ -802,28 +693,10 @@
 }
 
 @media (max-width: 560px) {
-  .vr-header,
   .vr-content,
   .vr-footer {
     padding-left: 14px;
     padding-right: 14px;
-  }
-
-  .vr-topnav {
-    gap: 12px;
-  }
-
-  .vr-topnav > span:not(.vr-avatar) {
-    display: none;
-  }
-
-  .vr-workflow {
-    gap: 6px;
-    font-size: 10px;
-  }
-
-  .vr-step-line {
-    width: 12px;
   }
 
   .vr-source-cards {
