@@ -61,7 +61,7 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
   const send = async (action: ReviewAction, extra: { reason?: string; editedRule?: Record<string, unknown> } = {}) => {
     if (!entry || !extractionId || sending.current) return;
     if (!name) { setError(NAME_MISSING); return; }
-    if (action === "accept" && issues) { setError(`${NOT_ACCEPTABLE} ${issues[0] ?? ""}`.trim()); return; }
+    if (action === "accept" && issues && !extra.editedRule) { setError(`${NOT_ACCEPTABLE} ${issues[0] ?? ""}`.trim()); return; }
     sending.current = true;
     setBusy(true);
     setError(null);
@@ -90,12 +90,12 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
     setForm("edit");
   };
 
-  const saveEdit = () => {
+  const saveEdit = (accept = false) => {
     if (editMode === "json") {
       let parsed: unknown;
       try { parsed = JSON.parse(draft); } catch (e) { setError(`This is not valid JSON: ${e instanceof Error ? e.message : String(e)}`); return; }
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { setError("The rule must be a JSON object."); return; }
-      void send("edit", { editedRule: parsed as Record<string, unknown>, reason: editReason.trim() || undefined });
+      void send(accept ? "accept" : "edit", { editedRule: parsed as Record<string, unknown>, reason: editReason.trim() || undefined });
       return;
     }
     // the simple form: each changed value is written back to its own place with its own JSON type; nothing else of the record changes
@@ -107,7 +107,7 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
       if (parsed.value !== f.value) changed.set(key, { path: f.path, value: parsed.value });
     }
     if (changed.size === 0) { setError("Nothing was changed."); return; }
-    void send("edit", { editedRule: applyFields(rule.effective, changed), reason: editReason.trim() || undefined });
+    void send(accept ? "accept" : "edit", { editedRule: applyFields(rule.effective, changed), reason: editReason.trim() || undefined });
   };
 
   const setValue = (f: EditField, v: string | boolean) => setValues((cur) => ({ ...cur, [pathKey(f.path)]: v }));

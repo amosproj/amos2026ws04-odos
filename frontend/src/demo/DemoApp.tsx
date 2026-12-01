@@ -14,6 +14,7 @@ import { fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocu
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
 import { WorkflowNav } from "./WorkflowNav";
+import { LegalStructureReview } from "./LegalStructureReview";
 import {
   RuleValidationResults,
   exampleValidationReport,
@@ -353,6 +354,7 @@ if (
 export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onContinueToRules, onOpenRule, onStep }: { result: DemoResult; pdfUrl: string; initialSelectedId?: string; onReset: () => void; onContinueToRules?: () => void; onOpenRule?: (ruleId: string) => void; onStep?: (step: WorkflowStep) => void }) {
   const { model } = result;
   const [tab, setTab] = useState<"structure" | "artifacts">("structure");
+  const [structureReview, setStructureReview] = useState(false);
   // opened from a rule's "Show in PDF": that element is selected (the PDF shows its page and highlights it)
   const initial = initialSelectedId ? model.elements.find((e) => e.id === initialSelectedId) : undefined;
   const [selected, setSelected] = useState<string | null>(initial?.id ?? null);
@@ -388,6 +390,9 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
     if (page !== null) setPage(page);
   }, [model]);
 
+  if (structureReview) return <LegalStructureReview result={result} pdfUrl={pdfUrl} onHome={onReset}
+    onBack={(elementId) => { if (elementId) select(elementId); setStructureReview(false); }} />;
+
   return (
     <main className="workspace demo-result">
       <WorkflowNav current="document" hasRules={ruleResults !== null} onStep={(step) => onStep?.(step)} onHome={onReset} />
@@ -404,10 +409,11 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
         </section>
         <SplitDivider containerRef={splitRef} value={split} onCommit={setSplit} />
         <section className="pane right" aria-label="Recognized legal structure">
-          <div className="tabs" role="tablist">
+          <div className="lsr-document-toolbar"><div className="tabs" role="tablist" aria-label="Document views">
             <button role="tab" aria-selected={tab === "structure"} className={tab === "structure" ? "active" : ""} onClick={() => setTab("structure")}>Legal structure</button>
             <button role="tab" aria-selected={tab === "artifacts"} className={tab === "artifacts" ? "active" : ""} onClick={() => setTab("artifacts")}>Artifacts</button>
-          </div>
+          </div><button type="button" className="btn small lsr-open-review" disabled={!result.live} onClick={() => setStructureReview(true)}
+            title={result.live ? "Review the recognized legal text" : "Available for a document processed by the backend"}>Review legal structure</button></div>
           <div className="tabbody">
             {tab === "structure" && (
               <div className={`structure${element ? " open" : ""}${anim ? " anim" : ""}`} ref={structureRef} style={{ "--tree": `${(rowSplit * 1000).toFixed(0)}fr`, "--det": `${((1 - rowSplit) * 1000).toFixed(0)}fr` } as React.CSSProperties}>

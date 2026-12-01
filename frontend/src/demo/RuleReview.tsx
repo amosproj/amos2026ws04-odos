@@ -213,7 +213,7 @@ export function ReviewSidebar({ ov, api, items, category, onCategory, filters, f
             ? <p className="rv-exportnote blocked" role="status"><Icon name="braces" size={14} /><span>Export blocked: {exportInfo.blockedBy.length} accepted {exportInfo.blockedBy.length === 1 ? "rule is" : "rules are"} not valid Rule JSON 2.0. <button type="button" className="link" onClick={() => onFilter("invalid")}>Show {exportInfo.blockedBy.length === 1 ? "it" : "them"}</button></span></p>
             : <p className="rv-exportnote ok" role="status"><Icon name="check" size={14} /><span>{exportInfo.accepted} accepted {exportInfo.accepted === 1 ? "rule is" : "rules are"} ready to export</span></p>
         )}
-        {ruleDownload && <a className="btn rex-side-btn" href={ruleDownload.href} download={ruleDownload.name} title="The extracted rules.json as stored, without review decisions"><Icon name="download" size={16} />Download Rule JSON</a>}
+        {ruleDownload && <a className="btn rex-side-btn" href={ruleDownload.href} download={ruleDownload.name} title="The extracted rules.json as stored, without review decisions"><Icon name="download" size={16} />Download Rule JSON (original)</a>}
         {menu}
       </div>
       <p className="rex-side-note">Every rule is a draft written by an AI model until a person has reviewed it.</p>
@@ -686,9 +686,10 @@ function EditForm({ review }: { review: ReviewState }) {
       )}
       <label className="rex-field"><span>Reason for the change (optional)</span>
         <input type="text" value={editReason} maxLength={2000} onChange={(e) => setEditReason(e.target.value)} /></label>
-      <p className="rex-muted rex-small"><Icon name="info" size={14} />The extracted rule is kept. The edited rule is checked against Rule JSON 2.0 by the server and then waits for review again.</p>
+      <p className="rex-muted rex-small"><Icon name="info" size={14} />The extracted rule is kept. The server checks the edited Rule JSON. Save edit keeps it pending; Save and accept explicitly approves the edited version. Approved downloads include saved edits.</p>
       <div className="rex-actions">
-        <button type="button" className="btn primary" disabled={busy} onClick={saveEdit}>Save edit</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={() => saveEdit()}>Save edit</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={() => saveEdit(true)}>Save and accept</button>
         <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
       </div>
     </div>

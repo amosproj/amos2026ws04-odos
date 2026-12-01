@@ -216,6 +216,8 @@ def load_legal_json(directory: Path) -> dict:
     if not isinstance(legal, dict) or not legal.get("structure"):
         raise HTTPException(422, "The Legal JSON of this job has no structure to extract rules from.")
     from odos.llm_input.artifacts import write_input_artifacts
+    from odos.legal_structure_reviews import working_document
+    legal = working_document(directory, legal)
     write_input_artifacts(legal, directory)
     return legal
 
@@ -249,7 +251,7 @@ def plan_request(legal, request, directory=None):
     except InvalidScopeError as error:
         log.warning("rule extraction refused, invalid scope: %s", error)
         raise HTTPException(422, "The requested parts are not part of this document.", headers=_code("invalid_scope")) from None
-    previous, reviews, skipped = {}, {}, []
+    previous, reviews, skipped, superseded = {}, {}, [], {}
     if directory is not None and (directory / RULE_JSON).is_file():
         from odos import rule_reviews
         try:
@@ -258,7 +260,11 @@ def plan_request(legal, request, directory=None):
                 raise ValueError("Invalid rules")
         except (ValueError, OSError):
             raise HTTPException(422, "Saved rules cannot be read. They were left unchanged.") from None
-        reviews = rule_reviews.review_state(directory.name, directory)
+        from odos.legal_structure_reviews import rules_stale
+        if rules_stale(directory, previous):
+            superseded, previous = previous, {}
+        else:
+            reviews = rule_reviews.review_state(directory.name, directory)
     sample_articles, available_articles = [], []
     if request.articleIds is not None:
         if request.sampleChunks is not None or request.sampleArticleIds is not None:
@@ -275,7 +281,7 @@ def plan_request(legal, request, directory=None):
             raise HTTPException(422, "Article sample IDs require a sample scope.")
         chunks, skipped = eligible_chunks(chunks, previous, reviews)
         eligible = len(chunks)
-    return {"chunks": chunks, "previous": previous, "reviews": reviews, "skipped": skipped,
+    return {"chunks": chunks, "previous": previous, "reviews": reviews, "skipped": skipped, "superseded": superseded,
             "eligible": eligible, "sampleArticles": sample_articles, "availableArticles": available_articles}
 
 
@@ -383,7 +389,7 @@ def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtract
     try:
         if should_stop is not None and should_stop():
             raise ExtractionCancelled()
-        legal = json.loads((directory / LEGAL_JSON).read_text(encoding="utf-8"))
+        legal = load_legal_json(directory)
         from odos.llm.incremental import merge_previous
         from odos.llm.extraction_workflow import inspect_candidates
         from odos.llm.rule_extraction import PreparedRequest, _write_report, scope_document, _walk
@@ -399,6 +405,11 @@ def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtract
                                diagnostics_dir=directory / DIAGNOSTICS_DIR, max_model_calls=request.maxModelCalls,
                                accept_partial=os.environ.get("ODOS_RULE_EXTRACTION_ACCEPT_PARTIAL") == "1",
                                on_stage=on_stage, on_request=on_request)
+        from odos.legal_structure_reviews import text_revision
+        result.generation["sourceTextRevision"] = text_revision(directory)
+        if context.get("superseded"):
+            snapshot = directory / "extraction-runs" / result.generation["runId"]
+            _write_report(context["superseded"], snapshot / "superseded-source-rules.json")
         if context["previous"]:
             snapshot = directory / "extraction-runs" / result.generation["runId"]
             _write_report(context["previous"], snapshot / "previous-rules.json")

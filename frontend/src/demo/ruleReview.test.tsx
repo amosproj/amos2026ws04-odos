@@ -77,8 +77,8 @@ function install(over: Partial<Fake> = {}) {
         if (body.expectedLastEventId !== entry.lastEventId) return json({ detail: "Someone else changed this rule's review in the meantime. Reload the page." }, 409);
         const next: RuleReviewEntry = { ...entry, state: body.action === "accept" ? "accepted" : body.action === "reject" ? "rejected" : "pending",
           reviewer: body.reviewer, reason: body.reason ?? null, at: "2026-11-21T10:00:00+00:00", lastEventId: fake.nextId++,
-          edited: body.action === "edit" ? true : body.action === "reset" ? false : entry.edited,
-          effectiveRule: body.action === "edit" ? body.editedRule : body.action === "reset" ? null : entry.effectiveRule };
+          edited: body.editedRule ? true : body.action === "reset" ? false : entry.edited,
+          effectiveRule: body.editedRule ? body.editedRule : body.action === "reset" ? null : entry.effectiveRule };
         fake.entries[body.ruleId] = next;
         fake.events.push({ id: next.lastEventId, extractionId: fake.extraction, action: body.action, decision: next.state, reviewer: body.reviewer, reason: next.reason, at: next.at!, edited: next.edited, ruleSha256: entry.ruleSha256 });
         return json(next, 201);
@@ -172,6 +172,19 @@ describe("without review storage", () => {
 });
 
 describe("with review storage", () => {
+  it("explicitly saves and accepts edited values in one request", async () => {
+    await mount({}, { name: "Dana" });
+    await click(choice(ADJUST));
+    const width = qa<HTMLLabelElement>(".rex-fields .rex-field").find(l => l.querySelector("span")?.textContent === "Requirement: tuer lichte breite (m)")!.querySelector("input")!;
+    await fill(width, "1.0");
+    await click(button("Save and accept"));
+    expect(fake.bodies).toHaveLength(1);
+    expect(fake.bodies[0].action).toBe("accept");
+    expect((fake.bodies[0].editedRule as typeof RULE_DOOR).requirements[0].value).toBe(1);
+    expect(fake.entries[RULE_DOOR.id].state).toBe("accepted");
+    expect(fake.entries[RULE_DOOR.id].edited).toBe(true);
+  });
+
   it("shows one rule with real progress in the sidebar, enables the decisions and offers the export only once something is accepted", async () => {
     await mount();
     expect(side()).toContain("Rules (3)");

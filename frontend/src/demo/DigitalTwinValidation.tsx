@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } fr
 import { Icon } from "../components/Icon";
 import type { ResultsPlace, ValidationReport } from "./RuleValidationResults";
 import "./digital-twin-validation.css";
+import { readJsonFile } from "./jsonFiles";
 
 /** What the reviewer chose and saw on the validation step of one document, kept by the app (in memory only) while other
  *  workflow steps are open. */
@@ -14,7 +15,7 @@ export interface TwinSession {
 
 export const newTwinSession = (): TwinSession => ({ file: null, ruleFile: null, results: null });
 
-/** UI preview only. No file contents, model requests or validation API calls. */
+/** UI preview with local JSON syntax checks. No model or compliance validation calls. */
 export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onShowExampleResults }: 
   { documentName: string; ruleSourceName?: string; header?: ReactNode; session?: MutableRefObject<TwinSession>; onBack: () => void; onShowExampleResults?: (
     twinName: string,
@@ -26,6 +27,10 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
   const [ruleFile, setRuleFile] = useState<File | null>(session?.current.ruleFile ?? null);
   const [error, setError] = useState<string | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
+  const twinRead = useRef(0);
+  const ruleRead = useRef(0);
+  const [readingTwin, setReadingTwin] = useState(false);
+  const [readingRule, setReadingRule] = useState(false);
   const [demonstrated, setDemonstrated] = useState(false);
 
   useEffect(() => {
@@ -34,31 +39,35 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
     Object.assign(kept, { file, ruleFile, results: null }); // results belong to the files they were made from
   }, [session, file, ruleFile]);
 
-  const choose = (next: File | undefined) => {
+  const choose = async (next: File | undefined) => {
     if (!next) return;
-    setDemonstrated(false); setError(null);
-    if (!/\.json$/i.test(next.name)) {
-      setFile(null); setError("Choose a JSON file.");
-      if (input.current) input.current.value = "";
-      return;
-    }
-    setFile(next);
+    const read = ++twinRead.current;
+    setDemonstrated(false); setError(null); setFile(null); setReadingTwin(true);
+    try {
+      await readJsonFile(next);
+      if (read === twinRead.current) setFile(next);
+    } catch (e) {
+      if (read === twinRead.current) { setError(e instanceof Error ? e.message : String(e)); if (input.current) input.current.value = ""; }
+    } finally { if (read === twinRead.current) setReadingTwin(false); }
   };
-  const chooseRules = (next: File | undefined) => {
+  const chooseRules = async (next: File | undefined) => {
     if (!next) return;
-    setDemonstrated(false); setRuleError(null);
-    if (!/\.json$/i.test(next.name)) {
-      setRuleError("Choose a JSON file for the rule source.");
-      if (ruleInput.current) ruleInput.current.value = "";
-      return;
-    }
-    setRuleFile(next);
+    const read = ++ruleRead.current;
+    setDemonstrated(false); setRuleError(null); setRuleFile(null); setReadingRule(true);
+    try {
+      await readJsonFile(next);
+      if (read === ruleRead.current) setRuleFile(next);
+    } catch (e) {
+      if (read === ruleRead.current) { setRuleError(e instanceof Error ? e.message : String(e)); if (ruleInput.current) ruleInput.current.value = ""; }
+    } finally { if (read === ruleRead.current) setReadingRule(false); }
   };
   const extractedRules = () => {
+    ruleRead.current++; setReadingRule(false);
     setRuleFile(null); setRuleError(null); setDemonstrated(false);
     if (ruleInput.current) ruleInput.current.value = "";
   };
   const clear = () => {
+    twinRead.current++; setReadingTwin(false);
     setFile(null); setError(null); setDemonstrated(false);
     if (input.current) input.current.value = "";
   };
@@ -104,11 +113,12 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
             <span><strong>{file.name}</strong><small>{Math.max(1, Math.round(file.size / 1024)).toLocaleString()} KB · selected locally</small></span>
             <button className="btn small" type="button" onClick={clear}>Remove file</button>
           </div>}
+          {(readingTwin || readingRule) && <p role="status">Checking JSON syntax…</p>}
           {error && <p className="alert error" role="alert">{error}</p>}
           <div className="twin-actions">
-            {/* <button className="btn primary" type="button" disabled={!file || !!ruleError} onClick={() => setDemonstrated(true)}>Validate</button> */}
+            {/* <button className="btn primary" type="button" disabled={!file || !!ruleError || readingTwin || readingRule} onClick={() => setDemonstrated(true)}>Validate</button> */}
 
-        <button className="btn primary" type="button" disabled={!file || !!ruleError} onClick={() => { if (!file) return; if (onShowExampleResults) {
+        <button className="btn primary" type="button" disabled={!file || !!ruleError || readingTwin || readingRule} onClick={() => { if (!file) return; if (onShowExampleResults) {
           onShowExampleResults(
             file.name,
             ruleFile?.name ?? ruleSourceName ?? documentName

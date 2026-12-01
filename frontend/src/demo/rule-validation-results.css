@@ -730,3 +730,8 @@
     grid-template-columns: 1fr;
   }
 }
+
+.vr-code { margin-top:12px; border:1px solid #d5deeb; border-radius:7px; padding:9px 11px; background:#f7f9fc; }
+.vr-code summary { cursor:pointer; font-size:13px; font-weight:600; color:#345986; }
+.vr-code pre { max-height:290px; overflow:auto; margin:10px 0; font:12px/1.5 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+.vr-code small { display:block; font-size:11px; color:#65778d; }
