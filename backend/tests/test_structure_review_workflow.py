@@ -1,5 +1,6 @@
-"""Source correction and explicit save-and-accept regressions; no external services."""
+"""Standalone source review and explicit save-and-accept regressions; no external services."""
 import copy
+from datetime import datetime, timezone
 import json
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from odos.artifact_names import LEGAL_JSON, RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos import rule_extraction_jobs as jobs
 from odos.llm.rule_extraction import _walk
+from odos.llm_input.artifacts import write_input_artifacts
 
 
 def legal():
@@ -60,7 +62,10 @@ class SourceReviewTests(unittest.TestCase):
         self.assertEqual(len(state["history"]), 2)
         self.assertEqual(source.working_document(self.path), legal())
 
-    def test_edit_preserves_original_and_drops_only_affected_sentence_ranges(self):
+    def test_edit_preserves_original_inputs_and_drops_only_affected_working_sentence_ranges(self):
+        write_input_artifacts(legal(), self.path)
+        inputs_before = {name: (self.path / name).read_bytes() for name in
+                         ("llm_input_v1.json", "llm_applicability_input_v2.json", "llm_input_report.json")}
         state = self.decide("edit", text="Abstand mindestens 4 m.", comment="Corrected extraction")
         working = source.working_document(self.path)
         self.assertEqual(working["structure"][0]["children"][0]["text"], "Abstand mindestens 4 m.")
@@ -70,7 +75,10 @@ class SourceReviewTests(unittest.TestCase):
         v1 = json.loads((self.path / "llm_input_v1.json").read_text())
         v2 = json.loads((self.path / "llm_applicability_input_v2.json").read_text())
         self.assertEqual(v1, v2)
-        self.assertEqual(v2["structure"][0]["children"][0]["text"], "Abstand mindestens 4 m.")
+        self.assertEqual(v2["structure"][0]["children"][0]["text"], "Abstand mindestens 3 m.")
+        for name, raw in inputs_before.items():
+            with self.subTest(artifact=name):
+                self.assertEqual((self.path / name).read_bytes(), raw)
 
     def test_rejection_flags_an_element_without_deleting_it_or_its_children(self):
         self.decide("reject", element="par-6", comment="Check hierarchy")
@@ -103,38 +111,52 @@ class SourceReviewTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             source.StructureDecision(elementId="x", action="accept", reviewer=" ", expectedRevision=0, sourceSha256="a" * 64)
 
-    def test_source_edit_invalidates_old_rules_and_old_accepted_targets_are_not_skipped(self):
+    def test_source_edit_preserves_saved_rules_and_accepted_target_protection(self):
         old = {"_generation": {"generatedAt": "previous"}, "rules": [candidate()]}
-        (self.path / RULE_JSON).write_text(json.dumps(old))
+        raw = json.dumps(old).encode()
+        (self.path / RULE_JSON).write_bytes(raw)
         self.decide("edit", text="Abstand mindestens 4 m.")
-        self.assertTrue(source.rules_stale(self.path))
-        with self.assertRaises(HTTPException): source.require_current_rules(self.path)
-        with patch.object(review, "review_state", side_effect=AssertionError("Do not reuse obsolete decisions")):
-            plan = jobs.plan_request(jobs.load_legal_json(self.path), jobs.RuleExtractionRequest(), self.path)
-        self.assertEqual(plan["previous"], {})
-        self.assertEqual(plan["superseded"], old)
-        self.assertEqual([c.id for c in plan["chunks"]], ["par-6"])
+        decisions = {"rules": {"distance": {"state": "accepted", "edited": False}}}
+        with patch.object(review, "review_state", return_value=decisions) as get_reviews:
+            original = jobs.load_legal_json(self.path)
+            plan = jobs.plan_request(original, jobs.RuleExtractionRequest(), self.path)
+        self.assertEqual(original, legal())
+        self.assertEqual(plan["previous"], old)
+        self.assertEqual(plan["reviews"], decisions)
+        self.assertEqual(plan["chunks"], [])
+        self.assertEqual(plan["skipped"], ["par-6"])
+        get_reviews.assert_called_once_with(self.path.name, self.path)
+        self.assertEqual((self.path / RULE_JSON).read_bytes(), raw)
 
-    def test_new_extraction_uses_working_v2_and_stamps_its_revision(self):
+    def test_new_extraction_uses_original_v2_and_preserves_separate_review(self):
         self.decide("edit", text="Abstand mindestens 4 m.")
+        review_before = (self.path / source.STATE_FILE).read_bytes()
         calls = []
+        proposed = candidate()
+        proposed["classification"]["summary"] = "Abstand mindestens 3 m."
+        proposed["requirements"][0]["value"] = 3
         class Model:
             config = BedrockConfig()
             def converse(self, system, user, **kwargs):
                 calls.append(user)
-                return BedrockResponse(json.dumps({"rules": [candidate()]}), "end_turn", 100, 50, 1, self.config.model_id)
+                return BedrockResponse(json.dumps({"rules": [proposed]}), "end_turn", 100, 50, 1, self.config.model_id)
         request = jobs.RuleExtractionRequest(articleIds=["par-6"])
         request._context = jobs.plan_request(jobs.load_legal_json(self.path), request, self.path)
         state = jobs.RuleExtraction.queued(request)
         result = jobs.run(self.path, request, state, client=Model())
         self.assertIsNotNone(result, state)
-        self.assertEqual(result.generation["sourceTextRevision"], 1)
+        self.assertEqual(state.status, "completed")
+        self.assertEqual(result.generation["inputView"], "llm_applicability_input_v2.json")
         payload = json.loads(calls[0].split("\n", 1)[1])
         texts = [n.get("text") for n in _walk(payload["target"]["structure"])]
-        self.assertIn("Abstand mindestens 4 m.", texts)
-        self.assertNotIn("Abstand mindestens 3 m.", texts)
+        self.assertIn("Abstand mindestens 3 m.", texts)
+        self.assertNotIn("Abstand mindestens 4 m.", texts)
         jobs.save_rules(result, self.path)
-        self.assertFalse(source.rules_stale(self.path))
+        saved = json.loads((self.path / RULE_JSON).read_text())
+        self.assertEqual(len(saved["rules"]), 1)
+        self.assertEqual(saved["rules"][0]["requirements"][0]["value"], 3)
+        self.assertEqual((self.path / source.STATE_FILE).read_bytes(), review_before)
+        self.assertEqual(source.working_document(self.path)["structure"][0]["children"][0]["text"], "Abstand mindestens 4 m.")
         self.assertEqual((self.path / LEGAL_JSON).read_bytes(), self.original)
 
 
@@ -190,7 +212,7 @@ class SourceReviewApiTests(unittest.TestCase):
         return {"elementId": "par-6/abs-1", "action": action, "reviewer": "Reviewer", "expectedRevision": state["revision"],
                 "sourceSha256": state["sourceSha256"], **extra}
 
-    def test_api_edit_download_and_derived_inputs_match_while_original_stays_unchanged(self):
+    def test_api_reviewed_download_is_corrected_while_original_and_llm_inputs_stay_unchanged(self):
         response = self.client.post(self.url, json=self.body(text="Abstand mindestens 4 m."))
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["textRevision"], 1)
@@ -201,26 +223,48 @@ class SourceReviewApiTests(unittest.TestCase):
         v1 = self.client.get("/api/jobs/job/files/llm_input_v1.json").json()
         v2 = self.client.get("/api/jobs/job/files/llm_applicability_input_v2.json").json()
         self.assertEqual(v1, v2)
-        self.assertEqual(v2["structure"][0]["children"][0]["text"], "Abstand mindestens 4 m.")
+        self.assertEqual(v2["structure"][0]["children"][0]["text"], "Abstand mindestens 3 m.")
         self.assertEqual(self.client.get("/api/jobs/job/files/document.json").json(), legal())
 
-    def test_api_refuses_changes_during_extraction_and_old_browser_revisions(self):
+    def test_api_allows_separate_reviews_during_extraction_but_refuses_stale_revisions(self):
         old = self.body(action="accept")
         self.job.ruleExtraction = jobs.RuleExtraction.queued(jobs.RuleExtractionRequest())
+        extraction_before = self.job.ruleExtraction.model_dump()
+        source_before = (self.directory / LEGAL_JSON).read_bytes()
+        response = self.client.post(self.url, json=old)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.job.ruleExtraction.model_dump(), extraction_before)
+        self.assertEqual((self.directory / LEGAL_JSON).read_bytes(), source_before)
         self.assertEqual(self.client.post(self.url, json=old).status_code, 409)
-        self.job.ruleExtraction = None
-        self.assertEqual(self.client.post(self.url, json=old).status_code, 200)
-        self.assertEqual(self.client.post(self.url, json=old).status_code, 409)
+        self.assertEqual(self.client.post(self.url, json=self.body(action="comment", comment="Check numbering")).status_code, 200)
         self.assertEqual(self.client.get("/api/jobs/missing/legal-structure-review").status_code, 404)
 
-    def test_api_blocks_review_and_export_of_rules_from_edited_source(self):
-        (self.directory / RULE_JSON).write_text(json.dumps({"rules": [candidate()]}))
-        self.client.post(self.url, json=self.body(text="Abstand mindestens 4 m."))
-        with patch.object(review, "require_storage"):
-            for path in ["rule-reviews", "rule-reviews/approved-export"]:
-                response = self.client.get(f"/api/jobs/job/{path}")
-                self.assertEqual(response.status_code, 409, response.text)
-                self.assertIn("source text was edited", response.json()["detail"])
+    def test_api_source_edit_preserves_existing_rule_review_and_approved_export(self):
+        original = candidate()
+        raw = json.dumps({"rules": [original]}).encode()
+        (self.directory / RULE_JSON).write_bytes(raw)
+        event = {"id": 1, "decision": "accepted", "edited_rule": None, "reviewer": "Reviewer", "reason": None,
+                 "created_at": datetime(2026, 12, 1, tzinfo=timezone.utc), "rule_sha256": review.canonical_sha256(original)}
+        # Stub only database repository calls, keeping real review/export/schema logic.
+        with patch.object(review, "require_storage"), patch.object(review.repo, "latest_events", return_value={"distance": event}), \
+             patch.object(review.repo, "earlier_event_count", return_value=0):
+            before = self.client.get("/api/jobs/job/rule-reviews")
+            export_before = self.client.get("/api/jobs/job/rule-reviews/approved-export")
+            self.assertEqual(before.status_code, 200, before.text)
+            self.assertEqual(export_before.status_code, 200, export_before.text)
+            edited = self.client.post(self.url, json=self.body(text="Abstand mindestens 5 m."))
+            self.assertEqual(edited.status_code, 200, edited.text)
+            after = self.client.get("/api/jobs/job/rule-reviews")
+            export_after = self.client.get("/api/jobs/job/rule-reviews/approved-export")
+            self.assertEqual(after.status_code, 200, after.text)
+            self.assertEqual(export_after.status_code, 200, export_after.text)
+        self.assertEqual(after.json(), before.json())
+        self.assertEqual(after.json()["counts"]["accepted"], 1)
+        self.assertEqual(export_after.json()["rules"], export_before.json()["rules"])
+        self.assertEqual(export_after.json()["rules"][0]["review"]["status"], "approved")
+        self.assertEqual(export_after.json()["rules"][0]["requirements"][0]["value"], 4)
+        self.assertEqual(source.working_document(self.directory)["structure"][0]["children"][0]["text"], "Abstand mindestens 5 m.")
+        self.assertEqual((self.directory / RULE_JSON).read_bytes(), raw)
 
     def test_api_explains_a_missing_original_instead_of_failing_with_a_server_error(self):
         (self.directory / LEGAL_JSON).unlink()

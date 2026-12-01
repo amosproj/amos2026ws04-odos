@@ -14,6 +14,7 @@ import { fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocu
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
 import { WorkflowNav } from "./WorkflowNav";
+import { WorkflowProgressProvider } from "./WorkflowProgress";
 import { LegalStructureReview } from "./LegalStructureReview";
 import {
   RuleValidationResults,
@@ -62,8 +63,12 @@ const PROBLEM_TITLES: Record<Problem["kind"], string> = {
 
 const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-// export default function DemoApp() {
+/** Keep per-document progress mounted while navigating between workflow pages. */
 export default function DemoApp() {
+  return <WorkflowProgressProvider><DemoWorkspace /></WorkflowProgressProvider>;
+}
+
+function DemoWorkspace() {
  
   // Development-only shortcut for the Rule Validation Results UI.
   // if (
@@ -224,7 +229,7 @@ if (
     setPhase(results?.open ? { kind: "validation-results", result, pdfUrl, report: results.report } : { kind: "validation", result, pdfUrl });
   };
   const validationHeader = (result: DemoResult, pdfUrl: string) => (
-    <WorkflowNav current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
+    <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
   );
 
   if (phase.kind === "done") {
@@ -395,7 +400,7 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
 
   return (
     <main className="workspace demo-result">
-      <WorkflowNav current="document" hasRules={ruleResults !== null} onStep={(step) => onStep?.(step)} onHome={onReset} />
+      <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="document" hasRules={ruleResults !== null} onStep={(step) => onStep?.(step)} onHome={onReset} />
       <div className="docbar">
         <h2 title={result.filename ? `${result.filename} · ${result.title}` : result.title}>{result.filename ?? result.title}</h2>
         <span className="demo-status ok">Completed</span>{/* a result is only ever shown for a completed document */}
