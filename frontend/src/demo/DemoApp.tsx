@@ -14,6 +14,8 @@ import { fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocu
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
 import { WorkflowNav } from "./WorkflowNav";
+import { WorkflowProgressProvider } from "./WorkflowProgress";
+import { LegalStructureReview } from "./LegalStructureReview";
 import {
   RuleValidationResults,
   exampleValidationReport,
@@ -61,8 +63,12 @@ const PROBLEM_TITLES: Record<Problem["kind"], string> = {
 
 const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-// export default function DemoApp() {
+/** Keep per-document progress mounted while navigating between workflow pages. */
 export default function DemoApp() {
+  return <WorkflowProgressProvider><DemoWorkspace /></WorkflowProgressProvider>;
+}
+
+function DemoWorkspace() {
  
   // Development-only shortcut for the Rule Validation Results UI.
   // if (
@@ -223,7 +229,7 @@ if (
     setPhase(results?.open ? { kind: "validation-results", result, pdfUrl, report: results.report } : { kind: "validation", result, pdfUrl });
   };
   const validationHeader = (result: DemoResult, pdfUrl: string) => (
-    <WorkflowNav current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
+    <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
   );
 
   if (phase.kind === "done") {
@@ -353,6 +359,7 @@ if (
 export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onContinueToRules, onOpenRule, onStep }: { result: DemoResult; pdfUrl: string; initialSelectedId?: string; onReset: () => void; onContinueToRules?: () => void; onOpenRule?: (ruleId: string) => void; onStep?: (step: WorkflowStep) => void }) {
   const { model } = result;
   const [tab, setTab] = useState<"structure" | "artifacts">("structure");
+  const [structureReview, setStructureReview] = useState(false);
   // opened from a rule's "Show in PDF": that element is selected (the PDF shows its page and highlights it)
   const initial = initialSelectedId ? model.elements.find((e) => e.id === initialSelectedId) : undefined;
   const [selected, setSelected] = useState<string | null>(initial?.id ?? null);
@@ -388,9 +395,12 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
     if (page !== null) setPage(page);
   }, [model]);
 
+  if (structureReview) return <LegalStructureReview result={result} pdfUrl={pdfUrl} onHome={onReset}
+    onBack={(elementId) => { if (elementId) select(elementId); setStructureReview(false); }} />;
+
   return (
     <main className="workspace demo-result">
-      <WorkflowNav current="document" hasRules={ruleResults !== null} onStep={(step) => onStep?.(step)} onHome={onReset} />
+      <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="document" hasRules={ruleResults !== null} onStep={(step) => onStep?.(step)} onHome={onReset} />
       <div className="docbar">
         <h2 title={result.filename ? `${result.filename} · ${result.title}` : result.title}>{result.filename ?? result.title}</h2>
         <span className="demo-status ok">Completed</span>{/* a result is only ever shown for a completed document */}
@@ -404,10 +414,11 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
         </section>
         <SplitDivider containerRef={splitRef} value={split} onCommit={setSplit} />
         <section className="pane right" aria-label="Recognized legal structure">
-          <div className="tabs" role="tablist">
+          <div className="lsr-document-toolbar"><div className="tabs" role="tablist" aria-label="Document views">
             <button role="tab" aria-selected={tab === "structure"} className={tab === "structure" ? "active" : ""} onClick={() => setTab("structure")}>Legal structure</button>
             <button role="tab" aria-selected={tab === "artifacts"} className={tab === "artifacts" ? "active" : ""} onClick={() => setTab("artifacts")}>Artifacts</button>
-          </div>
+          </div><button type="button" className="btn small lsr-open-review" disabled={!result.live} onClick={() => setStructureReview(true)}
+            title={result.live ? "Review the recognized legal text" : "Available for a document processed by the backend"}>Review legal structure</button></div>
           <div className="tabbody">
             {tab === "structure" && (
               <div className={`structure${element ? " open" : ""}${anim ? " anim" : ""}`} ref={structureRef} style={{ "--tree": `${(rowSplit * 1000).toFixed(0)}fr`, "--det": `${((1 - rowSplit) * 1000).toFixed(0)}fr` } as React.CSSProperties}>

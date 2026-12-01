@@ -137,3 +137,10 @@
 /* Reserved navigation for the upcoming validation step. */
 .nav-links .nav-future { display: inline-flex; align-items: center; padding: 0 16px; border: 0; background: transparent; color: var(--muted); font: inherit; opacity: .55; cursor: not-allowed; }
 @media (max-width: 640px) { .nav-links .nav-future { padding: 10px 16px 12px; } }
+
+/* Optional source review entry point and persistent navigation availability. */
+.structure-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-right:12px; border-bottom:1px solid var(--border,#d9e1eb); }
+.structure-toolbar .tabs { border-bottom:0; flex:1; }
+.structure-working-note { margin:0; padding:10px 16px; background:#eef4fc; font-size:13px; }
+.rex-step.visited .rex-step-circle { background:#e4edfb; color:#245aa5; border-color:#87a9d6; }
+.rex-step.visited .rex-step-label { color:#245aa5; }

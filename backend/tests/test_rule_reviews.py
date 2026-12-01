@@ -224,6 +224,19 @@ def test_an_edit_is_validated_stored_beside_the_original_and_returns_the_rule_to
     assert reviewed.state().json()["counts"]["edited"] == 0 and reviewed.unchanged()
 
 
+def test_save_and_accept_validates_and_stores_the_edit_in_one_event(reviewed):
+    new = edited(reviewed, **{"requirements.0.value": 4})
+    response = reviewed.post(action="accept", editedRule=new, reason="Corrected and checked")
+    assert response.status_code == 201
+    assert response.json()["state"] == "accepted"
+    assert response.json()["effectiveRule"]["requirements"][0]["value"] == 4
+    history = reviewed.client.get(f"{reviewed.url}/history", params={"ruleId": ID1}).json()
+    assert len(history) == 1 and history[0]["action"] == "accept" and history[0]["edited"]
+    exported = reviewed.client.get(f"{reviewed.url}/approved-export").json()
+    assert exported["rules"][0]["requirements"][0]["value"] == 4
+    assert reviewed.unchanged()
+
+
 def test_an_edit_recomputes_the_automated_notes(reviewed):
     assert reviewed.state().json()["rules"][ID2]["verification"] == "flagged"
     fixed = edited(reviewed, ID2, **{"requirements.0.unit": "deg"})
@@ -270,7 +283,7 @@ def test_an_oversized_edit_and_a_misplaced_edited_rule_are_refused(reviewed):
     big["review"]["notes"] = ["x" * 1000] * 250
     assert "larger than" in reviewed.post(action="edit", editedRule=big).json()["detail"]
     assert reviewed.post(action="edit").status_code == 422  # edit without a record
-    assert reviewed.post(action="accept", editedRule=edited(reviewed)).status_code == 422  # a record with another action
+    assert reviewed.post(action="reject", reason="Wrong action for an edit", editedRule=edited(reviewed)).status_code == 422  # edits are allowed only with edit or explicit accept
     assert reviewed.post(action="reset").status_code == 422  # nothing to reset
 
 

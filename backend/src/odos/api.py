@@ -50,6 +50,7 @@ from odos.llm_input.artifacts import write_input_artifacts
 from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
+from odos import legal_structure_reviews as lsr
 from odos.document_repository import (
     create_document,
     delete_document,
@@ -82,7 +83,7 @@ _log_odos_messages()
 MAX_UPLOAD_BYTES = int(os.environ.get("ODOS_MAX_UPLOAD_MB", "50")) * 1024 * 1024
 MAX_JOBS = 10  # when a new job comes in, the oldest finished ones beyond this are deleted with their files
 # the job files the frontend reads; nothing else in a job directory is served
-RESULT_FILES = (DOCUMENT_MODEL, LEGAL_JSON, DOCLING_RAW, RULE_JSON, LLM_INPUT_V1, LLM_INPUT_V2, LLM_INPUT_REPORT, "rule_extraction_report.json")
+RESULT_FILES = (DOCUMENT_MODEL, LEGAL_JSON, DOCLING_RAW, RULE_JSON, LLM_INPUT_V1, LLM_INPUT_V2, LLM_INPUT_REPORT, "rule_extraction_report.json", lsr.WORKING_FILE)
 SOURCE_PDF = "source.pdf"  # the uploaded PDF inside a job directory; kept only with database persistence
 FAILED_MESSAGE = "The PDF could not be processed. It may be damaged, encrypted or a scanned image without a text layer."
 NOT_STORED_MESSAGE = "The PDF was processed, but its result could not be stored in the database."
@@ -245,6 +246,9 @@ def get_file(job_id: str, name: str, download: bool = False) -> FileResponse:
         original = _storage / job.id / LEGAL_JSON
         if original.is_file():
             write_input_artifacts(json.loads(original.read_text(encoding="utf-8")), original.parent)
+    if name == lsr.WORKING_FILE:
+        with _lock:
+            lsr._write(path, lsr.working_document(path.parent))
     if not path.is_file():  # e.g. a restored job whose files were removed or live under another ODOS_STORAGE_DIR
         raise HTTPException(404, "The result file is no longer available.")
     filename = None
@@ -252,7 +256,8 @@ def get_file(job_id: str, name: str, download: bool = False) -> FileResponse:
         suffix = {RULE_JSON: ".rules.json", LLM_INPUT_V1: ".llm-input-v1.json",
                   LLM_INPUT_V2: ".llm-applicability-input-v2.json",
                   LLM_INPUT_REPORT: ".llm-input-report.json",
-                  "rule_extraction_report.json": ".report.json"}.get(name, ".legal.json")
+                  "rule_extraction_report.json": ".report.json",
+                  lsr.WORKING_FILE: ".reviewed.legal.json"}.get(name, ".legal.json")
         filename = f"{Path(job.filename).stem}{suffix}"
     return FileResponse(path, media_type="application/json", filename=filename)
 
@@ -459,6 +464,24 @@ def _extract_rules(job: Job, request: rx.RuleExtractionRequest) -> None:
         except OSError:
             log.exception("could not store the rule extraction status of job %s", job.id)
         job.ruleExtraction = finished  # publish under the same lock as the cancellation check and artifact save
+
+
+@app.get("/api/jobs/{job_id}/legal-structure-review")
+def get_legal_structure_review(job_id: str) -> dict:
+    with _lock:
+        job = _job(job_id)
+        if job.status != "completed":
+            raise HTTPException(409, "The document has no legal structure yet.")
+        return lsr.review_view(_storage / job.id)
+
+
+@app.post("/api/jobs/{job_id}/legal-structure-review")
+def post_legal_structure_review(job_id: str, request: lsr.StructureDecision) -> dict:
+    with _lock:
+        job = _job(job_id)
+        if job.status != "completed":
+            raise HTTPException(409, "The document has no legal structure yet.")
+        return lsr.record_decision(_storage / job.id, request)
 
 
 # ── human review of the extracted rules (decisions are events in PostgreSQL; rules.json is never modified) ──────────────

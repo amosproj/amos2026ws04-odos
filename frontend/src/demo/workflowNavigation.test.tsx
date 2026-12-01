@@ -51,6 +51,7 @@ const pick = async (label: string, file: File) => {
   Object.defineProperty(input, "files", { value: [file], configurable: true });
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
   await settle();
+  await vi.waitFor(() => expect(text()).not.toContain("Checking JSON syntax"));
 };
 /** Requests that would create, process, extract or change something. */
 const writes = () => backend.calls.filter((c) => !c.startsWith("GET "));
@@ -95,6 +96,20 @@ describe("workflow navigation", () => {
     }
     expect(writes()).toEqual([]);
     expect(URL.revokeObjectURL).not.toHaveBeenCalled(); // the same document stays open
+  });
+
+  it("keeps visited later steps coloured when returning to the document without claiming the review is complete", async () => {
+    install(STORED);
+    await openDocument();
+    await go(3);
+    await go(4);
+    await go(1);
+    const nodes = [...host.querySelectorAll(".rex-step")];
+    expect(nodes[2].classList.contains("visited")).toBe(true);
+    expect(nodes[3].classList.contains("visited")).toBe(true);
+    expect(nodes[2].classList.contains("done")).toBe(false); // two rules still pending
+    expect(disabled()).toEqual([false, false, false, false]);
+    expect(writes()).toEqual([]);
   });
 
   it("keeps the review decisions between steps", async () => {

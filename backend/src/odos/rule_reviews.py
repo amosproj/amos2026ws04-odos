@@ -67,8 +67,10 @@ class ReviewRequest(BaseModel):
     def _combination(self) -> ReviewRequest:
         if self.action == "reject" and not self.reason:
             raise ValueError("A reason is required to reject a rule.")
-        if (self.action == "edit") != (self.editedRule is not None):
-            raise ValueError("editedRule is required for the action 'edit' and not allowed for any other action.")
+        if self.action == "edit" and self.editedRule is None:
+            raise ValueError("editedRule is required for the action 'edit'.")
+        if self.editedRule is not None and self.action not in ("edit", "accept"):
+            raise ValueError("editedRule is allowed only for edit or explicit save-and-accept.")
         return self
 
 
@@ -245,7 +247,7 @@ def record_review(document_id: str, directory: Path, request: ReviewRequest) -> 
         raise HTTPException(409, "The rules of this job changed since they were loaded. Reload the page.")
     current = effective_events(document_id, directory, extraction_id, rules).get(request.ruleId)
     current_edit = current["edited_rule"] if current else None
-    if request.action == "edit":
+    if request.action == "edit" or (request.action == "accept" and request.editedRule is not None):
         edited: dict | None = validate_edit(original, request.editedRule)
     elif request.action == "reset":
         if current_edit is None:

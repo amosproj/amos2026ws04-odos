@@ -112,12 +112,12 @@ const reviewTemplates = examples.filter(
   (item) => item.status === "needs_data"
 );
 
-const demoItems: DemoItem[] = [
+export const demoItems: DemoItem[] = [
   ...Array.from({ length: 20 }, (_, i) => {
     const item = reviewTemplates[i % reviewTemplates.length];
     return {
       ...item,
-      id: `R-${String(i + 24).padStart(3, "0")}`,
+      id: `R-${String(i + 100).padStart(3, "0")}`,
     };
   }),
   ...examples.filter((item) => item.status !== "needs_data"),
@@ -132,28 +132,43 @@ const filters: {
   {
     key: "needs_data",
     label: "Needs review",
-    count: 20,
+    count: demoItems.filter(item => item.status === "needs_data").length,
     symbol: "?",
   },
   {
     key: "fail",
     label: "Non-compliant",
-    count: 12,
+    count: demoItems.filter(item => item.status === "fail").length,
     symbol: "×",
   },
   {
     key: "pass",
     label: "Compliant",
-    count: 118,
+    count: demoItems.filter(item => item.status === "pass").length,
     symbol: "✓",
   },
   {
     key: "all",
     label: "All rules",
-    count: 142,
+    count: demoItems.length,
     symbol: "▤",
   },
 ];
+
+export function demoRuleJson(item: DemoItem) {
+  const room = item.property.startsWith("Raumhöhe");
+  return { schemaVersion: "2.0", id: item.id,
+    source: { documentId: "synthetic-demo", citation: item.citation },
+    classification: { type: "obligation", summary: item.requirement },
+    requirements: [{ kind: "numeric", fact: room ? "room_clear_height" : "setback_depth", operator: ">=", value: room ? 2.4 : 3, unit: "m" }],
+    review: { status: "draft", notes: ["Synthetic UI example; no legal compliance assessment"] } };
+}
+export function demoTwinJson(item: DemoItem) {
+  const room = item.property.startsWith("Raumhöhe");
+  return { id: item.property.match(/\(([^)]+)\)/)?.[1] ?? item.id,
+    type: room ? "room" : "setback_area", properties: {
+      [room ? "room_clear_height" : "setback_depth"]: { value: Number.parseFloat(item.value.replace(",", ".")), unit: "m" } } };
+}
 
 function statusLabel(status: ValidationStatus) {
   switch (status) {
@@ -185,7 +200,7 @@ export function RuleValidationResults({
     initialPlace?.filter ?? "needs_data"
   );
   const [selectedId, setSelectedId] = useState(
-    initialPlace?.selectedId ?? "R-024"
+    initialPlace?.selectedId ?? demoItems[0]?.id ?? ""
   );
 
   // UI-only decisions. Nothing is sent to the backend.
@@ -220,6 +235,10 @@ export function RuleValidationResults({
   );
 
   const selected = visible[index];
+  const total = demoItems.length;
+  const count = (status: ValidationStatus) => demoItems.filter(item => item.status === status).length;
+  const percent = (amount: number) => total ? `${(amount / total * 100).toFixed(1)}%` : "0%";
+  const reviewed = demoItems.filter(item => decisions[item.id] !== undefined).length;
   const decision = selected ? decisions[selected.id] : undefined;
   const currentComment = selected
     ? comments[selected.id]
@@ -313,9 +332,9 @@ export function RuleValidationResults({
           {/* Leon's summary bar */}
           <section className="vr-summary" aria-label="Demo summary">
             <div className="vr-total">
-              <div className="vr-donut" aria-hidden="true" />
+              <div className="vr-donut" aria-hidden="true" style={{ background: `conic-gradient(#2c8a61 0 ${count("pass") / total * 100}%, #c24a52 ${count("pass") / total * 100}% ${(count("pass") + count("fail")) / total * 100}%, #d2a33a ${(count("pass") + count("fail")) / total * 100}% 100%)` }} />
               <div>
-                <strong>142</strong>
+                <strong>{total}</strong>
                 <span>Rules</span>
               </div>
             </div>
@@ -323,27 +342,27 @@ export function RuleValidationResults({
             <div className="vr-metric">
               <span className="vr-round vr-green">✓</span>
               <div>
-                <strong>118</strong>
+                <strong>{count("pass")}</strong>
                 <span>Compliant</span>
-                <small>83.1%</small>
+                <small>{percent(count("pass"))}</small>
               </div>
             </div>
 
             <div className="vr-metric">
               <span className="vr-round vr-red">×</span>
               <div>
-                <strong>12</strong>
+                <strong>{count("fail")}</strong>
                 <span>Non-compliant</span>
-                <small>8.5%</small>
+                <small>{percent(count("fail"))}</small>
               </div>
             </div>
 
             <div className="vr-metric vr-needs-metric">
               <span className="vr-round vr-yellow">?</span>
               <div>
-                <strong>8</strong>
+                <strong>{count("needs_data")}</strong>
                 <span>Needs review</span>
-                <small>5.6%</small>
+                <small>{percent(count("needs_data"))}</small>
               </div>
             </div>
 
@@ -352,7 +371,7 @@ export function RuleValidationResults({
               type="button"
               onClick={() => chooseFilter("needs_data")}
             >
-              Review 20 items →
+              Review {count("needs_data")} items →
             </button>
           </section>
 
@@ -385,7 +404,7 @@ export function RuleValidationResults({
 
               <p className="vr-sidebar-note">
                 Sample findings are available for exploring
-                the interface. Counts reproduce the mockup.
+                the interface. Counts are calculated from the sample findings.
               </p>
             </aside>
 
@@ -434,6 +453,7 @@ export function RuleValidationResults({
                       <div className="vr-requirement-box">
                         {selected.requirement}
                       </div>
+                      <details className="vr-code"><summary>Rule JSON (demo)</summary><pre>{JSON.stringify(demoRuleJson(selected), null, 2)}</pre><small>Synthetic example; not the extracted Rule JSON.</small></details>
                     </div>
 
                     <div className="vr-swap" aria-hidden="true">
@@ -446,6 +466,7 @@ export function RuleValidationResults({
                         <span>{selected.property}</span>
                         <strong>{selected.value}</strong>
                       </div>
+                      <details className="vr-code"><summary>Digital Twin JSON (demo)</summary><pre>{JSON.stringify(demoTwinJson(selected), null, 2)}</pre><small>Synthetic example; the uploaded file has not been evaluated.</small></details>
                     </div>
                   </div>
 
@@ -556,11 +577,11 @@ export function RuleValidationResults({
           </button>
 
           <div className="vr-progress">
-            <span>122 / 142 validated</span>
+            <span>{reviewed} / {total} reviewed</span>
             <div className="vr-progress-track">
-              <div className="vr-progress-fill" />
+              <div className="vr-progress-fill" style={{ width: percent(reviewed) }} />
             </div>
-            <strong>86%</strong>
+            <strong>{percent(reviewed)}</strong>
           </div>
 
           <button

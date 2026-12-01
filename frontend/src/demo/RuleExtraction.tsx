@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Icon } from "../components/Icon";
 import type { WorkflowStep } from "../components/WorkflowSteps";
+import { useReviewCompletion } from "./WorkflowProgress";
 import { WorkflowNav, stepsWithoutRules } from "./WorkflowNav";
 import type { DemoResult } from "./fixtures";
 import {
@@ -250,7 +251,7 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
 
   return (
     <main className="workspace rex">
-      <WorkflowNav current={step} hasRules={hasStored} unavailable={unavailable} onStep={goToStep} onHome={onHome ?? onBack} />
+      <WorkflowNav documentId={live?.jobId ?? result.filename} current={step} hasRules={hasStored} unavailable={unavailable} onStep={goToStep} onHome={onHome ?? onBack} />
 
       <div className="rex-body">
         {previewOpen && live && (
@@ -574,6 +575,7 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
   // the extracted records stay as they are; the reviewers' decisions (when the backend keeps them) are applied on top
   const view = useMemo<RuleResults>(() => (api.kind === "ready" ? { ...results, items: results.items.map((r) => applyReview(r, api.data.rules[r.id])) } : results), [results, api]);
   const ov = useMemo(() => overviewOf(view), [view]);
+  useReviewCompletion(jobId ?? result.filename ?? "preview", api.kind === "ready" ? view.items.length > 0 && api.data.counts.pending === 0 : undefined);
   const elements = useMemo(() => new Map(result.model.elements.map((e) => [e.id, e])), [result.model]);
   const provisionById = useMemo(() => new Map(view.items.map((r) => [r.id, provisionOf(r, elements)])), [view.items, elements]);
 
