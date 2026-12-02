@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from odos.llm.bedrock import BedrockClient
 from odos.llm_input.artifacts import build_inputs
+from odos.llm_input.technical_standard import is_technical_standard
 from odos.llm.extraction_workflow import extract_rules_workflow, inspect_candidates, ExtractionStopped
 from odos.llm.rule_extraction import (
     DocumentTooLargeError, ExtractionResult, InvalidScopeError, NotApplicableError, _walk, _write_report,
@@ -25,6 +26,8 @@ from odos.llm.rule_extraction import (
 )
 
 CONTEXT_TOKEN_BUDGET = 12_000
+# estimated input tokens of one target of a technical standard; larger subtrees are divided so the answer is not cut off
+STANDARD_TARGET_TOKEN_BUDGET = 4_000
 MAX_PARALLEL_CHUNKS = 4
 REFERENCE = re.compile(r"(?<!§)§(?!§)\s*(\d+[a-z]?)(?:\s*Abs\.?\s*(\d+[a-z]?))?", re.I)
 EXTERNAL = re.compile(r"\s*(?:(?:Satz|Nr\.)\s*\d+\s*)*(?:BauGB|BGB|GG|VwVfG|[A-ZÄÖÜ][A-Za-zÄÖÜäöü]*G(?:B|O)?\b)")
@@ -81,6 +84,55 @@ def _target_scope(document: dict, root: dict) -> dict:
     return target
 
 
+def _standard_chunks(scoped: dict) -> list[Chunk]:
+    """Targets of a technical standard, in source order. It has no § or article, its clauses nest to any depth and one
+    top-level clause can be far too large for one answer: a subtree within the budget stays one target, a larger one is
+    divided between its children, and consecutive children that fit together share a target."""
+    chunks: list[Chunk] = []
+
+    def part(node):
+        return {k: node[k] for k in ("id", "type", "number", "title") if k in node}
+
+    def size(node):
+        return estimate_tokens(json.dumps(node, ensure_ascii=False, separators=(",", ":")))
+
+    def emit(group, ancestors):
+        ids = [n["id"] for n in group]
+        target = scope_document(scoped, ids)
+        owned = {n["id"] for n in _walk(group)}
+        for node in _walk(target["structure"]):
+            if node["id"] not in owned:
+                node.pop("text", None)
+        kind = "provision" if len(group) == 1 and group[0].get("type") in ("clause", "definition") else "non_provision"
+        path = ancestors + ([part(group[0])] if len(group) == 1 else [])
+        chunks.append(Chunk(ids[0], kind, target, path, ids))
+
+    def visit(node, ancestors):
+        if size(node) <= STANDARD_TARGET_TOKEN_BUDGET or not node.get("children"):
+            emit([node], ancestors)
+            return
+        path = ancestors + [part(node)]
+        if node.get("text") or node.get("rows"):
+            chunks.append(Chunk(node["id"], "non_provision", _own_scope(scoped, {node["id"]}), path, [node["id"]]))
+        group, used = [], 0
+        for child in node["children"]:
+            child_size = size(child)
+            if group and used + child_size > STANDARD_TARGET_TOKEN_BUDGET:
+                emit(group, path)
+                group, used = [], 0
+            if child_size > STANDARD_TARGET_TOKEN_BUDGET:
+                visit(child, path)
+            else:
+                group.append(child)
+                used += child_size
+        if group:
+            emit(group, path)
+
+    for top in scoped["structure"]:
+        visit(top, [])
+    return chunks
+
+
 def plan_chunks(legal: dict, element_ids: list[str] | None = None) -> tuple[dict, list[Chunk]]:
     """Partition the requested tree in source order, including text outside any §.
 
@@ -115,6 +167,9 @@ def plan_chunks(legal: dict, element_ids: list[str] | None = None) -> tuple[dict
             chunks.append(Chunk(node["id"], "non_provision", _own_scope(scoped, {node["id"]}), path))
         for child in node.get("children", []):
             visit(child, path)
+
+    if is_technical_standard(scoped):
+        return scoped, _standard_chunks(scoped)
 
     for top in scoped["structure"]:
         # An annex without § nodes is a single explicit fallback target.
