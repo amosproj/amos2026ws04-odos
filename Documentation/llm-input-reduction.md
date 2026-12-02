@@ -13,6 +13,8 @@ The raw Docling JSON and original `document.json` stay unchanged. After Legal JS
 
 Empties the top-level front matter and table of contents/entries. Drops typed preamble, preamble formula, recitals, recital introduction, preamble citations and enacting formula nodes. Metadata (title, document identity, version/dates), signatures/conclusions, definitions, annexes, tables, cross-reference wording, stable IDs, page numbers and retained text remain unchanged. On retained structure nodes, V1 now omits `germanType`/`nativeType` and a printed string `marker` when `type` and `number` are available. Sentence-marker objects and footnote markers stay. Null values, empty fields and `pageCount` are preserved. These are derived LLM views, not replacements for the full Legal JSON contract. It does not guess relevance from keywords or summarize technical annexes. Signatures are deliberately retained as requested.
 
+For a technical standard (`documentType: technical_standard`) V1 also drops forewords, introductions, bibliographies and indexes, which state no requirements by the drafting rules of standards. Clauses (including the normative-references clause), terms, tables, notes, examples and all annexes remain; an annex keeps its `classification`.
+
 Sentences wholly referring to retained elements remain with their original IDs and offsets. A sentence spanning a removed element is omitted from the sentence index, not shortened; retained node text stays. Footnotes exclusively anchored to removed nodes are omitted; mixed anchors/references are filtered. Unanchored footnotes are retained conservatively. Empty structural containers left by exclusions are pruned, without renumbering anything.
 
 ## V2: optional applicability parser (keep all by default)
