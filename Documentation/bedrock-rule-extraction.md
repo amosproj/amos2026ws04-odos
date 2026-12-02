@@ -25,6 +25,14 @@ the other Absätze of its §. Overlapping selections are collapsed. Text outside
 nodes and annexes receive explicit fallback targets instead of being silently
 skipped. Front matter and navigation tables are not extraction targets.
 
+A technical standard has no §, so its targets follow its own tree. A top-level
+unit (clause, annex) whose input is at most about 4,000 estimated tokens is one
+target. A larger one is divided between its children, recursively, and consecutive
+children that fit together share a target; a single element without children is
+never cut. The ancestors travel with every part, including an annex's
+`classification`. Cross-references such as "see 4.2" are not resolved into
+context for standards.
+
 Each request separates `target` from `context`. The target contains the selected
 § subtree, document metadata, headings, sentence IDs, pages and relevant footnotes.
 Direct local citations such as `§ 2 Abs. 3` are resolved from the original Legal
@@ -226,11 +234,11 @@ The system prompt combines three layers (`profiles.py`, version `PROMPT_VERSION`
 |---|---|---|
 | General | always | One record per requirement; exceptions belong to the rule they change (no second record); operators from the wording (a determined value with a floor is one `== max(...)` formula, never several `>=`; an alternative keeps the operator of the rule it changes); every threshold in the machine-readable logic, never only in a description (cases split by a threshold are a rule plus an exception, each with its predicate); formulas and UCUM-style units (angles `deg`, `1` only for counts); English ASCII snake_case fact identifiers, translated rather than transliterated; one value type and unit per fact, numbers as numbers; periods and deadlines as `temporal` requirements with their start event; provenance including the sentences of exceptions, no skipped sentence or item; one name per actor; only the properties the schema allows at each place; references; non-binding text |
 | Language glossary | `language` (`de`, `en`) | How modality, bounds, relaxations, exceptions and time are worded ("beträgt", "mindestens", "genügt", "innerhalb von", "spätestens", "shall", "at least", "within", "no later than", ...); for German, preferred English fact terms from `terminology.py` (`Gebäudeklasse -> building_class`, `Hersteller -> manufacturer`, ...) |
-| Document-type profile | `documentType`, else `legalSystem` | Structure, citation style, addressees: `german_legislation` (`de_legislation`), `eu_legislation` (`eu_regulation`, `eu_decision`, `eu_legislation`), `eu_directive` (EU profile plus Member-State duties and transposition deadlines), `generic` (everything else) |
+| Document-type profile | `documentType`, else `legalSystem` | Structure, citation style, addressees: `german_legislation` (`de_legislation`), `eu_legislation` (`eu_regulation`, `eu_decision`, `eu_legislation`), `eu_directive` (EU profile plus Member-State duties and transposition deadlines), `technical_standard` (clauses, terms, tables and annexes; binding and informative text; the verbal forms of standards, e.g. "sollte"/"should" gives no record; citation by designation and clause), `generic` (everything else) |
 
 Prompt version 4 adds to the general layer: (1) `requirements` and `requirementExpression` are mutually exclusive, with guidance on when to use each, and cases that depend on a condition are a main case plus `exceptions` with their own conditions, never an `any` without conditions; (2) an exception or alternative has no source of its own, so every sentence it comes from is cited in the `source.elements` of its record (the prompt example cites three sentences for one rule with two exceptions). A record that still contains both forms is rejected by the schema with a readable reason, not repaired.
 
-The general layer names no particular law. Technical standards (`documentType: technical_standard`, DIN/EN/ISO) currently get the general rules and the generic profile; supporting them means adding one `ExtractionProfile` to `PROFILES` (structure such as clauses and normative annexes, "shall/should/may" in the standards sense, citation style), with no change to the rest of the pipeline.
+The general layer names no particular law. For a technical standard the rule's `source.documentVersion` is the edition from the Legal JSON, and a record whose `primary` source lies in informative text (a note, an example, an informative annex) is kept but flagged in `review.ambiguities`. `PROMPT_VERSION` is unchanged: the instructions of the other document types are identical, and `_generation.profile` identifies the new layer.
 
 ## Schema-aware repair
 
