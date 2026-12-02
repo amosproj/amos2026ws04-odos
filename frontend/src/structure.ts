@@ -51,9 +51,28 @@ export const TYPE_LABELS: Record<string, string> = {
   conclusions: "Conclusions",
   final_formula: "Final formula",
   signature: "Signature",
+  // technical standards
+  standard_title: "Title",
+  foreword: "Foreword",
+  introduction: "Introduction",
+  clause: "Clause",
+  definition: "Term",
+  note: "Note",
+  example: "Example",
+  figure: "Figure",
+  formula: "Formula",
+  bibliography: "Bibliography",
+  bibliographic_entry: "Bibliography entry",
+  list_item: "List item",
+  dash_item: "List item",
+  index: "Index",
+  standard_annex: "Annex",
 };
 
 const CONTAINER_TYPES = new Set(["document", "teil", "kapitel", "abschnitt", "unterabschnitt", "chapter", "section", "front_matter", "preamble", "toc"]);
+
+/** Types whose printed marker is the whole reference ("Artikel 7", "§ 6", "Anhang B", "ANMERKUNG 1"). */
+const SELF_NAMED = new Set(["article", "paragraph", "standard_annex", "note", "example", "figure"]);
 
 /** The legal reference of an element as a reader cites it: the element and the provisions that contain it, e.g. "Artikel 7 · Paragraph (2)"
  *  or "§ 6 · Absatz (3) · Nummer 1.". Only the document's own markers and type names are used; chapters and parts are left out. */
@@ -66,7 +85,7 @@ export function legalReference(e: DocElement, byId: Map<string, DocElement>): st
     const label = TYPE_LABELS[x.type] ?? x.type;
     const marker = x.marker?.trim();
     if (!marker) return label;
-    return marker.toLowerCase().startsWith(label.toLowerCase()) || x.type === "article" || x.type === "paragraph" ? marker : `${label} ${marker}`;
+    return marker.toLowerCase().startsWith(label.toLowerCase()) || SELF_NAMED.has(x.type) ? marker : `${label} ${marker}`;
   };
   return chain.length ? chain.map(part).join(" · ") : (TYPE_LABELS[e.type] ?? e.type);
 }
