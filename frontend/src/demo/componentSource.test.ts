@@ -48,6 +48,18 @@ describe("component sources", () => {
     expect(matchComponent(NR1, twice, model)?.citation).toBe("§ 6 Abs. 3 Nr. 1"); // the same passage twice is not ambiguous
   });
 
+  it("cites a passage of a technical standard by its innermost clause number, or its annex", () => {
+    const wheel = "Das erfundene Glimmrad muss sich bei jedem Summton langsam drehen,";
+    const lid = "Der ausgedachte Deckel der Summkapsel bleibt waehrend der Runde geschlossen.";
+    const standard = {
+      source: { num_pages: 20 },
+      elements: [el("b", "standard_annex", "B", null, ""), el("b/c", "clause", "B.1", "b", ""), el("b/c/c", "clause", "B.1.2", "b/c", ""),
+        el("b/c/c/txt", "text", null, "b/c/c", wheel), el("b/tab", "table", null, "b", lid)],
+    } as unknown as DocumentModel;
+    expect(matchComponent(wheel, rule([{ elementId: "b/c/c/txt" }]), standard)?.citation).toBe("Clause B.1.2");
+    expect(matchComponent(lid, rule([{ elementId: "b/tab" }]), standard)?.citation).toBe("Annex B");
+  });
+
   it("never looks beyond the passages the rule cites", () => {
     expect(matchComponent(NR2, rule([{ elementId: "p/a3/n1" }]), model)).toBeNull();
   });
