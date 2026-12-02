@@ -7,8 +7,8 @@
 3. A document-type profile (`PROFILES`, chosen by Legal JSON `documentType`, then `legalSystem`): structure, citation
    style and who is addressed in that kind of document.
 
-Adding a document type (e.g. DIN/EN/ISO technical standards, Legal JSON `documentType: technical_standard`) means adding
-one `ExtractionProfile` to `PROFILES`; until then such documents get the general instructions and the generic profile.
+Adding a document type means adding one `ExtractionProfile` to `PROFILES`; until then such documents get the general
+instructions and the generic profile.
 """
 
 from __future__ import annotations
@@ -123,6 +123,21 @@ EU_DIRECTIVE = ExtractionProfile(
 - A transposition or application deadline is a `temporal` requirement (`no_later_than` with a `deadline` date).""",
 )
 
+TECHNICAL_STANDARD = ExtractionProfile(
+    name="technical_standard",
+    document_types=("technical_standard",),
+    legal_systems=("ts",),
+    instructions="""DOCUMENT TYPE: technical standard (DIN, DIN EN, DIN EN ISO, ISO, IEC, VDE). Where the following differs from the language wording above, the following applies.
+- Structure: numbered clauses and subclauses (`clause`: "4", "4.2.1"), terms (`definition`: number, term in `title`, wording in its children), lists (`listItem`, `dashItem`), `table` (cells in `rows`, usually headings first), `formula`, `figure`, annexes (`annex`).
+- Binding and informative text: records come only from normative text. Write NO record for a statement of a foreword, introduction, `note` (ANMERKUNG, NOTE, also notes to a term entry), `example` (BEISPIEL, EXAMPLE), footnote, bibliography or index, nor of anything inside an element with `classification: "informative"` (an informative annex includes all its clauses and tables). Such text may be cited with `role: "context"` to interpret a requirement. An annex with `classification: "normative"` binds like a clause; if an annex has no `classification`, say so in `review.ambiguities`.
+- Verbal forms as customary in standards: "muss"/"müssen"/"shall" is an obligation; "darf nicht"/"dürfen nicht"/"shall not" a prohibition; "darf"/"dürfen"/"may" and "braucht nicht"/"need not" a permission. "sollte"/"should" (also negated) is a recommendation, not a requirement: write no record for it. "kann"/"können"/"can" states a possibility or capability: it is neither a permission nor a rule. An instruction in a normative test method or procedure is a `procedural_requirement`.
+- Definitions: one `definition` record per `definition` element, with the element that carries the wording as `primary` source.
+- Tables and formulae: limit values in the `rows` of a table belong to the requirement that refers to the table. Express them in the logic (the row or column that applies as a condition), and cite both the `table` element and the referring text.
+- References: the clause listing normative references states no requirements by itself. A referenced standard keeps its designation and edition exactly as written and is `unresolved`; a clause, table or annex of this document is referenced by its element ID if it is in the input.
+- Citation style: the standard's designation (`shortTitle`) and the clause, table or annex: "<shortTitle>, 5.2.1", "<shortTitle>, Tabelle 2", "<shortTitle>, Anhang B, B.1".
+- Duty holders are usually not named: leave `actors` empty unless the text names one.""",
+)
+
 GENERIC = ExtractionProfile(
     name="generic",
     document_types=(),
@@ -130,7 +145,7 @@ GENERIC = ExtractionProfile(
     instructions="DOCUMENT TYPE: normative document without a specific profile. Follow its own structure and citation style.",
 )
 
-PROFILES: tuple[ExtractionProfile, ...] = (GERMAN_LEGISLATION, EU_LEGISLATION, EU_DIRECTIVE)
+PROFILES: tuple[ExtractionProfile, ...] = (GERMAN_LEGISLATION, EU_LEGISLATION, EU_DIRECTIVE, TECHNICAL_STANDARD)
 
 
 def profile_for(legal_json: dict) -> ExtractionProfile:

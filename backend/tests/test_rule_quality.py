@@ -24,6 +24,7 @@ from odos.llm.profiles import (
     GENERIC,
     GERMAN_LEGISLATION,
     LANGUAGE_GLOSSARIES,
+    TECHNICAL_STANDARD,
     instructions_for,
     profile_for,
 )
@@ -62,7 +63,8 @@ def doc(document_type=None, legal_system=None, language="de") -> dict:
     ("eu_directive", "eu", EU_DIRECTIVE),
     (None, "de", GERMAN_LEGISLATION),  # older documents without documentType fall back to the legal system
     (None, "eu", EU_LEGISLATION),
-    ("technical_standard", None, GENERIC),  # no DIN/EN/ISO profile yet
+    ("technical_standard", None, TECHNICAL_STANDARD),
+    (None, "ts", TECHNICAL_STANDARD),
     (None, None, GENERIC),
 ])
 def test_the_profile_follows_the_document_type_then_the_legal_system(document_type, legal_system, expected):
@@ -109,8 +111,8 @@ def test_a_directive_adds_member_state_duties_to_the_eu_profile():
     assert "Artikel 10 Absatz 3 Unterabsatz 2" in text  # shares the EU structure and citation style
 
 
-def test_an_unknown_language_gets_no_glossary_and_a_technical_standard_the_generic_profile():
-    text, profile = instructions_for(doc("technical_standard", None, "fr"))
+def test_an_unknown_language_gets_no_glossary_and_an_unknown_document_type_the_generic_profile():
+    text, profile = instructions_for(doc("contract", None, "fr"))
     assert profile is GENERIC
     assert all(glossary not in text for glossary in LANGUAGE_GLOSSARIES.values())
 
