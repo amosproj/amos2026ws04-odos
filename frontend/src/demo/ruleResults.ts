@@ -279,10 +279,10 @@ export function overviewOf(results: RuleResults): Overview {
 // ── provisions: how the review queue groups and names rules, for any document type ─────────────────────────────────────
 
 /** Element types that are a *provision* of a document: the unit a reader cites (a section sign in German law, an article in EU
- *  law). The queue groups rules by the nearest of these around their source. Another document type (for example a technical
- *  standard's clause) is supported by adding its element type here; a rule whose sources lie in none of them is listed under
- *  "Other provisions". Nothing else in the page depends on the document type. */
-export const PROVISION_TYPES: ReadonlySet<string> = new Set(["paragraph", "article"]);
+ *  law, a clause, term or annex of a technical standard). The queue groups rules by the nearest of these around their source.
+ *  Another document type is supported by adding its element type here; a rule whose sources lie in none of them is listed under
+ *  "Other provisions". */
+export const PROVISION_TYPES: ReadonlySet<string> = new Set(["paragraph", "article", "clause", "definition", "standard_annex"]);
 
 export interface Provision {
   id: string;
