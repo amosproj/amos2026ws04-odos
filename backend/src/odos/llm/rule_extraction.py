@@ -20,7 +20,8 @@ it is accepted, so the model cannot invent a source:
   names);
 * the record must validate against `backend/schemas/rule-json/rule.schema.json`, the one Rule JSON schema;
 * `odos.llm.source_checks` compares the accepted records with the cited text (thresholds, fractions, periods and dates
-  that are not in the machine-readable logic are flagged) and reports uncited sentences and elements
+  that are not in the machine-readable logic, values of the logic that the cited elements or table rows do not state, and
+  a type that contradicts recommendation wording are flagged) and reports uncited sentences and elements
   (`_generation.coverage`).
 
 The instructions sent to the model are layered (general / language / document type) in `odos.llm.profiles`.
@@ -51,7 +52,7 @@ from odos.llm.model_output import OutputParseError, ParsedOutput, parse_model_ou
 from odos.llm.profiles import PROMPT_VERSION, instructions_for, profile_for
 from odos.llm.rule_checks import FLAG_PREFIX, add_flags, check_rule, check_rule_set
 from odos.llm.rule_repair import repair_rule
-from odos.llm.source_checks import SourceText, check_quantities, coverage
+from odos.llm.source_checks import SourceText, check_sources, coverage
 from odos.llm_input.technical_standard import informative_elements, is_technical_standard
 
 log = logging.getLogger("odos.llm.rule_extraction")
@@ -158,7 +159,7 @@ INPUT. A JSON object with the document metadata and `structure`, a tree of nodes
 
 TASK. Extract every operative requirement, prohibition, permission, definition and procedural requirement as Rule JSON records.
 
-OUTPUT. Reply with ONE JSON object and nothing else, no prose and no code fences: {"rules": [ ... ]}. Use {"rules": []} if the text contains no rule. Every record must validate against this JSON Schema (Draft 2020-12; each record is a `Rule`):
+OUTPUT. Reply with ONE JSON object and nothing else, no prose and no code fences: {"rules": [ ... ]}. Use {"rules": []} if the text contains no rule. Inside strings, keep quotation marks of the text as they are („…“, “…”) and write every other double quote as \\". Every record must validate against this JSON Schema (Draft 2020-12; each record is a `Rule`):
 
 <schema>
 __SCHEMA__
@@ -605,7 +606,7 @@ def extract_rules(legal_json: dict, *, client: BedrockClient | None = None, elem
         rejected.append({"index": index_of[rule["id"]], "id": rule["id"], "reasons": [reason],
                          "candidate": raw_rules[index_of[rule["id"]]]})
     source = SourceText.of(request.document, element_ids)
-    text_flags = check_quantities(rules, source)
+    text_flags = check_sources(rules, source, legal_json)
     for rule in rules:
         add_flags(rule, set_flags.get(rule["id"], []) + text_flags.get(rule["id"], []))
     rejected.sort(key=lambda r: r["index"])

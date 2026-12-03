@@ -223,7 +223,7 @@ def test_end_to_end_a_repairable_record_is_accepted_and_an_unrepairable_one_kept
     assert [r["id"] for r in result.rules] == ["mbo-repairable"]
     assert any("schema repair" in f and "Neigung unter 70 Grad" in f for f in flags_of(result.rules[0]))
     gen = result.to_json_dict()["_generation"]
-    assert gen["promptVersion"] == PROMPT_VERSION == "5"
+    assert gen["promptVersion"] == PROMPT_VERSION == "8"
     assert gen["schemaRepairs"] == [{"id": "mbo-repairable", "repairs": [
         "applicability/conditions: removed 'description' (not allowed here): 'Neigung unter 70 Grad'"]}]
     [rejected] = gen["rulesRejected"]

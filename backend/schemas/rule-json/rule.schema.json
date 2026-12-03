@@ -88,9 +88,10 @@
             "prohibition",
             "permission",
             "conditional_requirement",
-            "procedural_requirement"
+            "procedural_requirement",
+            "recommendation"
           ],
-          "description": "Primary rule type."
+          "description": "Primary rule type; it gives the modality of the requirements, which always state the compliant state. obligation, conditional_requirement and procedural_requirement: the requirements must hold. prohibition: the requirements state the state that must hold so that the forbidden one does not occur (e.g. vehicles_parked == false). permission: the requirements state what is permitted; not meeting them is no violation. recommendation: the requirements state what is recommended (e.g. 'should' in a technical standard); not meeting them is reported, never a non-compliance."
         },
         "normativeCategory": {
           "enum": [
@@ -600,14 +601,16 @@
         "requirements": {
           "type": "array",
           "minItems": 1,
-          "items": { "$ref": "#/$defs/Requirement" }
+          "items": { "$ref": "#/$defs/Requirement" },
+          "description": "Requirements that all hold while condition holds: in place of the rule's requirements on the same facts (modifies_rule) or as an alternative to the rule's requirements (adds_alternative)."
         },
         "references": {
           "type": "array",
           "items": { "$ref": "#/$defs/CrossReference" }
         },
         "effect": {
-          "enum": ["disapplies_rule", "modifies_rule", "adds_alternative", "requires_review", "unspecified"]
+          "enum": ["disapplies_rule", "modifies_rule", "adds_alternative", "requires_review", "unspecified"],
+          "description": "What happens while condition holds. disapplies_rule: the rule does not apply (no requirements). modifies_rule: each of the exception's requirements replaces the rule's requirement on the same fact; the rule's other requirements still apply. adds_alternative: meeting either the rule's requirements or the exception's requirements complies. requires_review and unspecified: the effect is not determined; a person decides."
         }
       },
       "required": ["kind", "description"]
@@ -692,9 +695,13 @@
         "requirements": {
           "type": "array",
           "minItems": 1,
-          "items": { "$ref": "#/$defs/Requirement" }
+          "items": { "$ref": "#/$defs/Requirement" },
+          "description": "Requirements that must all hold (logical AND). Alternatives are a requirementExpression with kind any."
         },
-        "requirementExpression": { "$ref": "#/$defs/RequirementExpression" },
+        "requirementExpression": {
+          "$ref": "#/$defs/RequirementExpression",
+          "description": "Requirements combined with all (AND), any (OR) and not; used instead of requirements when a list cannot express the logic."
+        },
 
         "exceptions": {
           "type": "array",

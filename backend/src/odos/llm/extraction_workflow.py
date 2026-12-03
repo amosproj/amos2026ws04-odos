@@ -8,7 +8,9 @@ Checks provide feedback, never permission to silently discard a candidate.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -21,13 +23,25 @@ from odos.llm.rule_extraction import (
     ExtractionResult, _context, describe_schema_error, estimate_tokens, finalize_rule,
     prepare_request, rule_schema, rule_validator, scoped_rule_id,
 )
-from odos.llm.source_checks import SourceText, check_quantities, coverage
+from odos.llm.source_checks import SourceText, check_sources, coverage
+
+log = logging.getLogger("odos.llm.extraction_workflow")
+
 
 class ExtractionStopped(Exception):
     """Cooperative stop before a new model request; completed responses remain usable."""
 
 
 DEFAULT_MODEL_CALLS = 1  # testing default; callers may explicitly allow 3
+
+# What became of the model's answer to one target (`report["response"]`). Only the first three are complete; a
+# request that failed before any answer is reported by the caller as "request_failed".
+COMPLETE_RESPONSES = ("complete", "repaired", "empty")
+
+
+def _answer_id(text: str) -> str:
+    """Length and hash of an answer for the log, which never carries the answer itself."""
+    return f"{len(text)} characters, sha256 {hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]}"
 
 
 def _expression_issues(rule) -> list[str]:
@@ -103,7 +117,7 @@ def inspect_candidates(candidates: list, legal: dict, request, client) -> tuple[
 
     # Existing set/quantity checks run on structurally usable records only.
     _, duplicates, set_flags = check_rule_set(valid)
-    quantity_flags = check_quantities(valid, source)
+    quantity_flags = check_sources(valid, source, legal)
     duplicate_flags = {r["id"]: reason for r, reason in duplicates}
     for index, rule in enumerate(retained):
         check = checks[index]
@@ -116,7 +130,7 @@ def inspect_candidates(candidates: list, legal: dict, request, client) -> tuple[
     cov = coverage([_source_view(r) for r in retained], source)
     # A citation is coverage evidence, not a proof that a legal requirement is faithfully represented.
     return retained, {"records": checks, "schemaValid": all(c["schemaValid"] for c in checks), "coverage": cov, "repairs": repairs,
-                      "coverageMeaning": "Source citation coverage only, not verified semantic completeness."}
+                      "coverageMeaning": "Source citation coverage only, not verified semantic completeness: a cited sentence may still hold a requirement no record states. uncitedNormative lists uncited text worded as a rule."}
 
 
 def _feedback(candidates: list, inspection: dict) -> tuple[str, set[int]]:
@@ -199,6 +213,7 @@ def extract_rules_workflow(legal_json: dict, *, client=None, element_ids=None,
     user, history, mode, targets = request.user, [], "initial", set()
     inspection = None
     incomplete = False
+    state = None  # see COMPLETE_RESPONSES
     for number in range(1, max_model_calls + 1):
         if should_stop and should_stop():
             if not responses:
@@ -234,32 +249,42 @@ def extract_rules_workflow(legal_json: dict, *, client=None, element_ids=None,
                  "stopReason": response.stop_reason, "candidatesBefore": copy.deepcopy(candidates)}
         rounds.append(entry)
         parse_error = None
+        repairs: list[dict] = []
         try:
             if response.stop_reason == "malformed_model_output":
                 raise ValueError("Bedrock reported malformed output")
             if mode == "patch":
                 candidates, entry["changes"] = _merge(candidates, _parse_patch(response.text), targets)
             else:
+                # An initial answer or a JSON repair replaces the records: there are none to keep yet.
                 parsed = parse_model_output(response.text)
-                if mode == "initial":
-                    candidates = parsed.rules
-                else:
-                    # An initial JSON repair has no existing parsed records to overwrite.
-                    candidates = parsed.rules
+                candidates, repairs = parsed.rules, parsed.repairs
             if response.truncated:
                 raise ValueError("Model response reached its output token limit")
         except (OutputParseError, ValueError, TypeError, KeyError) as error:
             parse_error = str(error)
             entry["parseError"] = parse_error
-            if isinstance(error, OutputParseError) and error.salvaged and not candidates:
-                candidates = error.salvaged
-                entry["recoveredRecords"] = len(candidates)
+            if isinstance(error, OutputParseError):
+                repairs = error.repairs
+                if error.salvaged and not candidates:
+                    candidates = error.salvaged
+                    entry["recoveredRecords"] = len(candidates)
             # A malformed correction does not invalidate an earlier complete extraction.
             incomplete = incomplete or mode != "patch" or response.truncated
+            if mode != "patch":
+                state = "truncated" if response.truncated else "partially_recovered" if candidates else "unreadable"
+            log.warning("model answer for %s %s: %s; %d records kept (%s)", request.scope,
+                        "reached the output limit" if response.truncated else "is not usable JSON", parse_error,
+                        len(candidates), _answer_id(response.text))
         else:
             # A successful patch cannot certify that an earlier incomplete extraction recovered all content.
             if mode in ("initial", "json_repair"):
                 incomplete = False
+                state = "repaired" if repairs else "complete" if candidates else "empty"
+        if repairs:
+            entry["quoteRepairs"] = repairs
+            log.warning("model answer for %s: %d quotation mark(s) closing an open quotation repaired (%s)",
+                        request.scope, len(repairs), _answer_id(response.text))
         entry["candidatesAfter"] = copy.deepcopy(candidates)
         if on_stage:
             on_stage("checking")
@@ -295,6 +320,8 @@ def extract_rules_workflow(legal_json: dict, *, client=None, element_ids=None,
     has_issues = bool(invalid or flagged or incomplete or cov["uncitedSentences"] or cov["uncitedElements"]
                       or report.get("stoppedBecause") or (rounds and rounds[-1].get("parseError")))
     report.update({"outcome": "completed_with_issues" if has_issues else "completed",
+                   "response": state or ("unreadable" if rounds else "not_sent"),
+                   "quoteRepairs": sum(len(r.get("quoteRepairs", [])) for r in rounds),
                    "checks": inspection, "finalCandidates": copy.deepcopy(candidates), "partial": incomplete,
                    "inputTokens": sum(r.input_tokens for r in responses),
                    "outputTokens": sum(r.output_tokens for r in responses),
@@ -311,7 +338,8 @@ def extract_rules_workflow(legal_json: dict, *, client=None, element_ids=None,
                   "counts": {"proposed": len(candidates), "accepted": len(candidates) - len(invalid), "retained": len(retained),
                              "invalid": len(invalid), "rejected": 0, "flagged": len(flagged),
                              "repaired": len(inspection["repairs"].get("schemaRepairs", []))},
-                  "modelOutput": {"requests": len(rounds), "parse": "workflow", "partial": incomplete, "diagnostics": []},
+                  "modelOutput": {"requests": len(rounds), "parse": "workflow", "partial": incomplete, "diagnostics": [],
+                                  "response": report["response"], "quoteRepairs": report["quoteRepairs"]},
                   "workflow": {"outcome": report["outcome"], "modelCalls": len(rounds),
                                "schemaValid": inspection["schemaValid"], "workflowVersion": 2, "retryPolicy": "schema_only",
                                "feedbackRounds": max(0, len(rounds) - 1), "reportFile": "rule_extraction_report.json"},
