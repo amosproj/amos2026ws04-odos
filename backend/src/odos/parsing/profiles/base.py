@@ -32,6 +32,15 @@ class TocVocabulary:
     ordinal_numbers: dict[str, int] = field(default_factory=dict)
     split_toc_rows: bool = False  # table TOC rows: split a cell that holds several numbers / a repeated number (second language)
     title_trailer: re.Pattern | None = None  # printed after a TOC title and not part of it (dot leaders, page number)
+    page_numbers: bool = False  # recognise page columns and page numbers after titles that no leader separates
+    link_regions: tuple[str, ...] = ("body",)  # element regions a TOC entry may point to
+    title_prefix: re.Pattern | None = None  # a statement the TOC prints before an annex title ("Normativ:"); ignored when comparing
+    # Unnumbered entries ("Nationales Vorwort", "Literaturhinweise"): a line without a marker starts an entry of its own when the
+    # line before it ended with its page number; its kind is the first matching (kind, title pattern); a named marker without
+    # a number keeps its word as the title. Such entries link by kind and title to an unnumbered body heading.
+    unnumbered_entries: bool = False
+    unnumbered_kinds: tuple[tuple[str, re.Pattern], ...] = ()
+    pdf_line_fallback: bool = False  # read a contents table's lines from the PDF text layer when its page column was lost
 
 
 @dataclass(frozen=True)
@@ -62,3 +71,4 @@ class LegalProfile:
     summary: Callable[[DocumentModel, Path], dict]  # pipeline summary of a parsed document
     completed_message: str  # pipeline message of a completed run
     read_nested_items: bool = False  # also read texts Docling keeps under tables/pictures (captions); see docling_reader
+    resolve_references: Callable[[DocumentModel], Any] | None = None  # internal cross-references (None: not modelled)

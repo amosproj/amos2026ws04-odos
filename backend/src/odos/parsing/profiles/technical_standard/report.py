@@ -49,9 +49,7 @@ def build_ts_report(model: DocumentModel, docling_json: Path) -> TsValidationRep
 
     clauses_per_level = Counter(f"L{_clause_level(c.number or '')}" for c in model.of_type(T.CLAUSE))
     annexes = [
-        {"id": a.id, "letter": a.number, "title": a.title,
-         "normativity": next((f.split(":", 1)[1] for f in a.hygiene_flags if f.startswith("annex_normativity:")), None),
-         "children": len(a.children_ids)}
+        {"id": a.id, "letter": a.number, "title": a.title, "normativity": a.classification, "children": len(a.children_ids)}
         for a in model.of_type(T.STANDARD_ANNEX)
     ]  # fmt: skip
     ex = {eid: render_tree(model, eid, max_depth=3) for eid in ("doc/c-1", "doc/c-3") if eid in by_id}

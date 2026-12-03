@@ -41,11 +41,11 @@ class Doc:
             ref = self._text("page_header", header, p, 820.0, layer="furniture")
             self.furniture.append({"$ref": ref})
 
-    def _box(self, page: int, top: float | None, left: float = 57.0, right: float = 538.0) -> dict:
+    def _box(self, page: int, top: float | None, left: float = 57.0, right: float = 538.0, height: float = 14.0) -> dict:
         k = self.y.get(page, 0)
         self.y[page] = k + 1
         t = 760.0 - 30 * k if top is None else top
-        return {"l": left, "t": float(t), "r": right, "b": float(t - 14), "coord_origin": "BOTTOMLEFT"}
+        return {"l": left, "t": float(t), "r": right, "b": float(t - height), "coord_origin": "BOTTOMLEFT"}
 
     def _text(self, label: str, text: str, page: int, top: float | None = None, layer: str = "body", left: float = 57.0, right: float = 538.0) -> str:
         ref = f"#/texts/{len(self.texts)}"
@@ -61,11 +61,13 @@ class Doc:
         self.body.append({"$ref": self._text(label, text, page, top, left=left, right=right)})
         return self
 
-    def table(self, page, rows, caption=None):
+    def table(self, page, rows, caption=None, top=None, left=57.0, right=538.0, height=14.0, nested=()):
+        """`nested`: further (label, text, top) items Docling keeps under the table."""
         ref = f"#/tables/{len(self.tables)}"
         kids = [{"$ref": self._text("caption", caption, page, 700.0)}] if caption else []  # nested: not in the body tree
+        kids += [{"$ref": self._text(label, text, page, at)} for label, text, at in nested]
         self.tables.append({"self_ref": ref, "label": "table", "content_layer": "body", "children": kids,
-                            "prov": [{"page_no": page, "bbox": self._box(page, None), "charspan": [0, 0]}],
+                            "prov": [{"page_no": page, "bbox": self._box(page, top, left, right, height), "charspan": [0, 0]}],
                             "data": {"num_rows": len(rows), "num_cols": len(rows[0]), "grid": [[{"text": c} for c in r] for r in rows],
                                      "table_cells": [self._cell(r, c, v) for r, row in enumerate(rows) for c, v in enumerate(row)]}})  # fmt: skip
         self.body.append({"$ref": ref})
@@ -77,12 +79,13 @@ class Doc:
         return {"start_row_offset_idx": r, "start_col_offset_idx": c, "row_span": 1, "col_span": 1, "text": text,
                 "bbox": {"l": 60.0 + 150 * c, "t": top, "r": 200.0 + 150 * c, "b": top - 14, "coord_origin": "BOTTOMLEFT"}}  # fmt: skip
 
-    def picture(self, page, caption=None, top=None, inside=None):
+    def picture(self, page, caption=None, top=None, inside=None, left=57.0, right=538.0, height=14.0, nested=()):
         ref = f"#/pictures/{len(self.pictures)}"
         kids = [{"$ref": self._text("text", inside, page, 120.0)}] if inside else []  # lettering inside the drawing
         kids += [{"$ref": self._text("caption", caption, page, 100.0)}] if caption else []
+        kids += [{"$ref": self._text(label, text, page, at)} for label, text, at in nested]
         self.pictures.append({"self_ref": ref, "label": "picture", "content_layer": "body", "children": kids,
-                              "prov": [{"page_no": page, "bbox": self._box(page, top), "charspan": [0, 0]}]})  # fmt: skip
+                              "prov": [{"page_no": page, "bbox": self._box(page, top, left, right, height), "charspan": [0, 0]}]})  # fmt: skip
         self.body.append({"$ref": ref})
         return self
 
@@ -101,8 +104,8 @@ def parse(doc: Doc, tmp_path: Path):
     return parse_document(path, "technical_standard"), path
 
 
-def _continues(table) -> list[str]:
-    return [f for f in table.hygiene_flags if f.startswith("table_continues")]
+def _joined(table) -> bool:
+    return "table_segments_joined" in table.hygiene_flags
 
 
 def by_number(model, *types):
@@ -249,16 +252,18 @@ def test_tables_are_tables_with_captions_and_continuation(model):
     tabs = [e for e in model.of_type(T.TABLE) if e.region != "toc"]
     assert [(t.marker, t.title) for t in tabs] == [("Tabelle B.1", None), ("Tabelle B.1", "(fortgesetzt)")]
     assert tabs[0].table.rows == [["a", "b"], ["c", "d"]]
-    assert [_continues(t) for t in tabs] == [[], []]  # same page: a second table, not a page continuation
+    assert not any(_joined(t) for t in tabs)  # same page: a second table, not a page continuation
     assert not any(e.type == T.TEXT and e.table for e in model.elements)
 
 
-def test_table_over_a_page_break_is_linked(tmp_path):
+def test_table_over_page_breaks_is_one_table(tmp_path):
     d = Doc(3).h("DIN 9900040", 1).h("1 Anwendungsbereich", 1).table(1, [["a", "b"]], "Tabelle 1 - Werte").table(2, [["c", "d"]], "Tabelle 1 (fortgesetzt)")
-    d.table(3, [["e", "f"]])
-    tabs = parse(d, tmp_path)[0].of_type(T.TABLE)
-    assert [bool(_continues(t)) for t in tabs] == [False, True, True]
-    assert _continues(tabs[1]) == [f"table_continues:{tabs[0].id}"] and tabs[2].marker is None
+    d.table(3, [["e", "f"]])  # uncaptioned, opens the next page with the same edges
+    (tab,) = parse(d, tmp_path)[0].of_type(T.TABLE)
+    assert (tab.marker, tab.title, tab.pages, _joined(tab)) == ("Tabelle 1", "Werte", [1, 2, 3], True)
+    assert tab.table.rows == [["a", "b"], ["c", "d"], ["e", "f"]]
+    assert [(s.page, s.first_row, s.rows) for s in tab.table.segments] == [(1, 0, 1), (2, 1, 1), (3, 2, 1)]
+    assert len(tab.source_refs) == 5  # three table parts and two captions, all kept
 
 
 def test_picture_caption_becomes_a_figure_uncaptioned_picture_stays_a_picture(model):
@@ -449,7 +454,7 @@ def test_every_family_is_routed_automatically_and_parsed(family, ident, lang, do
     assert annexes == {"A": "normative", "B": "informative"}
     assert any(e["type"] == "formula" and e["number"] == "1" for e in els)
     tabs = [e for e in els if e["type"] == "table"]
-    assert len(tabs) == 2 and any(f.startswith("table_continues:") for f in tabs[1]["hygiene_flags"])
+    assert len(tabs) == 1 and "table_segments_joined" in tabs[0]["hygiene_flags"] and len(tabs[0]["table"]["segments"]) == 2
     assert sum(e["type"] == "bibliographic_entry" for e in els) == 1
     # nested list: 1) and 2) under the first dash item, a) under 2)
     by = {e["id"]: e for e in els}
@@ -866,8 +871,9 @@ def test_supplement_that_is_only_a_continued_table_is_accepted(tmp_path):
     res, doc = route(d, tmp_path)
     assert res.outcome == Outcome.COMPLETED and doc["id"] == "din-vde-9900100-beiblatt-2"
     tabs = [e for e in json.loads((tmp_path / "document_model.json").read_text("utf-8"))["elements"] if e["type"] == "table"]
-    assert [(t["marker"], t["title"]) for t in tabs] == [("Tabelle 1", "Übersicht"), ("Tabelle 1", "(fortgesetzt)"), ("Tabelle 1", "(fortgesetzt)")]
-    assert [bool([f for f in t.get("hygiene_flags", []) if f.startswith("table_continues")]) for t in tabs] == [False, True, True]
+    assert [(t["marker"], t["title"]) for t in tabs] == [("Tabelle 1", "Übersicht")]  # one table over three pages
+    assert tabs[0]["table"]["rows"] == [["Nr.", "Norm"], ["1", "A"], ["2", "B"], ["3", "C"]]  # the repeated header row once
+    assert [s["repeated_header_rows"] for s in tabs[0]["table"]["segments"]] == [0, 1, 1]
 
 
 def test_pre_standard_with_the_bibliography_before_the_annexes(tmp_path):
@@ -1150,5 +1156,11 @@ def test_standard_pdf_end_to_end(tmp_path_factory):
     (table,) = [n for n in nodes if n["type"] == "table"]
     assert (table["number"], table["title"]) == ("1", "Mindestbreiten") and table["rows"][1] == ["Summkapsel", "12", "blau"]
     assert [(e["number"], e["status"]) for e in model["toc_entries"]] == [(k, "linked") for k in "1234"]
+    # references printed on a native-text page: a range resolves, a clause the document lacks is reported, not linked
+    refs = [(r["text"], r["number"], r["status"]) for r in doc["crossReferences"]]
+    assert refs == [("nach 3.1", "3.1", "resolved"), ("3.2", "3.2", "resolved"), ("Abschnitt 99.7", "99.7", "unresolved")]
+    (warning,) = [w for w in model["warnings"] if w["code"] == "UNRESOLVED_INTERNAL_REFERENCE"]
+    assert warning["message"].startswith("Page 5:") and "99.7" in warning["message"]
+    assert [(a["letter"], a["normativity"]) for a in acc["annexes"]] == [("A", "informative"), ("B", "normative")]
     spans = [s for e in model["toc_entries"] for s in e["source_spans"]]
     assert spans and all(s["cell"] and s["bbox_scope"] == "text_line" for s in spans)  # contents table: cells located by PDF lines

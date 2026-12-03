@@ -13,7 +13,8 @@ This profile targets *structural* parsing, not the technical content of the stan
 * annexes with their normativity attribute (``Anhang A (normativ)`` vs ``(informativ)``)
 * bibliographies (``Literaturhinweise`` / ``Bibliography``)
 * dash-bulleted and ``a)`` / ``1)`` enumerations common in technical standards
-* numbered mathematical formulas (``(n)`` at the right margin)
+* displayed mathematical formulas, with or without an equation number
+* for specifications outside these families: identifier, issue, language and title from the cover and running header
 
 The profile reuses the same shared engine, StructureBuilder, Legal JSON 2.0 schema and element model as
 the German-law and EU-legislation profiles; nothing is hardcoded to a single standard family.
@@ -32,29 +33,6 @@ def _same(n):
     return n
 
 
-# --- document-type recognition (used by metadata) ---------------------------------------------------------
-# Order matters: longer/more specific prefixes first.
-STANDARD_FAMILIES: tuple[tuple[str, re.Pattern], ...] = (
-    ("DIN EN ISO/IEC", re.compile(r"^DIN\s+EN\s+ISO/IEC\b")),
-    ("DIN EN ISO", re.compile(r"^DIN\s+EN\s+ISO\b")),
-    ("DIN EN IEC", re.compile(r"^DIN\s+EN\s+IEC\b")),
-    ("DIN EN", re.compile(r"^DIN\s+EN\b")),
-    ("DIN ISO/IEC", re.compile(r"^DIN\s+ISO/IEC\b")),
-    ("DIN ISO", re.compile(r"^DIN\s+ISO\b")),
-    ("DIN IEC", re.compile(r"^DIN\s+IEC\b")),
-    ("DIN VDE", re.compile(r"^DIN\s+VDE\b")),
-    ("DIN SPEC", re.compile(r"^DIN\s+SPEC\b")),
-    ("DIN", re.compile(r"^DIN\b")),
-    ("EN ISO", re.compile(r"^EN\s+ISO\b")),
-    ("EN IEC", re.compile(r"^EN\s+IEC\b")),
-    ("EN", re.compile(r"^EN\b")),
-    ("ISO/IEC", re.compile(r"^ISO/IEC\b")),
-    ("ISO", re.compile(r"^ISO\b")),
-    ("IEC", re.compile(r"^IEC\b")),
-    ("VDE", re.compile(r"^VDE\b")),
-)
-
-
 def _none(n):
     return None
 
@@ -62,19 +40,30 @@ def _none(n):
 # The compact (whitespace-free) TOC line starts with the printed number: "3.1Quirlophon....16", "AnhangC(informativ)...".
 TOC = TocVocabulary(
     kinds={T.CLAUSE: "clause", T.DEFINITION: "clause", T.STANDARD_ANNEX: "annex", T.BIBLIOGRAPHY: "bibliography",
-           T.FOREWORD: "foreword", T.INTRODUCTION: "introduction"},  # fmt: skip
-    levels={"foreword": 1, "introduction": 1, "clause": 2, "annex": 1, "bibliography": 1},
+           T.FOREWORD: "foreword", T.INTRODUCTION: "introduction", T.INDEX: "index"},  # fmt: skip
+    levels={"foreword": 1, "introduction": 1, "clause": 2, "annex": 1, "bibliography": 1, "index": 1, "heading": 1},
     containers=(),  # the dotted number carries the hierarchy; no enclosing-heading check
     markers=(
         ("annex", re.compile(r"(?i:NationalerAnhang|Anhang|Annexe?)([A-Z]{1,2})(?=[^A-Za-z]|$|[A-Z][a-zäöüé])"), _same),
         ("clause", re.compile(r"((?:\d+|[A-Z]{1,2})(?:\.\d+)*(?:\.\d+)+|\d+)(?=[A-Za-zÄÖÜäöü])"), _same),
-        ("foreword", re.compile(r"(Vorwort|Foreword)"), _none),
-        ("introduction", re.compile(r"(Einleitung|Introduction)"), _none),
+        ("foreword", re.compile(r"(Vorwort|Foreword)(?!und|and|&|/)"), _none),  # "Vorwort und Einleitung" stays one titled line
+        ("introduction", re.compile(r"(Einleitung|Introduction)(?!und|and|&|/)"), _none),
         ("bibliography", re.compile(r"(Literaturhinweise|Bibliography)"), _none),
     ),
     provisions=(T.CLAUSE,),
     split_toc_rows=True,  # DIN/ISO contents tables: two numbers in one cell, or the same number again for a second language
+    page_numbers=True,  # contents lists without dot leaders: a page column, or a page number after each title
+    link_regions=("body", "annex"),
+    title_prefix=re.compile(r"^\(?\s*(?:normativ|informativ|normative|informative)\b\s*\)?\s*[:\u2013\u2014-]?\s*", re.I),
     title_trailer=re.compile(r"[\s.\u2026]{3,}\d*\s*$"),  # "Quirlophon ........ 16"
+    unnumbered_entries=True,
+    pdf_line_fallback=True,
+    unnumbered_kinds=(
+        ("foreword", re.compile(r"^(?:\S+\s+){0,2}(?:\w*vorwort|foreword|avant-propos)\b", re.I)),
+        ("introduction", re.compile(r"^(?:einleitung|introduction)\b", re.I)),
+        ("bibliography", re.compile(r"^(?:literaturhinweise|literaturverzeichnis|bibliography|bibliographie)\b", re.I)),
+        ("index", re.compile(r"^(?:stichwortverzeichnis|sachwortverzeichnis|alphabetisches\s+\w*verzeichnis|alphabetical\s+index|index)\b", re.I)),
+    ),
 )
 
 
@@ -82,6 +71,12 @@ def _recognize(info, items, page_sizes) -> DocumentModel:
     from odos.parsing.profiles.technical_standard.recognizer import parse_ts_items
 
     return parse_ts_items(info, items, page_sizes)
+
+
+def _resolve_references(model):
+    from odos.parsing.profiles.technical_standard.references import resolve_references
+
+    return resolve_references(model)
 
 
 def _write_reports(model, docling_json: Path, out_dir: Path):
@@ -102,6 +97,8 @@ def _summary(model, docling_json: Path) -> dict:
         "notes": len(model.of_type(T.NOTE)),
         "examples": len(model.of_type(T.EXAMPLE)),
         "bibliographic_entries": len(model.of_type(T.BIBLIOGRAPHIC_ENTRY)),
+        "cross_references": len(model.cross_references),
+        "cross_references_resolved": sum(r.status == "resolved" for r in model.cross_references),
         "elements": len(model.elements),
         "parser_warnings": len(model.warnings),
         "uncertain_elements": sum(e.uncertain for e in model.elements),
@@ -123,7 +120,7 @@ def _has_structure(model: DocumentModel) -> bool:
     clauses = [c for c in model.of_type(T.CLAUSE, T.DEFINITION) if c.number]
     titles = [c.title or "" for c in clauses if "." not in c.number]
     fingerprint = any(_SCOPE.match(x) for x in titles) and any(_NORMATIVE.match(x) for x in titles)
-    if not model.metadata.document_number:
+    if not (model.metadata.document_number and model.metadata.document_type):  # only an identifier of a known family counts
         return bool(clauses) and fingerprint
     toc = model.by_id().get("doc/toc")
     toc_lines = max(len(model.toc_entries), len(toc.children_ids) if toc is not None else 0)
@@ -135,10 +132,6 @@ def _document_id_parts(md: DocumentMetadata) -> tuple[str, ...] | None:
         return (md.document_type, md.document_number, *([md.document_variant] if md.document_variant else []),
                 *([md.language] if md.language else []))
     return None
-
-
-def _document_type(md: DocumentMetadata) -> str:
-    return "technical_standard"
 
 
 TECHNICAL_STANDARD = LegalProfile(
@@ -204,7 +197,7 @@ TECHNICAL_STANDARD = LegalProfile(
         "annex": {"document"},
         "sentence": {"clause", "definition", "annex", "introduction", "foreword", "listItem", "dashItem"},
     },
-    json_document_type=_document_type,
+    json_document_type=lambda md: "technical_standard",
     json_id_parts=_document_id_parts,
     write_reports=_write_reports,
     has_structure=_has_structure,
@@ -217,6 +210,7 @@ TECHNICAL_STANDARD = LegalProfile(
     ),
     summary=_summary,
     read_nested_items=True,  # DIN figures and tables keep their captions as children of the picture/table
+    resolve_references=_resolve_references,
     completed_message=(
         "Technical standard (prototype): structure extracted and Custom Legal JSON generated. "
         "Structural rules cover DIN, DIN EN, DIN ISO, DIN EN ISO, DIN VDE, DIN SPEC and standalone ISO/IEC/EN "

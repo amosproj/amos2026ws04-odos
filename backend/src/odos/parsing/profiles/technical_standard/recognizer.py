@@ -16,11 +16,19 @@ import re
 from collections import defaultdict
 from typing import NamedTuple
 
-from odos.document_model import DocumentMetadata, DocumentModel, Element, ElementType as T, ParserWarning
+from odos.document_model import (
+    DocumentMetadata, DocumentModel, Element, ElementType as T, FormulaVariable, ParserWarning, TableData, TableSegment,
+)  # fmt: skip
 from odos.normalization.docling_reader import SourceItem
 from odos.normalization.lang_de import MONTHS
 from odos.parsing import continuation
 from odos.parsing.builder import ROOT_ID, StructureBuilder, furniture_element
+from odos.parsing.profiles.technical_standard.cover import apply_cover_metadata
+from odos.parsing.profiles.technical_standard.expressions import EQUATION_NUMBER_RX, equation_number, is_formula, is_quantity_rest
+from odos.parsing.profiles.technical_standard.layout import (
+    CAPTION_AMBIGUOUS, FOOTNOTE_MARK_RX, is_object, pair_captions, repair_float_order,
+)  # fmt: skip
+from odos.parsing.toc import TOC_HEADING_REPEATED
 
 PROFILE = "technical_standard"
 
@@ -63,6 +71,10 @@ MONTH_YEAR_RX = re.compile(r"^(\w+)\s+(\d{4})$")
 
 # --- zones -------------------------------------------------------------------------------------------------
 FOREWORD_RX = re.compile(r"^(Nationales\s+Vorwort|Europäisches\s+Vorwort|Vorwort|National\s+foreword|European\s+foreword|Foreword)(?:\s+(?:zu[rm]?|to)\s+(?:der\s+)?(?:Änderung|Berichtigung|amendment|corrigendum)\s+\S+)?\s*$", re.I)
+# A qualified foreword heading: the foreword word (or a German compound ending in it) among the first three words of a short,
+# unpunctuated line: "Internationales Vorwort", "International foreword", "Vorwort des Herausgebers", "Projektvorwort und
+# Stand". Only a heading line counts (see `_is_foreword`): in running text the word may stand anywhere.
+QUALIFIED_FOREWORD_RX = re.compile(r"^(?:[^\W\d_][\w-]*\s+){0,2}(?:[^\W\d_]*vorwort|foreword|avant-propos)\b(?:\s+[^\s.;:!?]+){0,6}$", re.I)
 INTRO_RX = re.compile(r"^(Einleitung|Introduction)\s*$", re.I)
 INDEX_RX = re.compile(r"^(Stichwortverzeichnis(?:se)?|Sachwortverzeichnis|Alphabetisches\s+(?:Stichwort)?verzeichnis|Alphabetical\s+index|Index)\s*$", re.I)
 BIBLIO_RX = re.compile(r"^(Literaturhinweise|Literaturverzeichnis|Bibliography|Bibliographie|References)\s*$", re.I)
@@ -96,10 +108,25 @@ NUMBER_ONLY_RX = re.compile(rf"^({NUM})$")
 # Notes and examples are printed in capitals; "Beispiele für ..." or "Notebook" in running text must not match.
 NOTE_RX = re.compile(r"^(ANMERKUNG|NOTE)\b(?:\s+(\d+))?(?:\s+zum\s+Eintrag|\s+to\s+entry)?\s*(?:[:.]\s*)?(.*)$", re.S)
 EXAMPLE_RX = re.compile(r"^(BEISPIEL|EXAMPLE)\b(?:\s+(\d+))?\s*(?:[:.]\s*)?(.*)$", re.S)
-CONTINUED = r"(?:\s*\(\s*(fortgesetzt|Fortsetzung|continued)\s*\))?"
-FIGURE_CAPTION_RX = re.compile(rf"^(Bild|Figur|Figure|Abbildung)\s+(\S+?)(?:\s*[—–\-:]\s+(.+?))?{CONTINUED}\s*$", re.S)
-TABLE_CAPTION_RX = re.compile(rf"^(Tabelle|Table)\s+(\S+?)(?:\s*[—–\-:]\s+(.+?))?{CONTINUED}\s*$", re.S)
-FORMULA_TAIL_RX = re.compile(r"\(\s*(\d+(?:\.\d+)?)\s*\)\s*$")
+# Notes and examples set in ordinary case ("Anmerkung 1: ...", "Note: ...", "Example 2: ..."): the label must be followed by a
+# colon, so that a sentence that merely begins with the word ("Note that ...", "Beispiele zeigen ...") is no note.
+NOTE_MIXED_RX = re.compile(r"^(Anmerkung|Note)(?:\s+(\d+))?(?:\s+zum\s+Eintrag|\s+to\s+entry)?\s*:\s*(\S.*)$", re.S)
+EXAMPLE_MIXED_RX = re.compile(r"^(Beispiel|Example)(?:\s+(\d+))?\s*:\s*(\S.*)$", re.S)
+
+
+def _note_match(t: str) -> re.Match | None:
+    return NOTE_RX.match(t) or NOTE_MIXED_RX.match(t)
+
+
+def _example_match(t: str) -> re.Match | None:
+    return EXAMPLE_RX.match(t) or EXAMPLE_MIXED_RX.match(t)
+
+
+CONTINUED = r"(?:\s*\(\s*(fortgesetzt|Fortsetzung|Forts\.|continued|cont\.|cont'd|suite)\s*\))?"
+# the number of a caption, then a separator and its title: "Tabelle 1 — Werte", "Table 1: Values", "Bild 1 / Pfad"
+_CAPTION_NUMBER = r"((?:[A-Z]{1,2}\.)?\d+(?:[.\-]\d+)*[a-z]?)"
+FIGURE_CAPTION_RX = re.compile(rf"^(Bild|Figur|Figure|Abbildung)\s+{_CAPTION_NUMBER}(?:\s*[—–\-:/|]\s+(.+?))?{CONTINUED}\s*$", re.S)
+TABLE_CAPTION_RX = re.compile(rf"^(Tabelle|Table)\s+{_CAPTION_NUMBER}(?:\s*[—–\-:/|]\s+(.+?))?{CONTINUED}\s*$", re.S)
 DASH_RX = re.compile(r"^[—–⎯\-]\s+(\S.*)$", re.S)  # em/en dash, "⎯" (U+23AF, DIN list dash), hyphen
 LETTER_RX = re.compile(r"^([a-z])\)\s+(\S.*)$", re.S)
 NUM_LIST_RX = re.compile(r"^(\d+)\)\s+(\S.*)$", re.S)
@@ -118,8 +145,9 @@ SLUG = {
     T.FOOTNOTE: "fn",
 }  # fmt: skip
 CONTINUABLE = (T.TEXT, T.LIST_ITEM, T.DASH_ITEM, T.NOTE, T.EXAMPLE)
+PICTURE_TEXT = "text_inside_picture"
 WARNING_CATEGORY = {"TS_CLAUSE_NUMBER_GAP": "needs_review", "TS_ANNEX_WITHOUT_CLASSIFICATION": "extraction_uncertainty",
-                    "LINE_END_HYPHEN_UNRESOLVED": "extraction_uncertainty"}  # fmt: skip
+                    "LINE_END_HYPHEN_UNRESOLVED": "extraction_uncertainty", "TS_IMAGE_ONLY_CONTENT": "unsupported_content"}  # fmt: skip
 
 
 def _annex_heading(item: SourceItem, t: str, am: re.Match) -> bool:
@@ -154,6 +182,11 @@ class _TsBuilder(StructureBuilder):
         self.by_ref: dict[str, int] = {}
         self.margin: dict[int, float] = {}  # page -> left edge of the body text
         self.list_stack: list[tuple[Element, float | None]] = []  # open list items and their indentation
+        self.caption_of: dict[str, SourceItem] = {}  # table/picture ref -> the caption joined to it by position
+        self.object_of: dict[str, SourceItem] = {}  # caption ref -> its table/picture
+        self.open_captions: set[str] = set()  # captions that fit two objects equally
+        self.pictures: dict[str, Element] = {}  # picture ref -> its element
+        self.intruders: set[str] = set()  # headers whose number interrupts two consecutive ones
 
     def at(self, ref: str) -> int:
         return self.by_ref[ref]
@@ -201,10 +234,19 @@ class _TsBuilder(StructureBuilder):
         return j if j < len(self.items) else None
 
 
+def _is_foreword(item: SourceItem, t: str) -> bool:
+    """A foreword heading: one of the customary titles on any line, or a qualified title on a line the layout model calls a
+    heading. The line must start with a capital and stay short; leaders mark a contents line, not the heading."""
+    if FOREWORD_RX.match(t):
+        return True
+    return (item.label in ("section_header", "title") and len(t) <= 100 and t[:1].isupper() and not LEADER_RX.search(t)
+            and "\n" not in t and bool(QUALIFIED_FOREWORD_RX.match(t)))
+
+
 def _structural(t: str) -> bool:
     """A line that starts a unit of its own (so it can neither be a title line nor continue a text)."""
     return bool(CLAUSE_RX.match(t) or NUMBER_ONLY_RX.match(t) or ANNEX_RX.match(t) or FOREWORD_RX.match(t)
-                or INTRO_RX.match(t) or BIBLIO_RX.match(t) or NOTE_RX.match(t) or EXAMPLE_RX.match(t)
+                or INTRO_RX.match(t) or BIBLIO_RX.match(t) or _note_match(t) or _example_match(t)
                 or FIGURE_CAPTION_RX.match(t) or TABLE_CAPTION_RX.match(t) or DASH_RX.match(t)
                 or LETTER_RX.match(t) or NUM_LIST_RX.match(t) or ROMAN_LIST_RX.match(t))  # fmt: skip
 
@@ -297,7 +339,7 @@ def _box(it: SourceItem):
 def _opens_unit(it: SourceItem) -> bool:
     t = _clean(it.orig)
     return it.label == "section_header" and bool(
-        ANNEX_RX.match(t) or FOREWORD_RX.match(t) or INTRO_RX.match(t) or BIBLIO_RX.match(t) or TOC_RX.match(t)
+        ANNEX_RX.match(t) or _is_foreword(it, t) or INTRO_RX.match(t) or BIBLIO_RX.match(t) or TOC_RX.match(t)
         or (CLAUSE_RX.match(t) and not LEADER_RX.search(t)) or NUMBER_ONLY_RX.match(t))  # fmt: skip
 
 
@@ -341,11 +383,17 @@ def _repair_heading_order(items: list[SourceItem]) -> list[SourceItem]:
 
 
 def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[float, float]]) -> DocumentModel:
-    items = _repair_heading_order(_split_parallel_editions(items, page_sizes or {}))
+    items = repair_float_order(_repair_heading_order(_split_parallel_editions(items, page_sizes or {})))
     b = _TsBuilder(page_sizes)
     b.items = items
     b.by_ref = {it.ref: k for k, it in enumerate(items)}
     b.margin = _margins(items)
+    b.intruders = _out_of_sequence(items)
+    b.caption_of, b.object_of, b.open_captions = pair_captions(
+        items, _kind_of_caption,
+        has_own_caption=lambda k: _caption_for(b, k, items[k], TABLE_CAPTION_RX if items[k].table is not None else FIGURE_CAPTION_RX) is not None,
+        skip=lambda it: it.table is not None and _is_toc_table(it),
+    )  # fmt: skip
     meta = DocumentMetadata()
     prov: dict[str, list[str]] = {}
     furn_counter: dict[tuple[int, str], int] = defaultdict(int)
@@ -372,6 +420,11 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             continue
 
         region = _region(b)
+        # lettering and notes Docling holds inside a picture belong to it and never open structure
+        if (item.nested_in in b.pictures and not is_object(item) and b.zone not in ("front", "cover", "toc")
+                and not (item.label == "footnote" and FOOTNOTE_MARK_RX.match(t))):
+            _picture_content(b, item, t)
+            continue
         # tables and pictures first: Docling gives them no text
         if item.table is not None:
             if b.zone != "toc" and "doc/toc" not in b.index and _is_toc_table(item):
@@ -387,7 +440,12 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             _picture(b, i, item, region)
             continue
         if item.label == "footnote":
-            _footnote(b, item, t, region)
+            if (hm := _mislabelled_unit(b, i, t)) is not None:  # a numbered paragraph the layout model took for a footnote
+                _open_numbered(b, item, hm)
+            elif not FOOTNOTE_MARK_RX.match(t) and is_formula(t):
+                _formula(b, item, equation_number(t), t, region)
+            else:
+                _footnote(b, item, t, region)
             continue
         if BLANK_PAGE_RX.match(t):
             parent = b.top()
@@ -397,6 +455,9 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
                 b.add(item, T.TEXT, parent, region, local=b.seq_local(parent, "txt")).hygiene_flags.append("blank_page_marker")
             continue
         if not t:
+            if item.label == "formula":
+                _formula(b, item, None, t, region, reasons=["formula_text_not_extracted"])
+                continue
             parent = b.top()
             b.add(item, T.TEXT, parent, region, local=b.seq_local(parent, "txt"), reasons=["empty_text_item"])
             continue
@@ -406,6 +467,10 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             b.zone, b.stack = "toc", []
             b.add(item, T.TOC, b.index[ROOT_ID], "toc", local="toc", title=t, content=t)
             continue
+
+        # --- the contents list ends at a heading it names (its title printed alone, on a page of its own) -----------------------
+        if b.zone == "toc" and item.label in ("section_header", "title") and _named_in_toc(b, item, t):
+            b.zone, b.stack = "front", []
 
         # --- amendment body: instruction lines are not foreword text ---------------------------------------------------------------
         if b.zone in ("front", "foreword", "introduction", "cover") and "doc/title" in b.index and (
@@ -419,9 +484,9 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
         # --- front matter: title block and metadata ---------------------------------------------------
         if b.zone == "front":
             if (m := _ident(t)) and meta.document_number is None:
-                _title(b, item, m, t, meta, note_field)
+                _title(b, item, m, meta, note_field)
                 continue
-            if FOREWORD_RX.match(t):
+            if _is_foreword(item, t):
                 _open_foreword(b, item, t)
                 continue
             if INTRO_RX.match(t):
@@ -439,7 +504,7 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
 
         # --- zone openers (any zone) ------------------------------------------------------------------
         if item.label in ("section_header", "text", "title"):
-            if FOREWORD_RX.match(t):
+            if FOREWORD_RX.match(t) or (_is_foreword(item, t) and b.zone in ("front", "cover", "toc", "foreword", "introduction")):
                 _open_foreword(b, item, t)
                 continue
             if INTRO_RX.match(t):
@@ -467,12 +532,20 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             continue
         if b.zone == "toc":
             toc = b.index["doc/toc"]
+            if TOC_RX.match(t):  # the contents heading printed again on its next page: no entry of the list
+                b.add(item, T.TOC_ENTRY, toc, "toc", local=b.seq_local(toc, "entry")).hygiene_flags.append(TOC_HEADING_REPEATED)
+                continue
             if not ((hm := _heading(b, i)) is not None and hm.number == "1"):  # "1 Anwendungsbereich" without leaders: the body
                 b.add(item, T.TOC_ENTRY, toc, "toc", local=b.seq_local(toc, "entry"))
                 continue
             b.zone, b.stack = "body", []
         if b.zone == "bibliography":
-            _bibliographic_entry(b, i, item, t)
+            _bibliographic_entry(b, item, t)
+            continue
+
+        # --- displayed formulas: whatever the layout model calls them, they are no headings -------------------------------
+        if b.zone != "index" and _is_displayed_formula(b, item, t):
+            _formula(b, item, equation_number(t), t, _region(b))
             continue
 
         # --- titled IEV divisions ("HAUPTABSCHNITT 997-11 – ...") and their translations -----------------------------------
@@ -482,14 +555,18 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             if held is not None:  # the same division printed in another language: kept beside the first, not a new unit
                 b.add(item, T.TEXT, held, region, local=b.seq_local(held, "txt")).hygiene_flags.append("parallel_language_heading")
             else:
-                _open_numbered(b, i, item, _Head(num, re.sub(r"\s+", " ", dm.group(3)).strip(), [], ["division_heading"], None, f"{dm.group(1)} {num}"))
+                _open_numbered(b, item, _Head(num, re.sub(r"\s+", " ", dm.group(3)).strip(), [], ["division_heading"], None, f"{dm.group(1)} {num}"))
             continue
 
         # --- numbered headings ------------------------------------------------------------------------
+        if item.label == "section_header" and (refused := _refused_number(b, item, t)):
+            parent = b.top()
+            b.add(item, T.TEXT, parent, _region(b), local=b.seq_local(parent, "txt"), reasons=[refused])
+            continue
         if (hm := _heading(b, i)) is not None:
             if b.zone in ("foreword", "introduction") and not (b.zone == "introduction" and hm.number.split(".")[0] == "0"):
                 b.zone, b.stack = "body", []  # "0.1 Overview" stays in its introduction; "1 Scope" closes it
-            _open_numbered(b, i, item, hm)
+            _open_numbered(b, item, hm)
             continue
 
         if b.zone == "index":
@@ -497,7 +574,7 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             b.add(item, T.TEXT, parent, "body", local=b.seq_local(parent, "txt"))
             continue
         if b.zone in ("foreword", "introduction") and item.label == "section_header":
-            _text_in_zone(b, item, t)
+            _text_in_zone(b, item)
             continue
 
         region = _region(b)
@@ -511,15 +588,11 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
         if (m := TABLE_CAPTION_RX.match(t)):
             _standalone_caption(b, i, item, m, T.TABLE, region)
             continue
-        if (m := NOTE_RX.match(t)):
+        if (m := _note_match(t)):
             _note_or_example(b, item, T.NOTE, m.group(2), m.group(3), region, t[: m.start(3)].strip())
             continue
-        if (m := EXAMPLE_RX.match(t)):
+        if (m := _example_match(t)):
             _note_or_example(b, item, T.EXAMPLE, m.group(2), m.group(3), region, t[: m.start(3)].strip())
-            continue
-        if item.label == "formula" or (item.label == "text" and "=" in t and len(t) < 160 and FORMULA_TAIL_RX.search(t)):
-            fm = FORMULA_TAIL_RX.search(t)
-            _formula(b, item, fm.group(1) if fm else None, t, region)
             continue
         if (m := DASH_RX.match(t)):
             _list_item(b, item, T.DASH_ITEM, None, m.group(1), region, marker=t[: m.start(1)].strip())
@@ -539,6 +612,16 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
         _set_identifier(meta, fm, text)
         for f in ("title", "short_title", "document_type", "document_number"):
             note_field(f, el)
+
+    def report(code: str, message: str, el: Element | None) -> None:
+        if code == "TS_TITLE_FROM_COVER":
+            b.note(code, message, el=el)
+        else:
+            b.warn(code, message, el=el, severity="info")
+
+    apply_cover_metadata(meta, b.elements, b.furniture, ROOT_ID, note_field, report)
+    _float_references(b)
+    _formula_legends(b)
     _group_definitions(b)
     _sequence_checks(b)
     meta.metadata_provenance = prov
@@ -552,6 +635,37 @@ def _is_toc_table(item: SourceItem) -> bool:
     rows = [r for r in (item.table.rows if item.table else []) if any(c.strip() for c in r)]
     leaders = sum(1 for r in rows if any(LEADER_RX.search(c) for c in r))
     return len(rows) >= 4 and leaders >= 0.6 * len(rows)
+
+
+_TOC_LINE_TAIL_RX = re.compile(r"(?:[\s.\u2026]{2,}|\s+)\d{1,4}\s*$")
+
+
+def _toc_key(text: str) -> str:
+    """A contents line or heading as compared: without leaders, page number and leading unit number; letters only."""
+    t = _TOC_LINE_TAIL_RX.sub("", _clean(text))
+    t = re.sub(rf"^{NUM}\s+", "", t)
+    return re.sub(r"[\W_]", "", t).casefold()
+
+
+def _named_in_toc(b: _TsBuilder, item: SourceItem, t: str) -> bool:
+    """A heading whose title an earlier line of the contents list prints, on a page that holds no contents line: the list has
+    ended and the document goes on. Leaders or a trailing page number make the line a contents line itself."""
+    key = _toc_key(t)
+    if not key or LEADER_RX.search(t) or _TOC_LINE_TAIL_RX.search(t):
+        return False
+    page = item.pages[0] if item.pages else None
+    toc = b.index["doc/toc"]
+    keys, pages = set(), set()
+    for cid in toc.children_ids:
+        el = b.index[cid]
+        if TOC_HEADING_REPEATED in el.hygiene_flags:
+            continue
+        pages.update(el.pages)
+        if el.table is not None:
+            keys.update(_toc_key(c) for row in el.table.rows for c in row)
+        else:
+            keys.update(_toc_key(line) for line in el.original_text.splitlines())
+    return page is not None and page not in pages and key in keys
 
 
 def _region(b: _TsBuilder) -> str:
@@ -590,7 +704,7 @@ def _set_identifier(meta: DocumentMetadata, m: re.Match, text: str) -> None:
         meta.version_year_month = when[:7]
 
 
-def _title(b, item, m, t, meta, note_field) -> None:
+def _title(b, item, m, meta, note_field) -> None:
     el = b.add(item, T.STANDARD_TITLE, b.index[ROOT_ID], "front", local="title")
     _set_identifier(meta, m, m.group(0))
     for f in ("title", "short_title", "document_type", "document_number"):
@@ -639,13 +753,76 @@ def _plausible(b: _TsBuilder, number: str) -> bool:
     return prev.isdigit() and parts[-1].isdigit() and int(parts[-1]) == int(prev) + 1
 
 
+def _out_of_sequence(items: list[SourceItem]) -> set[str]:
+    """Headers whose number stands between two consecutive numbers of the same depth without belonging there
+    ("5", "250", "6"): whatever they are, the numbering shows that they are not one of its units."""
+    by_depth: dict[int, list[tuple[str, tuple[int, ...]]]] = defaultdict(list)
+    for it in items:
+        t = _clean(it.orig)
+        if it.label != "section_header" or it.is_page_furniture or it.nested_in or LEADER_RX.search(t):
+            continue
+        m = CLAUSE_RX.match(t) or NUMBER_ONLY_RX.match(t)
+        if m and re.fullmatch(r"\d+(?:\.\d+)*", m.group(1)):
+            number = tuple(int(x) for x in m.group(1).split("."))
+            by_depth[len(number)].append((it.ref, number))
+    out = set()
+    for seq in by_depth.values():
+        for (_, before), (ref, x), (_, after) in zip(seq, seq[1:], seq[2:]):
+            if after[:-1] == before[:-1] and after[-1] == before[-1] + 1 and not (x[:-1] == before[:-1] and x[-1] in (before[-1], after[-1])):
+                out.add(ref)
+    return out
+
+
+def _refused_number(b: _TsBuilder, item: SourceItem, t: str) -> str | None:
+    """Why the number a line starts with cannot be a unit number, or None."""
+    m = CLAUSE_RX.match(t)
+    if not m or IEV_RX.fullmatch(m.group(1)):
+        return None
+    number, rest = m.group(1), m.group(2).strip()
+    if is_quantity_rest(rest):
+        return "leading_number_is_a_value_not_a_unit_number"
+    if item.ref in b.intruders:
+        return "number_interrupts_the_numbering"
+    if item.label == "section_header" and number.isdigit() and rest[:1].islower():  # top-level titles start with a capital
+        last = next((e.number for e in reversed(b.elements) if e.type == T.CLAUSE and e.region == "body" and (e.number or "").isdigit()), None)
+        if last is not None and int(number) not in (int(last) + 1, 1):
+            return "number_does_not_continue_the_numbering"
+    return None
+
+
+def _is_displayed_formula(b: _TsBuilder, item: SourceItem, t: str) -> bool:
+    if item.label not in ("formula", "section_header", "title", "text", "list_item", "caption"):
+        return False
+    if any(rx.match(t) for rx in (FIGURE_CAPTION_RX, TABLE_CAPTION_RX, NOTE_RX, EXAMPLE_RX, NOTE_MIXED_RX, EXAMPLE_MIXED_RX, DASH_RX, LETTER_RX, NUM_LIST_RX, ROMAN_LIST_RX)):
+        return False
+    if item.label == "formula":
+        return True
+    if _lone_equation_number(t) is not None and _formula_beside(b, item) is not None:
+        return True  # the number of a formula beside it, labelled as text
+    if (m := CLAUSE_RX.match(t)) and "." in m.group(1) and not is_quantity_rest(m.group(2)) and _plausible(b, m.group(1)):
+        return False  # "5.2.1 h = ..." continues the numbering: a numbered paragraph
+    return is_formula(t)
+
+
+def _mislabelled_unit(b: _TsBuilder, i: int, t: str) -> _Head | None:
+    """A "footnote" that carries no footnote mark but the next number of the open clause, followed by a title or a sentence
+    (a capital, a quotation mark or a bracket), is a numbered unit."""
+    m = CLAUSE_RX.match(t)
+    if b.zone not in ("body", "annex") or FOOTNOTE_MARK_RX.match(t) or not m or "." not in m.group(1) or m.group(2)[:1].islower():
+        return None
+    head = _heading(b, i)
+    if head is not None:
+        head.reasons.append("footnote_label_overridden_by_numbering")
+    return head
+
+
 def _heading(b: _TsBuilder, i: int) -> _Head | None:
     """Item i as a numbered unit. A Docling section header is a heading (its title may be on the next header). A line
     labelled text is one only when its number continues the open clause's numbering: a short line is then a heading
     (flagged), a longer one a numbered paragraph ("1.2 Every kite in this tale ..."), kept as clause text."""
     item = b.items[i]
     t = _clean(item.orig)
-    if LEADER_RX.search(t):
+    if LEADER_RX.search(t) or _refused_number(b, item, t):
         return None
     if item.label != "section_header":
         if (m := NUMBER_ONLY_RX.match(t)) and _plausible(b, m.group(1)):
@@ -672,7 +849,7 @@ def _heading(b: _TsBuilder, i: int) -> _Head | None:
     return None
 
 
-def _open_numbered(b: _TsBuilder, i: int, item: SourceItem, head: _Head) -> None:
+def _open_numbered(b: _TsBuilder, item: SourceItem, head: _Head) -> None:
     number, title, extra, reasons = head.number, head.title, head.extra, list(head.reasons)
     for x in extra:
         b.consumed.add(b.at(x.ref))
@@ -715,7 +892,8 @@ def _open_zone(b, item, type_, local, t, zone, parent=None) -> Element:
 
 
 def _open_foreword(b, item, t) -> None:
-    kind = "-national" if re.match(r"(?i)(nationales|national)\b", t) else "-european" if re.match(r"(?i)europ", t) else ""
+    kind = ("-national" if re.match(r"(?i)(nationales|national)\b", t) else "-european" if re.match(r"(?i)europ", t)
+            else "-international" if re.match(r"(?i)international", t) else "")
     _open_zone(b, item, T.FOREWORD, f"foreword{kind}", t, "foreword")
 
 
@@ -760,19 +938,79 @@ def _table(b: _TsBuilder, i: int, item: SourceItem, cap: SourceItem | None = Non
     """A Docling table with its caption: nested under the table (DIN) or the caption item read just before it."""
     region, parent = _region(b), b.top()
     if cap is None:
-        cap = _caption_for(b, i, item, TABLE_CAPTION_RX)
+        cap = _caption_of(b, i, item, TABLE_CAPTION_RX)
     m = TABLE_CAPTION_RX.match(cap.orig.strip()) if cap is not None else None
     if cap is not None:
         b.consumed.add(b.at(cap.ref))
     number = m.group(2) if m else None
-    prev = b.elements[-1] if b.elements else None
-    el = b.add(item, T.TABLE, parent, region,
-               local=b.local(parent, f"tab-{number.replace('.', '_')}" if number else b.seq_local(parent, "tab")),
-               number=number, marker=f"{m.group(1)} {number}" if m else None, title=_caption_title(m) if m else None,
-               content="", merge=[cap] if cap is not None else None)  # fmt: skip
-    if (prev is not None and prev.type == T.TABLE and prev.table and el.table and prev.pages and el.pages
-            and el.pages[0] == prev.pages[-1] + 1 and prev.table.num_cols == el.table.num_cols):  # fmt: skip
-        el.hygiene_flags.append(f"table_continues:{prev.id}")  # a table over a page break is one Docling table per page
+    if (found := _continued_table(b, i, item, m, parent)) is not None:
+        _join_segment(found[0], item, cap, found[1])
+        return
+    b.add(item, T.TABLE, parent, region,
+          local=b.local(parent, f"tab-{number.replace('.', '_')}" if number else b.seq_local(parent, "tab")),
+          number=number, marker=f"{m.group(1)} {number}" if m else None, title=_caption_title(m) if m else None,
+          content="", merge=[cap] if cap is not None else None)  # fmt: skip
+
+
+TABLE_JOINED = "table_segments_joined"
+ALIGN_TOL = 6.0  # points: two segments of one table print the same left and right edges
+UNDER_A_TABLE = (T.NOTE, T.FOOTNOTE)  # what may stand between the segments of a table without a caption
+
+
+def _continued_table(b: _TsBuilder, i: int, item: SourceItem, m: re.Match | None, parent: Element) -> tuple[Element, str] | None:
+    """The table this Docling table continues on the next page, with the evidence, or None. A segment continues a table when it
+    is printed on the page after it, has its column count and
+    * its caption repeats the table's number ("Tabelle 1 (fortgesetzt)", "Table 1 / Values (cont.)"), or
+    * it has no caption, opens its page and prints the same left and right edges, with only notes or footnotes of the table
+      between the two segments.
+    Equal header rows alone never join two tables: they are only removed once the segments are known to be one table."""
+    prev = next((e for e in reversed(b.elements) if e.parent_id == parent.id and e.type == T.TABLE), None)
+    if prev is None or prev.table is None or item.table is None or not prev.pages or not item.pages or prev.source_spans:
+        return None
+    if item.pages[0] != prev.pages[-1] + 1 or prev.table.num_cols != item.table.num_cols:
+        return None
+    if m is not None:
+        if prev.number and m.group(2) == prev.number:
+            return prev, "caption_repeats_the_table_number" + ("_and_marks_continuation" if m.group(4) else "")
+        return None
+    between = {prev.id}
+    for e in b.elements[b.elements.index(prev) + 1 :]:  # notes and footnotes of the table, and what they hold
+        if e.type not in UNDER_A_TABLE and e.parent_id not in between:
+            return None
+        between.add(e.id)
+    page = item.pages[0]
+    if any(not it.is_page_furniture and it.pages[:1] == [page] for it in b.items[:i]):
+        return None  # something is printed above it on its page
+    a, c = _box(item)[1], next((p.bbox for p in reversed(prev.provenance) if p.bbox is not None and p.page_no == prev.pages[-1]), None)
+    if a is None or c is None or abs(a.l - c.l) > ALIGN_TOL or abs(a.r - c.r) > ALIGN_TOL:
+        return None
+    return prev, "uncaptioned_segment_opens_the_next_page_with_the_same_edges"
+
+
+def _join_segment(prev: Element, item: SourceItem, cap: SourceItem | None, evidence: str) -> None:
+    """Joins a table segment of the next page to the table: one grid, the source items and pages of both. Leading rows of the
+    segment that repeat the table's leading rows (the header printed again) are recorded, not repeated in the grid."""
+    t0, t1 = prev.table, item.table
+    k = 0
+    while k < min(3, len(t1.rows) - 1, len(t0.rows)) and t1.rows[k] == t0.rows[k]:
+        k += 1
+    shift = len(t0.rows) - k
+    segments = list(t0.segments) or [TableSegment(ref=prev.source_refs[0], page=prev.pages[0], first_row=0, rows=len(t0.rows), evidence="first_segment")]
+    segments.append(TableSegment(ref=item.ref, page=item.pages[0], first_row=len(t0.rows), rows=len(t1.rows) - k, repeated_header_rows=k, evidence=evidence))
+    prev.table = TableData(
+        num_rows=len(t0.rows) + len(t1.rows) - k, num_cols=t0.num_cols, rows=[*t0.rows, *t1.rows[k:]],
+        cells=[*t0.cells, *(c.model_copy(update={"row": c.row + shift}) for c in t1.cells if c.row >= k)],
+        spans=[*t0.spans, *(x.model_copy(update={"row": x.row + shift}) for x in t1.spans if x.row >= k)],
+        segments=segments,
+    )  # fmt: skip
+    for part in [item, *([cap] if cap is not None else [])]:
+        prev.source_refs.append(part.ref)
+        prev.provenance.extend(part.provenance)
+        prev.pages = sorted({*prev.pages, *part.pages})
+        prev.original_text += "\n" + part.orig
+        prev.hygiene_flags += [f for f in part.hygiene_flags if f not in prev.hygiene_flags]
+    if TABLE_JOINED not in prev.hygiene_flags:
+        prev.hygiene_flags.append(TABLE_JOINED)
 
 
 def _caption_title(m: re.Match) -> str | None:
@@ -792,38 +1030,72 @@ def _caption_for(b: _TsBuilder, i: int, item: SourceItem, rx: re.Pattern) -> Sou
     return None
 
 
-def _picture(b: _TsBuilder, i: int, item: SourceItem, region: str) -> None:
+def _kind_of_caption(t: str) -> str | None:
+    return "figure" if FIGURE_CAPTION_RX.match(t) else "table" if TABLE_CAPTION_RX.match(t) else None
+
+
+def _caption_of(b: _TsBuilder, i: int, item: SourceItem, rx: re.Pattern) -> SourceItem | None:
+    """The nested caption, else the caption paired with the object by position if it is still to be read."""
+    if (cap := _caption_for(b, i, item, rx)) is not None:
+        return cap
+    cap = b.caption_of.get(item.ref)
+    return cap if cap is not None and b.at(cap.ref) > i and b.at(cap.ref) not in b.consumed else None
+
+
+def _picture(b: _TsBuilder, i: int, item: SourceItem, region: str, cap: SourceItem | None = None) -> None:
     parent = b.top()
-    cap = _caption_for(b, i, item, FIGURE_CAPTION_RX)
+    cap = cap or _caption_of(b, i, item, FIGURE_CAPTION_RX)
     if cap is None:
-        b.add(item, T.PICTURE, parent, region, local=b.local(parent, b.seq_local(parent, "pic")), content="")
+        b.pictures[item.ref] = b.add(item, T.PICTURE, parent, region, local=b.local(parent, b.seq_local(parent, "pic")), content="")
         return
     m = FIGURE_CAPTION_RX.match(cap.orig.strip())
     b.consumed.add(b.at(cap.ref))
-    b.add(item, T.FIGURE, parent, region, local=b.local(parent, f"fig-{m.group(2).replace('.', '_')}"), number=m.group(2),
-          marker=f"{m.group(1)} {m.group(2)}", title=_caption_title(m), content="", merge=[cap])  # fmt: skip
+    b.pictures[item.ref] = b.add(item, T.FIGURE, parent, region, local=b.local(parent, f"fig-{m.group(2).replace('.', '_')}"),
+                                 number=m.group(2), marker=f"{m.group(1)} {m.group(2)}", title=_caption_title(m), content="",
+                                 merge=[cap])  # fmt: skip
+
+
+def _picture_content(b: _TsBuilder, item: SourceItem, t: str) -> None:
+    """Text Docling holds inside a picture: a child of the figure. An uncaptioned picture cannot hold children, so its
+    text stays beside it."""
+    owner = b.pictures[item.nested_in]
+    figure = owner.type == T.FIGURE
+    parent = owner if figure else b.index[owner.parent_id]
+    if figure and (m := _note_match(t)):
+        el = b.add(item, T.NOTE, parent, owner.region, local=b.local(parent, b.seq_local(parent, "note")), number=m.group(2),
+                   marker=t[: m.start(3)].strip(), content=m.group(3).strip())  # fmt: skip
+    else:
+        el = b.add(item, T.TEXT, parent, owner.region, local=b.seq_local(parent, "txt"), reasons=[] if t else ["empty_text_item"])
+    el.hygiene_flags.append(PICTURE_TEXT)
 
 
 def _standalone_caption(b, i, item, m, type_, region) -> None:
-    """A caption Docling printed as a body item. A table caption directly before a table joins that table."""
+    """A caption Docling printed as a body item. Paired with a table or picture that is read after it, it opens that object
+    here; paired with one read before, it was already joined to it. Unpaired, it is kept and reported."""
+    obj = b.object_of.get(item.ref)
+    if obj is not None and (j := b.at(obj.ref)) > i and j not in b.consumed:
+        b.consumed.add(j)
+        if type_ == T.TABLE:
+            _table(b, j, obj, cap=item)
+        else:
+            _picture(b, j, obj, region, cap=item)
+        return
     parent = b.top()
+    reasons = [CAPTION_AMBIGUOUS] if item.ref in b.open_captions else []
     if type_ == T.TABLE:
-        j = b.next_index(i)
-        if j is not None and b.items[j].table is not None:
-            b.consumed.add(j)
-            _table(b, j, b.items[j], cap=item)
-            return
-        b.add(item, T.TEXT, parent, region, local=b.seq_local(parent, "txt"), reasons=["table_caption_without_table"])
+        b.add(item, T.TEXT, parent, region, local=b.seq_local(parent, "txt"), reasons=["table_caption_without_table", *reasons])
         return
     b.add(item, T.FIGURE, parent, region, local=b.local(parent, f"fig-{m.group(2).replace('.', '_')}"), number=m.group(2),
-          marker=f"{m.group(1)} {m.group(2)}", title=_caption_title(m), content="")  # fmt: skip
+          marker=f"{m.group(1)} {m.group(2)}", title=_caption_title(m), content="",
+          reasons=["figure_caption_without_picture", *reasons])  # fmt: skip
 
 
 def _footnote(b, item, t, region) -> None:
     m = FOOTNOTE_RX.match(t)
     parent = b.top()
     b.add(item, T.FOOTNOTE, parent, region, local=b.local(parent, f"fn-{m.group(1)}" if m else b.seq_local(parent, "fn")),
-          number=m.group(1) if m else None, marker=m.group(0).strip() if m else None)  # fmt: skip
+          number=m.group(1) if m else None, marker=m.group(0).strip() if m else None,
+          reasons=[] if FOOTNOTE_MARK_RX.match(t) else ["footnote_without_footnote_mark"])  # fmt: skip
 
 
 def _note_or_example(b, item, type_, number, content, region, marker) -> None:
@@ -832,11 +1104,63 @@ def _note_or_example(b, item, type_, number, content, region, marker) -> None:
     b.add(item, type_, parent, region, local=b.local(parent, local), number=number, marker=marker, content=content.strip())
 
 
-def _formula(b, item, number, text, region) -> None:
+EQUATION_NUMBER_JOINED = "equation_number_joined"
+
+
+def _lone_equation_number(t: str) -> str | None:
+    """The number of a line that holds nothing but an equation number: "(1)", "(A.2)"."""
+    m = EQUATION_NUMBER_RX.search(t.strip())
+    return re.sub(r"\s", "", m.group(1)) if m and m.start() == 0 else None
+
+
+def _formula_beside(b: _TsBuilder, item: SourceItem) -> Element | None:
+    """The one unnumbered formula of the open unit printed on the same line as a lone equation number, to its left. The
+    layout model often reads the number as an item of its own, and it may read it after the text below the formula."""
+    page, box = _box(item)
+    if box is None:
+        return None
+    parent = b.top()
+    found = []
+    for el in parent.children_ids:
+        f = b.index[el]
+        fb = next((p.bbox for p in f.provenance if p.page_no == page and p.bbox is not None), None)
+        if f.type != T.FORMULA or f.number is not None or fb is None:
+            continue
+        overlap = min(fb.t, box.t) - max(fb.b, box.b)
+        if overlap >= 0.5 * (box.t - box.b) and fb.r <= box.l + 2:
+            found.append(f)
+    return found[0] if len(found) == 1 else None
+
+
+def _join_equation_number(host: Element, item: SourceItem, number: str) -> None:
+    host.number, host.marker = number, f"({number})"
+    host.source_refs.append(item.ref)
+    host.provenance.extend(item.provenance)
+    host.pages = sorted({*host.pages, *item.pages})
+    host.original_text += "\n" + item.orig
+    host.hygiene_flags.append(EQUATION_NUMBER_JOINED)
+
+
+def _expression(text: str) -> str:
+    """The readable expression of a formula: its text without the equation number printed after it. Empty when the formula
+    is an image and the text layer holds only its number."""
+    t = (text or "").strip()
+    m = EQUATION_NUMBER_RX.search(t)
+    return (t[: m.start()] if m else t).strip()
+
+
+def _formula(b, item, number, text, region, reasons: list[str] | None = None) -> None:
+    if (n := _lone_equation_number(text)) is not None and (host := _formula_beside(b, item)) is not None:
+        _join_equation_number(host, item, n)
+        return
     parent = b.top()
     local = f"f-{number.replace('.', '_')}" if number else b.seq_local(parent, "f")
-    b.add(item, T.FORMULA, parent, region, local=b.local(parent, local), number=number,
-          marker=f"({number})" if number else None, content=text.strip())  # fmt: skip
+    el = b.add(item, T.FORMULA, parent, region, local=b.local(parent, local), number=number,
+               marker=f"({number})" if number else None, content=text.strip(), reasons=reasons)  # fmt: skip
+    if not _expression(text):
+        what = "only its number is in the text layer" if text.strip() else "it has no text layer"
+        b.warn("TS_IMAGE_ONLY_CONTENT", f"Page {el.pages[0] if el.pages else '?'}: a formula printed as an image ({what}). "
+               "It is kept with its source box; its content is not read or interpreted.", el=el, severity="info")
 
 
 INDENT_TOL, INDENT_STEP = 3.0, 6.0  # points: same column / clearly indented further
@@ -867,7 +1191,7 @@ def _list_item(b, item, type_, value, content, region, marker=None) -> None:
         el.hygiene_flags.append("nested_by_indentation")
 
 
-def _text_in_zone(b, item, t) -> None:
+def _text_in_zone(b, item) -> None:
     if _continues_open_text(b, item, _region(b)):
         return
     parent = b.top()
@@ -875,7 +1199,7 @@ def _text_in_zone(b, item, t) -> None:
     b.add(item, T.TEXT, parent, _region(b), local=b.seq_local(parent, "txt"), reasons=reasons)
 
 
-def _bibliographic_entry(b, i, item, t) -> None:
+def _bibliographic_entry(b, item, t) -> None:
     parent = next(e for e in reversed(b.stack) if e.type == T.BIBLIOGRAPHY)
     starts = bool(re.match(r"^(\[\d+\]|(DIN|ISO|IEC|EN|CEN|CENELEC|VDE|DKE|VDI|ASTM|BS|NF|UL|IEEE)\b|[A-Z][A-Za-z]+\s+[A-Z]*\d)", t))
     if starts or not parent.children_ids:
@@ -894,7 +1218,7 @@ def _continues_open_text(b: _TsBuilder, item: SourceItem, region: str) -> bool:
     """Unmarked text that runs on over a page break joins the element open at the end of the previous page
     (shared rule: parsing.continuation)."""
     notes, prev = continuation.trailing_notes((e for e in reversed(b.elements) if e.region != "furniture" and e.type != T.FOOTNOTE), b.page_sizes)  # fmt: skip
-    if prev is None or prev.type not in CONTINUABLE or prev.region != region or prev.parent_id != b.top().id:
+    if prev is None or prev.type not in CONTINUABLE or prev.region != region or prev.parent_id != b.top().id or PICTURE_TEXT in prev.hygiene_flags:
         return False
     if not continuation.assess(prev, item, b.page_sizes, _structural, {n.id for n in notes}).merge:
         return False
@@ -953,6 +1277,75 @@ def _attach_text(b: _TsBuilder, item: SourceItem, t: str, region: str) -> None:
             and not continuation._is_closed(prev.content_text)):  # fmt: skip
         reasons.append("text_starts_lowercase_after_text")  # the text above is unfinished: a paragraph Docling split
     b.add(item, T.TEXT, parent, region, local=b.seq_local(parent, "txt"), reasons=reasons)
+
+
+# ---- float references ---------------------------------------------------------------------------------------
+_UNIT_REFERENCE_RX = re.compile(r"(?<![\w.,])((?:\d+|[A-Z])(?:\.\d+)+)(?![\w]|[.,]\d)")
+
+
+def _float_references(b: _TsBuilder) -> None:
+    """A figure or table stays in the unit where it is printed. When its caption names another unit of the document, that
+    is reported: the reader may have to associate it with that unit."""
+    units = {e.number for e in b.elements if e.type in (T.CLAUSE, T.DEFINITION) and e.number}
+    for el in b.elements:
+        if el.type not in (T.FIGURE, T.TABLE) or not el.title:
+            continue
+        holders, cur = [], b.index.get(el.parent_id)
+        while cur is not None and cur.id != ROOT_ID:
+            holders += [cur.number] if cur.number else []
+            cur = b.index.get(cur.parent_id)
+        named = [n for n in dict.fromkeys(_UNIT_REFERENCE_RX.findall(el.title)) if n in units]
+        elsewhere = [n for n in named if holders and n not in holders and not n.startswith(holders[0] + ".")]
+        if elsewhere:
+            el.hygiene_flags.append(f"caption_names_other_unit:{','.join(elsewhere)}")
+            b.warn("TS_CAPTION_NAMES_OTHER_UNIT",
+                   f"{el.marker or el.id} is printed in {holders[0]} and its caption names {', '.join(elsewhere)}; it stays where it is printed.",
+                   el=el, severity="info")  # fmt: skip
+
+
+# ---- formula legends ----------------------------------------------------------------------------------------
+# "S = gewichtete Belegung", "a  bestätigte Einheiten", "d_top is the upper diameter": a symbol, a separator, a description
+LEGEND_LINE_RX = re.compile(r"^(?P<sym>[^\s=:,;.]{1,10})\s*(?P<sep>=|:|—|–|\s-\s|\bist\b|\bis\b|\s{2,})\s*(?P<desc>[^\W\d_][^\n]{0,160}?)\s*[;.,]?$")
+# without a readable expression the symbol cannot be checked: only a symbol-like token with "=", ":" or a dash counts
+_BLIND_LEGEND_SYMBOL_RX = re.compile(r"^(?:[^\W\d_]{1,2}|[^\W\d_]{1,3}[_\d'′].{0,6}|[^\x00-\x7F])$")
+LEGEND_INTRO_RX = re.compile(r"^(?:Dabei\s+(?:ist|sind)|Hierin\s+(?:ist|sind|bedeuten|bedeutet)|Darin\s+(?:ist|sind|bedeuten)|mit|wobei|where|in\s+which|with)\s*:?\s*$", re.I)
+FORMULA_LEGEND = "formula_legend"
+
+
+def _formula_legends(b: _TsBuilder) -> None:
+    """The legend printed directly below a formula: consecutive text lines "symbol = description", optionally introduced by
+    "Dabei ist" / "where". A line belongs to it only when its symbol is short and, if the formula has text, occurs in it as a
+    symbol of its own; the first line that is no such line ends the legend. The lines stay text elements (flagged); the
+    formula gains the symbol-description pairs. A formula printed as an image cannot confirm the symbols: they are kept with
+    `in_expression` None."""
+    for f in b.elements:
+        if f.type != T.FORMULA:
+            continue
+        parent = b.index[f.parent_id]
+        sibs = parent.children_ids[parent.children_ids.index(f.id) + 1 :]
+        expr = _expression(f.content_text)
+        found = []
+        for k, sid in enumerate(sibs):
+            el = b.index[sid]
+            if el.type != T.TEXT or (el.pages and f.pages and el.pages[0] - f.pages[-1] > 1):
+                break
+            t = _clean(el.content_text)
+            if k == 0 and LEGEND_INTRO_RX.match(t):
+                el.hygiene_flags.append(FORMULA_LEGEND)
+                continue
+            m = LEGEND_LINE_RX.match(t)
+            if not m or len(m.group("desc").split()) > 25:
+                break
+            sym = m.group("sym")
+            inside = bool(re.search(rf"(?<![\w]){re.escape(sym)}(?![\w])", expr)) if expr else None
+            if inside is False:
+                break
+            if inside is None and (m.group("sep").strip() not in ("=", ":", "—", "–", "-") or not _BLIND_LEGEND_SYMBOL_RX.match(sym)):
+                break
+            found.append((el, sym, m.group("desc")))
+        for el, sym, desc in found:
+            el.hygiene_flags.append(FORMULA_LEGEND)
+            f.variables.append(FormulaVariable(symbol=sym, description=desc, element_id=el.id, in_expression=True if expr else None))
 
 
 # ---- sequence checks ----------------------------------------------------------------------------------------

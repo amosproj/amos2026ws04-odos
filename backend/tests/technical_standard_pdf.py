@@ -8,7 +8,7 @@ WIDTH, HEIGHT = 595, 842
 LEFT = 70
 STYLES = {"title": ("F2", 20), "h1": ("F2", 14), "h2": ("F2", 12), "text": ("F1", 10), "small": ("F1", 8)}
 
-# one list per page; an entry is (style, text) or ("table", rows) or ("figure", None)
+# one list per page; an entry is (style, text), ("formula", text) on a grey band, ("table", rows) or ("figure", None)
 GERMAN = (
     [("title", "Quirlophone für Gedankenspiele"), ("text", "Ein vollständig erfundenes Blatt für Softwaretests.")],
     [("h1", "Inhalt"), ("table", [["1 Anwendungsbereich ........", "3"], ["2 Normative Verweisungen ....", "3"],
@@ -22,6 +22,7 @@ GERMAN = (
      ("h2", "3.2 Fehlton"), ("text", "Ausgedachter Ton, der die gemeinsame Melodie stört.")],
     [("h1", "4 Spielregeln"), ("h2", "4.1 Glimmrad"), ("h2", "4.1.1 Radbreite"),
      ("text", "Das Glimmrad muss mindestens 37 mm breit sein."),
+     ("text", "Die Begriffe nach 3.1 bis 3.2 gelten; die Probe nach Abschnitt 99.7 entfällt."),
      ("text", "Tabelle 1 - Mindestbreiten"),
      ("table", [["Bauteil", "Breite in mm", "Farbe"], ["Summkapsel", "12", "blau"], ["Deckel", "58", "gelb"], ["Griff", "23", "grün"]])],
     [("h1", "Anhang A"), ("text", "(informativ)"), ("h1", "Bastelideen"), ("h2", "A.1 Vorschlag"),
@@ -40,6 +41,33 @@ ENGLISH = (
     [("h1", "4 Folding rules"), ("h2", "4.1 Paper"), ("text", "The paper shall be folded exactly seven times."),
      ("text", "NOTE The colour of the paper does not matter."),
      ("h1", "Annex A (informative)"), ("h2", "A.1 Suggestion"), ("text", "A lantern should be named before it is folded.")],
+)  # fmt: skip
+
+
+# Two specifications outside the standard families, each with its own cover, contents list, formula and figure layout.
+GUIDELINE = (
+    [("title", "Richtlinie für Klangbeete"), ("h2", "Töne, Beete und Gießkannen"),
+     ("table", [["Merkmal", "Angabe"], ["Dokumentnummer", "KLGB-RL 9970"], ["Ausgabedatum", "12. April 2087"], ["Sprache", "Deutsch"]])],
+    [("h1", "Inhalt"), ("table", [["Nr.", "Titel", "Seite"], ["1", "Anwendungsbereich", "3"], ["2", "Normative Verweisungen", "3"],
+                              ["3", "Gießplan", "4"]])],
+    [("h1", "1 Anwendungsbereich"), ("text", "Dieses erfundene Blatt gilt für Beete, die beim Gießen klingen."),
+     ("h1", "2 Normative Verweisungen"), ("text", "2.1 Die folgende Liste nennt die erfundenen Verweise dieses Blattes."),
+     ("table", [["Ziel", "Inhalt"], ["Abschnitt 3", "Gießen"], ["Abschnitt 1", "Beete"]]),
+     ("text", "2.2 Jeder Verweis muss vor dem ersten Gießen gelesen werden.")],
+    [("h1", "3 Gießplan"), ("h2", "3.1 Wassermenge"), ("text", "3.1.1 Jede Kanne muss die folgende Gleichung erfüllen."),
+     ("formula", "120 ml <= 4 × t + k <= 180 ml (7)"), ("text", "3.1.2 Zwei Kannen dürfen nicht gleichzeitig klingen."),
+     ("figure", None), ("small", "Bild 1 - Anordnung der Kannen"), ("h2", "3.2 Pausen"),
+     ("text", "Zwischen zwei Güssen muss eine stille Pause liegen.")],
+)  # fmt: skip
+
+COMPANY = (
+    [("title", "Wind Chime Care"), ("text", "Document number: ZEPHYR/SP-0093"), ("text", "Issue date: November 3, 2085"),
+     ("text", "Language: English")],
+    [("h1", "1 Scope"), ("text", "This invented sheet covers chimes made of imaginary glass."),
+     ("h1", "2 Normative references"), ("text", "No other sheet is needed for this game.")],
+    [("h1", "3 Hanging"), ("h2", "3.1 Points"), ("text", "3.1.1 The chime shall satisfy the equation below."),
+     ("formula", "F = m × g + r (A.4)"), ("text", "3.1.2 Two chimes shall not touch each other."),
+     ("small", "Figure 2 - Hanging points"), ("figure", None), ("h2", "3.2 Ropes"), ("text", "Ropes shall be checked every evening.")],
 )  # fmt: skip
 
 
@@ -62,6 +90,9 @@ def _page(header: str, number: int, entries: list) -> bytes:
                     out += _text("F2" if r == 0 else "F1", 10, x + 6, top - (r + 1) * row_height + 7, cell)
                     x += width
             y = top - len(value) * row_height - 34
+        elif kind == "formula":
+            out += f"0.92 g {LEFT - 8} {y - 12} 470 32 re f\n0 g\n" + _text("F2", 12, LEFT, y, value)
+            y -= 44
         elif kind == "figure":
             base = y - 170
             out += f"1.5 w {LEFT + 40} {base} 340 160 re S\n"
