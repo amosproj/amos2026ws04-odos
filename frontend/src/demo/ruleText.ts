@@ -57,8 +57,18 @@ const s = (v: unknown): string | undefined => (typeof v === "string" && v.trim()
 
 export const KIND_LABEL: Record<string, string> = {
   definition: "Definition", obligation: "Obligation", prohibition: "Prohibition", permission: "Permission",
-  conditional_requirement: "Conditional requirement", procedural_requirement: "Procedural requirement",
+  conditional_requirement: "Conditional requirement", procedural_requirement: "Procedural requirement", recommendation: "Recommendation",
 };
+
+/** The heading of the requirements, which always state the compliant state; the rule's type says what that state is. A list
+ *  (`one`/`all`) is a conjunction; `any` is an expression's alternatives. */
+const REQUIRES: Record<string, Record<"one" | "all" | "any", string>> = {
+  prohibition: { one: "Must hold (excludes the prohibited state)", all: "All must hold (excludes the prohibited state)", any: "At least one must hold (excludes the prohibited state)" },
+  permission: { one: "Permitted", all: "Permitted (all of these together)", any: "Permitted (any one of these)" },
+  recommendation: { one: "Recommended (not mandatory)", all: "Recommended together (not mandatory)", any: "Recommended, any one of these (not mandatory)" },
+};
+const DEFAULT_REQUIRES = { one: "Requirement", all: "Requirements (all must be met)", any: "Requirements (at least one must be met)" };
+const requiresTitle = (type: string, form: "one" | "all" | "any") => (REQUIRES[type] ?? DEFAULT_REQUIRES)[form];
 
 /** `fire_wall_height_above_roof` → "fire wall height above roof"; `building.height` → "building height". The name, not a translation. */
 export const factName = (fact: unknown): string => (s(fact) ?? "(unnamed fact)").replace(/[_.]+/g, " ").trim();
@@ -180,7 +190,8 @@ class Reader {
       until: `${start ? `from ${start} ` : ""}until ${endOrDate}`,
     }[s(x.relation) ?? ""] ?? `(${String(x.relation)})`;
     // the relation carries no modality; the rule's type does (Rule JSON documentation)
-    const verb = modality === "obligation" ? "must take place" : modality === "permission" ? "may take place" : modality === "prohibition" ? "must not take place" : "takes place";
+    const verb = modality === "obligation" ? "must take place" : modality === "permission" ? "may take place" : modality === "prohibition" ? "must not take place"
+      : modality === "recommendation" ? "should take place" : "takes place";
     return `${s(x.action) ?? "(no action)"}: ${verb} ${when}`;
   }
 
@@ -210,7 +221,7 @@ class Reader {
 const ROLE: Record<string, string> = { duty_holder: "Obliged party", recipient: "Recipient", authority: "Authority", assessor: "Assessor", beneficiary: "Beneficiary", other: "Other party" };
 const EXCEPTION_KIND: Record<string, string> = { exception: "Exception", exemption: "Exemption", alternative: "Alternative", override: "Override", unresolved: "Unclear exception" };
 const EFFECT: Record<string, string> = {
-  disapplies_rule: "The rule does not apply", modifies_rule: "The rule applies in a changed form", adds_alternative: "Adds another way to comply",
+  disapplies_rule: "The rule does not apply", modifies_rule: "The rule applies with these values instead", adds_alternative: "Meeting these instead also complies",
   requires_review: "Needs a closer review", unspecified: "Effect not specified",
 };
 
@@ -234,14 +245,14 @@ export function readRule(rule: Record<string, unknown>): ReadableRule {
 
   if (Array.isArray(rule.requirements)) {
     const lines = rule.requirements.map((q, i) => r.requirement(q, `Requirement ${i + 1}`, type));
-    blocks.push({ key: "requires", title: lines.length > 1 ? "Requirements (all must be met)" : "Requirement", lines });
+    blocks.push({ key: "requires", title: requiresTitle(type, lines.length > 1 ? "all" : "one"), lines });
   } else if (rule.requirementExpression !== undefined) {
     const x = obj(rule.requirementExpression);
     if (x?.kind === "all" || x?.kind === "any") {
-      blocks.push({ key: "requires", title: x.kind === "all" ? "Requirements (all must be met)" : "Requirements (at least one must be met)",
+      blocks.push({ key: "requires", title: requiresTitle(type, x.kind),
                     lines: arr(x.requirements).map((q, i) => r.expression(q, `Requirement ${i + 1}`, type)) });
     } else {
-      blocks.push({ key: "requires", title: "Requirement", lines: [r.expression(rule.requirementExpression, "Requirement", type)] });
+      blocks.push({ key: "requires", title: requiresTitle(type, "one"), lines: [r.expression(rule.requirementExpression, "Requirement", type)] });
     }
   }
 

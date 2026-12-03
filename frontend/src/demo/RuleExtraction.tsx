@@ -12,6 +12,7 @@ import type { DocElement } from "../types";
 import type { RuleReviewEntry } from "./live";
 import { useReviewActions } from "./ReviewControls";
 import { RuleQueue } from "./RuleQueue";
+import { ExtractionStatusPanel } from "./ExtractionStatus";
 import { Dialog, MoreMenu, ReviewMain, ReviewSidebar, STATUS_LABEL, ValidationFooter, ValidationHeader, reviewProgress } from "./RuleReview";
 import { RuleContextPanel, type ContextTab } from "./RuleContext";
 import { planHighlights, type SourceHighlight } from "./sourceMap";
@@ -712,11 +713,12 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
       {exportState.error && <div className="alert error" role="alert">The approved rules were not downloaded: {exportState.error}{ov.invalid > 0 && <> <button type="button" className="btn small" onClick={() => { setPinned(null); setFilter("invalid"); }}>Show the invalid rules</button></>}</div>}
       {api.kind === "stale" && !api.unidentified && <StaleBanner onReload={onReloadRules} />}
       {notice && <div className="alert warn" role="status"><Icon name="info" size={14} />{notice}</div>}
+      <ExtractionStatusPanel generation={results.generation} />
       {results.skipped > 0 && <div className="alert warn" role="status"><Icon name="info" size={14} />{results.skipped} record{results.skipped === 1 ? " in the result file is" : "s in the result file are"} not valid Rule JSON 2.0 and cannot be shown.</div>}
 
       {ov.total === 0 ? (
         <div className="rex-empty-detail rex-noresults" role="status">
-          <Icon name="info" size={20} /><span>The extraction completed but produced no rules for this document.</span>
+          <Icon name="info" size={20} /><span>{results.generation?.status && !results.generation.status.complete ? "No rules were kept: the extraction is incomplete (see above)." : "The extraction completed but produced no rules for this document."}</span>
         </div>
       ) : (
         <div className="rex-layout rv-layout">

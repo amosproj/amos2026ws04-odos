@@ -12,16 +12,16 @@ import type { RuleItem } from "./ruleResults";
 import { validPages } from "./ruleResults";
 
 /** What a highlight means: the rule's classification (for the primary source) or the source's role. Never a review status. */
-export type Tone = "definition" | "obligation" | "permission" | "prohibition" | "conditional" | "procedural" | "context" | "exception" | "condition";
+export type Tone = "definition" | "obligation" | "permission" | "prohibition" | "conditional" | "procedural" | "recommendation" | "context" | "exception" | "condition";
 
 export const TONE_LABEL: Record<Tone, string> = {
   definition: "Definition", obligation: "Obligation", permission: "Permission", prohibition: "Prohibition", conditional: "Conditional requirement",
-  procedural: "Procedural requirement", context: "Related context", exception: "Exception / alternative", condition: "Condition",
+  procedural: "Procedural requirement", recommendation: "Recommendation", context: "Related context", exception: "Exception / alternative", condition: "Condition",
 };
 
 const TYPE_TONE: Record<string, Tone> = {
   definition: "definition", obligation: "obligation", permission: "permission", prohibition: "prohibition",
-  conditional_requirement: "conditional", procedural_requirement: "procedural",
+  conditional_requirement: "conditional", procedural_requirement: "procedural", recommendation: "recommendation",
 };
 
 /** The tone of one source of a rule: a definition source is a definition whatever the rule is; a context or cross-reference source

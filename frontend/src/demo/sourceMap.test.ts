@@ -120,6 +120,7 @@ describe("tones follow the record, never keywords", () => {
     expect(toneOf("obligation", undefined)).toBe("obligation");
     expect(toneOf("prohibition", "primary")).toBe("prohibition");
     expect(toneOf("conditional_requirement", "primary")).toBe("conditional");
+    expect(toneOf("recommendation", "primary")).toBe("recommendation");
     expect(toneOf("obligation", "definition")).toBe("definition");
     expect(toneOf("obligation", "cross_reference")).toBe("context");
     expect(toneOf(null, "primary")).toBe("obligation");
