@@ -118,7 +118,7 @@ def test_extraction_returns_at_once_runs_in_the_background_and_saves_the_rules_a
     assert done["coverage"]["coveredByExceptionTextIds"] == []
     assert done["modelOutput"] == {"requests": 3, "parse": "workflow", "partial": False, "diagnostics": 0}
     assert done["review"]["status"] == "draft" and done["review"]["rulesWithIssues"] == 1
-    assert done["startedAt"] and done["finishedAt"] and done["promptVersion"] == "5"
+    assert done["startedAt"] and done["finishedAt"] and done["promptVersion"] == "8"
     rules = client.get(f"/api/jobs/{job_id}/files/{RULE_JSON}").json()
     assert [r["id"] for r in rules["rules"]] == ["demo-bo-par-6-abs-1", "demo-bo-bad"]
     assert rules["rules"][0]["source"]["documentId"] == "demo-bo" and rules["rules"][0]["review"]["status"] == "draft"
@@ -215,7 +215,9 @@ def test_malformed_answers_are_preserved_after_the_three_call_budget(api, monkey
     start(client, job_id, {"maxModelCalls": 3})
     failed = wait_for_extraction(client, job_id)
     assert fake.calls == 3
-    assert failed["status"] == "completed" and failed["workflow"]["outcome"] == "completed_with_issues"
+    # the job ran, but no answer could be read: the extraction is incomplete, not merely "with issues"
+    assert failed["status"] == "completed" and failed["workflow"]["outcome"] == "incomplete"
+    assert failed["workflow"]["failedChunks"] == 1 and "incomplete" in failed["message"]
     assert failed["modelOutput"]["partial"] is True
     report = client.get(f"/api/jobs/{job_id}/files/{failed['reportFile']}").json()
     rounds = report["chunks"][0]["report"]["rounds"]

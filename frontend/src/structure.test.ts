@@ -166,4 +166,10 @@ describe("legal reference of an element", () => {
     expect(legalReference(ids.get("pp")!, ids)).toBe("Artikel 7 · Paragraph (2)");
     expect(legalReference(ids.get("t")!, ids)).toBe("Artikel 7 · Paragraph (2) · Text");
   });
+  it("names the units of a technical standard", () => {
+    const m = modelOf([el("d", "document", null, ["b"], { region: "document" }), el("b", "standard_annex", "d", ["c"], { marker: "Anhang B" }),
+                       el("c", "clause", "b", ["n"], { marker: "B.1" }), el("n", "note", "c", [], { marker: "ANMERKUNG 1" })]);
+    const ids = new Map(m.elements.map((e) => [e.id, e]));
+    expect(legalReference(ids.get("n")!, ids)).toBe("Anhang B · Clause B.1 · ANMERKUNG 1");
+  });
 });

@@ -7,8 +7,8 @@ import { ProcessingStatus } from "../components/ProcessingStatus";
 import { RecentDocuments, type DocumentProblem } from "../components/RecentDocuments";
 import { DEFAULT_ROW_SPLIT, DEFAULT_SPLIT, RowDivider, SplitDivider, splitVars } from "../components/SplitDivider";
 import { StructureTree } from "../components/StructureTree";
-import { TYPE_LABELS, firstPage, fullText, highlightsOf, legalReference } from "../structure";
-import type { DocElement } from "../types";
+import { TYPE_LABELS, firstPage, fullText, highlightsOf, legalReference, referencesOf, tableLayout } from "../structure";
+import type { CrossReference, DocElement } from "../types";
 import type { DemoResult } from "./fixtures";
 import { fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
@@ -425,7 +425,7 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
                 <StructureTree model={model} selectedId={selected} onSelect={select} marks={marks} />
                 <RowDivider containerRef={structureRef} value={rowSplit} onChange={setRowSplit} />
                 {element
-                  ? <SourceDetail element={element} elements={elementsById} page={page} onGoToPage={setPage} marks={elementMarks} onOpenRule={onOpenRule} review={review} onClose={() => setSelected(null)} />
+                  ? <SourceDetail element={element} elements={elementsById} page={page} onGoToPage={setPage} marks={elementMarks} onOpenRule={onOpenRule} review={review} onClose={() => setSelected(null)} references={model.cross_references} onSelect={select} />
                   : <div className="detail-hint"><Icon name="info" size={16} /><span>Select an element to highlight its source text in the PDF.</span></div>}
               </div>
             )}
@@ -508,13 +508,82 @@ function RuleRow({ rule, mark, sentenceIds, index, review, onOpenRule }: { rule:
   );
 }
 
+/** A table as printed: merged cells span their rows and columns (the source text above repeats them per position). */
+function TableView({ element: e }: { element: DocElement }) {
+  const rows = tableLayout(e.table!);
+  const merged = (e.table!.spans ?? []).length;
+  return (
+    <section className="dsection" aria-label="Table">
+      <p className="detail-label">Table{merged ? ` · ${merged} merged cell${merged === 1 ? "" : "s"}` : ""}</p>
+      <div className="dtable-scroll"><table className="dtable"><tbody>
+        {rows.map((row, r) => <tr key={r}>{row.map((c, k) => (
+          <td key={k} rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined} colSpan={c.colSpan > 1 ? c.colSpan : undefined}
+              className={c.rowSpan > 1 || c.colSpan > 1 ? "merged" : undefined}>{c.text}</td>
+        ))}</tr>)}
+      </tbody></table></div>
+    </section>
+  );
+}
+
+/** The symbols of a formula, as its legend defines them; each links to its legend line. */
+function FormulaSymbols({ element: e, onSelect }: { element: DocElement; onSelect?: (id: string) => void }) {
+  const unchecked = e.variables!.some((v) => v.in_expression == null);
+  return (
+    <section className="dsection" aria-label="Formula symbols">
+      <p className="detail-label">Symbols</p>
+      <dl className="kv dvars">{e.variables!.map((v) => (
+        <div key={`${v.element_id}:${v.symbol}`} className="dvar">
+          <dt><code>{v.symbol}</code></dt>
+          <dd>{onSelect ? <button type="button" className="link" onClick={() => onSelect(v.element_id)} title="Show the legend line">{v.description}</button> : v.description}</dd>
+        </div>
+      ))}</dl>
+      {unchecked && <p className="dnote">The formula is printed as an image: the symbols come from its legend and were not checked against the formula.</p>}
+    </section>
+  );
+}
+
+const REF_STATUS = { resolved: "Linked", ambiguous: "Ambiguous", unresolved: "Not found" } as const;
+
+/** Internal references printed in the element, and the passages that refer to it. Only confirmed targets are offered
+ *  as links; an ambiguous reference lists its candidates, an unresolved one says that the document has no such unit. */
+function References({ element: e, references, elements, onSelect }: { element: DocElement; references?: CrossReference[]; elements?: Map<string, DocElement>; onSelect?: (id: string) => void }) {
+  const { outgoing, incoming } = referencesOf(references, e.id);
+  if (!outgoing.length && !incoming.length) return null;
+  const go = (id: string, label?: string) => {
+    const target = elements?.get(id);
+    const name = label ?? (target && elements ? legalReference(target, elements) : id);
+    return onSelect && target ? <button type="button" className="link" onClick={() => onSelect(id)}>{name}</button> : <span>{name}</span>;
+  };
+  const sources = [...new Set(incoming.map((r) => r.source_element_id))];
+  return (
+    <section className="dsection" aria-label="Cross-references">
+      {outgoing.length > 0 && <>
+        <p className="detail-label">References in this text</p>
+        <ul className="drefs">{outgoing.map((r) => (
+          <li key={r.id}>
+            <q>{r.text}</q>{r.range?.length ? <span className="dnote"> (range {r.range.join("–")}: {r.number})</span> : null}
+            <span className={`dref-status ${r.status}`}>{REF_STATUS[r.status]}</span>
+            {r.status === "resolved" && r.target_id && <span className="dref-target">→ {go(r.target_id)}</span>}
+            {r.status === "ambiguous" && <span className="dref-target">candidates: {(r.candidate_ids ?? []).map((c, i) => <span key={c}>{i ? ", " : ""}{go(c)}</span>)}</span>}
+            {r.status === "unresolved" && <span className="dnote"> the document has no {r.kind} {r.number}</span>}
+          </li>
+        ))}</ul>
+      </>}
+      {sources.length > 0 && <>
+        <p className="detail-label">Referred to by</p>
+        <ul className="drefs">{sources.map((id) => <li key={id}>{go(id)}</li>)}</ul>
+      </>}
+    </section>
+  );
+}
+
 /** Copies the complete original text of the selected element. */
 function CopyText({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return <button type="button" className="srctext-copy" onClick={() => { void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {}); }}>{copied ? "Copied" : "Copy text"}</button>;
 }
 
-export function SourceDetail({ element: e, elements, page, onGoToPage, marks, onOpenRule, review, onClose }: { onClose?: () => void; element: DocElement | null; elements?: Map<string, DocElement>; page: number; onGoToPage: (page: number) => void; marks?: ElementMarks; onOpenRule?: (ruleId: string) => void; review?: RuleReview }) {
+export function SourceDetail({ element: e, elements, page, onGoToPage, marks, onOpenRule, review, onClose, references, onSelect }: { onClose?: () => void; element: DocElement | null; elements?: Map<string, DocElement>; page: number; onGoToPage: (page: number) => void; marks?: ElementMarks; onOpenRule?: (ruleId: string) => void; review?: RuleReview; references?: CrossReference[]; onSelect?: (id: string) => void }) {
   if (!e) return <div className="detail empty"><Icon name="info" size={20} /><span>Select an element to highlight its source text in the PDF.</span></div>;
   const reference = elements ? legalReference(e, elements) : `${TYPE_LABELS[e.type] ?? e.type} ${e.marker ?? ""}`.trim();
   const text = fullText(e);
@@ -534,6 +603,9 @@ export function SourceDetail({ element: e, elements, page, onGoToPage, marks, on
         <blockquote className="origtext">{text || <em>(no text)</em>}</blockquote>
         {text && <CopyText key={e.id} text={text} />}
       </details>
+      {e.table && e.table.rows.length > 0 && <TableView element={e} />}
+      {e.variables && e.variables.length > 0 && <FormulaSymbols element={e} onSelect={onSelect} />}
+      <References element={e} references={references} elements={elements} onSelect={onSelect} />
       <details className="techref">
         <summary>Technical details</summary>
         <dl className="kv">

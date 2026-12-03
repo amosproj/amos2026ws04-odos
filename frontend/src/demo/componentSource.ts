@@ -45,14 +45,20 @@ function overlap(a: Set<string>, b: Set<string>): number {
 const CITE: Record<string, (n: string) => string> = {
   paragraph: (n) => `§ ${n}`, article: (n) => `Art. ${n}`, absatz: (n) => `Abs. ${n}`, article_paragraph: (n) => `Abs. ${n}`,
   nummer: (n) => `Nr. ${n}`, buchstabe: (n) => `Buchst. ${n}`, point: (n) => `Buchst. ${n}`, anlage: (n) => `Anlage ${n}`,
+  clause: (n) => `Clause ${n}`, definition: (n) => `Clause ${n}`, standard_annex: (n) => `Annex ${n}`,
 };
+/** Units of a technical standard whose number ("4.2.1", "B.1") already names everything above them. */
+const COMPLETE_NUMBER = new Set(["clause", "definition"]);
 
 /** The element's citation from its own ancestry, with the sentence after the paragraph level ("§ 6 Abs. 8 Satz 2"). */
 export function citationOf(e: DocElement, ix: ModelIndex, sentence: string | null): string {
   const parts: string[] = [];
   for (let x: DocElement | undefined = e; x; x = x.parent_id ? ix.elements.get(x.parent_id) : undefined) {
     const f = CITE[x.type];
-    if (f && x.number) parts.unshift(f(x.number));
+    if (f && x.number) {
+      parts.unshift(f(x.number));
+      if (COMPLETE_NUMBER.has(x.type)) break;
+    }
   }
   if (sentence) {
     let after = -1;

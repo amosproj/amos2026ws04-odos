@@ -151,7 +151,7 @@ describe("exceptions, definitions and references", () => {
     ] });
     const [alt, exc] = lines(rule, "exceptions");
     expect(alt.text).toBe("Alternative: Für Gebäude der Gebäudeklasse 4 sind hochfeuerhemmende Wände zulässig.");
-    expect(alt.children!.map((c) => c.text)).toEqual(["When: building class is 4", "Then: fire resistance class is “hochfeuerhemmend”", "Effect: The rule applies in a changed form"]);
+    expect(alt.children!.map((c) => c.text)).toEqual(["When: building class is 4", "Then: fire resistance class is “hochfeuerhemmend”", "Effect: The rule applies with these values instead"]);
     expect(exc.children!.map((c) => c.text)).toEqual(["When: building class is one of 1, 2 or 3", "Effect: The rule does not apply"]);
   });
 
@@ -210,5 +210,40 @@ describe("preservation", () => {
     });
     const out = readingText(readRule(rule));
     for (const piece of ["at most 13 m", "less than 400.5 m²", "at least 0.9 m", "at most 35 °C", "storeys is more than 3", "door width is at least 1.2 m", "Exemption: Ausnahme."]) expect(out).toContain(piece);
+  });
+});
+
+describe("modality: requirements state the compliant state, the type says what it is", () => {
+  const parked = { kind: "boolean", fact: "access.vehicles_parked", value: false };
+  it("reads a prohibition's requirement as the state that must hold, not as the forbidden one", () => {
+    const reading = readRule(base({ requirements: [parked] }, "prohibition"));
+    expect(reading.kind).toBe("Prohibition");
+    expect(reading.blocks[0]).toMatchObject({ key: "requires", title: "Must hold (excludes the prohibited state)" });
+    expect(flat(reading.blocks[0].lines)).toEqual(["access vehicles parked: no"]);
+  });
+
+  it("marks a recommendation as not mandatory and keeps it apart from obligations", () => {
+    const one = readRule(base({ requirements: [{ kind: "boolean", fact: "access.marking_present", value: true }] }, "recommendation"));
+    expect([one.kind, one.blocks[0].title]).toEqual(["Recommendation", "Recommended (not mandatory)"]);
+    const any = readRule(base({ requirementExpression: { kind: "any", requirements: [
+      { kind: "requirement", requirement: { kind: "boolean", fact: "a", value: true } },
+      { kind: "requirement", requirement: { kind: "boolean", fact: "b", value: true } }] } }, "recommendation"));
+    expect(any.blocks[0].title).toBe("Recommended, any one of these (not mandatory)");
+    expect(readRule(base({ requirements: [parked, parked] }, "obligation")).blocks[0].title).toBe("Requirements (all must be met)");
+  });
+
+  it("says what a permission allows and that a temporal recommendation should take place", () => {
+    expect(readRule(base({ requirements: [parked] }, "permission")).blocks[0].title).toBe("Permitted");
+    const temporal = { kind: "temporal", action: "Prüfung", relation: "within", startEvent: "Inbetriebnahme", duration: { value: 1, unit: "year" } };
+    expect(flat(lines(base({ requirements: [temporal] }, "recommendation"), "requires"))).toEqual(["Prüfung: should take place within 1 year after Inbetriebnahme"]);
+  });
+
+  it("states what each exception effect does", () => {
+    const effects = ["disapplies_rule", "modifies_rule", "adds_alternative"].map((effect) => readingText(readRule(base({
+      requirements: [parked], exceptions: [{ kind: "exception", description: "Ausnahme.", effect,
+        condition: { kind: "comparison", fact: "x", operator: "==", value: true, valueType: "boolean" } }] }))));
+    expect(effects[0]).toContain("Effect: The rule does not apply");
+    expect(effects[1]).toContain("Effect: The rule applies with these values instead");
+    expect(effects[2]).toContain("Effect: Meeting these instead also complies");
   });
 });

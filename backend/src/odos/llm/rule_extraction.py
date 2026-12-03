@@ -20,7 +20,8 @@ it is accepted, so the model cannot invent a source:
   names);
 * the record must validate against `backend/schemas/rule-json/rule.schema.json`, the one Rule JSON schema;
 * `odos.llm.source_checks` compares the accepted records with the cited text (thresholds, fractions, periods and dates
-  that are not in the machine-readable logic are flagged) and reports uncited sentences and elements
+  that are not in the machine-readable logic, values of the logic that the cited elements or table rows do not state, and
+  a type that contradicts recommendation wording are flagged) and reports uncited sentences and elements
   (`_generation.coverage`).
 
 The instructions sent to the model are layered (general / language / document type) in `odos.llm.profiles`.
@@ -51,7 +52,8 @@ from odos.llm.model_output import OutputParseError, ParsedOutput, parse_model_ou
 from odos.llm.profiles import PROMPT_VERSION, instructions_for, profile_for
 from odos.llm.rule_checks import FLAG_PREFIX, add_flags, check_rule, check_rule_set
 from odos.llm.rule_repair import repair_rule
-from odos.llm.source_checks import SourceText, check_quantities, coverage
+from odos.llm.source_checks import SourceText, check_sources, coverage
+from odos.llm_input.technical_standard import informative_elements, is_technical_standard
 
 log = logging.getLogger("odos.llm.rule_extraction")
 
@@ -157,7 +159,7 @@ INPUT. A JSON object with the document metadata and `structure`, a tree of nodes
 
 TASK. Extract every operative requirement, prohibition, permission, definition and procedural requirement as Rule JSON records.
 
-OUTPUT. Reply with ONE JSON object and nothing else, no prose and no code fences: {"rules": [ ... ]}. Use {"rules": []} if the text contains no rule. Every record must validate against this JSON Schema (Draft 2020-12; each record is a `Rule`):
+OUTPUT. Reply with ONE JSON object and nothing else, no prose and no code fences: {"rules": [ ... ]}. Use {"rules": []} if the text contains no rule. Inside strings, keep quotation marks of the text as they are („…“, “…”) and write every other double quote as \\". Every record must validate against this JSON Schema (Draft 2020-12; each record is a `Rule`):
 
 <schema>
 __SCHEMA__
@@ -295,12 +297,20 @@ class _Context:
     pages: dict[str, list[int]]  # element ID -> pages, for the elements the model was given
     document_ids: set[str]  # every element ID of the whole document
     sentence_elements: dict[str, set[str]]  # sentence ID -> element IDs it spans
+    standard: bool = False  # a technical standard: its version is part of the source, and some of its text is informative
+    version: str | None = None
+    informative: dict[str, str] = field(default_factory=dict)  # element ID -> why it states no requirement
 
 
 def _context(legal_json: dict, given: dict) -> _Context:
     nodes = [*_walk(given.get("structure", [])), *_walk(given.get("frontMatter", []))]
     everything = [*_walk(legal_json.get("structure", [])), *_walk(legal_json.get("frontMatter", []))]
+    standard = is_technical_standard(legal_json)
+    version = legal_json.get("version") or {}
     return _Context(
+        standard=standard,
+        version=(version.get("statement") or version.get("date")) if standard else None,
+        informative=informative_elements(legal_json),
         document_id=legal_json.get("id", ""),
         title=legal_json.get("title"),
         language=legal_json.get("language"),
@@ -329,6 +339,11 @@ def finalize_rule(raw: Any, ctx: _Context, taken_ids: set[str], generated_by: st
             source[key] = value
         else:
             source.pop(key, None)
+    if ctx.standard:  # the edition distinguishes standards that share a number
+        if ctx.version:
+            source["documentVersion"] = ctx.version
+        else:
+            source.pop("documentVersion", None)
     elements = []
     for element in source["elements"]:
         element_id = element.get("elementId") if isinstance(element, dict) else None
@@ -366,7 +381,12 @@ def finalize_rule(raw: Any, ctx: _Context, taken_ids: set[str], generated_by: st
     review["status"] = "draft"
     review["notes"] = [*notes, generated_by, REVIEW_NOTE] if generated_by not in notes else notes
     rule["review"] = review
-    add_flags(rule, [f"schema repair: {r}" for r in repairs] + check.flags)
+    informative = [
+        f"the primary source {e['elementId']!r} lies in informative text of the standard ({ctx.informative[e['elementId']]}), "
+        "which states no requirement; check before accepting."
+        for e in elements if e.get("role", "primary") == "primary" and e["elementId"] in ctx.informative
+    ]
+    add_flags(rule, [f"schema repair: {r}" for r in repairs] + check.flags + informative)
 
     rule_id = scoped_rule_id(ctx.document_id, rule.get("id"))
     candidate, n = rule_id, 1
@@ -586,7 +606,7 @@ def extract_rules(legal_json: dict, *, client: BedrockClient | None = None, elem
         rejected.append({"index": index_of[rule["id"]], "id": rule["id"], "reasons": [reason],
                          "candidate": raw_rules[index_of[rule["id"]]]})
     source = SourceText.of(request.document, element_ids)
-    text_flags = check_quantities(rules, source)
+    text_flags = check_sources(rules, source, legal_json)
     for rule in rules:
         add_flags(rule, set_flags.get(rule["id"], []) + text_flags.get(rule["id"], []))
     rejected.sort(key=lambda r: r["index"])

@@ -25,11 +25,15 @@ NodeType = Literal[
     # EU preamble and conclusions
     "preamble", "preambleFormula", "citation", "recitalsIntro", "recital", "enactingFormula",
     "conclusions", "finalFormula", "signature",
+    # technical standards (DIN / EN / ISO / IEC / VDE / DIN SPEC)
+    "standardTitle", "foreword", "introduction", "clause", "definition", "note", "example",
+    "figure", "formula", "bibliography", "bibliographicEntry", "index", "listItem", "dashItem",
     # outside the legal body
     "frontMatter", "documentTitle", "tableOfContents", "tocEntry",
 ]  # fmt: skip
 
 DocumentType = Literal["de_legislation", "eu_regulation", "eu_directive", "eu_decision", "eu_legislation", "technical_standard"]
+LegalSystem = Literal["de", "eu", "ts"]
 
 
 def _none(v) -> bool:
@@ -51,12 +55,51 @@ class Node(_Out):
     number: str | None = Field(default=None, exclude_if=_none)
     marker: str | None = Field(default=None, exclude_if=_none, description="exact marker as printed")
     title: str | None = Field(default=None, exclude_if=_none)
+    classification: str | None = Field(default=None, exclude_if=_none, description="annex of a technical standard: 'normative' or 'informative', as printed")
     text: str | None = Field(default=None, exclude_if=_none, description="the element's own text, without marker, title or children")
     numRows: int | None = Field(default=None, exclude_if=_none)
     numCols: int | None = Field(default=None, exclude_if=_none)
     rows: list[list[str]] | None = Field(default=None, exclude_if=_none, description="table cell texts, row by row")
+    mergedCells: list[MergedCell] | None = Field(
+        default=None, exclude_if=_none,
+        description="cells that span several rows or columns; `rows` repeats such a cell's text in every position it covers")
+    variables: list[FormulaVariableOut] | None = Field(
+        default=None, exclude_if=_none, description="formula: the symbols of the legend printed below it, with what they denote")
     pages: list[int] = Field(default_factory=list, exclude_if=lambda v: not v, description="PDF pages the element is printed on")
     children: list[Node] = Field(default_factory=list, exclude_if=lambda v: not v)
+
+
+class MergedCell(_Out):
+    row: int
+    col: int
+    rowSpan: int
+    colSpan: int
+
+
+class FormulaVariableOut(_Out):
+    symbol: str
+    description: str
+    elementId: str = Field(description="the legend line (a node of this file) the pair is printed in")
+    inExpression: bool | None = Field(default=None, exclude_if=_none,
+                                      description="whether the symbol occurs in the formula's text; absent when the formula has none (an image)")
+
+
+class CrossReferenceOut(_Out):
+    """An internal reference printed in a node's `text`: [start, end) code points of that text, its wording verbatim."""
+
+    id: str
+    sourceElementId: str
+    start: int
+    end: int
+    text: str
+    kind: Literal["clause", "annex", "table", "figure", "formula"]
+    number: str
+    targetElementId: str | None = Field(default=None, exclude_if=_none, description="only when exactly one element carries kind and number")
+    status: Literal["resolved", "unresolved", "ambiguous"]
+    candidateElementIds: list[str] = Field(default_factory=list, exclude_if=lambda v: not v,
+                                           description="ambiguous only: the elements that carry kind and number; none is chosen")
+    range: list[str] = Field(default_factory=list, exclude_if=lambda v: not v,
+                             description="[first, last] number when the reference is one element of a printed range")
 
 
 class Footnote(_Out):
@@ -118,6 +161,10 @@ class TocEntryOut(_Out):
     level: int
     targetElementId: str | None = Field(default=None, exclude_if=_none, description="only for a confirmed link")
     ranges: list[TocTextRange]
+    textSource: Literal["pdfTextLayer"] | None = Field(
+        default=None, exclude_if=_none,
+        description="'pdfTextLayer' when the extraction lost this line of a contents table and it was read from the PDF text layer "
+                    "(its characters are then not in any tableOfContents node, so `ranges` leaves them out)")
 
 
 class Version(_Out):
@@ -139,7 +186,7 @@ class LegalDocument(_Out):
     shortTitle: str | None = Field(default=None, exclude_if=_none)
     documentType: DocumentType
     nativeDocumentType: str | None = Field(default=None, exclude_if=_none)
-    legalSystem: Literal["de", "eu"]
+    legalSystem: LegalSystem
     language: str
     version: Version
     publicationDate: str | None = Field(default=None, exclude_if=_none)
@@ -154,9 +201,12 @@ class LegalDocument(_Out):
     footnotes: list[Footnote]
     tableOfContentsEntries: list[TocEntryOut] = Field(default_factory=list, exclude_if=lambda v: not v)
     sentences: list[LegalSentence] = Field(default_factory=list, exclude_if=lambda v: not v)
+    crossReferences: list[CrossReferenceOut] = Field(default_factory=list, exclude_if=lambda v: not v,
+                                                     description="internal references printed in the text (technical standards)")
 
 
 Footnote.model_rebuild()
+Node.model_rebuild()
 
 
 def json_schema() -> dict:

@@ -42,7 +42,7 @@ Rule JSON
 │   ├── citation
 │   └── elements[]            ← Legal JSON element pointers with pdfPages
 ├── classification             ← WHAT KIND of rule
-│   ├── type                  ← obligation, prohibition, permission, ...
+│   ├── type                  ← obligation, prohibition, permission, recommendation, ...
 │   ├── normativeCategory     ← substantive, procedural, definitional, ...
 │   └── summary
 ├── applicability              ← WHO/WHAT it applies to, WHEN
@@ -51,7 +51,7 @@ Rule JSON
 │   ├── conditions            ← triggering conditions (predicate tree)
 │   └── scopeExclusions[]    ← when it does NOT apply
 ├── definition                 ← for type=definition only
-├── requirements[]             ← simple list of checks (OR)
+├── requirements[]             ← checks that must all hold (AND)
 ├── requirementExpression      ← complex AND/OR/NOT tree (alternative to requirements[])
 ├── exceptions[]               ← exceptions, exemptions, alternatives
 ├── references[]               ← cross-references to other provisions
@@ -238,6 +238,45 @@ Satz 3 allows an earlier start once the Gemeinde has given notice. It is recorde
 
 The `requirements` of a permission describe what is allowed, not what is owed. The permitted party is the `beneficiary` and is not a `duty_holder`. The schema rejects a `permission` rule that lists a `duty_holder` actor. If a provision grants a permission and imposes a duty, split it into two rules.
 
+### 4f. Rule Semantics
+
+These meanings hold for every document type (German law, EU legislation, technical standards). The extraction instructions (prompt version 7, scope since version 8), the deterministic checks and the review frontend use them; the schema descriptions state them. They describe the records already stored: no field changed its meaning.
+
+**Requirements.** `requirements[]` holds checks that must all hold (logical AND). Alternatives ("either … or …") and negations are a `requirementExpression` (`all`, `any`, `not`, nestable). A rule has `requirements` or a `requirementExpression`, not both; a rule that states no checkable requirement has neither. Earlier versions of this document called the list an OR; the extraction instructions have asked for "a list in which every item must hold" since the first extractor and the frontend showed "Requirements (all must be met)", so the documentation now matches the records.
+
+**Modality and polarity.** The `classification.type` gives the modality; a requirement always states the *compliant* state:
+
+| Type | Meaning of `requirements` | Example |
+|---|---|---|
+| `obligation`, `conditional_requirement`, `procedural_requirement` | what must hold (while `conditions` hold) | `width >= 993 mm` |
+| `prohibition` | the state that complies, i.e. the absence of the prohibited one | "Fahrzeuge dürfen nicht abgestellt werden": `vehicles_parked == false`, never `== true` and never a fact named `parking_prohibited` |
+| `permission` | what is permitted; no duty, no non-compliance | "darf einen Monat nach … begonnen werden" |
+| `recommendation` | what is recommended; never a non-compliance | a standard's "sollte"/"should" |
+| `definition` | none (see `definition`) | |
+
+A temporal requirement names the action, and the type supplies the modality (4d). Stored prohibitions follow this convention (99 of 126 in the MBO/EU runs state the forbidden fact with `false`; the others name a compliant fact with `true`); a check flags a prohibition whose fact names the prohibition.
+
+**Conditions and exclusions.** `applicability.conditions` must hold for the rule to apply; `scopeExclusions` say where it does not. A record keeps the conditions its own source states; the scope of the whole document (supplied as context to the extraction) is not copied into each record.
+
+**Scope.** A provision that only states where the document or a part applies ("Anwendungsbereich", "Scope") binds nobody, and an exclusion from that scope is no prohibition. Since prompt version 8 it is one `definition` record of the scope (`term`: the scope as the document names it, `text`: its wording) with what is covered in `applicability.conditions` and what is excluded in `applicability.scopeExclusions`; the existing schema needs no change for this, because the only record type without `requirements` is `definition`. A restriction that a provision states for its own requirement stays in that record's `applicability` (local scope); the scope of the document or of a part reaches every extraction as context and is not copied into each record (global scope). A fact the text says may be missing is never assumed false, met or not applicable: an unknown fact leaves a condition undecided. A binding record whose primary sources all lie in a scope provision is flagged (`check_scope`), never rewritten. A document-level scope object (one place for the scope of a whole document, referenced by every record) is not part of the schema; it would be a breaking change and is not introduced here.
+
+**Exceptions.** Every exception has a `condition` (when it applies). Its `effect` says what happens while the condition holds:
+
+| Effect | Meaning | Exception `requirements` |
+|---|---|---|
+| `disapplies_rule` | the rule does not apply | none |
+| `modifies_rule` | each requirement of the exception replaces the rule's requirement on the same fact; the rule's other requirements still apply | required |
+| `adds_alternative` | the rule is also met by the exception's requirements (rule OR exception), also when they concern another fact ("a fire-resistant wall suffices instead of a fire wall") | required |
+| `requires_review`, `unspecified` | a person decides | optional |
+
+A prohibition's exception that permits the forbidden act is `disapplies_rule`. An exception taken from a referenced provision, or from a provision elsewhere that derogates from the rule ("abweichend von § 5", "Article 7 shall not apply", supplied to the extraction as `incomingExceptions`), keeps its own condition and cites its own source element with role `context`.
+
+**Records written before prompt version 7.** The AND reading of `requirements` and the compliant-state reading of prohibitions describe how stored records were already written; `modifies_rule` keeps the meaning the review page gave it before ("the rule applies in a changed form": values replaced fact by fact). What these semantics cannot decide for an older record is flagged, not reinterpreted, when the checks run: a prohibition whose fact names the prohibition (`opening_in_fire_wall.prohibited == true`), a `modifies_rule` exception on facts the rule does not constrain (addition or alternative), an exception without `condition`, and an effect that contradicts its requirements. A review of the stored MBO and EU runs (1,948 records, prompt versions 2 to 4) found no `requirements` list meant as alternatives (32 records with "oder"/"or" in their wording, all inside one requirement), 23 prohibitions with value `true` that all name the compliant state, and 2, 100, 32 and 24 records in the four flagged categories.
+
+**Formulas.** A `formula` requirement compares a fact with a calculated value (4c). The constants of the formula come from the cited source; the result is computed, not cited, and is therefore not checked against the text.
+
+**Recommendations.** `recommendation` is available to every document type, but each extraction profile decides which wording is one. In German legislation "soll"/"sollen" binds (an obligation that admits exceptions in atypical cases) and is never a recommendation. In EU acts "sollte"/"should" stands in recitals, which explain and produce no record. In technical standards "sollte"/"should" is a recommendation, "muss"/"shall" an obligation, "darf"/"may" a permission and "kann"/"can" a possibility (no record). A check flags a recommendation in a document type without recommendations, a binding type worded as a recommendation and a recommendation worded as binding.
+
 ### 5. Explicit Review and Machine-Checkability
 
 The `review` section holds `status`, `notes[]`, `machineCheckable` (boolean), `checkMethods[]` (ids, shacl, sparql, llm_comparison, manual) and `ambiguities[]`. This distinguishes between "schema-valid rule" and "actually executable against evidence."
@@ -256,7 +295,7 @@ The schema is document-neutral:
 ## Representable Patterns
 
 - Definitions with conditional predicates
-- Obligations, prohibitions, permissions
+- Obligations, prohibitions, permissions, recommendations
 - Conditional and procedural requirements
 - Nested AND/OR/NOT predicate trees
 - Typed comparison values with validation
@@ -340,6 +379,18 @@ A record that passes the schema is well-formed, not legally correct. The schema 
 - period computation (calendar months, whether the boundary day counts, public holidays) and whether `startEvent`/`endEvent` describe real events;
 - that `elementId`, `sentenceId` and `pdfPages` exist in and agree with the Legal JSON document (the opt-in reference test below checks this for the examples; `citation` text is not checked);
 - consistency between the `requirements` of a rule and of its exceptions, or between rules that conflict.
+
+The extraction runs deterministic checks after the schema ([bedrock-rule-extraction.md](bedrock-rule-extraction.md), "Quality checks"); they flag a record for review and never correct or reject it. They cover, for every document type: whether each quantity with a unit in the logic is stated in the cited elements (text, formulae, table cells; units converted), whether a table value stands in the row the record's condition selects, the modality wording, prohibitions whose fact names the prohibition, exceptions without condition or with requirements that contradict their effect, and records from different sources with the same logic (possible duplicates). Agreement between a record's summary and its logic is not evidence: both come from the model.
+
+### Not covered (open for later work)
+
+- A rule evaluation engine (the digital twin check), ontology mapping, SHACL and RUML.
+- Aggregations over collections (COUNT, SUM of all rooms), which need a fact model first.
+- The polarity of a requirement value: whether `== false` is right depends on the fact's wording, which no check can decide in general; only facts that name a prohibition are flagged.
+- References to single table cells and rows: a record cites the table element; the row is checked through the condition values.
+- Unit conversion of temperatures and of units outside the list in `odos/llm/units.py`; unknown units are compared by name.
+- Exceptions printed elsewhere reach a rule's extraction only when their wording names the rule as excepted ("abweichend von § 5", "§ 5 gilt nicht", "Article 7 shall not apply", a standard's "Gleichung (1) gilt … nicht"). Other exception wording near a citation ("ausgenommen …", "ergänzend zu den in § 27 genannten Ausnahmen") is reported as uncertain in the run report and not supplied; lists and ranges ("§§ 5 bis 7 gelten nicht") are not resolved.
+- OCR of scanned documents.
 
 ## Running Tests
 

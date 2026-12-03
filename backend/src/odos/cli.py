@@ -1,5 +1,5 @@
 """Command line interface `odos`: process (the whole pipeline), extract, normalize, legal-json, and the optional Amazon
-Bedrock steps bedrock-check and extract-rules (see `odos --help`)."""
+Bedrock steps bedrock-check, extract-rules and reprocess-rules (see `odos --help`)."""
 
 from __future__ import annotations
 
@@ -41,6 +41,11 @@ def build_parser() -> argparse.ArgumentParser:
     rules.add_argument("--dry-run", action="store_true", help="show the scope and the estimated size, do not call Bedrock")
     rules.add_argument("--accept-partial", action="store_true",
                        help="if the answer is still not valid JSON after the allowed retry, use the complete records before the defect (marked partial)")
+    again = sub.add_parser("reprocess-rules", help="Parse and check the stored answers of an earlier extraction again, offline (no Bedrock call)")
+    again.add_argument("report", type=Path, help="rule_extraction_report.json of the earlier extraction (only read)")
+    again.add_argument("legal_json", type=Path, help="document.json the earlier extraction was made from")
+    again.add_argument("-o", "--output", type=Path, required=True, help="new rules file; the report is written next to it")
+    again.add_argument("--rules", type=Path, default=None, help="rules.json of the earlier extraction, for its metadata (only read)")
     return parser
 
 
@@ -52,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_bedrock_check()
     if args.command == "extract-rules":
         return run_extract_rules(args)
+    if args.command == "reprocess-rules":
+        return run_reprocess_rules(args)
     if args.command == "legal-json":
         return run_legal_json(args)
     if args.command == "normalize":
@@ -142,6 +149,39 @@ def run_bedrock_check() -> int:
     print(f"answer:     {res.text.strip()[:80]!r}")
     print(f"stop:       {res.stop_reason}")
     print(f"tokens:     {res.input_tokens} in, {res.output_tokens} out ({res.latency_ms} ms)")
+    return 0
+
+
+def run_reprocess_rules(args) -> int:
+    import json
+
+    from odos.llm.reprocess import StoredRunMismatch, reprocess
+    from odos.llm.rule_extraction import _write_report
+
+    try:
+        report = json.loads(args.report.read_text(encoding="utf-8"))
+        legal = json.loads(args.legal_json.read_text(encoding="utf-8"))
+        original = json.loads(args.rules.read_text(encoding="utf-8")).get("_generation") if args.rules else None
+    except (OSError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    report_path = args.output.with_name(f"{args.output.stem}.report.json")
+    if existing := [str(p) for p in (args.output, report_path) if p.exists()]:  # also never a stored run's own files
+        print(f"error: will not overwrite {', '.join(existing)}; choose a new output name", file=sys.stderr)
+        return 1
+    try:
+        result = reprocess(report, legal, original)
+    except StoredRunMismatch as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    # written beside each other under their own names: the stored run's files are never replaced or archived again
+    _write_report(result.to_json_dict(), args.output)
+    _write_report(result.report, report_path)
+    g, status = result.generation, result.generation["extractionStatus"]
+    print(f"rules:      {len(result.rules)} ({g['counts']['flagged']} flagged), prompt version {g['promptVersion']}, no request sent")
+    print(f"parts:      {len(status['parts'])}, {status['failed']} failed, {status['partial']} partial, {status['repaired']} repaired")
+    print(f"output:     {args.output}")
+    print(f"report:     {report_path}")
     return 0
 
 

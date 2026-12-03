@@ -186,7 +186,7 @@ describe("applying the reviewers' decisions", () => {
 
 
 describe("provisions: the grouping of the review queue, for any document type", () => {
-  // German law (section sign), EU law (article) and a type the page does not know yet, as the document model names them
+  // German law (section sign), EU law (article), a technical standard (clause) and a type the page does not know, as the document model names them
   const german = modelOf([
     el("doc", "document", null, ["doc/par-6"], { region: "document" }),
     el("doc/par-6", "paragraph", "doc", ["doc/par-6/abs-5"], { marker: "§ 6", title: "Abstandsflächen" }),
@@ -197,7 +197,15 @@ describe("provisions: the grouping of the review queue, for any document type", 
     el("doc/art-4", "article", "doc", ["doc/art-4/para-1"], { marker: "Artikel 4", title: "Verfügbarkeit auf dem Markt" }),
     el("doc/art-4/para-1", "article_paragraph", "doc/art-4", [], { marker: "1." }),
   ]);
-  const future = modelOf([el("std/cl-5", "clause", null, ["std/cl-5/sub"], { marker: "5", title: "Safety requirements" }), el("std/cl-5/sub", "subclause", "std/cl-5", [])]);
+  const standard = modelOf([
+    el("doc", "document", null, ["doc/c-5", "doc/annex-b"], { region: "document" }),
+    el("doc/c-5", "clause", "doc", ["doc/c-5/c-5_1"], { marker: "5", title: "Glimmer wheels" }),
+    el("doc/c-5/c-5_1", "clause", "doc/c-5", ["doc/c-5/c-5_1/txt-1"], { marker: "5.1", title: "Wheel colours" }),
+    el("doc/c-5/c-5_1/txt-1", "text", "doc/c-5/c-5_1", []),
+    el("doc/annex-b", "standard_annex", "doc", ["doc/annex-b/tab-1"], { marker: "Anhang B", title: "Lantern shades" }),
+    el("doc/annex-b/tab-1", "table", "doc/annex-b", []),
+  ]);
+  const unknown = modelOf([el("x/u-5", "unit_of_another_kind", null, ["x/u-5/sub"], { marker: "5" }), el("x/u-5/sub", "text", "x/u-5", [])]);
   const byId = (m: ReturnType<typeof modelOf>) => new Map(m.elements.map((e) => [e.id, e]));
   const ruleAt = (id: string, elementId: string, role = "primary") => toRuleItem(rule(id, id, elementId, {}, { source: { documentId: "d", citation: id, elements: [{ elementId, role }] } }));
 
@@ -207,9 +215,14 @@ describe("provisions: the grouping of the review queue, for any document type", 
   });
 
   it("knows no provision for a document type it has not been told about, instead of guessing; the set is the one place to extend", () => {
-    expect(provisionOf(ruleAt("c", "std/cl-5/sub"), byId(future))).toBeNull();
-    expect(provisionCoverage(byId(future), [ruleAt("c", "std/cl-5/sub")])).toBeNull();
-    expect(PROVISION_TYPES.has("clause")).toBe(false); // a future technical standard is added here, when its support exists
+    expect(provisionOf(ruleAt("c", "x/u-5/sub"), byId(unknown))).toBeNull();
+    expect(provisionCoverage(byId(unknown), [ruleAt("c", "x/u-5/sub")])).toBeNull();
+    expect(PROVISION_TYPES.has("unit_of_another_kind")).toBe(false);
+  });
+
+  it("groups the rules of a technical standard under the nearest clause, or the annex for text outside any clause", () => {
+    expect(provisionOf(ruleAt("c", "doc/c-5/c-5_1/txt-1"), byId(standard))).toEqual({ id: "doc/c-5/c-5_1", label: "5.1 · Wheel colours" });
+    expect(provisionOf(ruleAt("t", "doc/annex-b/tab-1"), byId(standard))).toEqual({ id: "doc/annex-b", label: "Anhang B · Lantern shades" });
   });
 
   it("prefers the provision of the primary source, and finds none for a source outside the document", () => {

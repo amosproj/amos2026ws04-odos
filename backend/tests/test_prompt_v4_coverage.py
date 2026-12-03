@@ -59,9 +59,9 @@ class FakeClient:
 # ── prompt version 4 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_prompt_version_is_4_and_is_recorded():
-    assert PROMPT_VERSION == "5"
-    assert extract_rules(LEGAL, client=FakeClient(rule(1, 2))).generation["promptVersion"] == "5"
+def test_the_prompt_version_is_recorded():
+    assert PROMPT_VERSION == "8"
+    assert extract_rules(LEGAL, client=FakeClient(rule(1, 2))).generation["promptVersion"] == "8"
 
 
 def test_the_instructions_state_that_the_requirement_forms_are_exclusive_and_when_to_use_each():
@@ -134,7 +134,7 @@ def test_the_new_category_adds_a_key_and_changes_no_existing_one():
     source = SourceText.of(LEGAL)
     report = coverage([rule(1)], source)
     assert set(report) == {"sentences", "sentencesCited", "uncitedSentences", "elements", "elementsCited", "uncitedElements",
-                           "citedOnlyByRejected", "coveredByExceptionText"}
+                           "citedOnlyByRejected", "coveredByExceptionText", "byCategory", "uncitedNormative"}
     assert coverage([], source)["coveredByExceptionText"] == []
 
 

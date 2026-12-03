@@ -13,9 +13,15 @@ They complement the JSON Schema (which checks shape) with checks the schema cann
   (`gebaeudeklasse` -> `building_class`); identifiers that still contain words of that language are flagged;
 * a period in days/weeks/months/years written as a number is flagged (it is a `temporal` requirement with a start event);
   so is an exception that changes the operator of the fact it modifies, and numbers compared as strings;
+* semantics (Documentation/rule-json.md, "Rule semantics"): a prohibition whose fact names the prohibition instead of
+  the compliant state, and an exception whose `effect` does not fit its content (no condition, requirements that the
+  effect ignores or lacks) are flagged;
 * across records: exact duplicates are rejected; a record that repeats an exception of another record, two records
-  that put different operators on the same fact from the same sentence, one fact with several value types or units,
-  identifiers that differ only in underscores, and one actor written in several ways are flagged.
+  that put different operators on the same fact from the same sentence, two records from different sources with the
+  same logic (one requirement extracted twice, e.g. from a clause and the annex it refers to), one fact with several
+  value types or units, identifiers that differ only in underscores, and one actor written in several ways are flagged;
+  so are, conservatively (`_related_records`), one requirement written twice under other fact names, one requirement
+  written twice with other exceptions, and an alternative written as a requirement of its own.
 
 A flag is written to `review.ambiguities` (prefix `FLAG_PREFIX`) so a reviewer sees it next to the rule; the record
 stays a schema-valid draft.
@@ -30,6 +36,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from odos.llm.terminology import foreign_words, translate_fact
+from odos.llm.units import to_base
 
 FLAG_PREFIX = "ODOS check: "
 FACT_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:_[a-z0-9]+)*)*$")
@@ -233,6 +240,45 @@ def check_numeric_strings(rule: dict, result: RuleCheck) -> None:
                 result.flags.append(f"{node.get('fact')!r} compares numbers as strings {values}; use 'integer'/'number' values.")
 
 
+# a fact that names the modality instead of the state: `parking_prohibited == true` reads as "parking is prohibited",
+# which inverts under the compliant-state reading of a prohibition
+PROHIBITION_FACT = re.compile(r"(?:^|[._])(?:prohibited|forbidden|not_allowed|not_permitted|banned)(?:$|[._])")
+
+
+def check_prohibition_polarity(rule: dict, result: RuleCheck) -> None:
+    if rule.get("classification", {}).get("type") != "prohibition":
+        return
+    for node in _walk([rule.get("requirements"), rule.get("requirementExpression")]):
+        if isinstance(node.get("fact"), str) and PROHIBITION_FACT.search(node["fact"]):
+            result.flags.append(
+                f"the prohibition's requirement {node['fact']!r} names the prohibition; requirements state the compliant "
+                "state (e.g. 'vehicles_parked == false'), so its value is ambiguous.")
+
+
+def check_exception_effects(rule: dict, result: RuleCheck) -> None:
+    """The effect decides how an exception is applied, so its content must fit it."""
+    own = {n.get("fact") for n in _walk([rule.get("requirements"), rule.get("requirementExpression")])}
+    for exception in rule.get("exceptions", []) if isinstance(rule.get("exceptions"), list) else []:
+        if not isinstance(exception, dict):
+            continue
+        effect, label = exception.get("effect"), exception.get("kind", "exception")
+        if "condition" not in exception:
+            result.flags.append(f"an {label} has no condition, so its effect would always apply; state when it applies "
+                                "(an 'unresolved' predicate if it cannot be expressed).")
+        if effect in ("modifies_rule", "adds_alternative") and not exception.get("requirements"):
+            result.flags.append(f"an {label} with effect {effect!r} states no requirements that apply instead.")
+        if effect == "disapplies_rule" and exception.get("requirements"):
+            result.flags.append(f"an {label} with effect 'disapplies_rule' has requirements, which this effect ignores; "
+                                "if they apply instead, the effect is 'modifies_rule' or 'adds_alternative'.")
+        # modifies_rule replaces the rule's requirements on the same facts; for another fact it is open whether the
+        # rule's requirements still hold (an addition) or not (an alternative), so a person decides
+        other = sorted({n["fact"] for n in _walk(exception.get("requirements")) if isinstance(n.get("fact"), str)} - own)
+        if effect == "modifies_rule" and other:
+            result.flags.append(f"an {label} with effect 'modifies_rule' constrains {other}, which the rule does not; "
+                                "it replaces requirements on the same facts only, so it is unclear whether the rule's "
+                                "requirements still hold: if these may be met instead, the effect is 'adds_alternative'.")
+
+
 def check_rule(rule: dict, language: str | None = None) -> RuleCheck:
     """All single-record checks; normalizes (and, with the document `language`, translates) fact identifiers and removes
     self-references in place."""
@@ -244,6 +290,8 @@ def check_rule(rule: dict, language: str | None = None) -> RuleCheck:
     check_periods_as_numbers(rule, result)
     check_alternative_operators(rule, result)
     check_numeric_strings(rule, result)
+    check_prohibition_polarity(rule, result)
+    check_exception_effects(rule, result)
     return result
 
 
@@ -295,6 +343,121 @@ def _canonical(node) -> str | None:
     return json.dumps(_unordered(node), sort_keys=True, ensure_ascii=False) if node else None
 
 
+def _logic_key(rule: dict) -> str:
+    """What a record states, without where it comes from or how it is worded: type, targets, actors, conditions, scope
+    exclusions, requirements, exceptions and definition, with quantities in base units (1.03 m == 1030 mm). Records with
+    the same key state the same rule; any difference in a condition, value, unit, operator or exception keeps them apart."""
+    applicability = rule.get("applicability") if isinstance(rule.get("applicability"), dict) else {}
+    body = copy.deepcopy({"type": rule.get("classification", {}).get("type"),
+                          "targets": sorted(str(t.get("entity", "")).casefold() for t in applicability.get("targets", [])
+                                            if isinstance(t, dict)),
+                          "actors": sorted(f"{a.get('role')}:{str(a.get('entity', '')).casefold()}"
+                                           for a in applicability.get("actors", []) if isinstance(a, dict)),
+                          "conditions": applicability.get("conditions"), "exclusions": applicability.get("scopeExclusions"),
+                          "requirements": rule.get("requirements"), "expression": rule.get("requirementExpression"),
+                          "exceptions": [{k: e.get(k) for k in ("condition", "requirements", "effect")}
+                                         for e in rule.get("exceptions", []) if isinstance(e, dict)],
+                          "definition": {k: v for k, v in (rule.get("definition") or {}).items() if k != "references"}})
+    for node in _walk(body):
+        node.pop("description", None)
+        value, unit = node.get("value"), node.get("unit")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and (base := to_base(value, unit)):
+            node["value"], node["unit"] = round(base[1], 9), base[0]
+    for key in ("requirements", "exclusions", "exceptions"):  # a list of requirements is a conjunction: order is no meaning
+        if isinstance(body[key], list):
+            body[key] = sorted(body[key], key=lambda x: json.dumps(_unordered(x), sort_keys=True, ensure_ascii=False))
+    return json.dumps(_unordered(body), sort_keys=True, ensure_ascii=False)
+
+
+def _primary(rule: dict) -> set[str]:
+    return {e["elementId"] for e in rule.get("source", {}).get("elements", [])
+            if isinstance(e, dict) and isinstance(e.get("elementId"), str) and e.get("role", "primary") == "primary"}
+
+
+def _shape(node, facts: bool = False) -> str | None:
+    """The logic of `node` with descriptions dropped, quantities in base units and every fact name blanked (kept with
+    `facts`): two records that state the same with other fact names (from two chunks of one document) get the same
+    shape. A shape alone is no proof of equivalence (equal constants are not equal requirements); it is only compared
+    between records whose sources are linked or shared."""
+    if not node:
+        return None
+    body = copy.deepcopy(node)
+    for n in _walk(body):
+        n.pop("description", None)
+        for key in ("fact", "name") if not facts else ():
+            if isinstance(n.get(key), str):
+                n[key] = "_"
+        value, unit = n.get("value"), n.get("unit")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and (base := to_base(value, unit)):
+            n["value"], n["unit"] = round(base[1], 9), base[0]
+    if isinstance(body, list):  # a list of requirements is a conjunction
+        body = sorted(body, key=lambda x: json.dumps(_unordered(x), sort_keys=True, ensure_ascii=False))
+    return json.dumps(_unordered(body), sort_keys=True, ensure_ascii=False)
+
+
+def _requirements(rule: dict):
+    return rule.get("requirements") or rule.get("requirementExpression")
+
+
+def _calculations(rule: dict) -> set[str]:
+    """Shapes of the calculated expressions of the rule's own formulae (`max(360 mm, 0.15 * h)`), not bare facts."""
+    return {_shape(n["expression"]) for n in _walk(_requirements(rule))
+            if n.get("kind") == "formula" and isinstance(n.get("expression"), dict) and n["expression"].get("kind") == "operation"}
+
+
+def _exception_shapes(rule: dict) -> list[str]:
+    return sorted(_shape({k: e.get(k) for k in ("condition", "requirements", "effect")}, facts=True) or ""
+                  for e in rule.get("exceptions", []) if isinstance(e, dict))
+
+
+def _related_records(kept: list[dict]) -> dict[str, list[str]]:
+    """Conservative flags for one requirement written as two records:
+
+    * two records from linked sources (one cites the other's primary element: a clause and the annex, table or formula
+      it refers to) with the same conditions and the same requirements or calculation, under other fact names;
+    * two records from the same primary element with the same requirements and applicability (fact names included) but
+      other exceptions: the one without an exception would be evaluated as if it had none;
+    * a record whose requirements (fact names included) are what another record from linked or the same sources allows
+      as an alternative (`adds_alternative`): evaluated on its own, the alternative would become an additional duty.
+    Each is flagged for review; nothing is merged."""
+    flags: dict[str, list[str]] = {}
+    for i, rule in enumerate(kept):
+        for other in kept[i + 1:]:
+            shared = _primary(rule) & _primary(other)
+            linked = not shared and bool(_primary(rule) & _elements(other) or _primary(other) & _elements(rule))
+            if not (shared or linked) or _logic_key(rule) == _logic_key(other):
+                continue
+            same = _shape(_requirements(rule)) == _shape(_requirements(other))
+            if shared:  # one source, one extraction: the same requirement has the same fact names and the same subject
+                same = _shape(_requirements(rule), facts=True) == _shape(_requirements(other), facts=True) and \
+                    _shape(rule.get("applicability"), facts=True) == _shape(other.get("applicability"), facts=True)
+            if linked and _shape(rule.get("applicability", {}).get("conditions")) == _shape(other.get("applicability", {}).get("conditions")) \
+                    and (same or _calculations(rule) & _calculations(other)):
+                for a, b in ((rule, other), (other, rule)):
+                    flags.setdefault(a["id"], []).append(
+                        f"possibly the same requirement as rule {b['id']!r}: linked sources, the same conditions and the "
+                        f"same {'requirements' if same else 'calculation'} under other fact names; if a referenced annex, "
+                        "table or formula restates the requirement, keep one record and cite both elements.")
+            elif shared and same and _exception_shapes(rule) != _exception_shapes(other):
+                for a, b in ((rule, other), (other, rule)):
+                    flags.setdefault(a["id"], []).append(
+                        f"states the same requirements as rule {b['id']!r} from the same source, with other exceptions: "
+                        "evaluated alone, each ignores the exceptions of the other; keep the requirement once, with all "
+                        "its exceptions.")
+    for rule in kept:
+        for exception in rule.get("exceptions", []):
+            if not isinstance(exception, dict) or exception.get("effect") != "adds_alternative":
+                continue
+            alternative = _shape(exception.get("requirements"), facts=True)
+            for other in kept:
+                if other is not rule and alternative and _shape(_requirements(other), facts=True) == alternative and (
+                        _primary(other) & _elements(rule) or _primary(rule) & _elements(other)):
+                    flags.setdefault(other["id"], []).append(
+                        f"requires what rule {rule['id']!r} allows only as an alternative (adds_alternative): evaluated "
+                        "as a rule of its own, the alternative becomes an additional duty.")
+    return flags
+
+
 def _operators_by_fact(rule: dict) -> dict[str, set[str]]:
     """Operators of the rule's own requirements (not of exceptions) per fact."""
     out: dict[str, set[str]] = {}
@@ -339,7 +502,18 @@ def check_rule_set(rules: list[dict]) -> tuple[list[dict], list[tuple[dict, str]
                     note = (f"{fact!r} has operator {sorted(mine[fact])} here and {sorted(theirs[fact])} in rule "
                             f"{other['id']!r} from the same sentence; check which one the text states.")
                     flags.setdefault(rule["id"], []).append(note)
-    for rule_id, notes in [*_fact_consistency(kept), *_actor_consistency(kept)]:
+    logic: dict[str, list[dict]] = {}
+    for rule in kept:
+        logic.setdefault(_logic_key(rule), []).append(rule)
+    for group in logic.values():
+        for rule in group:
+            others = [o for o in group if o is not rule and _sentences(o) != _sentences(rule)]
+            if others:
+                cited = ", ".join(f"{o['id']!r} ({o.get('source', {}).get('citation') or 'no citation'})" for o in others)
+                flags.setdefault(rule["id"], []).append(
+                    f"states the same logic as rule {cited} from another source; if it is the same requirement (e.g. a "
+                    "clause and the annex it refers to), keep one record and cite both elements.")
+    for rule_id, notes in [*_fact_consistency(kept), *_actor_consistency(kept), *_related_records(kept).items()]:
         flags.setdefault(rule_id, []).extend(n for n in notes if n not in flags.get(rule_id, []))
     return kept, duplicates, flags
 

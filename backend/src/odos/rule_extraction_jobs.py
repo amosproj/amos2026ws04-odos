@@ -446,7 +446,7 @@ def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtract
         result.generation["workflow"]["protectedChunksSkipped"] = context["skipped"]
         result.generation["modelOutput"]["partial"] |= bool(stopped() or request.sampleChunks is not None or request.articleIds is not None)
         result.report["partial"] = result.generation["modelOutput"]["partial"]
-        if result.report["partial"]:
+        if result.report["partial"] and result.report["outcome"] == "completed":
             result.report["outcome"] = result.generation["workflow"]["outcome"] = "completed_with_issues"
         extraction.stopRequested = (directory / STOP_FILE).exists()
         if should_stop is not None and should_stop():
@@ -494,6 +494,10 @@ def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtract
     extraction.message = (f"{extraction.counts.get('retained', extraction.counts['accepted'])} candidate rules retained as drafts, "
                           f"{extraction.counts.get('invalid', 0)} with validation issues, "
                           f"{extraction.counts['flagged']} flagged for review.")
+    status = g.get("extractionStatus") or {}
+    if lost := status.get("failed", 0) + status.get("partial", 0):
+        extraction.message += (f" The model's answer for {lost} part{'s' if lost > 1 else ''} was lost in whole or in part:"
+                               " the extraction is incomplete.")
     if extraction.stopRequested:
         extraction.message = "Stopped. Completed responses and previous rules were saved; this extraction is partial."
     return result

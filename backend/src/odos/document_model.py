@@ -59,6 +59,22 @@ class ElementType(StrEnum):
     FINAL_FORMULA = "final_formula"  # "Diese Verordnung ist in allen ihren Teilen verbindlich ..."
     SIGNATURE = "signature"
     PICTURE = "picture"
+    # Technical standards (DIN, DIN EN, DIN ISO, DIN EN ISO, DIN VDE, DIN SPEC, ISO, IEC, EN)
+    STANDARD_TITLE = "standard_title"  # the identifier of the standard, with issue
+    FOREWORD = "foreword"  # "Nationales Vorwort", "Europäisches Vorwort", "Vorwort"
+    INTRODUCTION = "introduction"  # "Einleitung"
+    CLAUSE = "clause"  # dotted-numbered clause: "1", "1.1", "1.1.1"
+    DEFINITION = "definition"  # "3.1 <term> <definition>" entry in the terms-and-definitions clause
+    NOTE = "note"  # "ANMERKUNG", "ANMERKUNG 1 ", "NOTE"
+    EXAMPLE = "example"  # "BEISPIEL", "EXAMPLE"
+    FIGURE = "figure"  # "Bild N — Caption", figure float with caption
+    FORMULA = "formula"  # mathematical formula with its number "(1)"
+    BIBLIOGRAPHY = "bibliography"  # "Literaturhinweise", bibliography list
+    BIBLIOGRAPHIC_ENTRY = "bibliographic_entry"  # one entry inside the bibliography
+    LIST_ITEM = "list_item"  # unmarked bulleted list item inside a clause
+    DASH_ITEM = "dash_item"  # "— item": dash-bulleted item (common in technical standards)
+    INDEX = "index"  # back-matter index ("Stichwortverzeichnis")
+    STANDARD_ANNEX = "standard_annex"  # "Anhang A (normativ)", "Annex A (informative)"
 
 
 class BoundingBox(BaseModel):
@@ -158,6 +174,8 @@ class TocSpan(BaseModel):
     page: int | None = None
     bbox: BoundingBox | None = None
     bbox_scope: Literal["text_line", "table_cell", "docling_item"]
+    # set when the characters come from the PDF text layer because the TOC item lost them (start/end then index this text)
+    pdf_text: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class TocEntry(BaseModel):
@@ -175,6 +193,37 @@ class TocEntry(BaseModel):
     candidate_ids: list[str] = Field(default_factory=list)  # possible targets that need review
     status: Literal["linked", "candidate", "unmatched", "ambiguous"]
     evidence: str
+
+
+class CrossReference(BaseModel):
+    """An internal reference printed in an element's text ("siehe 4.2", "Table 3", "Anhang B", "Formel (2)").
+
+    [start, end) are code points of the source element's content_text; `text` is that slice, verbatim. `target_id` is set only
+    when exactly one element of the document carries the referenced kind and number; nothing is guessed."""
+
+    id: str
+    source_element_id: str
+    start: int
+    end: int
+    text: str
+    kind: Literal["clause", "annex", "table", "figure", "formula"]
+    number: str
+    target_id: str | None = None
+    target_type: str | None = None  # the target element's type when resolved ("definition" for a numbered term entry)
+    candidate_ids: list[str] = Field(default_factory=list, exclude_if=_empty)
+    status: Literal["resolved", "unresolved", "ambiguous"]
+    evidence: str
+    range: list[str] = Field(default_factory=list, exclude_if=_empty)  # [first, last] when the reference is part of a range
+
+
+class FormulaVariable(BaseModel):
+    """One line of the legend printed below a formula: the symbol and what it denotes, from the legend element `element_id`.
+    `in_expression` says whether the symbol occurs in the formula's text; None when the formula has no text (an image)."""
+
+    symbol: str
+    description: str
+    element_id: str
+    in_expression: bool | None = None
 
 
 class ParserWarning(BaseModel):
@@ -199,11 +248,34 @@ class TableCellSource(BaseModel):
     bbox: BoundingBox | None = None
 
 
+class CellSpan(BaseModel):
+    """A merged cell: the grid repeats its text in every position it covers; this says which positions are one cell."""
+
+    row: int
+    col: int
+    row_span: int = 1
+    col_span: int = 1
+
+
+class TableSegment(BaseModel):
+    """One printed part of a table that runs over a page break: rows [first_row, first_row + rows) of the joined grid come from
+    the Docling table `ref`; `repeated_header_rows` leading rows of that table repeat the header and are not in the grid again."""
+
+    ref: str
+    page: int | None = None
+    first_row: int
+    rows: int
+    repeated_header_rows: int = 0
+    evidence: str
+
+
 class TableData(BaseModel):
     num_rows: int
     num_cols: int
     rows: list[list[str]]
     cells: list[TableCellSource] = Field(default_factory=list, exclude_if=_empty)  # Docling's cells, where it gives boxes
+    spans: list[CellSpan] = Field(default_factory=list, exclude_if=_empty)  # merged cells (row/column span > 1)
+    segments: list[TableSegment] = Field(default_factory=list, exclude_if=_empty)  # set when page segments were joined
 
 
 class Element(BaseModel):
@@ -215,6 +287,7 @@ class Element(BaseModel):
     number: str | None = None  # "1", "22a", ...
     marker: str | None = None  # "§ 1", "(2)", "3.", "a)"
     title: str | None = None  # headings only
+    classification: str | None = Field(default=None, exclude_if=lambda v: v is None)  # annex: "normative" | "informative" as printed
     original_text: str = ""  # source text: Docling `orig`, with characters restored from the PDF text layer (text_repairs)
     content_text: str = ""  # original_text without the structural marker
     table: TableData | None = None
@@ -241,6 +314,8 @@ class Element(BaseModel):
     footnote_refs: list[FootnoteRef] = Field(default_factory=list, exclude_if=_empty)
     # Human review: set only in an effective (reviewed) model; original_text always stays the Docling text.
     reviewed: dict | None = Field(default=None, exclude_if=_empty)  # {"fields": {f: {"original", "corrected"}}, "corrections": [ids]}
+    # formulas: the printed legend of the symbols (the legend lines stay elements of their own)
+    variables: list[FormulaVariable] = Field(default_factory=list, exclude_if=_empty)
 
 
 class SourceInfo(BaseModel):
@@ -265,6 +340,9 @@ class DocumentMetadata(BaseModel):
     # EU legislation: values are verbatim from the document; ISO dates only where the text gives a full date.
     document_type: str | None = Field(default=None, exclude_if=_empty)  # "VERORDNUNG"
     document_number: str | None = Field(default=None, exclude_if=_empty)  # "2023/1230"
+    language: str | None = Field(default=None, exclude_if=_empty)  # language edition printed with the identifier: "de", "en", "de,en"
+    language_detected: str | None = Field(default=None, exclude_if=_empty)  # technical standards: language read from the unit headings (not part of the id)
+    document_variant: str | None = Field(default=None, exclude_if=_empty)  # technical standards: "Beiblatt 1", "Berichtigung 1", "A3", "Entwurf"
     issuing_bodies: str | None = Field(default=None, exclude_if=_empty)  # "DES EUROPÄISCHEN PARLAMENTS UND DES RATES"
     adoption_date_text: str | None = Field(default=None, exclude_if=_empty)  # "vom 14. Juni 2023"
     adoption_date: str | None = Field(default=None, exclude_if=_empty)
@@ -292,6 +370,7 @@ class DocumentModel(BaseModel):
     # derived annotations over the elements (no element, id or text is changed by them)
     sentences: list[Sentence] = Field(default_factory=list, exclude_if=_empty)
     toc_entries: list[TocEntry] = Field(default_factory=list, exclude_if=_empty)
+    cross_references: list[CrossReference] = Field(default_factory=list, exclude_if=_empty)
 
     def by_id(self) -> dict[str, Element]:
         return {e.id: e for e in self.elements}

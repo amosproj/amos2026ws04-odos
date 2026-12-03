@@ -190,6 +190,9 @@ describe("adaptive rule rendering", () => {
   it("derives the left panel's types and facets from the records only", () => {
     const items = [DEF, SIMPLE, COMPLEX].map((r) => toRuleItem(r));
     expect(typeCounts(items)).toEqual([{ type: "definition", count: 1 }, { type: "obligation", count: 2 }]);
+    // a recommendation is its own type, listed after the binding ones, never counted as an obligation
+    const advice = toRuleItem({ ...SIMPLE, id: "advice", classification: { ...SIMPLE.classification, type: "recommendation" } });
+    expect(typeCounts([advice, ...items])).toEqual([{ type: "definition", count: 1 }, { type: "obligation", count: 2 }, { type: "recommendation", count: 1 }]);
     expect(ruleFacets(DEF)).toEqual({ exceptions: false, conditions: false, thresholds: false });
     expect(ruleFacets(SIMPLE)).toEqual({ exceptions: false, conditions: false, thresholds: false });
     expect(ruleFacets(COMPLEX)).toEqual({ exceptions: true, conditions: true, thresholds: true });

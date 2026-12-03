@@ -740,6 +740,7 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .tone-conditional { --tone: 165, 177, 214; }
 .tone-permission { --tone: 56, 189, 248; }
 .tone-prohibition { --tone: 244, 114, 182; }
+.tone-recommendation { --tone: 163, 190, 140; }
 .tone-context { --tone: 148, 163, 184; }
 .tone-exception { --tone: 212, 147, 106; }
 .tone-condition { --tone: 165, 177, 214; }
@@ -851,3 +852,13 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-exportnote.ok { color: var(--st-accepted); }
 .rv-exportnote.blocked { color: var(--st-invalid); }
 .rv-exportnote .link { background: none; border: 0; padding: 0; color: var(--accent-hover); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* the state of the extraction itself (lost, repaired or uncited parts), apart from the advisory flags of single rules */
+.rex-xstatus { display: grid; gap: 6px; margin: 8px 0; }
+.rex-xstatus .alert { margin: 0; }
+.rex-xstatus ul { margin: 6px 0 0; padding-left: 20px; }
+.rex-xstatus li { margin: 2px 0; }
+.rex-xstatus p { margin: 6px 0 0; }
+.rex-xstatus summary { cursor: pointer; }
+.rex-xstatus-action { color: var(--text); }
+.rex-xstatus .rex-side-note { margin: 0; }

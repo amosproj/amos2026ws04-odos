@@ -67,7 +67,35 @@ export interface RuleGeneration {
   repaired?: number;
   /** How much of the document's normative text some rule cites as its primary source (counts, not a quality measure). */
   coverage?: { sentences: number; sentencesCited: number; elements: number; elementsCited: number };
+  /** Uncited passages worded as a rule (requirement, permission, recommendation, scope, definition, table, formula). */
+  uncitedNormative?: Array<{ id: string; text: string }>;
+  /** What became of the model's answer for each part of the document (files from before this report lack it). */
+  status?: ExtractionStatus;
 }
+
+/** `_generation.extractionStatus`: the extraction itself, not the advisory checks of single rules. */
+export interface ExtractionStatus {
+  complete: boolean;
+  parts: ExtractionPart[];
+}
+
+export interface ExtractionPart {
+  targetId: string;
+  label: string;
+  /** "completed" (also a repaired or empty answer), "partial" (some records kept), "failed" (none kept) or "stopped". */
+  status: string;
+  /** complete, repaired, empty, partially_recovered, unreadable, truncated, not_sent or request_failed */
+  response: string | null;
+  ruleCount: number | null;
+  reason: string | null;
+  quoteRepairs: number;
+  uncitedNormative: number;
+  actionRequired?: string;
+  notice?: string;
+}
+
+/** The parts whose answer was lost in whole or in part: their rules may be missing. */
+export const lostParts = (s: ExtractionStatus): ExtractionPart[] => s.parts.filter((p) => ["failed", "partial", "stopped"].includes(p.status));
 
 const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -148,8 +176,27 @@ export function toRuleResults(data: unknown): RuleResults | null {
       modelId: str(gen.modelId), promptVersion: str(gen.promptVersion), generatedAt: str(gen.generatedAt), proposed,
       repaired: typeof counts?.repaired === "number" ? counts.repaired : Array.isArray(gen.schemaRepairs) ? gen.schemaRepairs.length : undefined,
       coverage: coverageOf(gen.coverage),
+      uncitedNormative: Array.isArray(record(gen.coverage)?.uncitedNormative)
+        ? (record(gen.coverage)!.uncitedNormative as unknown[]).flatMap((u) => { const x = record(u); return x && str(x.id) ? [{ id: str(x.id)!, text: str(x.text) ?? "" }] : []; })
+        : undefined,
+      status: statusOf(gen.extractionStatus),
     } : null,
   };
+}
+
+function statusOf(value: unknown): ExtractionStatus | undefined {
+  const s = record(value);
+  if (!s || !Array.isArray(s.parts)) return undefined;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const parts = s.parts.flatMap((p): ExtractionPart[] => {
+    const x = record(p);
+    const targetId = str(x?.targetId);
+    if (!x || !targetId) return [];
+    return [{ targetId, label: str(x.label) ?? targetId, status: str(x.status) ?? "completed", response: str(x.response) ?? null,
+              ruleCount: num(x.ruleCount), reason: str(x.reason) ?? null, quoteRepairs: num(x.quoteRepairs) ?? 0,
+              uncitedNormative: num(x.uncitedNormative) ?? 0, actionRequired: str(x.actionRequired), notice: str(x.notice) }];
+  });
+  return { complete: s.complete === true, parts };
 }
 
 function coverageOf(value: unknown): RuleGeneration["coverage"] {
@@ -232,7 +279,7 @@ export function matchesCategory(r: RuleItem, c: RuleCategory): boolean {
 }
 
 /** The classification types that occur in `items`, in the schema's order, with their counts. Types that do not occur are left out. */
-export const TYPE_ORDER = ["definition", "obligation", "prohibition", "permission", "conditional_requirement", "procedural_requirement"];
+export const TYPE_ORDER = ["definition", "obligation", "prohibition", "permission", "conditional_requirement", "procedural_requirement", "recommendation"];
 export function typeCounts(items: RuleItem[]): Array<{ type: string; count: number }> {
   const counts = new Map<string, number>();
   for (const r of items) if (r.type) counts.set(r.type, (counts.get(r.type) ?? 0) + 1);
@@ -279,10 +326,10 @@ export function overviewOf(results: RuleResults): Overview {
 // ── provisions: how the review queue groups and names rules, for any document type ─────────────────────────────────────
 
 /** Element types that are a *provision* of a document: the unit a reader cites (a section sign in German law, an article in EU
- *  law). The queue groups rules by the nearest of these around their source. Another document type (for example a technical
- *  standard's clause) is supported by adding its element type here; a rule whose sources lie in none of them is listed under
- *  "Other provisions". Nothing else in the page depends on the document type. */
-export const PROVISION_TYPES: ReadonlySet<string> = new Set(["paragraph", "article"]);
+ *  law, a clause, term or annex of a technical standard). The queue groups rules by the nearest of these around their source.
+ *  Another document type is supported by adding its element type here; a rule whose sources lie in none of them is listed under
+ *  "Other provisions". */
+export const PROVISION_TYPES: ReadonlySet<string> = new Set(["paragraph", "article", "clause", "definition", "standard_annex"]);
 
 export interface Provision {
   id: string;

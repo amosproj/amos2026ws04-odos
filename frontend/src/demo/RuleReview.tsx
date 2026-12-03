@@ -85,11 +85,11 @@ export function ValidationFooter({ decided, total, percent, onBack, onContinue }
 // ── left panel: rule navigation ────────────────────────────────────────────────────────────────────────────────────────
 
 const TYPE_ICON: Record<string, IconName> = {
-  definition: "book", obligation: "check-square", prohibition: "ban", permission: "check", conditional_requirement: "branch", procedural_requirement: "list",
+  definition: "book", obligation: "check-square", prohibition: "ban", permission: "check", conditional_requirement: "branch", procedural_requirement: "list", recommendation: "info",
 };
 const TYPE_PLURAL: Record<string, string> = {
   definition: "Definitions", obligation: "Obligations", prohibition: "Prohibitions", permission: "Permissions",
-  conditional_requirement: "Conditional requirements", procedural_requirement: "Procedural requirements",
+  conditional_requirement: "Conditional requirements", procedural_requirement: "Procedural requirements", recommendation: "Recommendations",
 };
 const FACET_UI: Record<(typeof FACETS)[number], { label: string; icon: IconName; title: string }> = {
   conditions: { label: "With conditions", icon: "branch", title: "Rules whose applicability states conditions or scope exclusions" },
