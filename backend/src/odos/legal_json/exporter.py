@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from datetime import date
 
 from odos.legal_json.view import (
-    Footnote, FootnoteReference, Identifiers, LegalDocument, LegalSentence, Node, TextRange, TocEntryOut, TocTextRange, Version,
+    CrossReferenceOut, Footnote, FootnoteReference, FormulaVariableOut, Identifiers, LegalDocument, LegalSentence, MergedCell, Node,
+    TextRange, TocEntryOut, TocTextRange, Version,
 )  # fmt: skip
 from odos.document_model import DocumentModel, Element, ElementType as T
 from odos.parsing.profiles import LegalProfile, for_model
@@ -75,14 +76,22 @@ def to_legal_json(model: DocumentModel) -> LegalDocument:
         footnotes=[_footnote(e, index, model, names) for e in _footnote_roots(model, index)],
         tableOfContentsEntries=[_toc_entry(t) for t in model.toc_entries],
         sentences=[_sentence(s) for s in model.sentences],
+        crossReferences=[_reference(r) for r in model.cross_references if r.source_element_id in index],
     )
+
+
+def _reference(r) -> CrossReferenceOut:
+    return CrossReferenceOut(id=r.id, sourceElementId=r.source_element_id, start=r.start, end=r.end, text=r.text, kind=r.kind,
+                             number=r.number, targetElementId=r.target_id, status=r.status,
+                             candidateElementIds=list(r.candidate_ids), range=list(r.range))  # fmt: skip
 
 
 def _toc_entry(t) -> TocEntryOut:
     return TocEntryOut(
         id=t.id, kind=t.kind, marker=t.marker, number=t.number, title=t.title, level=t.level,
         targetElementId=t.target_id if t.status == "linked" else None,  # only confirmed links are published
-        ranges=[TocTextRange(elementId=s.element_id, cell=s.cell, start=s.start, end=s.end) for s in t.source_spans],
+        ranges=[TocTextRange(elementId=s.element_id, cell=s.cell, start=s.start, end=s.end) for s in t.source_spans if s.pdf_text is None],
+        textSource="pdfTextLayer" if any(s.pdf_text is not None for s in t.source_spans) else None,
     )  # fmt: skip
 
 
@@ -143,6 +152,9 @@ def _node(el: Element, index: dict[str, Element], names: _Names) -> Node:
         numRows=table.num_rows if table else None,
         numCols=table.num_cols if table else None,
         rows=[list(row) for row in table.rows] if table else None,
+        mergedCells=[MergedCell(row=x.row, col=x.col, rowSpan=x.row_span, colSpan=x.col_span) for x in table.spans] if table and table.spans else None,
+        variables=[FormulaVariableOut(symbol=v.symbol, description=v.description, elementId=v.element_id, inExpression=v.in_expression)
+                   for v in el.variables] or None,
         pages=list(el.pages),
         children=[_node(index[c], index, names) for c in el.children_ids if index[c].type not in FOOTNOTE_TYPES],
     )

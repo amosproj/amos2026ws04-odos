@@ -86,6 +86,13 @@ class RegionLine(BaseModel):
     text: str
 
 
+class PageInventory(BaseModel):
+    """What a PDF page is made of: characters of its text layer (not counting whitespace) and embedded images."""
+
+    chars: int
+    images: int
+
+
 class TextLayerEvidence(BaseModel):
     pdf_sha256: str
     docling_json_sha256: str
@@ -100,6 +107,11 @@ class TextLayerEvidence(BaseModel):
     region_lines: dict[str, list[RegionLine]] = {}
     # glyph geometry of the pages where an element covers only part of a Docling item (split or repaired items)
     glyph_lines: dict[int, list[GlyphLine]] = {}
+    # full-width visual lines across the band of each contents table (Docling label "document_index"): what the page prints
+    # there even where the table recognition dropped a column or merged rows
+    contents_lines: dict[str, list[RegionLine]] = {}
+    # every page: its text-layer characters and images (an image-only page is a scan, which ODOS does not read)
+    page_inventory: dict[int, PageInventory] = {}
 
 
 def _norm(s: str) -> str:
@@ -321,6 +333,63 @@ def extract_region_lines(pdf: Path, items: list[SourceItem]) -> dict[str, list[R
     return out
 
 
+def extract_page_inventory(pdf: Path) -> dict[int, PageInventory]:
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pdfium_c
+
+    doc = pdfium.PdfDocument(str(pdf))
+    out: dict[int, PageInventory] = {}
+    try:
+        for no in range(1, len(doc) + 1):
+            page = doc[no - 1]
+            text = page.get_textpage().get_text_range()
+            images = sum(1 for _ in page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_IMAGE,), max_depth=3))
+            out[no] = PageInventory(chars=sum(1 for c in text if not c.isspace()), images=images)
+    finally:
+        doc.close()
+    return out
+
+
+def extract_contents_lines(pdf: Path, items: list[SourceItem]) -> dict[str, list[RegionLine]]:
+    """The visual lines lying across the vertical band of each contents table, over the full page width."""
+    wanted = [(it, p) for it in items if it.table is not None and it.label == "document_index" and not it.is_furniture
+              for p in it.provenance if p.bbox is not None]  # fmt: skip
+    if not wanted:
+        return {}
+    import pypdfium2 as pdfium
+
+    pages = sorted({p.page_no for _, p in wanted})
+    lines = extract_text_lines(pdf, pages)
+    out: dict[str, list[RegionLine]] = {}
+    doc = pdfium.PdfDocument(str(pdf))
+    try:
+        chars: dict[int, list[tuple[str, float, float, float]]] = {}  # page -> (char, left, right, vertical middle)
+        for no in pages:
+            tp = doc[no - 1].get_textpage()
+            for i in range(tp.count_chars()):
+                ch, (left, bottom, right, top) = tp.get_text_range(i, 1), tp.get_charbox(i)
+                if ch not in "\r\n" and right > left:
+                    chars.setdefault(no, []).append((ch, left, right, (bottom + top) / 2))
+        for it, p in wanted:
+            b = p.bbox
+            if b.coord_origin.upper().startswith("TOP"):
+                continue
+            for ln in lines.get(p.page_no, []):
+                if not (b.b - 1 <= (ln.top + ln.bottom) / 2 <= b.t + 1) or not ln.text.strip():
+                    continue
+                row = sorted((c for c in chars.get(p.page_no, []) if ln.bottom - 1 <= c[3] <= ln.top + 1), key=lambda c: c[1])
+                text, last = "", None
+                for ch, left, right, _ in row:  # a wide gap without a space character (title ... page number) reads as a space
+                    if last is not None and left - last > max(4.0, 0.6 * (ln.top - ln.bottom)) and text and not text[-1].isspace() and not ch.isspace():
+                        text += " "
+                    text, last = text + ch, right
+                out.setdefault(it.ref, []).append(RegionLine(page=p.page_no, top=ln.top, bottom=ln.bottom, left=ln.left,
+                                                             right=ln.right, text=text))  # fmt: skip
+    finally:
+        doc.close()
+    return out
+
+
 def write_evidence(pdf: Path, docling_json: Path) -> Path | None:
     """Write the PDF text-layer evidence: the text inside every item's box and the small (superscript) marks
     of every page, plus the visual lines of the pages with overlapping layout boxes. An unreadable PDF is
@@ -344,11 +413,14 @@ def write_evidence(pdf: Path, docling_json: Path) -> Path | None:
         lines, error = extract_text_lines(pdf, pages), None
         glyphs = extract_glyph_lines(pdf, glyph_pages)
         item_text, marks, region = extract_item_texts(pdf, items), extract_small_marks(pdf), extract_region_lines(pdf, items)
+        contents, inventory = extract_contents_lines(pdf, items), extract_page_inventory(pdf)
     except Exception as exc:  # noqa: BLE001 - evidence is optional; without it the items just stay flagged
-        lines, item_text, marks, region, glyphs, error = {}, {}, {}, {}, {}, f"{type(exc).__name__}: {exc}"[:300]
+        lines, item_text, marks, region, glyphs, contents, inventory = {}, {}, {}, {}, {}, {}, {}
+        error = f"{type(exc).__name__}: {exc}"[:300]
     ev = TextLayerEvidence(pdf_sha256=_sha(pdf) if Path(pdf).is_file() else "", docling_json_sha256=_sha(docling_json),
                            extractor=f"pypdfium2 {version('pypdfium2')}", pages=lines, error=error,
-                           item_text=item_text, small_marks=marks, region_lines=region, glyph_lines=glyphs)  # fmt: skip
+                           item_text=item_text, small_marks=marks, region_lines=region, glyph_lines=glyphs,
+                           contents_lines=contents, page_inventory=inventory)  # fmt: skip
     path.write_text(ev.model_dump_json(indent=1), encoding="utf-8")
     return path
 

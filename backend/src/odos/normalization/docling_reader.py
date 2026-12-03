@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from odos.document_model import BoundingBox, Provenance, SourceInfo, SourceSpan, TableCellSource, TableData, TextRepair
+from odos.document_model import BoundingBox, CellSpan, Provenance, SourceInfo, SourceSpan, TableCellSource, TableData, TextRepair
 
 FURNITURE_LABELS = {"page_header", "page_footer"}
 
@@ -93,11 +93,15 @@ def _table(node: dict, page_heights: dict[int, float] | None = None) -> TableDat
         cells.append(TableCellSource(row=c.get("start_row_offset_idx", 0), col=c.get("start_col_offset_idx", 0),
                                      row_span=c.get("row_span", 1), col_span=c.get("col_span", 1), text=c.get("text", ""),
                                      page_no=page if box else None, bbox=box))  # fmt: skip
+    spans = [CellSpan(row=c.get("start_row_offset_idx", 0), col=c.get("start_col_offset_idx", 0), row_span=c.get("row_span", 1),
+                      col_span=c.get("col_span", 1))
+             for c in data.get("table_cells") or [] if c.get("row_span", 1) > 1 or c.get("col_span", 1) > 1]  # fmt: skip
     return TableData(
         num_rows=data.get("num_rows", len(rows)),
         num_cols=data.get("num_cols", 0),
         rows=rows,
         cells=cells if any(c.bbox for c in cells) else [],
+        spans=sorted({(x.row, x.col): x for x in spans}.values(), key=lambda x: (x.row, x.col)),
     )
 
 

@@ -2,6 +2,97 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/amosproj/amos2026ws04-odos/schemas/odos-legal-json/2.0/legal-document.schema.json",
   "$defs": {
+    "CrossReferenceOut": {
+      "additionalProperties": false,
+      "description": "An internal reference printed in a node's `text`: [start, end) code points of that text, its wording verbatim.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "sourceElementId": {
+          "title": "Sourceelementid",
+          "type": "string"
+        },
+        "start": {
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "title": "End",
+          "type": "integer"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "clause",
+            "annex",
+            "table",
+            "figure",
+            "formula"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "number": {
+          "title": "Number",
+          "type": "string"
+        },
+        "targetElementId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "only when exactly one element carries kind and number",
+          "title": "Targetelementid"
+        },
+        "status": {
+          "enum": [
+            "resolved",
+            "unresolved",
+            "ambiguous"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "candidateElementIds": {
+          "description": "ambiguous only: the elements that carry kind and number; none is chosen",
+          "items": {
+            "type": "string"
+          },
+          "title": "Candidateelementids",
+          "type": "array"
+        },
+        "range": {
+          "description": "[first, last] number when the reference is one element of a printed range",
+          "items": {
+            "type": "string"
+          },
+          "title": "Range",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "sourceElementId",
+        "start",
+        "end",
+        "text",
+        "kind",
+        "number",
+        "status"
+      ],
+      "title": "CrossReferenceOut",
+      "type": "object"
+    },
     "Footnote": {
       "additionalProperties": false,
       "properties": {
@@ -118,6 +209,44 @@
       "title": "FootnoteReference",
       "type": "object"
     },
+    "FormulaVariableOut": {
+      "additionalProperties": false,
+      "properties": {
+        "symbol": {
+          "title": "Symbol",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "elementId": {
+          "description": "the legend line (a node of this file) the pair is printed in",
+          "title": "Elementid",
+          "type": "string"
+        },
+        "inExpression": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "whether the symbol occurs in the formula's text; absent when the formula has none (an image)",
+          "title": "Inexpression"
+        }
+      },
+      "required": [
+        "symbol",
+        "description",
+        "elementId"
+      ],
+      "title": "FormulaVariableOut",
+      "type": "object"
+    },
     "Identifiers": {
       "additionalProperties": false,
       "properties": {
@@ -224,6 +353,35 @@
         "ranges"
       ],
       "title": "LegalSentence",
+      "type": "object"
+    },
+    "MergedCell": {
+      "additionalProperties": false,
+      "properties": {
+        "row": {
+          "title": "Row",
+          "type": "integer"
+        },
+        "col": {
+          "title": "Col",
+          "type": "integer"
+        },
+        "rowSpan": {
+          "title": "Rowspan",
+          "type": "integer"
+        },
+        "colSpan": {
+          "title": "Colspan",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "row",
+        "col",
+        "rowSpan",
+        "colSpan"
+      ],
+      "title": "MergedCell",
       "type": "object"
     },
     "Node": {
@@ -434,6 +592,38 @@
           },
           "title": "Children",
           "type": "array"
+        },
+        "mergedCells": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/MergedCell"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "cells that span several rows or columns; `rows` repeats such a cell's text in every position it covers",
+          "title": "Mergedcells"
+        },
+        "variables": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/FormulaVariableOut"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "formula: the symbols of the legend printed below it, with what they denote",
+          "title": "Variables"
         }
       },
       "required": [
@@ -531,6 +721,20 @@
           },
           "title": "Ranges",
           "type": "array"
+        },
+        "textSource": {
+          "anyOf": [
+            {
+              "const": "pdfTextLayer",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "'pdfTextLayer' when the extraction lost this line of a contents table and it was read from the PDF text layer (its characters are then not in any tableOfContents node, so `ranges` leaves them out)",
+          "title": "Textsource"
         }
       },
       "required": [
@@ -787,6 +991,14 @@
         "$ref": "#/$defs/LegalSentence"
       },
       "title": "Sentences",
+      "type": "array"
+    },
+    "crossReferences": {
+      "description": "internal references printed in the text (technical standards)",
+      "items": {
+        "$ref": "#/$defs/CrossReferenceOut"
+      },
+      "title": "Crossreferences",
       "type": "array"
     }
   },
