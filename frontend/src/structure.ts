@@ -1,4 +1,4 @@
-import type { DocElement, DocumentModel, Provenance, TocEntry } from "./types";
+import type { CrossReference, DocElement, DocumentModel, Provenance, TableData, TocEntry } from "./types";
 
 // Document structure display: tree, labels, search filter and the PDF highlight geometry of elements.
 
@@ -217,4 +217,28 @@ export const PAGE_BREAK_MERGED = "page_break_continuation_merged_confirmed";
 export function fullText(e: DocElement): string {
   if (!e.hygiene_flags?.includes(PAGE_BREAK_MERGED)) return e.original_text;
   return e.original_text.split("\n").map((piece) => piece.trim()).filter(Boolean).join(" ");
+}
+
+export interface TableCell { text: string; rowSpan: number; colSpan: number }
+
+/** The table as printed: a merged cell appears once with its spans, the grid positions it covers are left out. */
+export function tableLayout(t: TableData): TableCell[][] {
+  const spans = new Map((t.spans ?? []).map((s) => [`${s.row}:${s.col}`, s]));
+  const covered = new Set<string>();
+  for (const s of spans.values()) {
+    for (let r = s.row; r < s.row + s.row_span; r++) {
+      for (let c = s.col; c < s.col + s.col_span; c++) if (r !== s.row || c !== s.col) covered.add(`${r}:${c}`);
+    }
+  }
+  return t.rows.map((row, r) => row.flatMap((text, c) => {
+    if (covered.has(`${r}:${c}`)) return [];
+    const s = spans.get(`${r}:${c}`);
+    return [{ text, rowSpan: s?.row_span ?? 1, colSpan: s?.col_span ?? 1 }];
+  }));
+}
+
+/** The references printed in an element and the resolved references that point to it. */
+export function referencesOf(refs: CrossReference[] | undefined, id: string): { outgoing: CrossReference[]; incoming: CrossReference[] } {
+  const all = refs ?? [];
+  return { outgoing: all.filter((r) => r.source_element_id === id), incoming: all.filter((r) => r.status === "resolved" && r.target_id === id) };
 }
