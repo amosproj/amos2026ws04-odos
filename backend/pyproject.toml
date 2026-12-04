@@ -16,6 +16,8 @@ dependencies = [
     "uvicorn>=0.30",
     "psycopg[binary]>=3.2,<4",
     "boto3>=1.40,<2",  # Amazon Bedrock client (odos.llm); reads the Bedrock API key from AWS_BEARER_TOKEN_BEDROCK
+    "rdflib>=7.0,<8",  # Digital Twin RDF/JSON-LD ingestion & Pattern Card indexing (odos.validation)
+    "pyshacl>=0.26,<1",  # Deterministic W3C SHACL / SHACL-SPARQL execution & meta-SHACL gate (odos.validation)
 ]
 
 [project.optional-dependencies]

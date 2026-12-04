@@ -1,0 +1,1165 @@
+[
+  {
+    "@id": "Grundschule/grundschule-am-beispielpark",
+    "@type": "Grundschule",
+    "identifier": "grundschule-am-beispielpark",
+    "bezeichnung": "Grundschule am Beispielpark",
+    "hatGebaeude": [
+      "Gebaeude/hauptgebaeude"
+    ],
+    "hatFreiflaeche": [
+      "Freiflaeche/schulhof"
+    ],
+    "hatBlitzschutzanlage": [
+      "Blitzschutzanlage/blitzschutz-hauptgebaeude"
+    ],
+    "hatAlarmierungsanlage": [
+      "Alarmierungsanlage/hausalarm"
+    ],
+    "hatAlarmierungsstelle": [
+      "Alarmierungsstelle/sekretariat"
+    ],
+    "hatFeuerwehrplan": [
+      "Feuerwehrplan/feuerwehrplan-2026"
+    ],
+    "hatBrandschutzordnung": [
+      "Brandschutzordnung/brandschutzordnung-2026"
+    ],
+    "hatJahrgang": [
+      "Jahrgang/jahrgang-1",
+      "Jahrgang/jahrgang-2",
+      "Jahrgang/jahrgang-3",
+      "Jahrgang/jahrgang-4"
+    ],
+    "hatMaximaleKinderzahl": 480,
+    "hatMaximaleKinderzahlProJahrgang": 120,
+    "modellannahmen": {
+      "@type": "ModellannahmenGrundschule",
+      "anzahlJahrgaenge": 4,
+      "kinderProJahrgang": 120,
+      "klassenProJahrgang": 5,
+      "kinderProKlasse": 24,
+      "klassenzimmerFlaecheQuadratmeter": 65,
+      "hinweis": "Die Aufteilung in fuenf Klassen zu je 24 Kindern und die Flaeche von 65 m² je Klassenzimmer sind Planungsannahmen, keine Vorgaben der Saechsischen Schulbaurichtlinie."
+    }
+  },
+  {
+    "@id": "Jahrgang/jahrgang-1",
+    "@type": "Jahrgang",
+    "identifier": "jahrgang-1",
+    "bezeichnung": "Jahrgang 1",
+    "hatKlassenstufe": 1,
+    "hatMaximaleKinderzahl": 120,
+    "hatKlasse": [
+      "Schulklasse/klasse-1a",
+      "Schulklasse/klasse-1b",
+      "Schulklasse/klasse-1c",
+      "Schulklasse/klasse-1d",
+      "Schulklasse/klasse-1e"
+    ]
+  },
+  {
+    "@id": "Jahrgang/jahrgang-2",
+    "@type": "Jahrgang",
+    "identifier": "jahrgang-2",
+    "bezeichnung": "Jahrgang 2",
+    "hatKlassenstufe": 2,
+    "hatMaximaleKinderzahl": 120,
+    "hatKlasse": [
+      "Schulklasse/klasse-2a",
+      "Schulklasse/klasse-2b",
+      "Schulklasse/klasse-2c",
+      "Schulklasse/klasse-2d",
+      "Schulklasse/klasse-2e"
+    ]
+  },
+  {
+    "@id": "Jahrgang/jahrgang-3",
+    "@type": "Jahrgang",
+    "identifier": "jahrgang-3",
+    "bezeichnung": "Jahrgang 3",
+    "hatKlassenstufe": 3,
+    "hatMaximaleKinderzahl": 120,
+    "hatKlasse": [
+      "Schulklasse/klasse-3a",
+      "Schulklasse/klasse-3b",
+      "Schulklasse/klasse-3c",
+      "Schulklasse/klasse-3d",
+      "Schulklasse/klasse-3e"
+    ]
+  },
+  {
+    "@id": "Jahrgang/jahrgang-4",
+    "@type": "Jahrgang",
+    "identifier": "jahrgang-4",
+    "bezeichnung": "Jahrgang 4",
+    "hatKlassenstufe": 4,
+    "hatMaximaleKinderzahl": 120,
+    "hatKlasse": [
+      "Schulklasse/klasse-4a",
+      "Schulklasse/klasse-4b",
+      "Schulklasse/klasse-4c",
+      "Schulklasse/klasse-4d",
+      "Schulklasse/klasse-4e"
+    ]
+  },
+  {
+    "@id": "Schulklasse/klasse-1a",
+    "@type": "Schulklasse",
+    "identifier": "klasse-1a",
+    "bezeichnung": "Klasse 1A",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-01"
+  },
+  {
+    "@id": "Schulklasse/klasse-1b",
+    "@type": "Schulklasse",
+    "identifier": "klasse-1b",
+    "bezeichnung": "Klasse 1B",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-02"
+  },
+  {
+    "@id": "Schulklasse/klasse-1c",
+    "@type": "Schulklasse",
+    "identifier": "klasse-1c",
+    "bezeichnung": "Klasse 1C",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-03"
+  },
+  {
+    "@id": "Schulklasse/klasse-1d",
+    "@type": "Schulklasse",
+    "identifier": "klasse-1d",
+    "bezeichnung": "Klasse 1D",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-04"
+  },
+  {
+    "@id": "Schulklasse/klasse-1e",
+    "@type": "Schulklasse",
+    "identifier": "klasse-1e",
+    "bezeichnung": "Klasse 1E",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-05"
+  },
+  {
+    "@id": "Schulklasse/klasse-2a",
+    "@type": "Schulklasse",
+    "identifier": "klasse-2a",
+    "bezeichnung": "Klasse 2A",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-06"
+  },
+  {
+    "@id": "Schulklasse/klasse-2b",
+    "@type": "Schulklasse",
+    "identifier": "klasse-2b",
+    "bezeichnung": "Klasse 2B",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-07"
+  },
+  {
+    "@id": "Schulklasse/klasse-2c",
+    "@type": "Schulklasse",
+    "identifier": "klasse-2c",
+    "bezeichnung": "Klasse 2C",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-08"
+  },
+  {
+    "@id": "Schulklasse/klasse-2d",
+    "@type": "Schulklasse",
+    "identifier": "klasse-2d",
+    "bezeichnung": "Klasse 2D",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-09"
+  },
+  {
+    "@id": "Schulklasse/klasse-2e",
+    "@type": "Schulklasse",
+    "identifier": "klasse-2e",
+    "bezeichnung": "Klasse 2E",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-eg-10"
+  },
+  {
+    "@id": "Schulklasse/klasse-3a",
+    "@type": "Schulklasse",
+    "identifier": "klasse-3a",
+    "bezeichnung": "Klasse 3A",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-01"
+  },
+  {
+    "@id": "Schulklasse/klasse-3b",
+    "@type": "Schulklasse",
+    "identifier": "klasse-3b",
+    "bezeichnung": "Klasse 3B",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-02"
+  },
+  {
+    "@id": "Schulklasse/klasse-3c",
+    "@type": "Schulklasse",
+    "identifier": "klasse-3c",
+    "bezeichnung": "Klasse 3C",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-03"
+  },
+  {
+    "@id": "Schulklasse/klasse-3d",
+    "@type": "Schulklasse",
+    "identifier": "klasse-3d",
+    "bezeichnung": "Klasse 3D",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-04"
+  },
+  {
+    "@id": "Schulklasse/klasse-3e",
+    "@type": "Schulklasse",
+    "identifier": "klasse-3e",
+    "bezeichnung": "Klasse 3E",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-05"
+  },
+  {
+    "@id": "Schulklasse/klasse-4a",
+    "@type": "Schulklasse",
+    "identifier": "klasse-4a",
+    "bezeichnung": "Klasse 4A",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-06"
+  },
+  {
+    "@id": "Schulklasse/klasse-4b",
+    "@type": "Schulklasse",
+    "identifier": "klasse-4b",
+    "bezeichnung": "Klasse 4B",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-07"
+  },
+  {
+    "@id": "Schulklasse/klasse-4c",
+    "@type": "Schulklasse",
+    "identifier": "klasse-4c",
+    "bezeichnung": "Klasse 4C",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-08"
+  },
+  {
+    "@id": "Schulklasse/klasse-4d",
+    "@type": "Schulklasse",
+    "identifier": "klasse-4d",
+    "bezeichnung": "Klasse 4D",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-09"
+  },
+  {
+    "@id": "Schulklasse/klasse-4e",
+    "@type": "Schulklasse",
+    "identifier": "klasse-4e",
+    "bezeichnung": "Klasse 4E",
+    "hatMaximaleKinderzahl": 24,
+    "hatStammraum": "Klassenzimmer/klassenzimmer-og-10"
+  },
+  {
+    "@id": "Gebaeude/hauptgebaeude",
+    "@type": "Gebaeude",
+    "identifier": "hauptgebaeude",
+    "bezeichnung": "Hauptgebäude",
+    "hatGebaeudeteil": [
+      "Gebaeudeteil/schultrakt"
+    ]
+  },
+  {
+    "@id": "Freiflaeche/schulhof",
+    "@type": "Freiflaeche",
+    "identifier": "schulhof",
+    "bezeichnung": "Schulhof"
+  },
+  {
+    "@id": "Gebaeudeteil/schultrakt",
+    "@type": "Gebaeudeteil",
+    "identifier": "schultrakt",
+    "bezeichnung": "Schultrakt",
+    "hatGeschoss": [
+      "Geschoss/erdgeschoss",
+      "Geschoss/obergeschoss"
+    ]
+  },
+  {
+    "@id": "Geschoss/erdgeschoss",
+    "@type": "Geschoss",
+    "identifier": "erdgeschoss",
+    "bezeichnung": "Erdgeschoss",
+    "hatRaum": [
+      "Klassenzimmer/klassenzimmer-eg-01",
+      "Klassenzimmer/klassenzimmer-eg-02",
+      "Klassenzimmer/klassenzimmer-eg-03",
+      "Klassenzimmer/klassenzimmer-eg-04",
+      "Klassenzimmer/klassenzimmer-eg-05",
+      "Klassenzimmer/klassenzimmer-eg-06",
+      "Klassenzimmer/klassenzimmer-eg-07",
+      "Klassenzimmer/klassenzimmer-eg-08",
+      "Klassenzimmer/klassenzimmer-eg-09",
+      "Klassenzimmer/klassenzimmer-eg-10",
+      "Lehrerzimmer/lehrerzimmer-eg",
+      "NotwendigerTreppenraum/treppenraum-a-eg",
+      "NotwendigerTreppenraum/treppenraum-b-eg"
+    ],
+    "hatFlur": [
+      "NotwendigerFlur/hauptflur-eg"
+    ]
+  },
+  {
+    "@id": "Geschoss/obergeschoss",
+    "@type": "Geschoss",
+    "identifier": "obergeschoss",
+    "bezeichnung": "Obergeschoss",
+    "hatRaum": [
+      "Klassenzimmer/klassenzimmer-og-01",
+      "Klassenzimmer/klassenzimmer-og-02",
+      "Klassenzimmer/klassenzimmer-og-03",
+      "Klassenzimmer/klassenzimmer-og-04",
+      "Klassenzimmer/klassenzimmer-og-05",
+      "Klassenzimmer/klassenzimmer-og-06",
+      "Klassenzimmer/klassenzimmer-og-07",
+      "Klassenzimmer/klassenzimmer-og-08",
+      "Klassenzimmer/klassenzimmer-og-09",
+      "Klassenzimmer/klassenzimmer-og-10",
+      "NotwendigerTreppenraum/treppenraum-a-og",
+      "NotwendigerTreppenraum/treppenraum-b-og"
+    ],
+    "hatFlur": [
+      "NotwendigerFlur/hauptflur-og"
+    ]
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-01",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-01",
+    "bezeichnung": "Klassenzimmer EG 01",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-01"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-02",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-02",
+    "bezeichnung": "Klassenzimmer EG 02",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-02"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-03",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-03",
+    "bezeichnung": "Klassenzimmer EG 03",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-03"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-04",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-04",
+    "bezeichnung": "Klassenzimmer EG 04",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-04"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-05",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-05",
+    "bezeichnung": "Klassenzimmer EG 05",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-05"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-06",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-06",
+    "bezeichnung": "Klassenzimmer EG 06",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-06"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-07",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-07",
+    "bezeichnung": "Klassenzimmer EG 07",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-07"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-08",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-08",
+    "bezeichnung": "Klassenzimmer EG 08",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-08"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-09",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-09",
+    "bezeichnung": "Klassenzimmer EG 09",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-09"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-eg-10",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-eg-10",
+    "bezeichnung": "Klassenzimmer EG 10",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-eg-a",
+      "Rettungsweg/rettungsweg-eg-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-eg-10"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-01",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-01",
+    "bezeichnung": "Klassenzimmer OG 01",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-01"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-02",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-02",
+    "bezeichnung": "Klassenzimmer OG 02",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-02"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-03",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-03",
+    "bezeichnung": "Klassenzimmer OG 03",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-03"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-04",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-04",
+    "bezeichnung": "Klassenzimmer OG 04",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-04"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-05",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-05",
+    "bezeichnung": "Klassenzimmer OG 05",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-05"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-06",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-06",
+    "bezeichnung": "Klassenzimmer OG 06",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-06"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-07",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-07",
+    "bezeichnung": "Klassenzimmer OG 07",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-07"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-08",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-08",
+    "bezeichnung": "Klassenzimmer OG 08",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-08"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-09",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-09",
+    "bezeichnung": "Klassenzimmer OG 09",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-09"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Klassenzimmer/klassenzimmer-og-10",
+    "@type": "Klassenzimmer",
+    "identifier": "klassenzimmer-og-10",
+    "bezeichnung": "Klassenzimmer OG 10",
+    "validierungsregeln": [
+      "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss"
+    ],
+    "hatGrundflaecheQuadratmeter": 65,
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatRettungsweg": [
+      "Rettungsweg/rettungsweg-og-a",
+      "Rettungsweg/rettungsweg-og-b"
+    ],
+    "hatAusgang": [
+      "AusgangAusUnterrichtsraum/ausgang-og-10"
+    ],
+    "hatMaximaleKinderzahl": 24
+  },
+  {
+    "@id": "Lehrerzimmer/lehrerzimmer-eg",
+    "@type": "Lehrerzimmer",
+    "identifier": "lehrerzimmer-eg",
+    "bezeichnung": "Lehrerzimmer",
+    "hatGrundflaecheQuadratmeter": 30,
+    "liegtInGeschoss": "Geschoss/erdgeschoss"
+  },
+  {
+    "@id": "NotwendigerFlur/hauptflur-eg",
+    "@type": "NotwendigerFlur",
+    "identifier": "hauptflur-eg",
+    "bezeichnung": "Hauptflur Erdgeschoss",
+    "validierungsregeln": [
+      "Validierungsregel/breitenstaffelung-rettungswege",
+      "Validierungsregel/freihaltung-rettungswegbreite"
+    ],
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatAnzahlAngewiesenerBenutzer": 240,
+    "hatNutzbareBreiteMeter": 1.8,
+    "hatSicherheitsbeleuchtung": [
+      "Sicherheitsbeleuchtung/hauptflur-eg"
+    ]
+  },
+  {
+    "@id": "NotwendigerFlur/hauptflur-og",
+    "@type": "NotwendigerFlur",
+    "identifier": "hauptflur-og",
+    "bezeichnung": "Hauptflur Obergeschoss",
+    "validierungsregeln": [
+      "Validierungsregel/breitenstaffelung-rettungswege",
+      "Validierungsregel/freihaltung-rettungswegbreite"
+    ],
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatAnzahlAngewiesenerBenutzer": 240,
+    "hatNutzbareBreiteMeter": 1.8,
+    "hatSicherheitsbeleuchtung": [
+      "Sicherheitsbeleuchtung/hauptflur-og"
+    ]
+  },
+  {
+    "@id": "Rettungsweg/rettungsweg-eg-a",
+    "@type": "Rettungsweg",
+    "identifier": "rettungsweg-eg-a",
+    "bezeichnung": "Rettungsweg EG A",
+    "fuehrtZu": "AusgangInsFreie/ausgang-ins-freie-a",
+    "verlaeuftInGeschoss": "Geschoss/erdgeschoss",
+    "istUnabhaengigVon": [
+      "Rettungsweg/rettungsweg-eg-b"
+    ]
+  },
+  {
+    "@id": "Rettungsweg/rettungsweg-eg-b",
+    "@type": "Rettungsweg",
+    "identifier": "rettungsweg-eg-b",
+    "bezeichnung": "Rettungsweg EG B",
+    "fuehrtZu": "AusgangInsFreie/ausgang-ins-freie-b",
+    "verlaeuftInGeschoss": "Geschoss/erdgeschoss",
+    "istUnabhaengigVon": [
+      "Rettungsweg/rettungsweg-eg-a"
+    ]
+  },
+  {
+    "@id": "Rettungsweg/rettungsweg-og-a",
+    "@type": "Rettungsweg",
+    "identifier": "rettungsweg-og-a",
+    "bezeichnung": "Rettungsweg OG A",
+    "fuehrtZu": "NotwendigerTreppenraum/treppenraum-a-og",
+    "verlaeuftInGeschoss": "Geschoss/obergeschoss",
+    "istUnabhaengigVon": [
+      "Rettungsweg/rettungsweg-og-b"
+    ]
+  },
+  {
+    "@id": "Rettungsweg/rettungsweg-og-b",
+    "@type": "Rettungsweg",
+    "identifier": "rettungsweg-og-b",
+    "bezeichnung": "Rettungsweg OG B",
+    "fuehrtZu": "NotwendigerTreppenraum/treppenraum-b-og",
+    "verlaeuftInGeschoss": "Geschoss/obergeschoss",
+    "istUnabhaengigVon": [
+      "Rettungsweg/rettungsweg-og-a"
+    ]
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-01",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-01",
+    "bezeichnung": "Ausgang EG 01",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-02",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-02",
+    "bezeichnung": "Ausgang EG 02",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-03",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-03",
+    "bezeichnung": "Ausgang EG 03",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-04",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-04",
+    "bezeichnung": "Ausgang EG 04",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-05",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-05",
+    "bezeichnung": "Ausgang EG 05",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-06",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-06",
+    "bezeichnung": "Ausgang EG 06",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-07",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-07",
+    "bezeichnung": "Ausgang EG 07",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-08",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-08",
+    "bezeichnung": "Ausgang EG 08",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-09",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-09",
+    "bezeichnung": "Ausgang EG 09",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-eg-10",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-eg-10",
+    "bezeichnung": "Ausgang EG 10",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-01",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-01",
+    "bezeichnung": "Ausgang OG 01",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-02",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-02",
+    "bezeichnung": "Ausgang OG 02",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-03",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-03",
+    "bezeichnung": "Ausgang OG 03",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-04",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-04",
+    "bezeichnung": "Ausgang OG 04",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-05",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-05",
+    "bezeichnung": "Ausgang OG 05",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-06",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-06",
+    "bezeichnung": "Ausgang OG 06",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-07",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-07",
+    "bezeichnung": "Ausgang OG 07",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-08",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-08",
+    "bezeichnung": "Ausgang OG 08",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-09",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-09",
+    "bezeichnung": "Ausgang OG 09",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangAusUnterrichtsraum/ausgang-og-10",
+    "@type": "AusgangAusUnterrichtsraum",
+    "identifier": "ausgang-og-10",
+    "bezeichnung": "Ausgang OG 10",
+    "hatNutzbareBreiteMeter": 0.9
+  },
+  {
+    "@id": "AusgangInsFreie/ausgang-ins-freie-a",
+    "@type": "AusgangInsFreie",
+    "identifier": "ausgang-ins-freie-a",
+    "bezeichnung": "Ausgang ins Freie A"
+  },
+  {
+    "@id": "AusgangInsFreie/ausgang-ins-freie-b",
+    "@type": "AusgangInsFreie",
+    "identifier": "ausgang-ins-freie-b",
+    "bezeichnung": "Ausgang ins Freie B"
+  },
+  {
+    "@id": "NotwendigerTreppenraum/treppenraum-a-eg",
+    "@type": "NotwendigerTreppenraum",
+    "identifier": "treppenraum-a-eg",
+    "bezeichnung": "Notwendiger Treppenraum A EG",
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatSicherheitsbeleuchtung": [
+      "Sicherheitsbeleuchtung/treppenraum-a-eg"
+    ]
+  },
+  {
+    "@id": "NotwendigerTreppenraum/treppenraum-b-eg",
+    "@type": "NotwendigerTreppenraum",
+    "identifier": "treppenraum-b-eg",
+    "bezeichnung": "Notwendiger Treppenraum B EG",
+    "liegtInGeschoss": "Geschoss/erdgeschoss",
+    "hatSicherheitsbeleuchtung": [
+      "Sicherheitsbeleuchtung/treppenraum-b-eg"
+    ]
+  },
+  {
+    "@id": "NotwendigerTreppenraum/treppenraum-a-og",
+    "@type": "NotwendigerTreppenraum",
+    "identifier": "treppenraum-a-og",
+    "bezeichnung": "Notwendiger Treppenraum A OG",
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatSicherheitsbeleuchtung": [
+      "Sicherheitsbeleuchtung/treppenraum-a-og"
+    ]
+  },
+  {
+    "@id": "NotwendigerTreppenraum/treppenraum-b-og",
+    "@type": "NotwendigerTreppenraum",
+    "identifier": "treppenraum-b-og",
+    "bezeichnung": "Notwendiger Treppenraum B OG",
+    "liegtInGeschoss": "Geschoss/obergeschoss",
+    "hatSicherheitsbeleuchtung": [
+      "Sicherheitsbeleuchtung/treppenraum-b-og"
+    ]
+  },
+  {
+    "@id": "Sicherheitsbeleuchtung/hauptflur-eg",
+    "@type": "Sicherheitsbeleuchtung",
+    "identifier": "hauptflur-eg",
+    "bezeichnung": "Sicherheitsbeleuchtung hauptflur-eg"
+  },
+  {
+    "@id": "Sicherheitsbeleuchtung/hauptflur-og",
+    "@type": "Sicherheitsbeleuchtung",
+    "identifier": "hauptflur-og",
+    "bezeichnung": "Sicherheitsbeleuchtung hauptflur-og"
+  },
+  {
+    "@id": "Sicherheitsbeleuchtung/treppenraum-a-eg",
+    "@type": "Sicherheitsbeleuchtung",
+    "identifier": "treppenraum-a-eg",
+    "bezeichnung": "Sicherheitsbeleuchtung treppenraum-a-eg"
+  },
+  {
+    "@id": "Sicherheitsbeleuchtung/treppenraum-b-eg",
+    "@type": "Sicherheitsbeleuchtung",
+    "identifier": "treppenraum-b-eg",
+    "bezeichnung": "Sicherheitsbeleuchtung treppenraum-b-eg"
+  },
+  {
+    "@id": "Sicherheitsbeleuchtung/treppenraum-a-og",
+    "@type": "Sicherheitsbeleuchtung",
+    "identifier": "treppenraum-a-og",
+    "bezeichnung": "Sicherheitsbeleuchtung treppenraum-a-og"
+  },
+  {
+    "@id": "Sicherheitsbeleuchtung/treppenraum-b-og",
+    "@type": "Sicherheitsbeleuchtung",
+    "identifier": "treppenraum-b-og",
+    "bezeichnung": "Sicherheitsbeleuchtung treppenraum-b-og"
+  },
+  {
+    "@id": "Blitzschutzanlage/blitzschutz-hauptgebaeude",
+    "@type": "Blitzschutzanlage",
+    "identifier": "blitzschutz-hauptgebaeude",
+    "bezeichnung": "Blitzschutzanlage Hauptgebäude"
+  },
+  {
+    "@id": "Telefon/telefon-sekretariat",
+    "@type": "Telefon",
+    "identifier": "telefon-sekretariat",
+    "bezeichnung": "Telefon im Sekretariat"
+  },
+  {
+    "@id": "Alarmierungsstelle/sekretariat",
+    "@type": "Alarmierungsstelle",
+    "identifier": "sekretariat",
+    "bezeichnung": "Alarmierungsstelle Sekretariat",
+    "hatTelefon": [
+      "Telefon/telefon-sekretariat"
+    ]
+  },
+  {
+    "@id": "Alarmierungsanlage/hausalarm",
+    "@type": "Alarmierungsanlage",
+    "identifier": "hausalarm",
+    "bezeichnung": "Hausalarmierungsanlage",
+    "hatSignal": [
+      "Alarmsignal/alarmsignal-schule"
+    ]
+  },
+  {
+    "@id": "Feuerwehrplan/feuerwehrplan-2026",
+    "@type": "Feuerwehrplan",
+    "identifier": "feuerwehrplan-2026",
+    "bezeichnung": "Feuerwehrplan 2026"
+  },
+  {
+    "@id": "Brandschutzordnung/brandschutzordnung-2026",
+    "@type": "Brandschutzordnung",
+    "identifier": "brandschutzordnung-2026",
+    "bezeichnung": "Brandschutzordnung 2026"
+  },
+  {
+    "@id": "Alarmsignal/alarmsignal-schule",
+    "@type": "Alarmsignal",
+    "identifier": "alarmsignal-schule",
+    "bezeichnung": "Alarmsignal der Schule",
+    "validierungsregeln": [
+      "Validierungsregel/hoerbarkeit-alarmsignal"
+    ],
+    "istHoerbarIn": [
+      "Klassenzimmer/klassenzimmer-eg-01",
+      "Klassenzimmer/klassenzimmer-eg-02",
+      "Klassenzimmer/klassenzimmer-eg-03",
+      "Klassenzimmer/klassenzimmer-eg-04",
+      "Klassenzimmer/klassenzimmer-eg-05",
+      "Klassenzimmer/klassenzimmer-eg-06",
+      "Klassenzimmer/klassenzimmer-eg-07",
+      "Klassenzimmer/klassenzimmer-eg-08",
+      "Klassenzimmer/klassenzimmer-eg-09",
+      "Klassenzimmer/klassenzimmer-eg-10",
+      "Lehrerzimmer/lehrerzimmer-eg",
+      "NotwendigerTreppenraum/treppenraum-a-eg",
+      "NotwendigerTreppenraum/treppenraum-b-eg",
+      "Klassenzimmer/klassenzimmer-og-01",
+      "Klassenzimmer/klassenzimmer-og-02",
+      "Klassenzimmer/klassenzimmer-og-03",
+      "Klassenzimmer/klassenzimmer-og-04",
+      "Klassenzimmer/klassenzimmer-og-05",
+      "Klassenzimmer/klassenzimmer-og-06",
+      "Klassenzimmer/klassenzimmer-og-07",
+      "Klassenzimmer/klassenzimmer-og-08",
+      "Klassenzimmer/klassenzimmer-og-09",
+      "Klassenzimmer/klassenzimmer-og-10",
+      "NotwendigerTreppenraum/treppenraum-a-og",
+      "NotwendigerTreppenraum/treppenraum-b-og"
+    ]
+  },
+  {
+    "@id": "Validierungsregel/breitenstaffelung-rettungswege",
+    "@type": "Validierungsregel",
+    "identifier": "breitenstaffelung-rettungswege",
+    "bezeichnung": "Breitenstaffelung der Rettungswege",
+    "regeltyp": "numerisch",
+    "beschreibung": "Die nutzbare Breite der Ausgaenge, notwendigen Flure und notwendigen Treppen muss mindestens 1,20 m je 200 darauf angewiesener Benutzer betragen. Staffelungen sind nur in Schritten von 0,60 m zulaessig.",
+    "rechtsgrundlageAbschnitt": "III.4",
+    "validierungshinweis": "Als WOQL-Regel oder Anwendungslogik umzusetzen.",
+    "betroffeneKlassen": [
+      "AusgangAusUnterrichtsraum",
+      "NotwendigerFlur",
+      "NotwendigeTreppe"
+    ]
+  },
+  {
+    "@id": "Validierungsregel/freihaltung-rettungswegbreite",
+    "@type": "Validierungsregel",
+    "identifier": "freihaltung-rettungswegbreite",
+    "bezeichnung": "Freihaltung der Rettungswegbreite",
+    "regeltyp": "geometrie",
+    "beschreibung": "Offenstehende Tueren, Einbauten oder Einrichtungen duerfen die erforderliche nutzbare Breite notwendiger Flure und notwendiger Treppen nicht einengen.",
+    "rechtsgrundlageAbschnitt": "III.4",
+    "validierungshinweis": "Erfordert Geometrie- oder Zustandsdaten und eine zusaetzliche Validierungsregel.",
+    "betroffeneKlassen": [
+      "NotwendigerFlur",
+      "NotwendigeTreppe"
+    ]
+  },
+  {
+    "@id": "Validierungsregel/unabhaengige-rettungswege-im-selben-geschoss",
+    "@type": "Validierungsregel",
+    "identifier": "unabhaengige-rettungswege-im-selben-geschoss",
+    "bezeichnung": "Unabhängige Rettungswege im selben Geschoss",
+    "regeltyp": "topologie",
+    "beschreibung": "Die mindestens zwei Rettungswege eines Unterrichtsraums muessen voneinander unabhaengig sein und im selben Geschoss zu Ausgaengen ins Freie oder zu notwendigen Treppenraeumen fuehren.",
+    "rechtsgrundlageAbschnitt": "III.1",
+    "validierungshinweis": "Paarweise Unabhaengigkeit und Wegtopologie der konkreten Rettungswege pruefen.",
+    "betroffeneKlassen": [
+      "Unterrichtsraum",
+      "Rettungsweg"
+    ]
+  },
+  {
+    "@id": "Validierungsregel/hoerbarkeit-alarmsignal",
+    "@type": "Validierungsregel",
+    "identifier": "hoerbarkeit-alarmsignal",
+    "bezeichnung": "Hörbarkeit des Alarmsignals",
+    "regeltyp": "vollstaendigkeit",
+    "beschreibung": "Das Alarmsignal muss sich vom Pausensignal unterscheiden und in jedem Raum der Schule gehoert werden koennen.",
+    "rechtsgrundlageAbschnitt": "IX",
+    "validierungshinweis": "Vollstaendigkeit ueber alle zur konkreten Schule gehoerenden Raeume pruefen.",
+    "betroffeneKlassen": [
+      "Alarmsignal",
+      "Raum"
+    ]
+  }
+]

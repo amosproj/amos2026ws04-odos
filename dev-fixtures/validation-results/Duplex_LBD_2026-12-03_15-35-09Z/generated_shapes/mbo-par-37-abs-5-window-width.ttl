@@ -1,0 +1,59 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix bot:  <https://w3id.org/bot#> .
+@prefix lbd:  <https://linkedbuildingdata.org/LBD#> .
+@prefix omg:  <https://w3id.org/omg#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+<https://example.org/shapes/mbo-par-37-abs-5-window-width>
+    a sh:NodeShape ;
+    sh:name "mbo-par-37-abs-5-window-width" ;
+    sh:description "§ 37 Abs. 5 MBO: Rettungswegfenster (IfcWindow) müssen im Lichten mindestens 0,90 m breit sein. Geprüft wird die maximale horizontale Ausdehnung (x oder y) der Bounding Box des zugehörigen IfcOpeningElement." ;
+
+    sh:target [
+        a sh:SPARQLTarget ;
+        sh:prefixes [
+            sh:declare
+                [ sh:prefix "bot"  ; sh:namespace "https://w3id.org/bot#"^^xsd:anyURI ],
+                [ sh:prefix "owl"  ; sh:namespace "http://www.w3.org/2002/07/owl#"^^xsd:anyURI ]
+        ] ;
+        sh:select """
+            SELECT ?this
+            WHERE {
+                ?this a bot:Element ;
+                      owl:sameAs ?ifcIri .
+                FILTER (CONTAINS(STR(?ifcIri), "IfcWindow"))
+            }
+        """
+    ] ;
+
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:name "window-clear-width-check" ;
+        sh:message "Verletzung § 37 Abs. 5 MBO (mbo-par-37-abs-5-window-width): Das Rettungswegfenster {$this} hat eine lichte Breite von {?clearWidth} m, die Mindestbreite beträgt 0,90 m." ;
+        sh:prefixes [
+            sh:declare
+                [ sh:prefix "bot"  ; sh:namespace "https://w3id.org/bot#"^^xsd:anyURI ],
+                [ sh:prefix "lbd"  ; sh:namespace "https://linkedbuildingdata.org/LBD#"^^xsd:anyURI ],
+                [ sh:prefix "omg"  ; sh:namespace "https://w3id.org/omg#"^^xsd:anyURI ],
+                [ sh:prefix "owl"  ; sh:namespace "http://www.w3.org/2002/07/owl#"^^xsd:anyURI ],
+                [ sh:prefix "xsd"  ; sh:namespace "http://www.w3.org/2001/XMLSchema#"^^xsd:anyURI ]
+        ] ;
+        sh:select """
+            SELECT $this ?clearWidth
+            WHERE {
+                $this lbd:containsInBoundingBox ?opening .
+                ?opening omg:hasGeometry ?geom .
+                ?geom lbd:hasBoundingBox ?bb .
+                ?bb lbd:x-max ?xMax ;
+                    lbd:x-min ?xMin ;
+                    lbd:y-max ?yMax ;
+                    lbd:y-min ?yMin .
+                BIND (xsd:double(?xMax) - xsd:double(?xMin) AS ?xSpan)
+                BIND (xsd:double(?yMax) - xsd:double(?yMin) AS ?ySpan)
+                BIND (IF(?xSpan >= ?ySpan, ?xSpan, ?ySpan) AS ?clearWidth)
+                FILTER (?clearWidth < 0.9e0)
+            }
+        """
+    ] .
