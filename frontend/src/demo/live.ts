@@ -1,6 +1,7 @@
 import type { DocElement, DocumentModel } from "../types";
 import { findNode, forPresentation, toJsonText } from "./excerpts.mjs";
 import type { DemoResult } from "./fixtures";
+import { isRule3, isRuleSet3, srcElement } from "./rule3";
 
 // Live mode: the uploaded PDF is processed by the ODOS backend (backend/src/odos/api.py, reached under /api through
 // the Vite proxy). The result view reads the job's document model and Legal JSON 2.0.
@@ -240,6 +241,8 @@ export interface RuleExtractionStatus {
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   scope?: string[] | "document";
   maxModelCalls?: 1 | 3 | null;
+  /** The Rule JSON version of the extraction ("3.0"); null in the status of an extraction from before 3.0. */
+  ruleJsonVersion?: string | null;
   stopRequested?: boolean;
   requestedAt?: string;
   startedAt?: string | null;
@@ -321,14 +324,19 @@ export interface RuleExtractionPreview {
   sampleSeed?: number | null; selectedArticleIds?: string[];
   sampleArticles?: Array<{ id: string; type: string; number: string; title: string; group: number }>;
   sampleChunks?: 1 | 3 | null; protectedChunksSkipped?: number; preservedRules?: number; eligibleChunks?: number;
+  ruleJsonVersion?: string;
+  promptVersion?: string;
+  /** Saved Rule JSON 2.0 rules (from before 3.0) that this run replaces: a copy is kept, their decisions stay with the old extraction. */
+  replacedRules?: { ruleJsonVersion: string; rules: number } | null;
 }
+const extractionBody = (maxModelCalls: 1 | 3, articleIds: string[] | null) => JSON.stringify({ maxModelCalls, articleIds });
 export const previewRuleExtraction = (jobId: string, maxModelCalls: 1 | 3, articleIds: string[] | null = null) =>
   call<RuleExtractionPreview>(`${ruleExtractionUrl(jobId)}/preview`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ maxModelCalls, articleIds }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: extractionBody(maxModelCalls, articleIds),
   });
 export const startRuleExtraction = (jobId: string, maxModelCalls: 1 | 3 = 1, articleIds: string[] | null = null) =>
   call<RuleExtractionStatus>(ruleExtractionUrl(jobId), {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ maxModelCalls, articleIds }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: extractionBody(maxModelCalls, articleIds),
   });
 
 export const stopRuleExtraction = (jobId: string) =>
@@ -390,6 +398,14 @@ export async function watchRuleExtraction(jobId: string, onStatus: (s: RuleExtra
 export type HumanState = "pending" | "accepted" | "rejected";
 export type ReviewAction = "accept" | "reject" | "edit" | "reset";
 
+/** The review key of a Rule JSON 3.0 scope: scopes are reviewed through the same events as rules. */
+export const SCOPE_PREFIX = "scope:";
+
+/** The review entry of a rule or (3.0) a scope (`scope:<id>`). */
+export function entryOf(data: RuleReviews, id: string): RuleReviewEntry | undefined {
+  return id.startsWith(SCOPE_PREFIX) ? data.scopes?.[id] : data.rules[id];
+}
+
 /** The review state of one rule: the decision, whether its content was edited, and the edited record. The extracted
  *  record in `rules.json` never changes; `effectiveRule` is the reviewer's edit (null = the original is in force). */
 export interface RuleReviewEntry {
@@ -403,18 +419,96 @@ export interface RuleReviewEntry {
   reason: string | null;
   at: string | null;
   effectiveRule: Record<string, unknown> | null;
-  /** Whether the record in force is valid Rule JSON 2.0, and if not, why (`path: what is wrong`). Not a decision and not a check. */
+  /** Whether the record in force is valid Rule JSON 3.0 within its rule set, and if not, why (`path: what is wrong`).
+   *  Not a decision and not a check. */
   validity?: { valid: boolean; issues: string[] };
+  /** The Rule JSON version of the rule set ("3.0"). */
+  schemaVersion?: "3.0";
+  /** 3.0: hash of the rule and everything its meaning depends on (facts, scopes, rules it names, derogations of it). */
+  dependencySha256?: string;
+  /** 3.0: the last decision was made on content that has changed since (its own, or what it depends on). It is kept in the
+   *  history but not in force: `state` is then "pending" and `staleDecision` says what it was. */
+  stale?: boolean;
+  staleDecision?: HumanState | null;
+  /** 3.0: who wrote the rule (`review.origin`). */
+  origin?: "llm" | "migrated" | "handwritten" | null;
+  /** 3.0: the validator's findings that ask for a person (never invalid_logic, which is in `validity`). `path` is a JSON
+   *  pointer into the rule. */
+  findings?: RuleFinding[];
+  /** 3.0: the class of the rule from the checks of the effective rule set (after correction, merge and edits). Neither the
+   *  review decision nor the model's confidence decides it, and "no_issues" is no compliance decision. */
+  classification?: ReviewClass;
+  /** 3.0: one reason per finding, with what it means for the reviewer (`concern`). */
+  reasons?: ReviewReason[];
+  /** 3.0 scopes only (review key `scope:<id>`): an entry for a scope of the rule set, reviewed like a rule. */
+  kind?: "scope";
+  /** 3.0 scopes: the 1-based numbers of the `unless` entries whose condition is `unresolved` (their content is not in the
+   *  rule set, so the scope cannot say whether they apply). */
+  unresolvedExclusions?: number[];
+  /** 3.0 scopes: the scope's applicability (`when`) contains an `unresolved` condition. */
+  unresolvedCondition?: boolean;
+  /** 3.0 scopes: the rules this scope governs (whose applicability it decides). */
+  affectedRules?: string[];
+  /** 3.0: a semantic correction the extraction kept for the reviewer. It is not in force: the record stays as extracted with
+   *  its findings until a person takes the suggestion over by an edit. */
+  suggestion?: CorrectionSuggestion | null;
 }
 
-/** Which accepted rules stop the approved export (they are not valid Rule JSON 2.0). */
-export interface ExportReadiness { accepted: number; invalid: number; blockedBy: string[]; ready: boolean }
+export interface CorrectionSuggestion {
+  /** what the suggestion changes, in reviewer terms ("conditions", "subject", "requirement", …) */
+  changes: string[];
+  /** the problems the record was sent back for, and those the suggested record no longer has */
+  problems: string[];
+  resolves: string[];
+  reason: string | null;
+  /** the suggested record (its id is the record's own) */
+  record: Record<string, unknown>;
+  /** facts and entities only the suggestion declares; they are declared when an edit uses them */
+  declarations: { entities?: Record<string, unknown>; facts?: Record<string, unknown> };
+}
+
+export interface RuleFinding {
+  category: "human_review" | "potential_issue" | "source_mismatch" | "invalid_logic";
+  code: string;
+  message: string;
+  path: string;
+  element?: string | null;
+}
+
+export type ReviewClass = "no_issues" | "potential_issues" | "requires_judgement" | "invalid";
+/** What a finding means: a possible defect of the extraction, something the text leaves to a person, an assumption of the
+ *  model to confirm, content the extraction lacked, a provision outside the selection, or data outside the document. */
+export type ReviewConcern = "potential_issue" | "judgement" | "assumption" | "missing_context" | "not_selected" | "external";
+export interface ReviewReason extends RuleFinding {
+  concern: ReviewConcern;
+  /** Wording left open for want of a provision that another part of this extraction states: the rules of that part. */
+  extractedBy?: string[];
+}
+/** Rules per class and findings per concern of the effective rule set. */
+export interface ClassCounts { rules: Record<ReviewClass, number>; concerns: Record<ReviewConcern, number> }
+
+/** Which accepted rules stop the approved export (they are not valid Rule JSON 3.0 within the rule set). */
+export interface ExportReadiness {
+  accepted: number; invalid: number; blockedBy: string[]; ready: boolean;
+  /** 3.0: scopes (`scope:<id>`) that govern an accepted rule but are not accepted themselves: they stop the export. */
+  blockedByScopes?: string[];
+}
 
 export interface RuleReviews {
   extractionId: string;
   criteriaVersion: number;
-  counts: { pending: number; accepted: number; rejected: number; edited: number };
+  counts: { pending: number; accepted: number; rejected: number; edited: number; stale?: number };
   rules: Record<string, RuleReviewEntry>;
+  /** The Rule JSON version of the rule set ("3.0"). */
+  schemaVersion?: "3.0";
+  /** 3.0: problems of the rule set as a whole (a declaration, a scope), not of one rule. */
+  setIssues?: string[];
+  /** 3.0: the review entries of the rule set's scopes, keyed `scope:<id>`. A scope decides where rules apply, so it is
+   *  reviewed like a rule; the rules it governs are not exported while it is not accepted. */
+  scopes?: Record<string, RuleReviewEntry>;
+  scopeCounts?: { pending: number; accepted: number; rejected: number; stale: number; unresolvedExclusions: number };
+  /** 3.0: rules per class and findings per concern, of the rule set in force (corrected, merged, edited). */
+  classCounts?: ClassCounts;
   export?: ExportReadiness;
   /** Decisions of other extractions of this document: kept as history, never applied to these rules. */
   earlierExtractionEvents: number;
@@ -454,7 +548,8 @@ export const postRuleReview = (jobId: string, body: ReviewRequest) =>
 
 export const getRuleHistory = (jobId: string, ruleId: string) => call<RuleHistoryEvent[]>(`${reviewsUrl(jobId)}/history?ruleId=${encodeURIComponent(ruleId)}`);
 
-/** The accepted rules as Rule JSON 2.0 (`review.status: approved`); rejected and pending rules are not in it. */
+/** The accepted rules (`review.status: approved`) as a self-contained Rule JSON 3.0 rule set; rejected and pending rules are
+ *  not in it. */
 export const approvedExportUrl = (jobId: string) => `${reviewsUrl(jobId)}/approved-export?download=true`;
 
 /** The file name the backend proposes (`Content-Disposition`), or null. */
@@ -479,35 +574,20 @@ export async function downloadApprovedRules(jobId: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
-/** Accept an array of individual Rule JSON records, a `{ rules }` collection, or a single record. */
+/** The rules of a Rule JSON 3.0 rule set (`schemaVersion: "3.0"` at its root; its rules carry no version of their own).
+ *  Anything else, a Rule JSON 2.0 file from before 3.0 included, has none. */
 export function ruleEntries(data: unknown): Record<string, unknown>[] {
-  if (Array.isArray(data)) return data.filter(isRuleRecord);
-  if (!data || typeof data !== "object") return [];
-  const record = data as Record<string, unknown>;
-  if (Array.isArray(record.rules)) return record.rules.filter(isRuleRecord);
-  return isRuleRecord(record) ? [record] : [];
+  return isRuleSet3(data) ? ((data as Record<string, unknown>).rules as unknown[]).filter(isRule3) : [];
 }
 
-/** A Rule JSON record (backend/schemas/rule-json/rule.schema.json) declares schemaVersion 2.0 and lists its source
- *  elements in `source.elements`. */
-function isRuleRecord(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
-  return record.schemaVersion === "2.0" && typeof record.id === "string" && !!sourceElements(record);
-}
+/** The element IDs a rule cites (`src`). */
+const citedElements = (rule: Record<string, unknown>): string[] =>
+  (Array.isArray(rule.src) ? rule.src : [rule.src]).map(srcElement).filter((e): e is string => !!e);
 
-function sourceElements(rule: Record<string, unknown>): unknown[] | undefined {
-  const source = rule.source;
-  const elements = source && typeof source === "object" ? (source as Record<string, unknown>).elements : undefined;
-  return Array.isArray(elements) ? elements : undefined;
-}
-
-/** Rule records map to any Legal JSON element through the stable element IDs in their `source.elements`. */
+/** Rule records map to any Legal JSON element through the stable element IDs of their sources. */
 export function rulesForElement(data: unknown, elementId: string | null): Record<string, unknown>[] {
   if (!elementId) return [];
-  return ruleEntries(data).filter((rule) => (sourceElements(rule) ?? []).some((element) =>
-    !!element && typeof element === "object" && (element as Record<string, unknown>).elementId === elementId,
-  ));
+  return ruleEntries(data).filter((rule) => citedElements(rule).includes(elementId));
 }
 
 /** The selected element's Legal JSON node with `nativeType` shown as `germanType`; null when the element is not a node

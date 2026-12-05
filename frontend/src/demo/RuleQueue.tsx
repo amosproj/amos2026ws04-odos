@@ -3,7 +3,7 @@ import { Icon } from "../components/Icon";
 import { type Provision, type QueueOrder, type ReviewFilter, type RuleItem } from "./ruleResults";
 import { invalidIssues, isReviewed } from "./ruleResults";
 
-export const FILTER_LABEL: Record<ReviewFilter, string> = { all: "All", pending: "Pending", accepted: "Accepted", rejected: "Rejected", flagged: "Potential issues", invalid: "Invalid Rule JSON", reviewed: "Reviewed", edited: "Edited" };
+export const FILTER_LABEL: Record<ReviewFilter, string> = { all: "All", pending: "Pending", accepted: "Accepted", rejected: "Rejected", flagged: "Potential issues", assess: "Requires human judgement", clear: "No issues detected", invalid: "Invalid Rule JSON", reviewed: "Reviewed", edited: "Edited" };
 
 /** The reviewer's decision (or, without stored decisions, the status written in the file) as one word. */
 export function stateOf(rule: RuleItem): { key: "pending" | "accepted" | "rejected" | "reviewed"; label: string } {
@@ -20,9 +20,12 @@ export function RuleStatus({ rule, compact = false }: { rule: RuleItem; compact?
         <span className="rex-dot" aria-hidden="true" />
         <span className={compact ? "sr-only" : undefined}>{label}</span>
       </span>
+      {rule.entry?.stale && <span className="rex-tag stale" title="An earlier decision no longer applies: the rule, or a fact, scope or rule it depends on, changed since">Review again</span>}
       {rule.edited && <span className="rex-tag edited" title="A reviewer edited this rule; the extracted record is kept unchanged">Edited</span>}
-      {invalidIssues(rule) && <span className="rex-tag invalid" title="The record is not valid Rule JSON 2.0 and cannot be accepted until it is corrected">Invalid Rule JSON</span>}
+      {invalidIssues(rule) && <span className="rex-tag invalid" title="The rule is not valid Rule JSON 3.0 within its rule set and cannot be accepted until it is corrected">Invalid Rule JSON</span>}
       {rule.checkFlags.length > 0 && <span className="rex-tag flag" title="ODOS's automatic checks noticed a potential issue">Potential issue</span>}
+      {rule.reviewClass === "requires_judgement" && <span className="rex-tag judgement" title="The text leaves something to a person (a judgement, open wording, an assumption, content outside the extraction): not a defect">Needs judgement</span>}
+      {rule.reviewClass === "no_issues" && <span className="rex-tag clear" title="The automatic checks found nothing. Not a compliance decision: the rule is still reviewed by a person">No issues detected</span>}
     </span>
   );
 }
@@ -87,7 +90,7 @@ export function RuleQueue({ items, selectedId, onSelect, filters, activeFilter, 
               <button type="button" role="option" aria-selected={r.id === selectedId} className={`rex-rule${r.id === selectedId ? " selected" : ""}`} onClick={() => onSelect(r.id)}>
                 <span className="rex-rule-main">
                   <span className="rex-rule-title">{r.title}</span>
-                  <span className="rex-rule-sub">{r.citation ?? "No citation"}</span>
+                  <span className="rex-rule-sub">{r.id}</span>
                 </span>
                 <RuleStatus rule={r} compact />
               </button>

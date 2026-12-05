@@ -1,9 +1,9 @@
-// The simple editor of the review page: the values of a Rule JSON 2.0 record that a person can change in a form without
-// touching its structure (numbers, operators of numeric bounds, texts, yes/no values, the summary and a definition's text).
+// The simple editor of the review page: the values of a Rule JSON 3.0 rule that a person can change in a form without
+// touching its structure (its title and sentence, limits and operators of comparisons, texts, yes/no values, judgements).
 // Each field writes back to exactly the place it was read from, with the same JSON type, so the edited record is the same
 // record with other values. Structure (adding a condition, changing a kind, a formula) is changed in the JSON editor. The
 // backend validates every edit against the schema either way.
-import { factName, unitText } from "./ruleText";
+import { COMPARISON, factLabel, factSymbol, isFormula, mathTokens3, unitText, type RuleSet3Context } from "./rule3";
 
 export type FieldKind = "number" | "integer" | "operator" | "boolean" | "text" | "longtext";
 export type Path = Array<string | number>;
@@ -22,61 +22,67 @@ export const OPERATOR_LABEL: Record<string, string> = { "==": "exactly", "!=": "
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : null);
 
-/** The fields of a record the simple editor offers, in reading order. */
-export function editableFields(rule: Record<string, unknown>): EditField[] {
+/** The simple editor for a Rule JSON 3.0 rule: its title and sentence, the limits of its comparisons (operator, number or
+ *  quantity value, text or yes/no value), the bounds of a `between`, a judgement's wording and an exception's text, each written
+ *  back to the place it was read from. Facts are named by their labels; structure is changed in the JSON editor. */
+export function editableFields(rule: Record<string, unknown>, ctx: RuleSet3Context | null): EditField[] {
   const out: EditField[] = [];
-  const summary = obj(rule.classification)?.summary;
-  if (typeof summary === "string") out.push({ path: ["classification", "summary"], label: "Summary", kind: "longtext", value: summary });
-
-  const requirement = (r: unknown, path: Path, where: string) => {
-    const x = obj(r);
-    if (!x) return;
-    const name = `${where}: ${factName(x.fact)}`;
-    if (x.kind === "numeric" && typeof x.value === "number") {
-      if (typeof x.operator === "string") out.push({ path: [...path, "operator"], label: `${name} (bound)`, kind: "operator", value: x.operator });
-      out.push({ path: [...path, "value"], label: name, kind: "number", value: x.value, unit: unitText(x.unit) || undefined });
-    } else if (x.kind === "boolean" && typeof x.value === "boolean") {
-      out.push({ path: [...path, "value"], label: name, kind: "boolean", value: x.value });
-    } else if (x.kind === "text" && typeof x.value === "string") {
-      out.push({ path: [...path, "value"], label: name, kind: "text", value: x.value });
+  if (typeof rule.title === "string") out.push({ path: ["title"], label: "Title", kind: "text", value: rule.title });
+  if (typeof rule.text === "string") out.push({ path: ["text"], label: "Rule (sentence)", kind: "longtext", value: rule.text });
+  const nameOf = (args: unknown[]) => {
+    const f = args.map(obj).find((a) => typeof a?.fact === "string");
+    if (f) return factLabel(f.fact as string, ctx);
+    const formula = args.find(isFormula);
+    const tokens = formula ? mathTokens3(formula) : null; // a bound of a formula is named by the formula, written with symbols
+    return tokens ? tokens.map((t) => (t.kind === "fact" ? factSymbol(t.text, ctx) : t.text)).join("") : "value";
+  };
+  const value = (v: unknown, path: Path, label: string) => {
+    if (typeof v === "number") out.push({ path, label, kind: "number", value: v });
+    else if (typeof v === "string") out.push({ path, label, kind: "text", value: v });
+    else if (typeof v === "boolean") out.push({ path, label, kind: "boolean", value: v });
+    else {
+      const q = obj(v);
+      if (q && typeof q.value === "number" && typeof q.unit === "string") out.push({ path: [...path, "value"], label, kind: "number", value: q.value, unit: unitText(q.unit) || undefined });
     }
   };
-  const predicate = (p: unknown, path: Path, where: string) => {
-    const x = obj(p);
-    if (!x) return;
-    if (x.kind === "comparison") {
-      const name = `${where}: ${factName(x.fact)}`;
-      const v = x.value;
-      if (x.valueType === "integer" && typeof v === "number") out.push({ path: [...path, "value"], label: name, kind: "integer", value: v, unit: unitText(x.unit) || undefined });
-      else if (x.valueType === "number" && typeof v === "number") out.push({ path: [...path, "value"], label: name, kind: "number", value: v, unit: unitText(x.unit) || undefined });
-      else if (x.valueType === "boolean" && typeof v === "boolean") out.push({ path: [...path, "value"], label: name, kind: "boolean", value: v });
-      else if (x.valueType === "string" && typeof v === "string") out.push({ path: [...path, "value"], label: name, kind: "text", value: v });
-    } else if ((x.kind === "all" || x.kind === "any") && Array.isArray(x.conditions)) {
-      x.conditions.forEach((c, i) => predicate(c, [...path, "conditions", i], where));
-    } else if (x.kind === "not") predicate(x.condition, [...path, "condition"], where);
-  };
-  const expression = (e: unknown, path: Path) => {
+  const numeric = (v: unknown) => typeof v === "number" || (obj(v) !== null && typeof obj(v)!.value === "number");
+  const walk = (e: unknown, path: Path, where: string) => {
+    if (Array.isArray(e)) return;
     const x = obj(e);
     if (!x) return;
-    if (x.kind === "requirement") requirement(x.requirement, [...path, "requirement"], "Requirement");
-    else if ((x.kind === "all" || x.kind === "any") && Array.isArray(x.requirements)) x.requirements.forEach((r, i) => expression(r, [...path, "requirements", i]));
-    else if (x.kind === "not") expression(x.requirement, [...path, "requirement"]);
+    if (typeof x.judgement === "string") { out.push({ path: [...path, "judgement"], label: `${where}: assessed by a person`, kind: "longtext", value: x.judgement }); return; }
+    const op = typeof x.op === "string" ? x.op : null;
+    const args = Array.isArray(x.args) ? x.args : [];
+    if (op && COMPARISON.has(op) && args.length === 2) {
+      const lit = args.findIndex((a) => !obj(a) || (obj(a) && typeof obj(a)!.value === "number" && typeof obj(a)!.unit === "string"));
+      if (lit >= 0 && !Array.isArray(args[lit]) && obj(args[1 - lit])?.fact !== undefined) {
+        const name = `${where}: ${nameOf(args)}`;
+        if (numeric(args[lit])) out.push({ path: [...path, "op"], label: `${name} (bound)`, kind: "operator", value: op });
+        value(args[lit], [...path, "args", lit], name);
+        return;
+      }
+    }
+    if (op === "between" && args.length === 3) {
+      const name = `${where}: ${nameOf(args)}`;
+      value(args[0], [...path, "args", 0], `${name} (lower bound)`);
+      value(args[2], [...path, "args", 2], `${name} (upper bound)`);
+      return;
+    }
+    if (Array.isArray(x.args)) x.args.forEach((a, i) => walk(a, [...path, "args", i], where));
+    if (Array.isArray(x.cases)) x.cases.forEach((c, i) => { walk(obj(c)?.when, [...path, "cases", i, "when"], `${where}, case ${i + 1}`); walk(obj(c)?.then, [...path, "cases", i, "then"], `${where}, case ${i + 1}`); });
   };
-
-  const app = obj(rule.applicability);
-  if (app?.conditions !== undefined) predicate(app.conditions, ["applicability", "conditions"], "Applies when");
-  if (Array.isArray(app?.scopeExclusions)) app.scopeExclusions.forEach((p, i) => predicate(p, ["applicability", "scopeExclusions", i], "Does not apply when"));
-  if (Array.isArray(rule.requirements)) rule.requirements.forEach((r, i) => requirement(r, ["requirements", i], rule.requirements && (rule.requirements as unknown[]).length > 1 ? `Requirement ${i + 1}` : "Requirement"));
-  if (rule.requirementExpression !== undefined) expression(rule.requirementExpression, ["requirementExpression"]);
-  const def = obj(rule.definition);
-  if (def && typeof def.text === "string") out.push({ path: ["definition", "text"], label: `Definition of “${String(def.term)}”`, kind: "longtext", value: def.text });
+  walk(rule.when, ["when"], "Applies when");
+  walk(rule.means, ["means"], "Definition");
+  walk(rule.require, ["require"], "Requirement");
   if (Array.isArray(rule.exceptions)) {
     rule.exceptions.forEach((e, i) => {
       const x = obj(e);
       if (!x) return;
       const where = `Exception ${i + 1}`;
-      if (x.condition !== undefined) predicate(x.condition, ["exceptions", i, "condition"], `${where}, when`);
-      if (Array.isArray(x.requirements)) x.requirements.forEach((r, j) => requirement(r, ["exceptions", i, "requirements", j], `${where}, then`));
+      if (typeof x.text === "string") out.push({ path: ["exceptions", i, "text"], label: `${where} (wording)`, kind: "longtext", value: x.text });
+      walk(x.when, ["exceptions", i, "when"], `${where}, when`);
+      walk(x.require, ["exceptions", i, "require"], `${where}, then`);
+      if (Array.isArray(x.exceptions)) x.exceptions.forEach((n, j) => walk(obj(n)?.when, ["exceptions", i, "exceptions", j, "when"], `${where}, cancelled when`));
     });
   }
   return out;

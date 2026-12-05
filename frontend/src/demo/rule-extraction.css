@@ -156,8 +156,6 @@ a.btn { text-decoration: none; }
 .rex-audit-earlier li { opacity: .72; }
 .rex-audit-tag { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px dashed var(--border); border-radius: 999px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 
-
-
 /* ============================ review page: header, sidebar, one rule at a time (layout of the review mockup, ODOS colours) ============================ */
 
 /* header: logo · four workflow steps (each label under its number) · help */
@@ -244,18 +242,13 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rex-sec-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .rex-sec-head > .icon { flex: none; }
 .rex-sec-head h2 { margin: 0; font-size: 21px; font-weight: 700; }
-.rex-cite { padding: 3px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 13.5px; font-weight: 600; }
+
 .rex-kind { padding: 3px 12px; border-radius: 999px; border: 1px solid var(--info-line); color: var(--accent-hover); font-size: 12.5px; font-weight: 600; }
 .rex-muted { color: var(--muted); }
 .rex-small { font-size: 12.5px; display: flex; gap: 6px; align-items: flex-start; margin: 0; }
 .rex-center { display: flex; justify-content: center; gap: 6px; text-align: center; font-size: 13px; margin: 0; }
 
 /* the potential issue of the automatic checks */
-.rex-issue { margin-bottom: -8px; }
-.rex-issue-btn { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1px solid var(--warn-line); border-radius: 999px; background: var(--warn-bg); color: var(--warn); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-.rex-issue-btn:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
-.rex-issue-more { margin-left: 6px; color: var(--text); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
-.rex-issue-list { margin: 10px 0 0; padding: 12px 14px 12px 32px; border-radius: 12px; background: var(--warn-bg); color: var(--text); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* A — original text */
 .rex-source { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; }
@@ -274,25 +267,9 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rex-related li { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 
 /* B — ODOS's suggestion */
-.rex-suggest { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px 24px; background: linear-gradient(180deg, rgba(45, 212, 191, .09), rgba(45, 212, 191, .05)); border: 1px solid var(--info-line); border-radius: 14px; }
-.rex-suggest .rex-sec-head > .icon { color: var(--accent); }
-.rex-suggest > :not(.rex-sec-head) { margin-left: 38px; }
-.rex-summary-text { margin-top: 0; margin-bottom: 0; font-size: 19px; font-weight: 600; line-height: 1.5; }
-.rex-edited-note { display: flex; align-items: center; gap: 6px; margin-top: 0; margin-bottom: 0; font-size: 13px; }
+
 .rex-block { display: flex; flex-direction: column; gap: 6px; }
 .rex-block-title { margin: 0; color: var(--muted); font-size: 12.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
-.rex-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.rex-lines > li { position: relative; padding-left: 26px; }
-.rex-lines > li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
-.rex-lines .rex-lines { margin-top: 8px; }
-.rex-lines .rex-lines > li::before { width: 7px; height: 7px; left: 4px; top: .7em; background: none; border: 2px solid var(--accent); }
-.rex-lines > li.unclear::before { background: var(--warn); }
-.rex-line-text { display: block; font-size: 17px; line-height: 1.5; overflow-wrap: anywhere; }
-.rex-lines .rex-lines .rex-line-text { font-size: 15.5px; }
-.rex-line-note { display: block; margin-top: 2px; color: var(--muted); font-size: 13.5px; font-style: italic; line-height: 1.45; overflow-wrap: anywhere; }
-.rex-unclear-tag { display: inline-block; margin-right: 8px; padding: 0 8px; border: 1px solid var(--warn-line); border-radius: 999px; color: var(--warn); font-size: 11.5px; font-weight: 600; font-style: normal; vertical-align: 2px; }
-.rex-gap { display: flex; gap: 8px; align-items: flex-start; margin-top: 0; margin-bottom: 0; }
-.rex-gap .icon { flex: none; margin-top: 2px; }
 
 /* decision */
 .rex-decide { display: flex; flex-direction: column; gap: 16px; padding-top: 4px; }
@@ -382,6 +359,8 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rex-tag { padding: 0 7px; border: 1px solid; border-radius: 999px; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
 .rex-tag.flag { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
 .rex-tag.edited { color: var(--accent-hover); background: var(--info-bg); border-color: var(--info-line); }
+.rex-tag.judgement { color: var(--accent); border-color: var(--info-line); }
+.rex-tag.clear { color: var(--muted); border-color: var(--border); }
 .rex-empty-detail { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 240px; color: var(--muted); }
 
 /* tablet: the sidebar becomes a compact row above the card */
@@ -426,14 +405,13 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
   .rex-pager-btn:first-of-type { order: 0; }
   .rex-pager-btn:last-of-type { order: 2; }
   .rex-card { padding: 14px; gap: 18px; }
-  .rex-source, .rex-suggest { padding: 16px; }
+  .rex-source { padding: 16px; }
   .rex-source-body { flex-direction: column; align-items: stretch; }
   .rex-quotes, .rex-related { padding-left: 0; }
-  .rex-suggest > :not(.rex-sec-head) { margin-left: 0; }
+
   .rex-source-action { align-items: flex-start; }
   .rex-quote { font-size: 16px; padding-left: 16px; }
-  .rex-summary-text { font-size: 17px; }
-  .rex-line-text { font-size: 16px; }
+
   .rex-choices { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .rex-choice { min-height: 68px; justify-content: flex-start; }
   .rex-name { flex-wrap: wrap; justify-content: center; }
@@ -525,15 +503,13 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-id { padding: 0; background: none; font: 600 18px/1.3 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); overflow-wrap: anywhere; word-break: normal; }
 .rv-center .rex-card { gap: 16px; padding: 18px; border-radius: var(--r); }
 
-.rex-suggest.rv-content { gap: 12px; padding: 0; background: none; border: 0; }
-.rv-content > :not(.rex-sec-head) { margin-left: 0; }
 .rv-sec { border: 1px solid var(--border); border-radius: 12px; background: var(--bg); overflow: hidden; }
 .rv-sec > summary { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; list-style: none; }
 .rv-sec > summary::-webkit-details-marker { display: none; }
 .rv-sec > summary:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -2px; border-radius: 12px; }
 .rv-sec > summary > .icon { flex: none; }
 .rv-sec-label { font-weight: 700; font-size: 15px; }
-.rv-sec-sub { padding: 1px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 12px; }
+
 .rv-sec .rv-count { margin-left: 0; }
 .rv-sec-chev { margin-left: auto; display: inline-grid; color: var(--muted); transition: transform .15s; }
 .rv-sec:not([open]) .rv-sec-chev { transform: rotate(-90deg); }
@@ -545,17 +521,6 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-sec.exc { border-color: var(--warn-line); background: var(--warn-bg); }
 .rv-sec.exc > summary > .icon { color: var(--warn); }
 .rv-sec.plain > summary > .icon { color: var(--muted); }
-.rv .rex-line-text { font-size: 15px; }
-.rv .rex-lines .rex-lines .rex-line-text { font-size: 14px; }
-.rv .rex-line-note { font-size: 13px; }
-.rv-sec.cond .rex-lines > li::before { background: #B6C6D0; }
-.rv-sec.exc .rex-lines > li::before { background: var(--warn); }
-.rv-sec.exc .rex-lines .rex-lines > li::before { background: none; border-color: var(--warn); }
-
-.rv-def { display: grid; gap: 4px; }
-.rv-field-label { margin: 6px 0 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.rv-term { margin: 0; padding: 8px 12px; border-radius: 10px; background: rgba(148, 163, 184, .1); font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
-.rv-def-text { margin: 0; padding: 10px 12px; border-radius: 10px; background: rgba(148, 163, 184, .06); font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
 
 .rv-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 2px; }
 .rv-tile { flex: 1 1 84px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
@@ -566,18 +531,12 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-tile dd code { padding: 0; background: none; font-size: 13px; font-weight: 600; word-break: normal; overflow-wrap: anywhere; }
 .rv-sec.exc .rv-tile dt .icon { color: var(--sem-exc); }
 
-.rv-exc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; counter-reset: exc; }
-.rv-exc { padding: 10px 12px; border: 1px solid var(--sem-exc-line); border-radius: 10px; background: rgba(4, 16, 26, .55); }
-.rv-exc-head { margin: 0 0 6px; font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
-.rv-exc.unclear { border-style: dashed; }
-.rv-content .rex-gap { padding: 10px 12px; }
-
 /* source */
 .rex-source.rv-source { gap: 8px; padding: 12px 14px; border-radius: 12px; }
 .rv-source .rex-sec-head { gap: 8px 10px; }
 .rv-source .rex-sec-head h2 { font-size: 15px; }
 .rv-source .rex-sec-head > .icon { color: var(--accent); }
-.rv-source .rex-cite { font-size: 12.5px; }
+
 .rv-source-doc { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
 .rv-source .rex-view-btn { padding: 3px 10px; border-radius: var(--r-sm); font-size: 12.5px; background: var(--bg); }
 .rv-origtext > summary, .rv-source .rex-related > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--accent-hover); font-size: 13px; list-style: none; }
@@ -591,10 +550,6 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 /* checks */
 .rv-check { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 13px; cursor: help; }
 .rv-check > .icon { flex: none; color: var(--accent); }
-.rv-check-info { display: inline-grid; opacity: .7; }
-.rv .rex-issue { margin: 0; padding: 10px 12px; border: 1px solid var(--warn-line); border-radius: 12px; background: var(--warn-bg); }
-.rv .rex-issue-btn { border: 0; padding: 0; background: none; }
-.rv .rex-issue-list { background: rgba(4, 16, 26, .45); }
 
 /* decision: the action bar */
 .rv .rex-decide { gap: 12px; padding-top: 0; }
@@ -668,7 +623,6 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 
 /* original wording: a compact disclosure; the summary the model wrote with the rule sits under the exact text */
 .rv-summary { display: grid; gap: 2px; margin: 8px 0 0 4px; padding: 8px 12px; border: 1px solid var(--border); border-left: 3px solid #3B5566; border-radius: 10px; background: var(--panel); }
-.rv-summary .rex-summary-text { margin: 0; font-size: 13.5px; font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* ==== semantic colours: what a part of the rule MEANS, never its review status ===================================
    teal (ODOS accent) the main requirement · purple definitions and terms · blue formulas and numbers · green limits ·
@@ -686,26 +640,20 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-sec.main { border-color: var(--info-line); border-left: 4px solid var(--sem-main); background: var(--bg); }
 .rv-sec.main > summary { padding-block: 13px; }
 .rv-sec.main .rv-sec-label { font-size: 16.5px; }
-.rv-sec.main .rex-lines > li > .rex-line-text { font-size: 16px; font-weight: 500; }
+
 /* definitions and terms: purple */
 .rv-sec.def { border-color: var(--sem-def-line); border-left: 4px solid var(--sem-def); background: var(--bg); }
 .rv-sec.def > summary > .icon { color: var(--sem-def); }
-.rv-sec.def .rv-term { border: 1px solid var(--sem-def-line); background: var(--sem-def-bg); color: var(--sem-def); }
-.rv-sec.def .rv-def-text { border-left: 3px solid var(--sem-def-line); background: transparent; }
+
 .rex-kind.def { color: var(--sem-def); border-color: var(--sem-def-line); background: var(--sem-def-bg); }
 /* conditions (when the rule applies): quiet slate indigo, dashed · exceptions (when it does not, or changes): muted copper.
    Neither is a warning: yellow is kept for review attention and genuine problems. */
 .rv-sec.cond { border-color: var(--sem-cond-line); border-style: dashed; background: var(--bg); }
 .rv-sec.cond > summary > .icon { color: var(--sem-cond); }
-.rv-sec.cond .rex-lines > li::before { background: var(--sem-cond); }
+
 .rv-sec.exc { border-color: var(--sem-exc-line); border-left: 3px solid var(--sem-exc); background: var(--sem-exc-bg); }
 .rv-sec.exc > summary > .icon { color: var(--sem-exc); }
-.rv-sec.exc .rex-lines > li::before { background: var(--sem-exc); }
-.rv-sec.exc .rex-lines .rex-lines > li::before { background: none; border-color: var(--sem-exc); }
 
-.rv-exc { background: var(--bg); }
-.rv-exc-tag { display: inline-block; margin-right: 8px; padding: 0 8px; border: 1px solid var(--sem-exc-line); border-radius: 999px; color: var(--sem-exc); font-size: 11.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; vertical-align: 1px; }
-.rv-exc-tag.alternative { border-style: dashed; }
 .rv-sec.plain { background: transparent; }
 .rv-sec.plain .rv-sec-label { font-weight: 600; font-size: 14.5px; color: var(--muted); }
 
@@ -713,9 +661,9 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
    variables are italic (mathematical convention); variables written as words are upright. The legend names each exact identifier. */
 .rv { --math-bg: rgba(148, 163, 184, .06); --math-line: rgba(148, 163, 184, .22); --math-ink: #E6EBF1; --math-soft: #A9B6C4;
       --math-font: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Times New Roman", Georgia, serif; }
-.rv-formula, .rv-limit { margin: 8px 0 2px; padding: 10px 14px 8px; border: 1px solid var(--math-line); border-left: 3px solid rgba(45, 212, 191, .55); border-radius: 8px; background: var(--math-bg); }
-.rv-sec.exc .rv-formula, .rv-sec.exc .rv-limit { border-left-color: rgba(212, 147, 106, .65); } /* alternative / exception formulas */
-.rv-sec.cond .rv-limit, .rv-sec.def .rv-limit { border-left-color: var(--math-line); }
+.rv-formula { margin: 8px 0 2px; padding: 10px 14px 8px; border: 1px solid var(--math-line); border-left: 3px solid rgba(45, 212, 191, .55); border-radius: 8px; background: var(--math-bg); }
+.rv-sec.exc .rv-formula { border-left-color: rgba(212, 147, 106, .65); } /* alternative / exception formulas */
+
 .rv-eq { margin: 0 0 6px; font: 400 19px/1.55 var(--math-font); color: var(--math-ink); overflow-wrap: anywhere; letter-spacing: .005em; }
 .rv-m-fact { color: var(--math-ink); font-style: normal; }
 .rv-m-fact.sym { font-style: italic; padding: 0 .06em; }
@@ -723,8 +671,7 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-m-op { color: var(--math-ink); white-space: pre-wrap; }
 .rv-m-punct { color: var(--math-soft); white-space: pre-wrap; }
 .rv-m-rel { margin: 0 .45em; color: var(--math-ink); }
-.rv-m-unit { color: var(--math-soft); }
-.rv-m-in { margin-left: .5em; font-size: .8em; }
+
 .rv-params { display: grid; gap: 2px; margin: 0; padding-top: 6px; border-top: 1px solid var(--math-line); }
 .rv-params > div { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
 .rv-params dt { margin: 0; min-width: 1.6em; font: 400 15px/1.4 var(--math-font); color: var(--math-ink); }
@@ -735,9 +682,8 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-cite { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13.5px; }
 .rv-cite-name { font-weight: 600; }
 .rv-tonedot { flex: none; width: 10px; height: 10px; border-radius: 3px; background: rgb(var(--tone, 45, 212, 191)); }
-.tone-obligation, .tone-procedural { --tone: 45, 212, 191; }
+.tone-obligation { --tone: 45, 212, 191; }
 .tone-definition { --tone: 187, 164, 247; }
-.tone-conditional { --tone: 165, 177, 214; }
 .tone-permission { --tone: 56, 189, 248; }
 .tone-prohibition { --tone: 244, 114, 182; }
 .tone-recommendation { --tone: 163, 190, 140; }
@@ -749,8 +695,7 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-prec.missing { border-color: var(--border); color: var(--muted); }
 .rv-source .rex-related { padding-left: 0; }
 .rv-source .rex-related .rex-actions { display: flex; gap: 6px; margin: 4px 0 6px 18px; }
-.rv-summary-line { margin: 0; padding: 8px 12px; border-left: 3px solid #3B5566; font-size: 13.5px; font-weight: 400; color: var(--muted); }
-.rv-summary-line .rv-field-label { display: inline; margin: 0 8px 0 0; }
+
 .rv-legend { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .rv-legend ul { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; }
 .rv-legend li { display: inline-flex; align-items: center; gap: 6px; }
@@ -779,32 +724,14 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 @media (max-width: 760px) { .rv .rv-actionbar { margin: 0 -14px -14px; padding: 10px 14px; } }
 .rv-editline { width: 16px; height: 0; border-bottom: 3px solid #60A5FA; }
 /* definitions: an enumeration in the text as compact items; a long definition scrolls in its own area */
-.rv-def-scroll { max-height: 360px; overflow: auto; overscroll-behavior: contain; padding-right: 6px; border-radius: 10px; }
-.rv-def-scroll:focus-visible { outline: 2px solid var(--sem-def); outline-offset: 2px; }
-.rv-def-intro { margin-bottom: 8px !important; }
-.rv-def-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.rv-def-list > li { display: flex; gap: 10px; align-items: flex-start; padding: 7px 10px; border: 1px solid var(--sem-def-line); border-radius: 10px; background: var(--sem-def-bg); font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; }
-.rv-def-list.nested { margin-top: 6px; gap: 4px; }
-.rv-def-list.nested > li { padding: 2px 0 2px 2px; border: 0; background: none; font-size: 14px; }
-.rv-def-marker { flex: none; min-width: 2.2em; color: var(--sem-def); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rv-def-item { min-width: 0; flex: 1; }
+
 /* informational check notes: neutral, not a warning */
-.rv-checknote { font-size: 13px; color: var(--muted); }
-.rv-checknote-btn { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
-.rv-checknote-btn .icon { flex: none; color: #94A3B8; }
-.rv-checknote-btn:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
-.rv-checknote-list { margin: 6px 0 0; padding: 8px 12px 8px 28px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); line-height: 1.5; overflow-wrap: anywhere; }
+
 /* the source of one part of the rule: a compact citation; dashed when only its whole element can be highlighted */
-.rv-pcite { display: inline-flex; align-items: center; margin-left: 8px; padding: 0 7px; border: 1px solid rgba(148, 163, 184, .35); border-radius: 6px; background: rgba(148, 163, 184, .08); color: var(--muted); font: 600 11.5px/1.6 var(--font-body, inherit); font-style: normal; letter-spacing: .01em; white-space: nowrap; vertical-align: 1px; cursor: pointer; }
-.rv-pcite.approx { border-style: dashed; }
-.rv-pcite:hover { color: var(--text); border-color: var(--accent); }
-.rv-pcite[aria-pressed="true"] { color: var(--text); border-color: var(--text); background: rgba(255, 255, 255, .08); }
-.rv-pcite:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
-.rv-focusdot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); vertical-align: -1px; }
 
 /* ── Refinement: Rule Validation hierarchy ──────────────────────────────────────────────────────────────────────────── */
 .rv-title { font-size: clamp(20px, 1.9vw, 26px); font-weight: 700; line-height: 1.2; }
-.rv-title .rex-cite { padding: 0; border: 0; background: none; color: var(--text); font: inherit; }
+
 .rv-title-fallback { font-size: 17px; font-weight: 600; }
 .rv-title-row .rex-state { padding: 3px 10px 3px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--st-pending); background: color-mix(in srgb, var(--st-pending) 14%, transparent); border: 1px solid color-mix(in srgb, var(--st-pending) 40%, transparent); }
 .rv-title-row .rex-state.accepted { color: var(--st-accepted); background: color-mix(in srgb, var(--st-accepted) 14%, transparent); border-color: color-mix(in srgb, var(--st-accepted) 40%, transparent); }
@@ -862,3 +789,7 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rex-xstatus summary { cursor: pointer; }
 .rex-xstatus-action { color: var(--text); }
 .rex-xstatus .rex-side-note { margin: 0; }
+
+/* a semantic correction kept for the reviewer (not in force) */
+.rv-suggestion { margin: 10px 0; }
+.rv-suggestion-json { max-height: 260px; overflow: auto; font-size: 12px; margin: 6px 0; white-space: pre-wrap; }

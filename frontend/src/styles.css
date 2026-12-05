@@ -172,9 +172,8 @@ select { cursor: pointer; }
 /* Highlights with a meaning. Fill = what the passage is (the rule's classification or the source's role); outline = the review state of
    its rule; a blue underline marks an edited rule. Two layers: a tone never says "accepted" and a status never says "obligation". */
 .hl[class*="tone-"] { --tone: 45, 212, 191; background: rgba(var(--tone), .16); border: 1.5px solid rgba(var(--tone), .7); }
-.hl.tone-obligation, .hl.tone-procedural { --tone: 45, 212, 191; }   /* ODOS teal */
+.hl.tone-obligation { --tone: 45, 212, 191; }                        /* ODOS teal */
 .hl.tone-definition { --tone: 187, 164, 247; }                        /* purple */
-.hl.tone-conditional { --tone: 165, 177, 214; }                       /* slate indigo, as conditions */
 .hl.tone-permission { --tone: 56, 189, 248; }                         /* sky */
 .hl.tone-prohibition { --tone: 244, 114, 182; }                       /* pink */
 .hl.tone-recommendation { --tone: 163, 190, 140; }                    /* sage: advisory, not binding */
@@ -293,6 +292,8 @@ select { cursor: pointer; }
 /* the same icon tiles in the Legal Structure legend and in the Rule Validation filters */
 .rm-dot.edited { --c: var(--st-edited); }
 .rm-dot.flagged { --c: var(--warn, #F59E0B); }
+.rm-dot.assess { --c: var(--muted); }
+.rm-dot.clear { --c: var(--st-accepted); }
 .rm-dot.all, .rm-dot.reviewed { --c: var(--muted); }
 
 /* structural validity of the Rule JSON: a fact of its own, with its own colour, never merged with the decision */
