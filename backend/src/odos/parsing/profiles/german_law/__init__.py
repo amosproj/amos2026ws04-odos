@@ -82,19 +82,19 @@ GERMAN_LAW = LegalProfile(
     recognize=_recognize,
     resolve_footnotes=_resolve_footnotes,
     sentence_units=frozenset({T.ABSATZ}),
-    units_if_no_subunits={T.PARAGRAPH: T.ABSATZ},
+    units_if_no_subunits={T.PARAGRAPH: T.ABSATZ, T.ANNEX_HEADING: T.ABSATZ},
     list_types=frozenset({T.NUMMER, T.BUCHSTABE, T.DOPPELBUCHSTABE, T.UNMARKED_LIST_ITEM}),
     toc=TOC,
     json_types={
         T.TEIL: "part", T.KAPITEL: "chapter", T.ABSCHNITT: "division", T.UNTERABSCHNITT: "subdivision",
         T.PARAGRAPH: "section", T.ABSATZ: "subsection", T.NUMMER: "number", T.BUCHSTABE: "letter",
-        T.DOPPELBUCHSTABE: "letter", T.ANLAGE: "annex",
+        T.DOPPELBUCHSTABE: "letter", T.ANLAGE: "annex", T.ANNEX_HEADING: "heading",
     },  # fmt: skip
     # German drafting terms (Handbuch der Rechtsförmlichkeit)
     json_native_terms={
         T.TEIL: "Teil", T.KAPITEL: "Kapitel", T.ABSCHNITT: "Abschnitt", T.UNTERABSCHNITT: "Unterabschnitt",
         T.PARAGRAPH: "Paragraph", T.ABSATZ: "Absatz", T.SENTENCE: "Satz", T.NUMMER: "Nummer", T.BUCHSTABE: "Buchstabe",
-        T.DOPPELBUCHSTABE: "Doppelbuchstabe", T.ANLAGE: "Anlage",
+        T.DOPPELBUCHSTABE: "Doppelbuchstabe", T.ANLAGE: "Anlage", T.ANNEX_HEADING: "Nummer",
     },  # fmt: skip
     json_nesting={
         "part": {"document"},
@@ -102,11 +102,13 @@ GERMAN_LAW = LegalProfile(
         "division": {"document", "part", "chapter"},
         "subdivision": {"division"},
         "section": {"document", "part", "chapter", "division", "subdivision"},
-        "subsection": {"section"},
-        "sentence": {"section", "subsection", "number", "letter"},
-        "number": {"section", "subsection", "annex"},
-        "letter": {"number", "letter"},  # under a letter only as a double letter "aa)" (checked in nesting)
+        "subsection": {"section", "annex", "heading"},  # annexes may use Absätze under their numbered headings
+        "sentence": {"section", "subsection", "number", "letter", "annex", "heading"},
+        "number": {"section", "subsection", "annex", "heading"},
+        # under a letter only as a double letter "aa)" (checked in nesting); annexes letter Absätze and headings directly
+        "letter": {"number", "letter", "subsection", "heading", "annex"},
         "annex": {"document"},
+        "heading": {"annex", "heading"},  # a numbered heading of an annex ("1", "1.2", "1.2.3")
     },
     json_document_type=lambda md: "de_legislation",
     json_id_parts=lambda md: None,

@@ -26,9 +26,13 @@ from odos.normalization.numbering import roman_value
 
 PROFILE = "eu_legislation"
 ROMAN = r"[IVXLC]+"
-CHAPTER_RX = re.compile(rf"^KAPITEL\s+({ROMAN})$")
+CHAPTER_RX = re.compile(rf"^KAPITEL\s+({ROMAN}|\d+)$")  # "KAPITEL I" (regulations), "KAPITEL 1" (2014 directives)
 SECTION_RX = re.compile(rf"^ABSCHNITT\s+(\d+|{ROMAN})$")
 ARTICLE_RX = re.compile(r"^Artikel\s+(\d+[a-z]?)$")
+# "Artikel 26 Umsetzung": Docling joined the heading line and its title line into one section header
+ARTICLE_TITLED_RX = re.compile(r"^Artikel\s+(\d+[a-z]?)\s+([A-ZÄÖÜ][^.;:]{0,150})$")
+QUOTE_OPEN = "\"„“‚«"
+QUOTE_CLOSE = "\"“”’»"
 ANNEX_RX = re.compile(rf"^ANHANG(?:\s+({ROMAN}))?$")
 PART_RX = re.compile(r"^TEIL\s+([A-Z]|\d+|[IVX]+)$")
 PARA_RX = re.compile(r"^\((\d+[a-z]?)\)\s+(\S.*)$", re.S)
@@ -59,6 +63,10 @@ SLUG = {T.CHAPTER: "chp", T.SECTION: "sec", T.ARTICLE: "art", T.ANNEX: "annex", 
 INDENT_TOL = 3.0   # pt: same column
 INDENT_STEP = 6.0  # pt: clearly indented further
 POINT_TYPES = (T.POINT, T.SUBPOINT, T.NUMBERED_POINT)
+# an all-capitals numbered heading whose own content is numbered from 1 again ("1. MODUL A", "1. Bei der ...",
+# "2. Technische Unterlagen", ..., "2. MODUL A2", "1. ..."): the numbered lines below it are its children
+CONTAINER_FLAG = "numbered_heading_contains_own_numbering"
+NESTED_FLAG = "heading_nested_in_numbered_heading"
 SENTENCE_END = (".", ";", "!", "?")
 # what a remaining warning means for the reader (see docs: parser errors vs. source uncertainty vs. review)
 WARNING_CATEGORY = {
@@ -66,6 +74,7 @@ WARNING_CATEGORY = {
     "FOOTNOTE_ANCHOR_NOT_FOUND": "extraction_uncertainty",
     "LINE_END_HYPHEN_UNRESOLVED": "extraction_uncertainty",
     "UNNUMBERED_ANNEX_HEADING": "extraction_uncertainty",
+    "PICTURE_CONTENT_NOT_READ": "extraction_uncertainty",
 }  # everything else: needs_review
 
 
@@ -82,6 +91,8 @@ class _EuBuilder(StructureBuilder):
         self.intro_roman: set[str] = set()  # containers holding a roman list introduced by a text line
         self.notes: list[ParserWarning] = []
         self.page_sizes: dict[int, tuple[float, float]] = {}
+        self.quote: Element | None = None  # the first element of an open quotation (text of an amended act)
+        self.quote_items = 0
 
     def warn(self, code, message, el=None, item=None, severity="warning"):
         super().warn(code, message, el=el, item=item, severity=severity)
@@ -94,7 +105,7 @@ class _EuBuilder(StructureBuilder):
 
     def level(self, el: Element) -> int:
         if el.type == T.ANNEX_HEADING:
-            return 2 + (el.number or "").count(".") + 1
+            return 2 + (el.number or "").count(".") + 1 + (NESTED_FLAG in el.hygiene_flags)
         if el.type == T.NUMBERED_POINT:  # "1." < "1.1." < "1.1.1." (dotted points in annexes)
             return LEVELS[T.NUMBERED_POINT] + 0.1 * (el.number or "").count(".")
         return LEVELS.get(el.type, 0)
@@ -216,6 +227,9 @@ def parse_eu_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
         t = item.orig.strip()
 
         # -- furniture: Docling page headers, header lines labelled as text, page decoration ------------
+        if _is_furniture(item, deco) and _annex_heading_labelled_furniture(b, item, t, zone):
+            item = item.model_copy(update={"label": "section_header", "layer": "body", "hygiene_flags": [*item.hygiene_flags, "heading_labelled_page_header_by_docling"]})  # fmt: skip
+            items[i] = item
         if _is_furniture(item, deco):
             kind = T.PICTURE if item.label == "picture" else T.PAGE_FOOTER if item.label == "page_footer" or "running_footer" in item.hygiene_flags else T.PAGE_HEADER  # fmt: skip
             page = item.pages[0] if item.pages else 0
@@ -235,7 +249,8 @@ def parse_eu_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             b.stack = [preamble]
         elif ANNEX_RX.match(t) and zone in ("body", "conclusions", "annex"):
             zone = "annex"
-        elif FINAL_RX.match(t) and zone == "body":
+        elif (FINAL_RX.match(t) or DONE_AT_RX.match(t)) and zone == "body" and b.quote is None:
+            # regulations end with the "verbindlich" formula; directives go straight to "Geschehen zu ..."
             zone = "conclusions"
             conclusions = b.add(None, T.CONCLUSIONS, root, "conclusions", local="conclusions")
             b.stack = [conclusions]
@@ -283,9 +298,12 @@ def parse_eu_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             continue
 
         region = zone  # "body" or "annex"
+        if zone == "body" and _quoted(b, item, t, region):
+            continue  # the quoted text of an amended act: its "(2)", "1.2." and "a)" are not units of this act
         if zone == "body":
             if m := CHAPTER_RX.match(t):
-                _heading(b, items, i, consumed, deco, T.CHAPTER, m.group(1), str(roman_value(m.group(1))), region, allow_text=True)  # fmt: skip
+                n = m.group(1)
+                _heading(b, items, i, consumed, deco, T.CHAPTER, n, n if n.isdigit() else str(roman_value(n)), region, allow_text=True)  # fmt: skip
                 continue
             if m := SECTION_RX.match(t):
                 n = m.group(1)
@@ -293,6 +311,9 @@ def parse_eu_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
                 continue
             if m := ARTICLE_RX.match(t):
                 _heading(b, items, i, consumed, deco, T.ARTICLE, m.group(1), m.group(1), region, allow_text=True)
+                continue
+            if item.label == "section_header" and (m := ARTICLE_TITLED_RX.match(t)) and _next_article(b) == m.group(1):
+                _heading(b, items, i, consumed, deco, T.ARTICLE, m.group(1), m.group(1), region, allow_text=True, inline_title=m.group(2))  # fmt: skip
                 continue
             if (m := PARA_RX.match(t)) and any(e.type == T.ARTICLE for e in b.stack):
                 art = next(e for e in reversed(b.stack) if e.type == T.ARTICLE)
@@ -312,23 +333,34 @@ def parse_eu_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             if m := DOTTED_RX.match(t):
                 mk = t[: m.start(2)].strip()  # verbatim, with or without the trailing dot
                 if _heading_like(item, m.group(2)) and not _cut_by_page_break(b, item):
-                    _annex_heading(b, item, m.group(1), m.group(2), marker=mk)
+                    _annex_heading(b, item, m.group(1), m.group(2), marker=mk, nested=_open_container(b) is not None)
                 else:  # "1.1. Sägemaschinen ...;" is a sub-item of point 1, not a heading
                     _dotted_point(b, item, m.group(1), m.group(2), marker=mk)
                 continue
             if m := NUM_RX.match(t):
                 upper = _heading_like(item, m.group(2), require_upper=True)  # "3. ZUSÄTZLICHE ..." of any length
                 if upper or (_heading_like(item, m.group(2)) and not _cut_by_page_break(b, item)):
-                    _annex_heading(b, item, m.group(1), m.group(2), [] if upper else ["numbered_line_read_as_heading"], marker=t[: m.start(2)].strip())
+                    el = _annex_heading(b, item, m.group(1), m.group(2), [] if upper else ["numbered_line_read_as_heading"],
+                                        marker=t[: m.start(2)].strip(), nested=not upper and _open_container(b) is not None)  # fmt: skip
+                    if upper and _restarts_numbering_below(b, items, i):
+                        el.hygiene_flags.append(CONTAINER_FLAG)
+                        b.structure_note("NUMBERED_HEADING_CONTAINS_OWN_NUMBERING", f"{el.marker} {el.title!r}: the numbering starts at 1 again below it, so the numbered lines that follow are its content.", el=el)  # fmt: skip
                     continue
 
         if item.table is not None:
             top = b.top()
             b.add(item, T.TABLE, top, region, local=b.seq_local(top, "table"))
             continue
+        if item.label == "picture" and not t:
+            # a figure without a text layer (a conformity diagram, a pictogram): kept as a picture, never as empty text
+            top = b.top()
+            el = b.add(item, T.PICTURE, top, region, local=b.seq_local(top, "pic"), content="")
+            b.warn("PICTURE_CONTENT_NOT_READ", f"A figure on page {item.pages[0] if item.pages else '?'} is an image: its content is not part of the text.", el=el, severity="info")  # fmt: skip
+            continue
         if m := NUM_RX.match(t):
             h1 = next((e for e in reversed(b.stack) if e.type == T.ANNEX_HEADING and "." not in e.number), None)
-            sibling = zone == "annex" and h1 is not None and h1.number.isdigit() and int(m.group(1)) == int(h1.number) + 1
+            sibling = (zone == "annex" and h1 is not None and h1.number.isdigit() and int(m.group(1)) == int(h1.number) + 1
+                       and CONTAINER_FLAG not in h1.hygiene_flags)  # fmt: skip
             if sibling:
                 b.pop_to_below(b.level(h1))  # "6. Der Hersteller ..." after heading "5. ...": a sibling, not a child
             el = _numbered(b, item, T.NUMBERED_POINT, m.group(1), f"{m.group(1)}.", m.group(2), region)
@@ -416,9 +448,18 @@ def _publication_meta(meta: DocumentMetadata, el: Element, note) -> None:
 
 
 # ---- headings ----------------------------------------------------------------------------------------------------------
-def _heading(b, items, i, consumed, deco, type_: T, printed: str, num: str, region: str, allow_text: bool) -> None:
+def _heading(b, items, i, consumed, deco, type_: T, printed: str, num: str, region: str, allow_text: bool,
+             inline_title: str | None = None) -> None:  # fmt: skip
     item = items[i]
     marker = item.orig.strip()
+    if inline_title is not None:  # the title stands in the heading's own line: no title line is taken
+        marker = marker[: len(marker) - len(inline_title)].strip()
+        b.pop_to_below(LEVELS[type_])
+        title = re.sub(r"\s+", " ", inline_title).strip()
+        el = b.add(item, type_, b.top(), region, local=f"{SLUG[type_]}-{num}", number=printed, marker=marker, title=title, content=title)
+        el.hygiene_flags.append("heading_and_title_in_one_line")
+        b.stack.append(el)
+        return
     j = _title_line(items, i, deco, allow_text)
     absorbed = items[j] if j is not None else None
     if j is not None:
@@ -480,17 +521,106 @@ def _cut_by_page_break(b: _EuBuilder, item: SourceItem) -> bool:
 
 
 def _annex_heading(b: _EuBuilder, item: SourceItem, number: str, title: str, reasons: list[str] | None = None,
-                   marker: str | None = None) -> None:  # fmt: skip
-    depth = number.count(".") + 1
+                   marker: str | None = None, nested: bool = False) -> Element:  # fmt: skip
+    """`nested`: the heading stands below a numbered heading that contains its own numbering (CONTAINER_FLAG)."""
+    depth = number.count(".") + 1 + nested
     b.pop_to_below(2 + depth)
     parent = b.top()
     reasons = list(reasons or [])
-    if parent.type == T.ANNEX_HEADING and not number.startswith(parent.number + "."):
+    contained = nested and parent.type == T.ANNEX_HEADING and CONTAINER_FLAG in parent.hygiene_flags
+    if parent.type == T.ANNEX_HEADING and not number.startswith(parent.number + ".") and not contained:
         reasons.append("heading_number_does_not_continue_parent")
         b.warn("ANNEX_HEADING_NUMBERING", f"Heading {number} under {parent.number}.", item=item)
     el = b.add(item, T.ANNEX_HEADING, parent, "annex", local=f"h-{number}", number=number, marker=marker or f"{number}.",
                title=re.sub(r"\s+", " ", title).strip(), content=title.strip(), reasons=reasons)  # fmt: skip
+    if nested:
+        el.hygiene_flags.append(NESTED_FLAG)
     b.stack.append(el)
+    return el
+
+
+def _open_container(b: _EuBuilder) -> Element | None:
+    return next((e for e in reversed(b.stack) if e.type == T.ANNEX_HEADING and CONTAINER_FLAG in e.hygiene_flags), None)
+
+
+def _restarts_numbering_below(b: _EuBuilder, items: list[SourceItem], i: int) -> bool:
+    """True if the first single-numbered line after the heading at i (before the next annex or part) is numbered 1:
+    the heading's content has its own numbering, so those lines cannot continue the heading's sequence."""
+    for it in items[i + 1 : i + 400]:
+        if _is_furniture(it, b.deco) or it.label == "footnote":
+            continue
+        t = it.orig.strip()
+        if ANNEX_RX.match(t) or PART_RX.match(t):
+            return False
+        if DOTTED_RX.match(t):
+            continue
+        if m := NUM_RX.match(t):
+            return m.group(1) == "1"
+    return False
+
+
+def _next_article(b: _EuBuilder) -> str | None:
+    last = next((e for e in reversed(b.elements) if e.type == T.ARTICLE), None)
+    if last is None:
+        return "1"
+    m = re.match(r"(\d+)", last.number or "")
+    return str(int(m.group(1)) + 1) if m else None
+
+
+def _annex_heading_labelled_furniture(b: _EuBuilder, item: SourceItem, t: str, zone: str) -> bool:
+    """Docling labelled a line "ANHANG VIII" as a page header. It is the annex heading, not a running header, when it
+    is not repeated on other pages (the hygiene layer flags running headers) and continues the annex numbering."""
+    if item.label != "page_header" or zone not in ("body", "conclusions", "annex") or item.ref in b.deco:
+        return False
+    if "running_header" in item.hygiene_flags or "running_footer" in item.hygiene_flags:
+        return False
+    m = ANNEX_RX.match(t)
+    if not m or not m.group(1):
+        return False
+    last = next((e for e in reversed(b.elements) if e.type == T.ANNEX), None)
+    return roman_value(m.group(1)) == (roman_value(last.number) + 1 if last is not None else 1)
+
+
+def _quote_balance(t: str) -> int:
+    """Opening minus closing quotation marks of a text (the straight mark toggles)."""
+    depth = 0
+    for c in t:
+        if c == "\"":
+            depth = 0 if depth else 1
+        elif c in "„«":
+            depth += 1
+        elif c in "“”»" and depth:
+            depth -= 1
+    return depth
+
+
+def _quoted(b: _EuBuilder, item: SourceItem, t: str, region: str) -> bool:
+    """Amending articles print the new wording of another act in quotation marks, over several lines:
+    '"(2) Im Sinne dieser Richtlinie ...', ..., '- Fahrtreppen und Fahrsteige."'. From a line that opens a quotation
+    without closing it to the line that closes it, every line is quoted text: kept verbatim as text of the unit that
+    was open, never read as a paragraph, point or heading of this act."""
+    if item.table is not None:
+        return False
+    if b.quote is None:
+        if not t or t[0] not in QUOTE_OPEN or not _quote_balance(t) or not any(e.type == T.ARTICLE for e in b.stack):
+            return False
+        top = b.top()
+        b.quote = b.add(item, T.TEXT, top, region, local=b.seq_local(top, "txt"))
+        b.quote.hygiene_flags.append("quoted_text_of_amended_act")
+        b.quote_items = 1
+        return True
+    if ARTICLE_RX.match(t) and _next_article(b) == ARTICLE_RX.match(t).group(1) and item.label == "section_header":
+        b.warn("QUOTATION_NOT_CLOSED", f"The quotation opened in {b.quote.id} is not closed before {t!r}.", el=b.quote)
+        b.quote = None
+        return False
+    parent = b.index[b.quote.parent_id]
+    el = b.add(item, T.TEXT, parent, region, local=b.seq_local(parent, "txt"))
+    el.hygiene_flags.append("quoted_text_of_amended_act")
+    b.quote_items += 1
+    core = t.rstrip(" .;,")
+    if core and core[-1] in QUOTE_CLOSE and (core[-1] != "\"" or t.count("\"") % 2 == 1):
+        b.quote = None
+    return True
 
 
 def _dotted_point(b: _EuBuilder, item: SourceItem, number: str, content: str, marker: str | None = None) -> None:
@@ -805,7 +935,7 @@ def _confirm_numbered_headings(b: _EuBuilder) -> None:
 # ---- sequence checks -----------------------------------------------------------------------------------------------------------
 def _key(e: Element) -> int | None:
     n = e.number or ""
-    if e.type in (T.CHAPTER, T.ANNEX) or (e.type == T.SECTION and not n.isdigit()):
+    if e.type == T.ANNEX or (e.type in (T.CHAPTER, T.SECTION) and not n.isdigit()):
         return roman_value(n)
     if e.type == T.SUBPOINT:
         return roman_value(n)

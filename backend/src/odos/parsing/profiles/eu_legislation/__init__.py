@@ -107,7 +107,7 @@ EU_LEGISLATION = LegalProfile(
         "chapter": {"document", "title"},
         "section": {"chapter"},
         "article": {"document", "chapter", "section"},
-        "paragraph": {"article", "heading"},
+        "paragraph": {"article", "heading", "annex", "part"},  # "(1) ... (2) ..." directly under an annex title
         "sentence": {"article", "paragraph", "point", "subpoint", "recital"},
         "point": {"article", "paragraph", "point", "annex", "part", "heading"},
         "subpoint": {"point", "heading"},

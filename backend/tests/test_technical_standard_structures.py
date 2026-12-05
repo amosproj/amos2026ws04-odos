@@ -410,20 +410,21 @@ def test_a_chunk_receives_the_resolved_targets_of_its_own_references_once(tmp_pa
 def test_a_rule_may_cite_the_supplied_target_of_a_reference_as_context(tmp_path):
     from technical_standard_synthetic import FakeModel, rule
 
-    from odos.llm.document_extraction import extract_document
+    from odos.rule_json.extraction import extract_document
 
     lj = legal(checked(reference_doc(), tmp_path), tmp_path)
     source = next(r for r in lj["crossReferences"] if r["status"] == "resolved")
     cited = rule("buoys", source["sourceElementId"], 3)
-    cited["source"]["elements"].append({"elementId": source["targetElementId"], "role": "context"})
+    cited["src"].append({"element": source["targetElementId"], "role": "context"})
     model = FakeModel(cited)
     result = extract_document(lj, client=model, max_workers=1)
     (system, target) = next((s, t) for s, t in model.prompts if t.get("crossReferences"))
-    assert "`crossReferences` lists the internal references" in system and source in target["crossReferences"]
-    assert [r["id"].rsplit("-", 1)[-1] for r in result.rules] == ["buoys"]
+    assert "`referencedProvisions`" in system and source in target["crossReferences"]
+    assert [r["id"] for r in result.rules] == ["buoys"]
     integration = result.report["integration"]
-    assert integration["sourceAndReferenceIssues"] == [] and integration["contextOnlyRules"] == []
-    assert {f["citation"] for f in integration["unresolvedContext"]} == {"Tabelle 1", "Anhang Z", "Tabelle 7"}
+    assert integration["contextOnlyRules"] == []
+    unresolved = {f["citation"] for c in result.report["chunks"] for f in c.get("contextFindings", []) if f["status"] == "unresolved"}
+    assert unresolved == {"Tabelle 1", "Anhang Z", "Tabelle 7"}
 
 
 # ---- exceptions and other documents ------------------------------------------------------------------------------------------

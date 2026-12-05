@@ -522,7 +522,8 @@ def normalize_toc(model: DocumentModel, evidence=None) -> dict:
             model.toc_entries.append(TocEntry(id=eid, kind="text", marker="", title=title, level=9, source_element_ids=src,
                                               source_spans=spans, status="ambiguous", evidence="a TOC line without a heading marker before the first entry"))  # fmt: skip
             continue
-        if number is None and voc.unnumbered_entries:
+        # a title-only entry; also an unnumbered annex ("Anhang <title>") in a vocabulary whose other entries are numbered
+        if number is None and (voc.unnumbered_entries or (kind == KIND.get(T.ANLAGE) and bool(unnumbered.get(kind)))):
             pool = unnumbered.get(kind, []) if kind != "heading" else [e for es in unnumbered.values() for e in es]
             fits = [c for c in pool if _same_title(title, c.title, kind, voc)]
             status, target = ("linked", fits[0].id) if len(fits) == 1 else ("candidate" if fits else "unmatched", None)

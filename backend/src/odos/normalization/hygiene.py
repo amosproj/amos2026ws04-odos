@@ -31,6 +31,7 @@ EMBEDDED_PARAGRAPH = re.compile(r"(?<=[.;:!?])(\s+)\((\d+)([a-z]?)\)\s+(?=\S)")
 LEADING_PARAGRAPH = re.compile(r"^\((\d+)([a-z]?)\)\s")
 EMBEDDED_POINT = re.compile(r"(?<=\S)(\s+)([a-z])\)\s+(?=\S)")
 HEADER_BAND = 0.08  # top/bottom share of the page height scanned for running headers/footers
+HEADING_MOVED_FLAG = "reading_order_repaired_heading_moved_before_lower_page_items"
 OVERLAP_MIN_PT = 2.0  # body boxes overlapping by more than this in both directions share lines
 
 
@@ -74,17 +75,29 @@ def search_normalize(text: str) -> tuple[str, list[str]]:
 
 
 # ---- segmentation -----------------------------------------------------------------------------------------
-def _paragraph_cuts(orig: str) -> list[tuple[int, str, list[str]]]:
-    """(start offset, marker, boundary flags) of embedded paragraph markers that continue the numbering."""
+def _paragraph_cuts(orig: str, open_number: int | None = None) -> list[tuple[int, str, list[str]]]:
+    """(start offset, marker, boundary flags) of embedded paragraph markers that continue the numbering.
+    `open_number`: the number of the paragraph that is open when an item without a leading marker starts (its text
+    continues that paragraph), where the items before and after the item prove it (see `_open_paragraphs`)."""
     lead = LEADING_PARAGRAPH.match(orig)
     expected = int(lead.group(1)) + 1 if lead else None
     found = [(m.start(2) - 1, int(m.group(2)), f"({m.group(2)}{m.group(3)})", m) for m in EMBEDDED_PARAGRAPH.finditer(orig)]  # fmt: skip
     cuts: list[tuple[int, str, list[str]]] = []
     if expected is None:
-        # no leading marker: only a run of >= 2 consecutive embedded markers counts, and it stays uncertain
+        # no leading marker: a run of >= 2 consecutive embedded markers counts, and it stays uncertain
         nums = [n for _, n, _, _ in found]
         if len(nums) >= 2 and nums == list(range(nums[0], nums[0] + len(nums))):
             cuts = [(pos, mk, ["item_has_no_leading_paragraph_marker"]) for pos, _, mk, _ in found]
+        elif open_number is not None:
+            # "... erfordern. (4) Wasch- und ..." in the text that continues paragraph (3): the embedded markers
+            # must continue that numbering without a gap, each before a capitalised sentence
+            want = open_number + 1
+            for pos, n, mk, m in found:
+                nxt = orig[m.end() : m.end() + 1]
+                if n != want or m.group(3) or not (nxt.isupper() or nxt in "„\"") or pos == 0:
+                    continue
+                cuts.append((pos, mk, ["item_has_no_leading_paragraph_marker"]))
+                want += 1
         return cuts
     for pos, n, mk, m in found:
         if n != expected:
@@ -117,20 +130,24 @@ def _point_cuts(orig: str, start: int, end: int) -> list[tuple[int, str, list[st
     return run if len(run) >= 2 else []
 
 
-def segment_item(item: SourceItem) -> list[Segment]:
+def segment_item(item: SourceItem, open_number: int | None = None) -> list[Segment]:
     orig = item.orig
     whole = [Segment(start=0, end=len(orig))]
     if item.label not in SPLITTABLE_LABELS or item.is_furniture or item.table is not None:
         return whole
-    cuts = _paragraph_cuts(orig)
+    cuts = _paragraph_cuts(orig, open_number)
     if not cuts:
         return whole
     lead = LEADING_PARAGRAPH.match(orig)
+    # the text before the first cut of an item without a leading marker continues the open paragraph: kind "intro"
     bounds = [(0, f"({lead.group(1)}{lead.group(2)})" if lead else None, [])] + cuts
     segs: list[Segment] = []
     for i, (s, mk, flags) in enumerate(bounds):
         e = bounds[i + 1][0] if i + 1 < len(bounds) else len(orig)
         e = len(orig[:e].rstrip())  # the separating whitespace belongs to no segment
+        if i == 0 and mk is None:  # unmarked text before the first embedded paragraph: it is not a paragraph itself
+            segs.append(Segment(start=s, end=e, kind="intro", boundary_flags=flags))
+            continue
         points = _point_cuts(orig, s, e)
         if not points:
             segs.append(Segment(start=s, end=e, marker=mk, kind="paragraph", boundary_flags=flags))
@@ -267,6 +284,98 @@ def detect_layout_overlaps(items: list[SourceItem], furniture: dict[str, str]) -
     return out
 
 
+# ---- paragraph numbering context -------------------------------------------------------------------------------
+def _open_paragraphs(items: list[SourceItem], furniture: dict[str, str]) -> dict[str, int]:
+    """ref -> number n of the paragraph "(n)" that an item without a leading marker continues, where the neighbouring
+    items prove it: the nearest preceding marked item leads with "(n)", nothing but unmarked text lies between them,
+    and no later item (before the numbering restarts at "(1)" or runs past n + 1) leads with "(n + 1)" itself.
+    Only then can an embedded "(n + 1)" inside the item be the next paragraph, which Docling merged into it."""
+    body = [it for it in items if not it.is_furniture and it.ref not in furniture and it.label != "footnote" and it.table is None]
+    leads: list[int | None] = []
+    for it in body:
+        m = LEADING_PARAGRAPH.match(it.orig)
+        leads.append(int(m.group(1)) if m and not m.group(2) else None)
+    out: dict[str, int] = {}
+    last: int | None = None
+    since = 0  # unmarked items since the last leading marker
+    for i, it in enumerate(body):
+        if leads[i] is not None:
+            last, since = leads[i], 0
+            continue
+        if it.label == "section_header":
+            last = None  # a heading ends the paragraph sequence
+            continue
+        since += 1
+        if last is None or it.label not in SPLITTABLE_LABELS or since > 6:
+            continue
+        later = next((n for n in leads[i + 1 : i + 40] if n is not None), None)
+        if later == last + 1:
+            continue  # the next paragraph is its own item: an embedded "(n + 1)" would be a reference
+        out[it.ref] = last
+    return out
+
+
+def _box_top_bottom(p: Provenance, page_sizes: dict[int, tuple[float, float]]) -> tuple[float, float] | None:
+    """(top, bottom) of a box as distances from the page's bottom edge (larger = higher on the page)."""
+    if p.bbox is None or p.page_no not in page_sizes:
+        return None
+    h = page_sizes[p.page_no][1]
+    if p.bbox.coord_origin.upper().startswith("BOTTOM"):
+        return max(p.bbox.t, p.bbox.b), min(p.bbox.t, p.bbox.b)
+    return h - min(p.bbox.t, p.bbox.b), h - max(p.bbox.t, p.bbox.b)
+
+
+def restore_page_top_headings(items: list[SourceItem], page_sizes: dict[int, tuple[float, float]],
+                              furniture: dict[str, str]) -> tuple[list[SourceItem], list[dict]]:  # fmt: skip
+    """Docling sometimes emits the heading block that tops a page ("ANHANG I" and its title line) after the whole
+    body text of that page. The page geometry proves the printed order: the last body items Docling emitted for a
+    page (at most four short lines, at least one of them a heading) that lie entirely above the first body item it
+    emitted for that page are moved in front of that item. Nothing else is reordered; the moved items are flagged."""
+    by_page: dict[int, list[int]] = defaultdict(list)
+    for i, it in enumerate(items):
+        if it.is_furniture or it.ref in furniture or it.label in ("footnote", "picture") or not it.provenance:
+            continue
+        for pg in it.pages:
+            by_page[pg].append(i)
+    moves: list[tuple[int, list[int]]] = []  # (index to insert before, indices to move)
+    report: list[dict] = []
+    for page, idx in sorted(by_page.items()):
+        if len(idx) < 2:
+            continue
+        first = items[idx[0]]
+        if first.pages[0] != page or first.table is not None:
+            continue  # the page starts with the rest of the previous page's text: nothing stands above it
+        box = _box_top_bottom(next(p for p in first.provenance if p.page_no == page), page_sizes)
+        if box is None:
+            continue
+        tail: list[int] = []
+        for i in reversed(idx[1:]):
+            it = items[i]
+            b = _box_top_bottom(it.provenance[0], page_sizes) if len(it.provenance) == 1 else None
+            if b is None or it.table is not None or len(it.orig.strip()) > 200 or b[1] < box[0] - 1.0:
+                break
+            tail.insert(0, i)
+        if not tail or len(tail) > 4 or len(tail) == len(idx) - 1 and len(idx) == 2 and items[tail[0]].label != "section_header":
+            continue
+        if not any(items[i].label == "section_header" for i in tail):
+            continue
+        if tail != list(range(tail[0], tail[0] + len(tail))):
+            continue  # other items stand between them in Docling's order: not one block
+        moves.append((idx[0], tail))
+        report.append({"page": page, "moved": [items[i].ref for i in tail], "before": first.ref})
+    if not moves:
+        return items, report
+    moved = {i for _, t in moves for i in t}
+    before = {target: t for target, t in moves}
+    out: list[SourceItem] = []
+    for i, it in enumerate(items):
+        for j in before.get(i, []):
+            out.append(items[j].model_copy(update={"hygiene_flags": [*items[j].hygiene_flags, HEADING_MOVED_FLAG]}))
+        if i not in moved:
+            out.append(it)
+    return out, report
+
+
 # ---- entry point ------------------------------------------------------------------------------------------------
 def apply_hygiene(items: list[SourceItem], page_sizes: dict[int, tuple[float, float]], evidence=None) -> HygieneResult:
     """``evidence``: the PDF text layer (``reading_order.load_evidence``); without it nothing is repaired."""
@@ -275,6 +384,7 @@ def apply_hygiene(items: list[SourceItem], page_sizes: dict[int, tuple[float, fl
 
     source = items
     furniture = detect_running_furniture(items, page_sizes)
+    items, heading_moves = restore_page_top_headings(items, page_sizes, furniture)
     overlaps = detect_layout_overlaps(items, furniture)
     overlapping = {r for o in overlaps for r in o["refs"]}
     items, repairs = repair_reading_order(items, overlaps, evidence, segment_item)
@@ -288,8 +398,9 @@ def apply_hygiene(items: list[SourceItem], page_sizes: dict[int, tuple[float, fl
     glyphs = getattr(evidence, "glyph_lines", None) or {}
     by_ref = {i.ref: i for i in source}
     maps: dict[str, dict | None] = {}
+    open_paragraph = _open_paragraphs(items, furniture)
     for it in items:
-        segs = [Segment(start=0, end=len(it.orig))] if it.parts else segment_item(it)  # repaired: never re-segmented
+        segs = [Segment(start=0, end=len(it.orig))] if it.parts else segment_item(it, open_paragraph.get(it.ref))  # repaired: never re-segmented
         derived = _derived_items(it, segs)
         if glyphs:  # elements covering only part of an item get exact rectangles, where the glyphs prove them
             _exact_highlights(it, segs, derived, by_ref, glyphs, maps)
@@ -326,6 +437,7 @@ def apply_hygiene(items: list[SourceItem], page_sizes: dict[int, tuple[float, fl
             ),
         },
         "layout_overlaps": overlaps,
+        "page_top_headings_restored": heading_moves,
         "reading_order_repairs": repairs,
         "search_text_flags": _count_flags(out),
         "accounting": check_accounting(canonical, out),
