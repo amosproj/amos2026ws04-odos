@@ -1,0 +1,30 @@
+name: Set up the ODOS backend
+description: Python 3.12 with the locked backend dependencies, using the CPU build of PyTorch as backend/Dockerfile does.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+        cache: pip
+        cache-dependency-path: |
+          backend/requirements.lock
+          backend/requirements-ci.txt
+
+    # On Linux, PyPI's torch is the CUDA build and pulls several GB of NVIDIA packages the runners cannot use. The
+    # versions are read from the lockfile; the lockfile install afterwards finds them satisfied.
+    - name: Install PyTorch (CPU)
+      shell: bash
+      working-directory: backend
+      run: |
+        grep -E '^(torch|torchvision)==' requirements.lock \
+          | xargs pip install --index-url https://download.pytorch.org/whl/cpu
+
+    - name: Install locked dependencies
+      shell: bash
+      working-directory: backend
+      run: |
+        pip install -r requirements.lock
+        pip install --no-deps -e '.[dev]'
+        pip check

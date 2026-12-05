@@ -4,3 +4,6 @@ dist
 .env
 .env.*
 .demo-work
+coverage
+test-results
+playwright-report
