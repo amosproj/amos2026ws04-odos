@@ -8,8 +8,12 @@ Documentation for the simplified live PDF-processing prototype. Start with the a
 | [development.md](development.md) | Windows setup, startup, CLI and manual verification |
 | [document-model.md](document-model.md) | Internal structure, text, source references and diagnostics |
 | [legal-json.md](legal-json.md) | Custom Legal JSON 2.0, schema and traceability |
-| [rule-json.md](rule-json.md) | The Rule JSON schema, examples, validation and migration from 1.0 |
-| [bedrock-rule-extraction.md](bedrock-rule-extraction.md) | LLM rule extraction: Legal JSON 2.0 → Amazon Bedrock (Claude Sonnet 4.6) → Rule JSON; configuration, CLI, Docker, provenance checks |
+| [rule-json.md](rule-json.md) | The retired Rule JSON 2.0 design; its schema is kept as a historical artifact |
+| [rule-json-3.md](rule-json-3.md) | Rule JSON 3.0, the only active format: rule sets, semantics, validator, extraction, review hashing, historical 2.0 jobs, frontend, measurements |
+| [rule-json-3-proposal.md](rule-json-3-proposal.md) | Design record of Rule JSON 3.0: limits of 2.0, the model, examples, decisions |
+| [rule-json-3-root-causes.md](rule-json-3-root-causes.md) | Why Rule JSON 3.0 extraction produced invalid or wrong rules: per-rule trace, correct forms, fixes, prompt-12 results, the prompt-13 source-fidelity pipeline and the plan for the final benchmark, its results and the post-benchmark fixes |
+| [rule-json-3-retest-plan.md](rule-json-3-retest-plan.md) | Rule JSON 3.0: the targeted retest of the remaining benchmark failures (7 runs) and the reserved unseen document (plan, not run) |
+| [bedrock-rule-extraction.md](bedrock-rule-extraction.md) | LLM rule extraction: Legal JSON 2.0 → Amazon Bedrock (Claude Sonnet 4.6) → Rule JSON 3.0; configuration, parts and context, answer reading, API, CLI, Docker |
 | [parsing.md](parsing.md) | Parsing stages and German/EU profiles |
 | [database-poc.md](database-poc.md) | Optional PostgreSQL 17 + JSONB persistence (proof of concept, macOS setup, tests) |
 | [docker-postgresql-guide.md](docker-postgresql-guide.md) | Docker Compose workflow, `psql` inspection of persisted Legal JSON, JSONPath queries, volumes and troubleshooting |
