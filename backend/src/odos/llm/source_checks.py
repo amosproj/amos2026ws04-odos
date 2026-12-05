@@ -1,40 +1,25 @@
-"""Checks of model-proposed Rule JSON records against the source text in the Legal JSON.
+"""The source text of a Legal JSON as the Rule JSON checks (`odos.rule_json.validate`, `semantics`) read it.
 
-The checks in `rule_checks` look at a record alone; these compare the records with the text they cite:
+* `SourceText`: the text units of the extracted part of a document (sentences, elements without sentences, tables), their
+  category (provision, definition, informative, ...) and which units a citation covers.
+* QUANTITIES and DATES. `quantities`, `stated_quantities` and `dates` find the thresholds, measures, fractions, periods
+  and dates a sentence states ("weniger als 70 Grad", "zu einem Drittel", "zehn Jahre", "bis zum 14. Januar 2027"),
+  without section numbers, citations and dates of other acts.
+* COVERAGE. `coverage` reports the sentences and elements that no accepted rule cites as `primary`, those cited only by
+  a rejected candidate, and the uncited text worded like a provision (`NORMATIVE_WORDING`). Uncited text may be
+  non-normative; the report makes a silently dropped provision visible, it does not decide.
 
-* QUANTITIES. A threshold, measure, fraction, period or date stated in a cited sentence ("Dächer mit einer Neigung von
-  weniger als 70 Grad", "zu einem Drittel", "zehn Jahre", "bis zum 14. Januar 2027") must appear in the machine-readable
-  logic (a condition, requirement, formula, duration or deadline) of a record that cites that sentence as `primary`.
-  A number that only appears in a `description` or `summary` cannot be checked by a machine, so it is flagged; so is a
-  number a record's own description or summary states that its logic does not contain. A number written into an
-  `unresolved` predicate or requirement counts as acknowledged.
-* COVERAGE. Sentences and elements of the extracted text that no accepted record cites as `primary` are reported in
-  `_generation.coverage`, together with those cited only by a rejected candidate. Such text may be non-normative; the
-  report makes a silently dropped provision visible, it does not decide. A sentence that no record cites but whose text
-  an exception of an accepted record quotes is also listed under `coveredByExceptionText`: its content is probably in the
-  record (exceptions have no source of their own), but the match is a text comparison, not provenance, so the sentence
-  stays in `uncitedSentences` and is not counted as cited.
-
-* VALUES. The other direction: every quantity with a unit in a record's logic (a numeric requirement, a threshold of a
-  condition, a constant of a formula) must be stated in the elements the record cites (their text, formulae and table
-  cells), with equivalent units converted (1.03 m == 1030 mm). A number elsewhere in the document is no evidence, and
-  neither is the record's own summary. A value taken from a table must stand in a row whose key cell matches the
-  record's condition (the 1030 mm of row "T2", not of row "T1"). A value that is calculated or cannot be found is
-  flagged for review, never accepted or rejected automatically; the result of a formula is not checked.
-* MODALITY. With the vocabulary of the document-type profile (`odos.llm.profiles`): a binding type whose cited wording is
-  only a recommendation ("sollte", "should"), a recommendation whose wording is binding, and a recommendation in a
-  document type that has none (German "soll" binds; EU "should" stands in recitals) are flagged.
-
-Number words, fractions, units and month names are known for German and English (`LANGUAGES`); other languages get the
-digit-based part of the check. Nothing here is specific to one law or document type.
+Number words, fractions, units and month names are known for German and English; other languages get the digit-based
+part of the check. Nothing here is specific to one law or document type.
 """
 
 from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from odos.llm.profiles import profile_for
 from odos.llm.units import same_quantity, unit_code
@@ -71,7 +56,9 @@ CITATION_WORDS = (r"§§?|Abs\.|Absatz|Absätze|Absätzen|Satz|Sätze|Sätzen|Nr
 REFERRING = {"de": r"(?:\bnach|\bgemäß|\bgem\.|\bim Sinne (?:von|des|der)|\bsiehe|\bvgl\.|\blaut|\bin)\s*$",
              "en": r"(?:\bin accordance with|\baccording to|\bsee|\bunder|\bdefined in|\bspecified in|\bgiven in|\bin)\s*$"}
 # titles of the provisions that state where a document (or a part of it) applies
-SCOPE_TITLE = re.compile(r"^\s*(?:(?:Gegenstand|Subject matter) (?:und|and) )?(?:Anwendungsbereich|Geltungsbereich|Scope|Field of application)\b", re.I)
+# "Anwendungsbereich", "Gegenstand und Anwendungsbereich", "Ziel, Anwendungsbereich", "Zweck und Geltungsbereich"
+SCOPE_TITLE = re.compile(r"^\s*(?:(?:Gegenstand|Ziel|Zweck|Subject matter|Purpose|Objective)(?:\s+(?:und|and)\s+|\s*,\s*))?"
+                         r"(?:Anwendungsbereich|Geltungsbereich|Scope|Field of application)\b", re.I)
 # wording that compares a value with a limit
 COMPARING = {"de": r"\b(?:mindestens|höchstens|maximal|minimal|wenigstens|weniger|mehr|größer|kleiner|über|unter|bis|"
                    r"zwischen|ab|überschreiten|unterschreiten)\b|[<>≤≥]",
@@ -85,7 +72,10 @@ NORMATIVE_WORDING = {
     "en": (r"\b(?:shall|must|may|should|cannot|means|appl(?:y|ies))\b|"
            r"\b(?:is|are)\s+(?:not\s+)?(?:required|permitted|prohibited|allowed|sufficient)\b"),
 }
-_CITED_NUMBER = re.compile(rf"(?:{CITATION_WORDS})\s*(?:[\dIVXivx]+[a-z]?(?:\s*(?:,|bis|und|oder|to|and|or|-)\s*))*$")
+# the numbers of a list of cited provisions ("der Nummern 2.10, 2.11, 3.4"): dotted numbers too
+_CITED_NUMBER = re.compile(rf"(?:{CITATION_WORDS})\s*(?:[\dIVXivx]+(?:\.\d+)*[a-z]?(?:\s*(?:,|bis|und|oder|to|and|or|-)\s*))*$")
+_JOURNAL = re.compile(r"\b(?:ABl|BGBl|GVBl|GBl|OJ|Amtsblatt|Bundesgesetzblatt|Official\s+Journal)\b\.?[^;()]{0,36}$")
+_PAGE = re.compile(r"[Ss]\.\s*\d")  # "393 S. 1": a page, not seconds
 # "10 000 m³": digit groups separated by a (thin, non-breaking) space are one number
 _DIGITS = r"(?<!\d)\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:,\d+)?(?![\d.,])|\d+(?:[.,]\d+)?(?!\.\d)"
 
@@ -98,7 +88,9 @@ class Quantity:
 
     def matches(self, values: set[float]) -> bool:
         candidates = {self.value, self.value / 100} if "%" in self.text or "rozent" in self.text or "ercent" in self.text else {self.value}
-        return any(math.isclose(c, v, rel_tol=0.01, abs_tol=1e-6) for c in candidates for v in values)
+        # a fraction named in words ("ein Drittel") may be written rounded (0.33); a stated number is that number (245 is not 246)
+        rounded = not math.isclose(self.value, round(self.value, 6), rel_tol=0, abs_tol=1e-9)
+        return any(math.isclose(c, v, rel_tol=0.01 if rounded else 1e-9, abs_tol=1e-9) for c in candidates for v in values)
 
 
 def _language(language: str | None) -> str:
@@ -140,6 +132,8 @@ def quantities(text: str, language: str | None, sections: frozenset[str] = froze
             return
         if _CITED_NUMBER.search(text[max(0, match.start() - 60):match.start()]):
             return
+        if _JOURNAL.search(text[max(0, match.start() - 40):match.start()]) or _PAGE.match(text, match.end() - 1):
+            return  # "ABl. L 393 S. 1", "BGBl. I S. 2179": series, number and page of an official journal
         taken.append(match.span())
         found.append(Quantity(value, match.group(0).strip(), unit_code(unit)))
 
@@ -204,63 +198,6 @@ def dates(text: str, language: str | None) -> list[tuple[str, str]]:
 
 # ── the logic of a record ─────────────────────────────────────────────────────────────────────────────────────────────
 
-_TEXT_KEYS = ("description", "summary")
-
-
-def _walk(node) -> Iterator[dict]:
-    if isinstance(node, dict):
-        yield node
-        for value in node.values():
-            yield from _walk(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from _walk(item)
-
-
-def _logic(rule: dict) -> dict:
-    """The parts of a record a machine evaluates (no source, review, descriptions or summary)."""
-    return {k: rule.get(k) for k in ("applicability", "requirements", "requirementExpression", "exceptions", "definition")}
-
-
-def logic_values(rule: dict, language: str | None) -> tuple[set[float], set[str]]:
-    """Numbers and ISO dates in the record's machine-readable logic; numbers inside `unresolved` text count too."""
-    numbers: set[float] = set()
-    iso: set[str] = set()
-
-    def number(v) -> None:
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            numbers.add(float(v))
-        elif isinstance(v, str) and re.fullmatch(r"-?\d+(?:\.\d+)?", v):
-            numbers.add(float(v))
-
-    for node in _walk(_logic(rule)):
-        value = node.get("value")
-        for v in value if isinstance(value, list) else [value]:
-            number(v)
-        if node.get("kind") == "operation" and node.get("operator") == "divide":
-            operands = node.get("operands") or []
-            if len(operands) == 2 and isinstance(operands[1], dict) and operands[1].get("kind") == "literal":
-                divisor = operands[1].get("value")
-                if isinstance(divisor, (int, float)) and divisor:
-                    numbers.add(1 / divisor)
-        if isinstance(node.get("deadline"), str):
-            iso.add(node["deadline"])
-        if node.get("kind") == "unresolved":
-            text = f"{node.get('text', '')} {node.get('reason', '')}"
-            numbers |= {q.value for q in quantities(text, language)}
-            iso |= {d for d, _ in dates(text, language)}
-        for key in ("startEvent", "endEvent", "action"):
-            if isinstance(node.get(key), str):
-                iso |= {d for d, _ in dates(node[key], language)}
-    return numbers, iso
-
-
-def _texts(rule: dict) -> Iterator[str]:
-    for node in _walk({k: v for k, v in rule.items() if k not in ("source", "review")}):
-        for key in _TEXT_KEYS:
-            if isinstance(node.get(key), str):
-                yield node[key]
-
 
 # ── source text ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -271,7 +208,8 @@ def _nodes(structure: list[dict]) -> Iterator[dict]:
         yield from _nodes(node.get("children", []))
 
 
-INFORMATIVE_TYPES = {"note", "example", "figure", "footnote"}
+# informative by their type: notes, examples, figures, footnotes, and the foreword and introduction of a standard
+INFORMATIVE_TYPES = {"note", "example", "figure", "footnote", "foreword", "introduction"}
 
 
 def _categories(structure: list[dict]) -> dict[str, str]:
@@ -294,13 +232,20 @@ def _categories(structure: list[dict]) -> dict[str, str]:
     return out
 
 
+class Citation(Protocol):
+    """A cited element, with one of its sentences or none, and the role of the citation (`odos.rule_json.model.Source`)."""
+    element: str
+    sentence: str | None
+    role: str
+
+
 @dataclass
 class SourceText:
     """The text units of the extracted part of a Legal JSON: its sentences and the elements without sentences."""
     language: str | None
     elements: dict[str, dict]  # element ID -> node (only normative elements in scope with own text)
     sentences: dict[str, str]  # sentence ID -> text (marker removed)
-    sentence_elements: dict[str, set[str]]  # sentence ID -> element IDs
+    sentence_elements: dict[str, tuple[str, ...]]  # sentence ID -> element IDs, in the order of its ranges
     sentences_of: dict[str, list[str]]  # element ID -> sentence IDs on it
     categories: dict[str, str] = field(default_factory=dict)  # element ID -> `_categories`
     numbers: frozenset[str] = frozenset()  # the numbers of the document's structural units ("3.1", "A.2", "5")
@@ -338,7 +283,7 @@ class SourceText:
                     start = max(start, marker.get("end", start))
                 parts.append(text[start:end])
             sentences[s["id"]] = " ".join(p.strip() for p in parts)
-            sentence_elements[s["id"]] = {r["elementId"] for r in ranges}
+            sentence_elements[s["id"]] = tuple(dict.fromkeys(r["elementId"] for r in ranges))
             for r in ranges:
                 sentences_of.setdefault(r["elementId"], []).append(s["id"])
         profile = profile_for(document)
@@ -346,6 +291,10 @@ class SourceText:
         words = [w for w in (dict(profile.binding_words).get(language), dict(profile.recommendation_words).get(language)) if w]
         return cls(document.get("language"), elements, sentences, sentence_elements, sentences_of,
                    {e: categories.get(e, "provision") for e in [*elements, *tables]}, numbers, "|".join(words) or None, tables)
+
+    def element_of(self, unit: str) -> str:
+        """The element a sentence starts on (an element ID stands for itself)."""
+        return next(iter(self.sentence_elements.get(unit, ())), unit)
 
     def category_of(self, unit: str) -> str:
         """The category of a sentence or element (`_categories`); a sentence takes that of its element(s)."""
@@ -362,17 +311,13 @@ class SourceText:
             pattern = f"{pattern}|{self.profile_words}"
         return bool(re.search(pattern, self.text_of(unit), re.IGNORECASE))
 
-    def units_cited(self, rule: dict, roles: tuple[str, ...] = ("primary",)) -> set[str]:
-        """Sentence IDs (or, for elements without sentences, element IDs) that the record cites with one of `roles`.
-        An element cited without a sentence ID stands for all of its sentences."""
+    def units_cited(self, citations: Iterable[Citation], roles: tuple[str, ...] = ("primary",)) -> set[str]:
+        """Sentence IDs (or, for elements without sentences, element IDs) cited with one of `roles`. An element cited
+        without a sentence stands for all of its sentences."""
         out: set[str] = set()
-        source = rule.get("source")
-        elements = source.get("elements") if isinstance(source, dict) else None
-        for e in elements if isinstance(elements, list) else []:
-            if not isinstance(e, dict) or e.get("role", "primary") not in roles:
-                continue
-            element_id, sentence_id = e.get("elementId"), e.get("sentenceId")
-            if not isinstance(element_id, str) or not isinstance(sentence_id, (str, type(None))):
+        for citation in citations:
+            element_id, sentence_id = citation.element, citation.sentence
+            if citation.role not in roles or not isinstance(element_id, str) or not isinstance(sentence_id, (str, type(None))):
                 continue
             if sentence_id in self.sentences:
                 out.add(sentence_id)
@@ -383,109 +328,23 @@ class SourceText:
         return out
 
     def text_of(self, unit: str) -> str:
-        """The running text of a sentence or element; a table has none (its cells are checked row by row in
-        `check_values`), see `display_text`."""
+        """The running text of a sentence or element; a table has none, see `display_text`."""
         return self.sentences.get(unit) or self.elements.get(unit, {}).get("text", "")
 
     def display_text(self, unit: str) -> str:
         return self.text_of(unit) or self.tables.get(unit, "")
 
 
-def check_quantities(rules: list[dict], source: SourceText) -> dict[str, list[str]]:
-    """{rule id: flags} for quantities and dates of the cited text (or of the record's own descriptions and summary)
-    that are not in the machine-readable logic."""
-    language = source.language
-    logic = {r["id"]: logic_values(r, language) for r in rules}
-    measured = {r["id"]: [(v, u) for v, u, _ in _logic_quantities(r)] for r in rules}
-
-    def converted(q: Quantity, pairs) -> bool:
-        return bool(q.unit) and any(same_quantity(q.value, q.unit, v, u) for v, u in pairs)
-
-    citing: dict[str, list[str]] = {}
-    for rule in rules:
-        for unit in source.units_cited(rule):
-            citing.setdefault(unit, []).append(rule["id"])
-    flags: dict[str, list[str]] = {}
-    for unit, rule_ids in citing.items():
-        numbers = set().union(*(logic[rid][0] for rid in rule_ids))
-        iso = set().union(*(logic[rid][1] for rid in rule_ids))
-        pairs = [pair for rid in rule_ids for pair in measured[rid]]
-        text = source.text_of(unit)
-        missing = [q.text for q in stated_quantities(text, language, source) if not q.matches(numbers) and not converted(q, pairs)]
-        missing_dates = [t for d, t in dates(text, language) if d not in iso]
-        if missing or missing_dates:
-            stated = ", ".join(repr(m) for m in [*missing, *missing_dates])
-            note = (f"the source text of {unit!r} states {stated}, which no condition, requirement, duration or deadline "
-                    "of the records citing it contains; a threshold only in a description cannot be checked.")
-            for rid in rule_ids:
-                flags.setdefault(rid, []).append(note)
-    for rule in rules:
-        numbers, iso = logic[rule["id"]]
-        reported = " ".join(flags.get(rule["id"], []))
-        missing = []
-        for text in _texts(rule):
-            missing += [q.text for q in stated_quantities(text, language, source) if not q.matches(numbers) and repr(q.text) not in reported
-                        and not converted(q, measured[rule["id"]])]
-            missing += [t for d, t in dates(text, language) if d not in iso and repr(t) not in reported]
-        missing = list(dict.fromkeys(missing))
-        if missing:
-            flags.setdefault(rule["id"], []).append(
-                f"the summary or a description states {', '.join(repr(m) for m in missing)}, which the record's "
-                "conditions and requirements do not contain; express it as a predicate or requirement.")
-    return flags
-
-
-_WORDS = re.compile(r"\w+", re.UNICODE)
-MIN_QUOTED_CHARS = 25  # a shorter sentence is too generic to prove that an exception quotes it
-QUOTE_RATIO = 0.9  # how much of a sentence an exception's description must reproduce
-
-
-def _normalized(text: str) -> str:
-    """Words only, lower-case: no sentence number, punctuation or spacing differences."""
-    return " ".join(_WORDS.findall(text.casefold()))
-
-
-def _quotes(description: str, sentence: str) -> bool:
-    """The description reproduces the sentence (or the sentence contains the whole description), after normalizing."""
-    d, t = _normalized(description), _normalized(sentence)
-    if len(t) < MIN_QUOTED_CHARS or len(d) < MIN_QUOTED_CHARS:
-        return False
-    if t in d:
-        return True
-    return d in t and len(d) >= QUOTE_RATIO * len(t)
-
-
-def text_matched_sentences(rules: list[dict], source: SourceText, cited: set[str]) -> list[dict]:
-    """Uncited sentences whose text is quoted by the `description` of an exception of an accepted record. Not verified
-    provenance: only a normalized text comparison."""
-    found: dict[str, list[dict]] = {}
-    for rule in rules:
-        exceptions = rule.get("exceptions")
-        for index, exception in enumerate(exceptions if isinstance(exceptions, list) else []):
-            description = exception.get("description") if isinstance(exception, dict) else None
-            if not isinstance(description, str):
-                continue
-            for sentence_id, text in source.sentences.items():
-                if sentence_id not in cited and _quotes(description, text):
-                    found.setdefault(sentence_id, []).append({"ruleId": rule.get("id"), "exception": index})
-    return [{"id": sentence_id, "matchedBy": found[sentence_id], "verified": False} for sentence_id in source.sentences if sentence_id in found]
-
-
-def coverage(rules: list[dict], source: SourceText, rejected: list[dict] | None = None) -> dict:
-    """Which sentences and elements of the extracted text no accepted record cites as `primary`. `coveredByExceptionText`
-    lists, separately and unverified, the uncited sentences that an exception's description quotes."""
-    cited = set().union(*(source.units_cited(r) for r in rules)) if rules else set()
-    cited_elements = {e.get("elementId") for r in rules for e in r.get("source", {}).get("elements", [])
-                      if isinstance(e, dict) and e.get("role", "primary") == "primary"}
+def coverage(cited: list[list[Citation]], source: SourceText, rejected: list[list[Citation]] | None = None) -> dict:
+    """Which sentences and elements of the extracted text no accepted record cites as `primary`. `cited` holds the
+    citations of each accepted record, `rejected` those of each rejected candidate."""
+    units_cited = set().union(*(source.units_cited(c) for c in cited))
+    cited_elements = {c.element for citations in cited for c in citations if c.role == "primary"}
     in_rejected: set[str] = set()
-    for candidate in rejected or []:
-        if isinstance(candidate, dict) and isinstance(candidate.get("source"), dict):
-            in_rejected |= source.units_cited(candidate)
-            elements = candidate["source"].get("elements")
-            in_rejected |= {e["elementId"] for e in elements if isinstance(e, dict) and isinstance(e.get("elementId"), str)} \
-                if isinstance(elements, list) else set()
+    for citations in rejected or []:
+        in_rejected |= source.units_cited(citations) | {c.element for c in citations if isinstance(c.element, str)}
     units = [*source.sentences, *(e for e in source.elements if e not in source.sentences_of), *source.tables]
-    uncited_units = [u for u in units if u not in cited]
+    uncited_units = [u for u in units if u not in units_cited]
     uncited_elements = [e for e in source.elements if e not in cited_elements]
 
     def entry(unit: str) -> dict:
@@ -496,14 +355,13 @@ def coverage(rules: list[dict], source: SourceText, rejected: list[dict] | None 
     for unit in units:
         counts = by_category.setdefault(source.category_of(unit), {"units": 0, "cited": 0})
         counts["units"] += 1
-        counts["cited"] += unit in cited
+        counts["cited"] += unit in units_cited
     return {
         "sentences": len(units), "sentencesCited": len(units) - len(uncited_units),
         "uncitedSentences": [entry(u) for u in uncited_units],
         "elements": len(source.elements), "elementsCited": len(source.elements) - len(uncited_elements),
         "uncitedElements": [entry(e) for e in uncited_elements],
         "citedOnlyByRejected": sorted(u for u in [*uncited_units, *uncited_elements] if u in in_rejected),
-        "coveredByExceptionText": text_matched_sentences(rules, source, cited),
         "byCategory": by_category,
         # the uncited text most likely to hold a missing rule: definitions, tables, formulae and provision text worded
         # as a requirement, permission, recommendation or scope; informative text (notes, examples, figures) never
@@ -518,197 +376,7 @@ def _possibly_normative(source: SourceText, unit: str) -> bool:
 
 # ── values of the logic against the cited source ──────────────────────────────────────────────────────────────────────
 
-_CELL_NUMBER = re.compile(rf"(?<![\w.,])({_DIGITS})(?![\w.,]*\d)")
-_HEADER_UNIT = re.compile(r"(?:\[|\(|\bin\s+)\s*([^\s\[\]()]+)\s*[\])]?")
-
-
-def _logic_quantities(rule: dict) -> list[tuple[float, str, set[str]]]:
-    """(value, unit, keys) of every quantity with a unit in the record's logic: requirement values, condition thresholds
-    and formula constants (not a formula's result, which is calculated). `keys` are the string and integer values the
-    record's conditions select (`usage_class == "T2"`), against which a table row is matched; an exception's values are
-    selected by the record's conditions and its own."""
-    found: list[tuple[float, str, set[str]]] = []
-    applicability = rule.get("applicability") if isinstance(rule.get("applicability"), dict) else {}
-
-    def keys(*conditions) -> set[str]:
-        out = set()
-        for node in _walk(list(conditions)):
-            if node.get("kind") == "comparison" and node.get("operator") in ("==", "in") \
-                    and node.get("valueType") in ("string", "integer", "string_array", "integer_array"):
-                values = node["value"] if isinstance(node.get("value"), list) else [node.get("value")]
-                out |= {str(v).strip().casefold() for v in values}
-        return out
-
-    def collect(part, selected: set[str]) -> None:
-        for node in _walk(part):
-            unit = node.get("unit")
-            if not isinstance(unit, str) or unit == "1" or node.get("kind") not in ("numeric", "comparison", "literal"):
-                continue
-            values = node["value"] if isinstance(node.get("value"), list) else [node.get("value")]
-            for value in values:
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    found.append((float(value), unit, selected))
-
-    main = keys(applicability.get("conditions"))
-    collect([applicability.get("conditions"), applicability.get("scopeExclusions"), rule.get("requirements"),
-             rule.get("requirementExpression"), (rule.get("definition") or {}).get("meaning")], main)
-    for exception in rule.get("exceptions", []) if isinstance(rule.get("exceptions"), list) else []:
-        if isinstance(exception, dict):
-            collect([exception.get("condition"), exception.get("requirements")], main | keys(exception.get("condition")))
-    return found
-
-
-@dataclass(frozen=True)
-class _Evidence:
-    value: float
-    unit: str | None
-    table: str | None = None
-    row: int | None = None
-
-
-def _table_evidence(node: dict, language: str) -> list[_Evidence]:
-    """The numbers in a table's cells, in the unit written in the cell or in the column heading (first row)."""
-    rows = node.get("rows") if isinstance(node.get("rows"), list) else []
-    header = rows[0] if rows and isinstance(rows[0], list) else []
-    column_units = [unit_code(m.group(1)) if (m := _HEADER_UNIT.search(str(cell))) else None for cell in header]
-    found = []
-    for r, row in enumerate(rows[1:], start=1):
-        for c, cell in enumerate(row if isinstance(row, list) else []):
-            text = str(cell)
-            stated = {q.text: q for q in quantities(text, language)}
-            for m in _CELL_NUMBER.finditer(text):
-                value = _to_number(m.group(1), language)
-                if value is None:
-                    continue
-                own = next((q.unit for t, q in stated.items() if t.startswith(m.group(1))), None)
-                found.append(_Evidence(value, own or (column_units[c] if c < len(column_units) else None), node["id"], r))
-    return found
-
-
-class _Index:
-    """The quantities each element of the document states, its own text and that of its descendants included."""
-
-    def __init__(self, document: dict):
-        self.language = _language(document.get("language"))
-        self.nodes = {n["id"]: n for n in _nodes(document.get("structure", []))}
-        self._cache: dict[str, list[_Evidence]] = {}
-
-    def of(self, element_id: str) -> list[_Evidence]:
-        if element_id not in self._cache:
-            found: list[_Evidence] = []
-            for node in _nodes([self.nodes[element_id]]) if element_id in self.nodes else []:
-                if isinstance(node.get("text"), str):
-                    found += [_Evidence(q.value, q.unit) for q in quantities(node["text"], self.language)]
-                if node.get("rows"):
-                    found += _table_evidence(node, self.language)
-            self._cache[element_id] = found
-        return self._cache[element_id]
-
-    def key_rows(self, table_id: str, wanted: set[str]) -> set[int]:
-        """The rows with a cell equal to one of `wanted`."""
-        rows = self.nodes.get(table_id, {}).get("rows") or []
-        return {r for r, row in enumerate(rows) if isinstance(row, list) and {str(c).strip().casefold() for c in row} & wanted}
-
-    def row_key(self, table_id: str, row: int) -> str:
-        rows = self.nodes.get(table_id, {}).get("rows") or []
-        return str(rows[row][0]).strip() if row < len(rows) and rows[row] else str(row)
-
-
-def check_values(rules: list[dict], document: dict) -> dict[str, list[str]]:
-    """{rule id: flags} for quantities of a record's logic that its cited elements do not state, or that a cited table
-    states only in rows other than the one the record's condition selects."""
-    index = _Index(document)
-    flags: dict[str, list[str]] = {}
-    for rule in rules:
-        source = rule.get("source") if isinstance(rule.get("source"), dict) else {}
-        cited = list(dict.fromkeys(e["elementId"] for e in source.get("elements", [])
-                                   if isinstance(e, dict) and e.get("elementId") in index.nodes))
-        if not cited:
-            continue
-        evidence = [e for element in cited for e in index.of(element)]
-        notes: list[str] = []
-        for value, unit, selected in _logic_quantities(rule):
-            matches = [e for e in evidence if same_quantity(value, unit, e.value, e.unit)]
-            if not matches:
-                notes.append(f"{value:g} {unit} is not stated in the cited source ({', '.join(cited)}); if it is "
-                             "calculated or taken from another element, cite that element, otherwise check the value.")
-                continue
-            if any(m.table is None for m in matches) or not selected:
-                continue
-            for table in dict.fromkeys(m.table for m in matches):
-                wanted = index.key_rows(table, selected)
-                found_in = {m.row for m in matches if m.table == table}
-                if wanted and not found_in & wanted:  # no cell names the condition's value: the row is not guessed
-                    rows = ", ".join(repr(index.row_key(table, r)) for r in sorted(found_in))
-                    notes.append(f"{value:g} {unit} stands in table {table!r} only in row {rows}, not in the row "
-                                 f"the record's condition selects ({', '.join(sorted(selected))}); check the row.")
-        if notes:
-            flags[rule["id"]] = list(dict.fromkeys(notes))
-    return flags
-
 
 # ── modality against the wording ──────────────────────────────────────────────────────────────────────────────────────
 
-BINDING_TYPES = {"obligation", "prohibition", "conditional_requirement", "procedural_requirement"}
 
-
-def check_modality(rules: list[dict], source: SourceText, document: dict) -> dict[str, list[str]]:
-    """{rule id: flags} where `classification.type` contradicts the recommendation wording of the document type."""
-    profile = profile_for(document)
-    language = _language(source.language)
-    recommend = dict(profile.recommendation_words).get(language)
-    binding = dict(profile.binding_words).get(language)
-    flags: dict[str, list[str]] = {}
-    for rule in rules:
-        kind = rule.get("classification", {}).get("type")
-        if kind == "recommendation" and not recommend:
-            flags.setdefault(rule["id"], []).append(
-                "a recommendation, but this document type states none: its 'soll'/'should' is binding or not a rule "
-                "(German legislation, EU recitals); check the type.")
-            continue
-        if not recommend or kind not in BINDING_TYPES | {"recommendation"}:
-            continue
-        texts = [t for t in (source.text_of(u) for u in source.units_cited(rule)) if t]
-        if not texts:
-            continue
-        recommends = [bool(re.search(recommend, t, re.IGNORECASE)) for t in texts]
-        binds = any(binding and re.search(binding, t, re.IGNORECASE) for t in texts)
-        if kind in BINDING_TYPES and all(recommends) and not binds:
-            flags.setdefault(rule["id"], []).append(
-                f"the cited wording is a recommendation, but the type is {kind!r}; a recommendation is not mandatory and "
-                "not meeting it is no non-compliance.")
-        elif kind == "recommendation" and binds and not any(recommends):
-            flags.setdefault(rule["id"], []).append("the cited wording is binding, but the type is 'recommendation'.")
-    return flags
-
-
-def check_scope(rules: list[dict], document: dict) -> dict[str, list[str]]:
-    """{rule id: flags} for a duty or prohibition whose primary sources all lie in a scope provision (`SCOPE_TITLE`): a
-    statement of where the document or a part applies binds nobody, and an exclusion from it forbids nothing."""
-    scope: set[str] = set()
-    for node in _nodes(document.get("structure", [])):
-        if SCOPE_TITLE.search(node.get("title") or ""):
-            scope |= {n["id"] for n in _nodes([node])}
-    flags: dict[str, list[str]] = {}
-    for rule in rules if scope else []:
-        kind = rule.get("classification", {}).get("type")
-        primary = {e.get("elementId") for e in rule.get("source", {}).get("elements", [])
-                   if isinstance(e, dict) and e.get("role", "primary") == "primary"}
-        if kind in BINDING_TYPES and primary and primary <= scope:
-            flags.setdefault(rule["id"], []).append(
-                f"a {kind!r} from a scope provision: a scope states where the document or a part applies, and an "
-                "exclusion from it is no prohibition. State it as a `definition` of the scope with `applicability` "
-                "(`conditions`, `scopeExclusions`), unless the text really imposes a duty.")
-    return flags
-
-
-def check_sources(rules: list[dict], source: SourceText, document: dict) -> dict[str, list[str]]:
-    """All checks of the records against the document: quantities of the cited text (`source`: the extracted part),
-    values against the cited elements, modality and scope (`document`: the whole Legal JSON, so a cited context element
-    counts)."""
-    flags: dict[str, list[str]] = {}
-    for found in (check_quantities(rules, source), check_values(rules, document), check_modality(rules, source, document),
-                  check_scope(rules, document)):
-        for rule_id, notes in found.items():
-            flags.setdefault(rule_id, []).extend(notes)
-    return flags

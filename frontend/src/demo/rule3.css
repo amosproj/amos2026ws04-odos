@@ -1,0 +1,118 @@
+/* Rule JSON 3.0 rule view (Rule3View.tsx). Uses the review page's own variables and section styles (rule-extraction.css). */
+.r3 { display: flex; flex-direction: column; gap: 12px; }
+.r3-text { margin: 0; font-size: 17px; line-height: 1.5; color: var(--text); }
+.r3-text-small { margin: 0 0 4px; color: var(--muted); font-size: 13.5px; }
+.r3-muted { color: var(--muted); }
+.r3-kw { color: var(--muted); font-weight: 600; }
+.r3-lit { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }
+.r3-fact { font-weight: 600; color: var(--text); }
+.r3-unit { color: var(--muted); font-weight: 400; }
+.r3-rel { margin: 0 .45em; font: 400 17px/1 var(--math-font, serif); color: var(--math-ink, var(--text)); }
+.r3-math { font: 400 16px/1.4 var(--math-font, serif); }
+.r3-chip { display: inline-block; margin: 0 4px 2px 0; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px; }
+.r3-raw { font-size: 12px; overflow-wrap: anywhere; }
+
+.r3-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.r3-facts > li { display: inline-flex; gap: 6px; align-items: baseline; }
+.r3-facts > li > span:first-child { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.r3-modality { padding: 0 8px; border-radius: 999px; border: 1px solid var(--info-line); }
+.r3-modality.must_not, .r3-modality.should_not { border-color: var(--danger-line, var(--warn-line)); }
+.r3-modality.may { border-color: var(--border); }
+.r3-deadline { color: var(--warn); }
+
+.r3-body { gap: 8px; }
+.r3-body p { margin: 0; }
+.r3-node { position: relative; border-radius: 8px; transition: box-shadow .3s; }
+.r3-node.r3-flash { box-shadow: 0 0 0 2px var(--accent-hover); }
+.r3-limit, .r3-cmp, .r3-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px; }
+.r3-formula { margin: 2px 0; }
+
+.r3-group { padding: 6px 10px; border: 1px dashed var(--border); border-radius: 8px; }
+.r3-group.or { border-color: rgba(148, 163, 184, .5); }
+.r3-group.not { border-color: var(--warn-line); }
+.r3-group-head { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; color: var(--muted); font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.r3-children { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 20px; }
+.r3-children > li::marker { color: var(--muted); }
+.r3-group.compact { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 4px 10px; }
+.r3-group.compact > .r3-group-head { margin: 0; }
+.r3-inline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; padding: 0; list-style: none; }
+.r3-inline > li { display: flex; align-items: baseline; gap: 8px; }
+.r3-joiner { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+
+.r3-branch { padding: 8px 10px; border-left: 3px solid var(--warn); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--warn) 5%, transparent); }
+.r3-branch.alternative { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.r3-branch + .r3-branch { margin-top: 8px; }
+.r3-branch-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 4px; }
+.r3-nested { margin: 8px 0 0 14px; }
+.r3-branch.cancel { border-left-color: rgba(148, 163, 184, .6); background: rgba(148, 163, 184, .06); }
+.r3-effect { display: flex; align-items: center; gap: 6px; margin: 6px 0 4px; font-weight: 600; }
+
+.r3-card { padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.r3-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 4px; }
+.r3-checklist { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.r3-checklist li { display: flex; gap: 8px; align-items: baseline; }
+.r3-box { flex: none; width: 12px; height: 12px; border: 1.5px solid var(--muted); border-radius: 3px; transform: translateY(1px); }
+.r3-note { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+
+.r3-table { border-collapse: collapse; margin: 4px 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.r3-table th, .r3-table td { padding: 3px 10px; border: 1px solid var(--border); text-align: left; }
+.r3-table thead th { color: var(--muted); font-weight: 600; }
+.r3-table tbody th { font-weight: 600; }
+
+.r3-badge { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.r3-judgement { padding: 6px 10px; border: 1px solid var(--info-line); border-radius: 8px; background: var(--info-bg); }
+.r3-badge.judgement { border-color: var(--info-line); color: var(--accent); }
+.r3-unresolved { padding: 6px 10px; border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-bg); }
+.r3-badge.unresolved { border-color: var(--warn-line); color: var(--warn); }
+.r3-warning { display: flex; gap: 6px; align-items: center; color: var(--warn); }
+
+.r3-rulelink, .r3-pdflink { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--accent); font: inherit; font-size: 13.5px; cursor: pointer; }
+.r3-rulelink:hover, .r3-pdflink:hover { border-color: var(--accent-hover); color: var(--accent-hover); }
+.r3-rulelink.missing { color: var(--warn); cursor: default; }
+span.r3-rulelink { cursor: default; }
+.r3-refs { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+
+.r3-ambiguities, .r3-findings { padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.r3-ambiguities { border-color: var(--warn-line); background: var(--warn-bg); }
+.r3-notes { padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: 13.5px; }
+.r3-notes ul { margin: 4px 0 0; padding-left: 18px; }
+.r3-ambiguities ul, .r3-findings ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.r3-ambiguities li.cardinality .r3-badge { border-color: var(--warn); color: var(--warn); }
+.r3-finding { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 13.5px; }
+.r3-finding-links { display: inline-flex; gap: 6px; margin-left: auto; }
+.r3-finding.potential_issue .r3-badge, .r3-finding.source_mismatch .r3-badge { border-color: var(--warn-line); color: var(--warn); }
+.r3-finding.human_review .r3-badge { border-color: var(--info-line); color: var(--accent); }
+.r3-finding.invalid_logic .r3-badge { border-color: var(--st-invalid); color: var(--st-invalid); }
+.r3-node-findings { margin: 4px 0 0; padding: 0; list-style: none; }
+.r3-node-findings .r3-finding { font-size: 12.5px; color: var(--muted); }
+.rex-tag.stale { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+
+/* a scope under review */
+.r3-scope .r3-exclusions { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 8px; }
+.r3-scope .r3-exclusions > li.unresolved > .r3-node { outline: 1px dashed var(--warn); outline-offset: 2px; border-radius: 6px; }
+.r3-scope .r3-unresolved-count { color: var(--warn); font-weight: 600; }
+.r3-scope-warning { align-items: flex-start; }
+.r3-scope-note { margin: 2px 0 6px; }
+.r3-scope-selective { margin: 4px 0 8px; padding: 8px 10px; border-left: 3px solid var(--accent, #2b6cb0); background: var(--surface-2, rgba(43, 108, 176, 0.06)); }
+.r3-scope .r3-quoted { margin-top: 8px; font-size: 13px; }
+.r3-scope .r3-affected { line-height: 1.9; }
+.r3-governing { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; font-size: 13.5px; }
+.r3-governing .r3-scope-state { font-size: 12px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); }
+.r3-governing .r3-scope-state.accepted { color: var(--ok, inherit); }
+.r3-governing .r3-scope-state.pending, .r3-governing .r3-scope-state.rejected { color: var(--warn); }
+
+/* the review classification of a rule (what its findings mean; never a decision) */
+.r3-class-head { display: flex; align-items: center; gap: 6px; margin: 0; }
+.r3-class-text { margin: 2px 0 4px; color: var(--muted); font-size: 13px; }
+.r3-class.no_issues { border-color: var(--st-accepted); }
+.r3-class.no_issues .r3-class-head { color: var(--text); }
+.r3-class.potential_issues { border-color: var(--warn-line); background: var(--warn-bg); }
+.r3-class.potential_issues .r3-class-head { color: var(--warn); }
+.r3-class.requires_judgement { border-color: var(--info-line); }
+.r3-class.requires_judgement .r3-class-head { color: var(--accent); }
+.r3-class.invalid { border-color: var(--st-invalid); }
+.r3-class.invalid .r3-class-head { color: var(--st-invalid); }
+.r3-finding.concern-potential_issue .r3-badge { border-color: var(--warn-line); color: var(--warn); }
+.r3-finding.concern-judgement .r3-badge, .r3-finding.concern-assumption .r3-badge, .r3-finding.concern-external .r3-badge { border-color: var(--info-line); color: var(--accent); }
+.r3-finding.concern-missing_context .r3-badge, .r3-finding.concern-not_selected .r3-badge { border-color: var(--border); color: var(--muted); border-style: dashed; }
+.r3-extracted { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }

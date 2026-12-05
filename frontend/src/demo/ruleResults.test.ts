@@ -1,9 +1,9 @@
 // The rule-extraction client (live.ts) and the mapping of a stored rules.json (ruleResults.ts), without any UI.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type RuleReviewEntry, EXTRACTION_TIMEOUT_MS, ExtractionWaitError, HttpError, getRuleExtraction, loadRules, startRuleExtraction, watchRuleExtraction, type RuleExtractionStatus } from "./live";
-import { CHECK_FLAG_PREFIX, PROVISION_TYPES, applyReview, generatedAt, matchesFilter, matchesSearch, overviewOf, pagesLabel, provisionCoverage, provisionOf, queueOrder, toRuleItem, toRuleResults, validPages } from "./ruleResults";
+import { PROVISION_TYPES, applyReview, generatedAt, matchesFilter, matchesSearch, overviewOf, pagesLabel, provisionCoverage, provisionOf, queueOrder, toRuleItem, toRuleResults, validPages } from "./ruleResults";
 import { el, modelOf } from "../testing";
-import { RULE_DOOR, RULE_FIRE, RULE_FOREIGN, STORED, rule, rulesFile, status } from "./ruleTestData";
+import { LEGACY_RULES_FILE, RULE_DOOR, RULE_FIRE, RULE_FOREIGN, STORED, rule, rulesFile, status } from "./ruleTestData";
 
 const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json" } });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -83,33 +83,47 @@ describe("mapping a stored rules.json", () => {
     const r = toRuleResults(STORED)!;
     expect(r.items.map((i) => i.rule)).toEqual([RULE_DOOR, RULE_FIRE, RULE_FOREIGN]);
     const door = r.items[0];
-    expect(door).toMatchObject({ id: "tuer-breite", title: RULE_DOOR.classification.summary, citation: "§ 1 tuer-breite", type: "obligation", reviewStatus: "draft", machineCheckable: true });
-    expect(door.checkFlags).toEqual(["unit of 'tuer.lichte_breite' is not stated in the source text"]);
-    expect(door.ambiguities).toEqual(["Der Begriff 'Tür' ist nicht definiert."]);
-    expect(door.sources).toEqual([{ elementId: "doc/par-1/abs-1", sentenceId: "doc/par-1/abs-1/satz-1", role: "primary", pdfPages: [3] }]);
-    expect(CHECK_FLAG_PREFIX).toBe("ODOS check: "); // the backend's FLAG_PREFIX (backend/src/odos/llm/rule_checks.py)
-    expect(r.generation).toMatchObject({ modelId: "eu.anthropic.claude-sonnet-4-6", promptVersion: "3", proposed: 4 });
+    expect(door).toMatchObject({ id: "tuer-breite", title: RULE_DOOR.title, type: "obligation", reviewStatus: "draft" });
+    expect(door.checkFlags).toEqual([]); // the checks' findings come with the review state, never from the file
+    expect(door.ambiguities).toEqual(["term: Der Begriff 'Tür' ist nicht definiert."]);
+    expect(door.sources).toEqual([{ elementId: "doc/par-1/abs-1", sentenceId: "doc/par-1/abs-1/satz-1", role: undefined }]);
+    expect(r.legacy).toBe(false);
+    expect(r.generation).toMatchObject({ modelId: "eu.anthropic.claude-sonnet-4-6", promptVersion: "15", proposed: 4 });
   });
 
-  it("returns null without a file, accepts a bare array, and old files without counts", () => {
+  it("returns null without a file, reads only a 3.0 rule set, and marks a Rule JSON 2.0 file as legacy", () => {
     expect(toRuleResults(null)).toBeNull();
-    expect(toRuleResults([RULE_FIRE])!.items).toHaveLength(1);
-    expect(toRuleResults(rulesFile([RULE_FIRE], { rulesProposed: 7 }))!.generation?.proposed).toBe(7);
+    expect(toRuleResults([RULE_FIRE])).toMatchObject({ items: [], legacy: false }); // a bare list is not a rule set
+    expect(toRuleResults(LEGACY_RULES_FILE)).toMatchObject({ items: [], scopes: [], legacy: true, generation: null });
+    expect(toRuleResults(rulesFile([RULE_FIRE], { modelId: "m" }))!.generation?.proposed).toBeUndefined();
   });
 
   it("counts only well-defined review statuses", () => {
     const approved = rule("a", "A", "doc/par-1/abs-1", { status: "approved" });
     const r = toRuleResults(rulesFile([RULE_DOOR, RULE_FIRE, RULE_FOREIGN, approved]))!;
-    expect(overviewOf(r)).toEqual({ total: 4, pending: 2, reviewed: 1, approved: 1, accepted: 0, rejected: 0, edited: 0, flagged: 1, invalid: 0, autoRejected: 1 });
+    expect(overviewOf(r)).toEqual({ total: 4, pending: 2, reviewed: 1, approved: 1, accepted: 0, rejected: 0, edited: 0, flagged: 0, judgement: 0, clear: 0, invalid: 0, autoRejected: 1 });
   });
 
   it("filters and searches", () => {
-    const [door, fire, foreign] = toRuleResults(STORED)!.items;
+    const [door0, fire, foreign] = toRuleResults(STORED)!.items;
+    const door = { ...door0, checkFlags: ["value missing"] };
     expect([door, fire, foreign].map((i) => matchesFilter(i, "pending"))).toEqual([true, true, false]);
     expect([door, fire, foreign].map((i) => matchesFilter(i, "flagged"))).toEqual([true, false, false]);
     expect(matchesSearch(fire, "  BRAND ")).toBe(true);
     expect(matchesSearch(fire, "tür")).toBe(false);
     expect(matchesSearch(door, "obligation")).toBe(true);
+  });
+
+  it("puts a classified rule in exactly one automatic-check group, by its class", () => {
+    const [door] = toRuleResults(STORED)!.items;
+    const as = (reviewClass: "no_issues" | "potential_issues" | "requires_judgement" | "invalid") =>
+      // a rule with a potential issue and a judgement note, as the 3.0 review sends it
+      ({ ...door, checkFlags: ["value missing"], checkNotes: ["judgement"], reviewClass });
+    const groups = (r: ReturnType<typeof as>) => (["flagged", "assess", "clear"] as const).filter((f) => matchesFilter(r, f));
+    expect(groups(as("potential_issues"))).toEqual(["flagged"]);
+    expect(groups(as("requires_judgement"))).toEqual(["assess"]);
+    expect(groups(as("no_issues"))).toEqual(["clear"]);
+    expect(groups(as("invalid"))).toEqual([]);
   });
 
   it("identifies an extraction by its generation time", () => {
@@ -122,11 +136,18 @@ describe("mapping a stored rules.json", () => {
 describe("generation facts and page helpers", () => {
   it("reads the coverage and repair counts the backend stored, and leaves out what it did not", () => {
     expect(toRuleResults(STORED)!.generation).toMatchObject({ repaired: 0, coverage: { sentences: 10, sentencesCited: 8, elements: 5, elementsCited: 5 } });
-    const old = toRuleResults(rulesFile([RULE_FIRE], { modelId: "m", rulesProposed: 1 }))!.generation!;
+    const old = toRuleResults(rulesFile([RULE_FIRE], { modelId: "m" }))!.generation!;
     expect(old.coverage).toBeUndefined();
     expect(old.repaired).toBeUndefined();
     expect(toRuleResults(rulesFile([RULE_FIRE], { coverage: { sentences: "10" } }))!.generation!.coverage).toBeUndefined();
-    expect(toRuleResults(rulesFile([RULE_FIRE], { schemaRepairs: [{}, {}] }))!.generation!.repaired).toBe(2);
+    expect(toRuleResults(rulesFile([RULE_FIRE], { counts: { repaired: 2 } }))!.generation!.repaired).toBe(2);
+    expect(toRuleResults(rulesFile([RULE_FIRE], { workflow: { sourceCheck: { partsChecked: 1, grounded: 2, dropped: 0, open: 1 },
+      corrections: { requested: 4, applied: 1, suggested: 1, rejected: 1, declined: 1 } } }))!.generation!.followUp)
+      .toEqual({ partsChecked: 1, grounded: 2, dropped: 0, open: 1, requested: 4, applied: 1, suggested: 1, rejected: 1, declined: 1, failed: 0 });
+    expect(toRuleResults(rulesFile([RULE_FIRE], { workflow: { sourceCheck: { partsChecked: 0, failed: 2 }, corrections: { requested: 0 } } }))!
+      .generation!.followUp?.failed).toBe(2);
+    expect(toRuleResults(rulesFile([RULE_FIRE], { workflow: { sourceCheck: { partsChecked: 0 }, corrections: { requested: 0 } } }))!.generation!.followUp).toBeUndefined();
+    expect(toRuleResults(rulesFile([RULE_FIRE], { modelId: "m" }))!.generation!.followUp).toBeUndefined();
   });
 
   it("keeps only page numbers that can be pages of the document", () => {
@@ -154,10 +175,10 @@ describe("applying the reviewers' decisions", () => {
     expect(door.human).toBeNull();
   });
 
-  it("takes the decision and keeps the extracted record, the sources and the citation", () => {
+  it("takes the decision and keeps the extracted record and the sources", () => {
     const [door] = toRuleResults(STORED)!.items;
     const decided = applyReview(door, entry({ state: "accepted", reviewer: "Dana" }));
-    expect(decided).toMatchObject({ human: "accepted", edited: false, id: "tuer-breite", citation: door.citation });
+    expect(decided).toMatchObject({ human: "accepted", edited: false, id: "tuer-breite" });
     expect(decided.rule).toBe(door.rule);
     expect(decided.sources).toEqual(door.sources);
     expect(decided.effective).toBe(door.rule);
@@ -165,12 +186,12 @@ describe("applying the reviewers' decisions", () => {
 
   it("shows the edited record in force with its own notes, while the extracted record stays", () => {
     const [door] = toRuleResults(STORED)!.items;
-    const fixed = { ...RULE_DOOR, classification: { ...RULE_DOOR.classification, summary: "Neu formuliert." }, review: { ...RULE_DOOR.review, ambiguities: [] } };
+    const fixed = { ...RULE_DOOR, title: "Neu formuliert.", review: { ...RULE_DOOR.review, ambiguities: [] } };
     const edited = applyReview(door, entry({ edited: true, effectiveRule: fixed, verification: "unverified" }));
-    expect(edited).toMatchObject({ title: "Neu formuliert.", edited: true, checkFlags: [], human: "pending" });
+    expect(edited).toMatchObject({ title: "Neu formuliert.", edited: true, checkFlags: [], ambiguities: [], human: "pending" });
     expect(edited.rule).toBe(door.rule);
     expect(edited.effective).toBe(fixed);
-    expect(door.checkFlags).toHaveLength(1); // the extracted record is still flagged
+    expect(door.ambiguities).toHaveLength(1); // the extracted rule keeps its own
   });
 
   it("counts and filters by the reviewers' decisions once there are some", () => {
@@ -207,7 +228,7 @@ describe("provisions: the grouping of the review queue, for any document type", 
   ]);
   const unknown = modelOf([el("x/u-5", "unit_of_another_kind", null, ["x/u-5/sub"], { marker: "5" }), el("x/u-5/sub", "text", "x/u-5", [])]);
   const byId = (m: ReturnType<typeof modelOf>) => new Map(m.elements.map((e) => [e.id, e]));
-  const ruleAt = (id: string, elementId: string, role = "primary") => toRuleItem(rule(id, id, elementId, {}, { source: { documentId: "d", citation: id, elements: [{ elementId, role }] } }));
+  const ruleAt = (id: string, elementId: string, role = "primary") => toRuleItem(rule(id, id, elementId, {}, { src: [{ element: elementId, role }] }));
 
   it("names the provision as the document prints it, for German and EU documents alike", () => {
     expect(provisionOf(ruleAt("a", "doc/par-6/abs-5"), byId(german))).toEqual({ id: "doc/par-6", label: "§ 6 · Abstandsflächen" });
@@ -226,7 +247,7 @@ describe("provisions: the grouping of the review queue, for any document type", 
   });
 
   it("prefers the provision of the primary source, and finds none for a source outside the document", () => {
-    const two = toRuleItem(rule("m", "m", "doc/par-6/abs-5", {}, { source: { documentId: "d", elements: [{ elementId: "doc/art-4", role: "context" }, { elementId: "doc/par-6/abs-5", role: "primary" }] } }));
+    const two = toRuleItem(rule("m", "m", "doc/par-6/abs-5", {}, { src: [{ element: "doc/art-4", role: "context" }, { element: "doc/par-6/abs-5" }] }));
     expect(provisionOf(two, new Map([...byId(german), ...byId(eu)]))?.id).toBe("doc/par-6");
     expect(provisionOf(ruleAt("x", "doc/elsewhere"), byId(german))).toBeNull();
   });
@@ -237,7 +258,7 @@ describe("provisions: the grouping of the review queue, for any document type", 
   });
 
   it("puts rules with a flag first and otherwise keeps the order; document order changes nothing; nothing is dropped", () => {
-    const flagged = toRuleItem(RULE_DOOR);
+    const flagged = { ...toRuleItem(RULE_DOOR), checkFlags: ["value missing"] };
     const plain = [toRuleItem(RULE_FIRE), toRuleItem(RULE_FOREIGN)];
     const items = [plain[0], flagged, plain[1]];
     expect(queueOrder(items, "flagged").map((r) => r.id)).toEqual(["tuer-breite", "brandabschnitt", "fremd"]);

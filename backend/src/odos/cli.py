@@ -1,5 +1,6 @@
-"""Command line interface `odos`: process (the whole pipeline), extract, normalize, legal-json, and the optional Amazon
-Bedrock steps bedrock-check, extract-rules and reprocess-rules (see `odos --help`)."""
+"""Command line interface `odos`: process (the whole pipeline), extract, normalize, legal-json, the optional Amazon
+Bedrock steps bedrock-check and extract-rules (Rule JSON 3.0), and the offline steps reprocess-rules and validate-rules
+(see `odos --help`)."""
 
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     proc.add_argument("-o", "--output-dir", type=Path, required=True)
     proc.add_argument("--mode", choices=list(structured_modes()), required=True, help="parser profile (explicit, never guessed)")
     sub.add_parser("bedrock-check", help="One minimal request to Amazon Bedrock (checks the API key, region and model; a few tokens)")
-    rules = sub.add_parser("extract-rules", help="Extract Rule JSON from a document.json with Amazon Bedrock (paid API calls)")
+    rules = sub.add_parser("extract-rules", help="Extract a Rule JSON 3.0 rule set from a document.json with Amazon Bedrock (paid API calls)")
     rules.add_argument("legal_json", type=Path, help="document.json (Custom Legal JSON 2.0)")
     rules.add_argument("-o", "--output", type=Path, default=None, help="default: rules.json next to the input")
     rules.add_argument("--element-id", action="append", default=None, metavar="ID", help="only this element with its subtree (repeatable); default: the whole document")  # fmt: skip
@@ -41,11 +42,17 @@ def build_parser() -> argparse.ArgumentParser:
     rules.add_argument("--dry-run", action="store_true", help="show the scope and the estimated size, do not call Bedrock")
     rules.add_argument("--accept-partial", action="store_true",
                        help="if the answer is still not valid JSON after the allowed retry, use the complete records before the defect (marked partial)")
+    rules.add_argument("--vocabulary", type=Path, default=None,
+                       help="a Rule JSON 3.0 file whose entities and facts every part is given as shared vocabulary")
     again = sub.add_parser("reprocess-rules", help="Parse and check the stored answers of an earlier extraction again, offline (no Bedrock call)")
     again.add_argument("report", type=Path, help="rule_extraction_report.json of the earlier extraction (only read)")
     again.add_argument("legal_json", type=Path, help="document.json the earlier extraction was made from")
     again.add_argument("-o", "--output", type=Path, required=True, help="new rules file; the report is written next to it")
     again.add_argument("--rules", type=Path, default=None, help="rules.json of the earlier extraction, for its metadata (only read)")
+    check = sub.add_parser("validate-rules", help="Validate a Rule JSON 3.0 rule set (schema, logic, sources, coverage), offline")
+    check.add_argument("rules", type=Path, help="Rule JSON 3.0 file")
+    check.add_argument("--legal-json", type=Path, default=None, help="document.json for the source checks and coverage")
+    check.add_argument("--json", action="store_true", help="print the whole report as JSON")
     return parser
 
 
@@ -59,6 +66,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_extract_rules(args)
     if args.command == "reprocess-rules":
         return run_reprocess_rules(args)
+    if args.command == "validate-rules":
+        return run_validate_rules(args)
     if args.command == "legal-json":
         return run_legal_json(args)
     if args.command == "normalize":
@@ -185,14 +194,39 @@ def run_reprocess_rules(args) -> int:
     return 0
 
 
+def run_validate_rules(args) -> int:
+    import json
+
+    from odos.rule_json.validate import validate
+
+    try:
+        data = json.loads(args.rules.read_text(encoding="utf-8"))
+        legal = json.loads(args.legal_json.read_text(encoding="utf-8")) if args.legal_json else None
+    except (OSError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    report = validate(data, legal).to_json()
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print("findings:   " + ", ".join(f"{k} {v}" for k, v in report["counts"].items()))
+        for f in report["findings"]:
+            print(f"{f['category']:<16} {f['code']:<22} {f['rule'] or '(rule set)'} {f['path'] or ''}: {f['message']}")
+        print(f"note:       {report['notVerified']}")
+    return 0 if report["counts"]["invalid_logic"] == 0 else 2
+
+
 def run_extract_rules(args) -> int:
     import json
 
     from odos.artifact_names import RULE_JSON
     from odos.llm.bedrock import BedrockClient, BedrockConfig, BedrockError, load_bedrock_env
-    from odos.llm.model_output import default_diagnostics_dir
-    from odos.llm.rule_extraction import RuleExtractionError, write_rules_json
-    from odos.llm.document_extraction import extract_document as extract_rules, plan_chunks, prepare_chunk
+    from odos.llm.document_extraction import plan_chunks, prepare_chunk
+    from odos.llm.model_output import default_runs_dir
+    from odos.llm.rule_extraction import RuleExtractionError, estimate_tokens, write_rules_json
+    from odos.rule_json import prompt
+    from odos.rule_json.extraction import extract_document
+    from odos.rule_json.vocabulary import Vocabulary
 
     load_bedrock_env()
     if not args.legal_json.is_file():
@@ -200,29 +234,31 @@ def run_extract_rules(args) -> int:
         return 1
     try:
         legal = json.loads(args.legal_json.read_text(encoding="utf-8"))
+        seed = json.loads(args.vocabulary.read_text(encoding="utf-8")) if args.vocabulary else None
+        vocabulary = Vocabulary.from_rulesets(("seed", seed))
         from odos.llm_input.artifacts import write_input_artifacts
         write_input_artifacts(legal, args.legal_json.parent)
         if args.dry_run:
             config = BedrockConfig.from_env()
+            system = prompt.system_prompt(legal, vocabulary.prompt_text())
             _, chunks = plan_chunks(legal, args.element_id)
-            requests = [prepare_chunk(legal, chunk, config)[0] for chunk in chunks]
+            requests = [prepare_chunk(legal, chunk, config, system)[0] for chunk in chunks]
             print(f"scope:      {', '.join(args.element_id) if args.element_id else 'document'}")
             print(f"chunks:     {len(chunks)} provision/fallback targets, up to 4 concurrent workers")
             print(f"model:      {config.model_id} ({config.region})")
             print(f"input:      about {sum(r.estimated_input_tokens for r in requests):,} initial tokens across all chunks")
             print(f"output:     up to {config.max_tokens:,} tokens per call, at most {args.max_model_calls} model calls per chunk")
+            print(f"prompt:     Rule JSON 3.0, prompt version {prompt.PROMPT_VERSION} (system prompt about {estimate_tokens(system):,} tokens)")
             print("dry run:    nothing was sent")
             return 0
-        diagnostics = default_diagnostics_dir()
-        result = extract_rules(legal, client=BedrockClient(), element_ids=args.element_id, diagnostics_dir=diagnostics,
-                               accept_partial=args.accept_partial, max_model_calls=args.max_model_calls)
+        result = extract_document(legal, client=BedrockClient(), element_ids=args.element_id, runs_dir=default_runs_dir(),
+                                  accept_partial=args.accept_partial, max_model_calls=args.max_model_calls,
+                                  vocabulary=vocabulary)
     except (RuleExtractionError, BedrockError) as e:
         print(f"error: {e}", file=sys.stderr)
-        if getattr(e, "diagnostic_ids", None):
-            print(f"diagnostics: {diagnostics} (private; contains the model's answer)", file=sys.stderr)
         return 2
     except ValueError as e:
-        print(f"error: {args.legal_json} is not valid JSON: {e}", file=sys.stderr)
+        print(f"error: {args.legal_json} or the vocabulary file is not valid JSON: {e}", file=sys.stderr)
         return 1
     out = write_rules_json(result, args.output or args.legal_json.parent / RULE_JSON)
     g = result.generation
@@ -240,9 +276,10 @@ def run_extract_rules(args) -> int:
     if result.report is not None:
         print(f"report:     {out.with_name('rule_extraction_report.json')}")
     for record in g.get("rulesWithIssues", []):
-        print(f"retained with issues: #{record['index']} {record['id']}: {'; '.join(record['errors'])}", file=sys.stderr)
+        print(f"retained with issues: {record['id']} (see the report's validation findings)", file=sys.stderr)
     for r in result.rejected:
-        print(f"rejected:   #{r['index']} {r['id']}: {'; '.join(r['reasons'])}", file=sys.stderr)
+        what = "scope" if r.get("kind") == "scope" else f"#{r['index']}"
+        print(f"rejected:   {what} {r['id']}: {'; '.join(r['reasons'])}", file=sys.stderr)
     return 0
 
 

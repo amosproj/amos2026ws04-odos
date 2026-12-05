@@ -6,8 +6,8 @@ restored with the job after a restart (an extraction that was running then is re
 schema is not changed. The Rule JSON is the job's `rules.json` artifact (`odos.artifact_names.RULE_JSON`).
 
 Nothing here puts document text, model output or credentials into a status, an error message or the log: errors are
-reported as a fixed message per error class plus a code. Unusable model answers are kept in the job directory under
-`DIAGNOSTICS_DIR` (0700/0600, never served).
+reported as a fixed message per error class plus a code. The raw model answers are kept with the run's report in the
+job directory (`extraction-runs/<run>`), never in a log.
 """
 
 from __future__ import annotations
@@ -46,17 +46,16 @@ from odos.llm.rule_extraction import (
     ExtractionCancelled,
     ExtractionResult,
     InvalidScopeError,
-    MalformedOutputError,
     NotApplicableError,
-    OutputTruncatedError,
     write_rules_json,
 )
-from odos.llm.document_extraction import extract_document as extract_rules, check_document_request, plan_chunks, prepare_chunk
+from odos.llm.document_extraction import check_document_request, plan_chunks, prepare_chunk
+from odos.rule_json import prompt
+from odos.rule_json.schemas import VERSION as RULE_JSON_VERSION, file_version
 
 log = logging.getLogger("odos.rule_extraction_jobs")
 
 RULE_EXTRACTION_STATUS = "rule_extraction.json"  # internal; not one of the served result files
-DIAGNOSTICS_DIR = "llm-diagnostics"
 MAX_QUEUED_RULE_EXTRACTIONS = int(os.environ.get("ODOS_RULE_EXTRACTION_MAX_QUEUED", "3"))  # each one is a paid call
 MAX_ELEMENT_IDS = 100
 INTERRUPTED = "The rule extraction was interrupted by a server restart."
@@ -76,9 +75,6 @@ ERRORS: tuple[tuple[type[Exception], str, str], ...] = (
     (BedrockRequestError, "bedrock_request", "Amazon Bedrock rejected the request (model or region)."),
     (BedrockResponseError, "model_response", "Amazon Bedrock returned no usable answer."),
     (DocumentTooLargeError, "too_large", "The selected text is too large for the model. Select fewer provisions."),
-    (OutputTruncatedError, "output_truncated", "The answer exceeded the output limit. Select fewer provisions."),
-    (MalformedOutputError, "malformed_output",
-     "The model's answer was not valid JSON (also after the allowed retry); nothing was used. It was kept for diagnosis on the server."),
     (NotApplicableError, "nothing_to_extract", "This document has no provisions left to find rules in after filtering."),
     (InvalidScopeError, "invalid_scope", "The requested parts are not part of this document."),
     (BedrockError, "bedrock_error", "The Amazon Bedrock request failed."),
@@ -136,9 +132,10 @@ class RuleExtraction(BaseModel):
     promptVersion: str | None = None
     counts: dict = Field(default_factory=dict)  # proposed, accepted, rejected, repaired, flagged
     coverage: dict = Field(default_factory=dict)  # counts and the IDs of uncited sentences/elements
-    modelOutput: dict = Field(default_factory=dict)  # requests, parse mode, partial, number of kept diagnostics
+    modelOutput: dict = Field(default_factory=dict)  # requests, parse mode, partial
     review: dict = Field(default_factory=lambda: dict(REVIEW))
     rulesFile: str | None = None  # RULE_JSON once completed
+    ruleJsonVersion: str | None = None  # None for status files of Rule JSON 2.0 extractions, which are no longer supported
     reportFile: str | None = None
     workflow: dict = Field(default_factory=dict)
 
@@ -148,7 +145,8 @@ class RuleExtraction(BaseModel):
         if request._context is not None and (request.articleIds is not None or request.sampleChunks is not None or request._context["skipped"]):
             scope = [chunk.id for chunk in request._context["chunks"]]
         return cls(status="queued", scope=scope, maxModelCalls=request.maxModelCalls,
-                   sampleChunks=request.sampleChunks, requestedAt=_now(), runId=uuid4().hex, stage="preparing")
+                   sampleChunks=request.sampleChunks, requestedAt=_now(), runId=uuid4().hex, stage="preparing",
+                   ruleJsonVersion=RULE_JSON_VERSION)
 
     def mark_running(self) -> None:
         self.status, self.startedAt = "running", self.startedAt or _now()
@@ -235,10 +233,11 @@ def bedrock_settings() -> BedrockConfig:
 
 
 STOP_FILE = "rule-extraction.stop"
+VOCABULARY_ENV = "ODOS_RULE_JSON_VOCABULARY"  # optional: a 3.0 rule set whose entities and facts every part is given
 
 
 def plan_request(legal, request, directory=None):
-    from odos.llm.incremental import eligible_chunks
+    from odos.llm.sampling import eligible_chunks
     if request._context is not None:
         return request._context
     try:
@@ -249,16 +248,22 @@ def plan_request(legal, request, directory=None):
     except InvalidScopeError as error:
         log.warning("rule extraction refused, invalid scope: %s", error)
         raise HTTPException(422, "The requested parts are not part of this document.", headers=_code("invalid_scope")) from None
-    previous, reviews, skipped = {}, {}, []
+    previous, reviews, skipped, replaced = {}, {}, [], None
     if directory is not None and (directory / RULE_JSON).is_file():
         from odos import rule_reviews
         try:
             previous = json.loads((directory / RULE_JSON).read_text(encoding="utf-8"))
-            if not isinstance(previous, dict) or not isinstance(previous.get("rules"), list):
-                raise ValueError("Invalid rules")
+            if not isinstance(previous, (dict, list)) or isinstance(previous, dict) and not isinstance(previous.get("rules"), list):
+                raise ValueError("Invalid rules")  # a list is a bare list of 2.0 records
         except (ValueError, OSError):
             raise HTTPException(422, "Saved rules cannot be read. They were left unchanged.") from None
-        reviews = rule_reviews.review_state(directory.name, directory)
+        if file_version(previous) == RULE_JSON_VERSION:
+            reviews = rule_reviews.review_state(directory.name, directory)
+        else:
+            # Rules of an earlier format (Rule JSON 2.0) are not merged: the new extraction replaces them, and a copy is
+            # kept with the run (`_snapshot_replaced`). Their review decisions stay in the database, bound to the old
+            # extraction; none is carried to the new rules.
+            replaced, previous = previous, {}
     sample_articles, available_articles = [], []
     if request.articleIds is not None:
         if request.sampleChunks is not None or request.sampleArticleIds is not None:
@@ -275,23 +280,25 @@ def plan_request(legal, request, directory=None):
             raise HTTPException(422, "Article sample IDs require a sample scope.")
         chunks, skipped = eligible_chunks(chunks, previous, reviews)
         eligible = len(chunks)
-    return {"chunks": chunks, "previous": previous, "reviews": reviews, "skipped": skipped,
+    return {"chunks": chunks, "previous": previous, "reviews": reviews, "skipped": skipped, "replaced": replaced,
             "eligible": eligible, "sampleArticles": sample_articles, "availableArticles": available_articles}
 
 
 def preview_request(legal: dict, request: RuleExtractionRequest, directory=None) -> dict:
     """Local prompt preparation only: no client, credentials, inference or result writes."""
+    from odos.llm.rule_extraction import estimate_tokens
     load_bedrock_env()
     try:
         config = BedrockConfig.from_env()
         context = plan_request(legal, request, directory)
         chunks = context["chunks"]
+        system = prompt.system_prompt(legal, _vocabulary(context).prompt_text())  # the same for every part
         details = []
         for chunk in chunks:
             try:
-                prepared, _ = prepare_chunk(legal, chunk, config)
-                details.append({"elementId": chunk.id, "estimatedInputTokens": prepared.estimated_input_tokens,
-                                "ready": True})
+                prepared, _ = prepare_chunk(legal, chunk, config, system)
+                estimate = estimate_tokens(system) + estimate_tokens(prompt.user_message(prepared.user))
+                details.append({"elementId": chunk.id, "estimatedInputTokens": estimate, "ready": True})
             except DocumentTooLargeError:
                 details.append({"elementId": chunk.id, "estimatedInputTokens": None, "ready": False})
     except InvalidScopeError:
@@ -299,7 +306,11 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
     except BedrockConfigError:
         raise HTTPException(503, "Amazon Bedrock model settings are not configured correctly.") from None
     ready = sum(d["ready"] for d in details)
-    return {"inputView": "llm_applicability_input_v2.json", "modelId": config.model_id,
+    replaced = context.get("replaced")
+    if replaced is not None:  # saved rules of an earlier format: not merged; a copy is kept when the run writes its result
+        replaced = {"ruleJsonVersion": file_version(replaced) or "unknown", "rules": _rule_count(replaced)}
+    return {"promptVersion": prompt.PROMPT_VERSION, "replacedRules": replaced, "inputView": "llm_applicability_input_v2.json",
+            "modelId": config.model_id, "ruleJsonVersion": RULE_JSON_VERSION,
             "scope": request.articleIds if request.articleIds is not None else request.elementIds or "document", "chunks": len(chunks),
             "sampleChunks": request.sampleChunks, "sampleSeed": request.sampleSeed,
             "sampleArticles": context.get("sampleArticles", []),
@@ -324,14 +335,15 @@ def check_request(legal: dict, request: RuleExtractionRequest) -> None:
     config = bedrock_settings()
     try:
         if request._context is None:
-            check_document_request(legal, config, request.elementIds)
+            check_document_request(legal, config, request.elementIds, prompt.system_prompt(legal, _vocabulary(None).prompt_text()))
         else:
             chunks = request._context["chunks"]
+            system = prompt.system_prompt(legal, _vocabulary(request._context).prompt_text())
             ready = 0
             oversized = []
             for chunk in chunks:
                 try:
-                    prepare_chunk(legal, chunk, config)
+                    prepare_chunk(legal, chunk, config, system)
                     ready += 1
                 except DocumentTooLargeError as error:
                     oversized.append(error)
@@ -371,6 +383,55 @@ def bedrock_client() -> BedrockClient:
     return BedrockClient()
 
 
+def _snapshot_replaced(directory: Path, result: ExtractionResult, context: dict) -> None:
+    """Rules of an earlier format (Rule JSON 2.0) are replaced, never merged: keep a copy with the run first."""
+    if context.get("replaced") is not None:
+        from odos.llm.rule_extraction import _write_report
+        _write_report(context["replaced"], directory / "extraction-runs" / result.generation["runId"] / "replaced-rules.json")
+        result.generation["replacedRules"] = result.report["replacedRules"] = {
+            "ruleJsonVersion": file_version(context["replaced"]) or "unknown",
+            "snapshot": f"extraction-runs/{result.generation['runId']}/replaced-rules.json",
+            "rules": _rule_count(context["replaced"])}
+
+
+def _rule_count(data: dict | list) -> int:
+    rules = data.get("rules") if isinstance(data, dict) else data
+    return len(rules) if isinstance(rules, list) else 0
+
+
+def _vocabulary(context: dict | None):
+    """The shared vocabulary of a run: that of the rule set being revised, then the optional seed file."""
+    from odos.rule_json.vocabulary import Vocabulary
+    seed = None
+    if path := os.environ.get(VOCABULARY_ENV, "").strip():
+        try:
+            seed = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            log.warning("the Rule JSON vocabulary file of %s cannot be read; extracting without it", VOCABULARY_ENV)
+    return Vocabulary.from_rulesets(("previous", (context or {}).get("previous") or None), ("seed", seed))
+
+
+def _extract(directory: Path, legal: dict, request: RuleExtractionRequest, context: dict, client, stopped, on_stage,
+             on_request) -> ExtractionResult:
+    """Extract with the shared vocabulary, then merge additively with the previous rule set of the job."""
+    from odos.llm.rule_extraction import _write_report
+    from odos.rule_json.extraction import extract_document as extract_rule_set
+    from odos.rule_json.incremental import merge_previous
+    vocabulary = _vocabulary(context)
+    result = extract_rule_set(legal, client=client, element_ids=request.elementIds, vocabulary=vocabulary,
+                              planned_chunks=context["chunks"], should_stop=stopped,
+                              runs_dir=directory / "extraction-runs", max_model_calls=request.maxModelCalls,
+                              accept_partial=os.environ.get("ODOS_RULE_EXTRACTION_ACCEPT_PARTIAL") == "1",
+                              on_stage=on_stage, on_request=on_request)
+    if context["previous"]:
+        snapshot = directory / "extraction-runs" / result.generation["runId"]
+        _write_report(context["previous"], snapshot / "previous-rules.json")
+        _write_report(context["reviews"], snapshot / "previous-reviews.json")
+        result = merge_previous(result, context["previous"], context["reviews"], legal)
+    _snapshot_replaced(directory, result, context)
+    return result
+
+
 def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtraction, *,
         client: BedrockClient | None = None, should_stop: Callable[[], bool] | None = None,
         on_stage: Callable[[str], None] | None = None, on_request: Callable[[], None] | None = None) -> ExtractionResult | None:
@@ -384,9 +445,6 @@ def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtract
         if should_stop is not None and should_stop():
             raise ExtractionCancelled()
         legal = json.loads((directory / LEGAL_JSON).read_text(encoding="utf-8"))
-        from odos.llm.incremental import merge_previous
-        from odos.llm.extraction_workflow import inspect_candidates
-        from odos.llm.rule_extraction import PreparedRequest, _write_report, scope_document, _walk
         context = plan_request(legal, request, directory)
         stopped = lambda: (directory / STOP_FILE).exists() or (should_stop is not None and should_stop())
         if stopped():
@@ -394,50 +452,7 @@ def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtract
             extraction.mark_cancelled()
             return None
         client = client or bedrock_client()
-        result = extract_rules(legal, client=client, element_ids=request.elementIds,
-                               planned_chunks=context["chunks"], should_stop=stopped,
-                               diagnostics_dir=directory / DIAGNOSTICS_DIR, max_model_calls=request.maxModelCalls,
-                               accept_partial=os.environ.get("ODOS_RULE_EXTRACTION_ACCEPT_PARTIAL") == "1",
-                               on_stage=on_stage, on_request=on_request)
-        if context["previous"]:
-            snapshot = directory / "extraction-runs" / result.generation["runId"]
-            _write_report(context["previous"], snapshot / "previous-rules.json")
-            _write_report(context["reviews"], snapshot / "previous-reviews.json")
-            result = merge_previous(result, context["previous"], context["reviews"])
-        # Recompute combined checks on effective human-edited content. Originals
-        # stay unchanged so carried decisions remain bound to the right hashes.
-        effective = [result.generation.get("carriedReviews", {}).get(rule.get("id"), {}).get("effectiveRule") or rule
-                     for rule in result.rules]
-        from odos.llm_input.artifacts import build_inputs
-        combined_target = build_inputs(legal)[1]
-        # Coverage describes the requested work plus retained earlier rules. A narrow
-        # Absatz/article selection must not acquire the whole document's uncovered text.
-        selected = request.elementIds
-        if selected is None:
-            selected = request.articleIds
-        if selected is None and request.sampleChunks is not None:
-            selected = [article["id"] for article in context.get("sampleArticles", [])]
-        if selected is not None:
-            retained_sources = [element["elementId"]
-                                for rule in context["previous"].get("rules", [])
-                                if isinstance(rule, dict)
-                                for element in (rule.get("source") or {}).get("elements", [])
-                                if isinstance(element, dict) and element.get("elementId")
-                                and element.get("role", "primary") == "primary"]
-            known = {node["id"] for node in _walk(combined_target["structure"])}
-            coverage_ids = list(dict.fromkeys(identifier for identifier in [*selected, *retained_sources]
-                                              if identifier in known))
-            combined_target = scope_document(combined_target, coverage_ids)
-        prepared = PreparedRequest("", "", "document", legal, 0, client.config.max_tokens, client.config.context_tokens,
-                                   target_document=combined_target)
-        _, checks = inspect_candidates(effective, legal, prepared, client)
-        invalid = [c for c in checks["records"] if c["errors"] or not c["schemaValid"]]
-        result.generation["coverage"] = checks["coverage"]
-        result.generation["rulesWithIssues"] = invalid
-        result.generation["counts"].update({"retained": len(result.rules), "accepted": len(result.rules)-len(invalid),
-            "invalid": len(invalid), "flagged": sum(bool(c["flags"]) for c in checks["records"])})
-        result.report["combinedChecks"] = checks
-        result.generation["workflow"]["schemaValid"] = checks["schemaValid"]
+        result = _extract(directory, legal, request, context, client, stopped, on_stage, on_request)
         selection = {"articleIds": request.articleIds, "sampleChunks": request.sampleChunks, "sampleSeed": request.sampleSeed,
                      "sampleArticles": context.get("sampleArticles", []), "selectedChunkIds": [c.id for c in context["chunks"]],
                      "protectedChunkIds": context["skipped"]}
@@ -464,8 +479,6 @@ def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtract
                         " ".join(f"{k}={v}" for k, v in detail.items()))
         extraction.status, extraction.errorCode, extraction.message = "failed", code, message
         extraction.errorDetail = detail
-        if isinstance(e, MalformedOutputError):
-            extraction.modelOutput = {"diagnostics": len(e.diagnostic_ids)}
         extraction.stage, extraction.finishedAt = None, _now()
         return None
 
@@ -483,17 +496,17 @@ def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtract
         "uncitedSentenceIds": [u["id"] for u in cov["uncitedSentences"]],
         "uncitedElementIds": [u["id"] for u in cov["uncitedElements"]],
         "citedOnlyByRejected": cov["citedOnlyByRejected"],
-        "coveredByExceptionTextIds": [c["id"] for c in cov.get("coveredByExceptionText", [])],  # text match, not verified provenance
     }
     out = g["modelOutput"]
-    extraction.modelOutput = {"requests": out["requests"], "parse": out["parse"], "partial": out["partial"],
-                              "diagnostics": len(out["diagnostics"])}
+    extraction.modelOutput = {"requests": out["requests"], "parse": out["parse"], "partial": out["partial"]}
     extraction.review = {**REVIEW, "rulesFlagged": g["counts"]["flagged"], "rulesRejected": g["counts"]["rejected"],
                          "rulesWithIssues": g["counts"].get("invalid", 0),
                          "partialModelOutput": out["partial"]}
     extraction.message = (f"{extraction.counts.get('retained', extraction.counts['accepted'])} candidate rules retained as drafts, "
                           f"{extraction.counts.get('invalid', 0)} with validation issues, "
-                          f"{extraction.counts['flagged']} flagged for review.")
+                          f"{extraction.counts['flagged']} flagged for review"
+                          + (f", {extraction.counts['rejected']} rejected as not valid Rule JSON" if extraction.counts.get("rejected") else "")
+                          + ".")
     status = g.get("extractionStatus") or {}
     if lost := status.get("failed", 0) + status.get("partial", 0):
         extraction.message += (f" The model's answer for {lost} part{'s' if lost > 1 else ''} was lost in whole or in part:"

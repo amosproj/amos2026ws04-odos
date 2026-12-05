@@ -225,7 +225,6 @@ def test_cancellation_via_should_stop_callback_stops_extraction(api, monkeypatch
     """The should_stop callback raised through cooperative cancellation stops the extraction."""
     client, job_id = api
     entered = threading.Event()
-    original = rx.extract_rules  # the patched-in name from the import alias
 
     def slow_extract(legal, *, should_stop=None, **kwargs):
         entered.set()
@@ -234,11 +233,11 @@ def test_cancellation_via_should_stop_callback_stops_extraction(api, monkeypatch
                 from odos.llm.rule_extraction import ExtractionCancelled
                 raise ExtractionCancelled()
             time.sleep(0.02)
-        return original(legal, should_stop=should_stop, **kwargs)
+        raise AssertionError("the extraction was never cancelled")
 
-    with patch.object(rx, "extract_rules", side_effect=slow_extract):
+    with patch("odos.rule_json.extraction.extract_document", side_effect=slow_extract):
         assert start(client, job_id).status_code == 202
-        assert entered.wait(5), "extract_rules was never entered"
+        assert entered.wait(5), "the extraction was never entered"
         assert client.post(f"/api/jobs/{job_id}/rule-extraction/cancel").status_code == 200
 
     done = wait_for_extraction(client, job_id)

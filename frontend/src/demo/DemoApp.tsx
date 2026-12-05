@@ -10,7 +10,7 @@ import { StructureTree } from "../components/StructureTree";
 import { TYPE_LABELS, firstPage, fullText, highlightsOf, legalReference, referencesOf, tableLayout } from "../structure";
 import type { CrossReference, DocElement } from "../types";
 import type { DemoResult } from "./fixtures";
-import { fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
+import { entryOf, fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
 import { WorkflowNav } from "./WorkflowNav";
@@ -381,7 +381,7 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   const review: RuleReview | undefined = reviewJob ? { jobId: reviewJob, api: reviewApi, reviewer, setReviewer, onEntry: setEntry, onReload: reloadReviews } : undefined;
   const elementsById = useMemo(() => new Map(model.elements.map((e) => [e.id, e])), [model]);
   const marks = useMemo(() => (ruleResults && reviewApi.kind === "ready"
-    ? marksByElement(ruleResults.items.map((r) => applyReview(r, reviewApi.data.rules[r.id])), elementsById) : undefined), [ruleResults, reviewApi, elementsById]);
+    ? marksByElement(ruleResults.items.map((r) => applyReview(r, entryOf(reviewApi.data, r.id))), elementsById) : undefined), [ruleResults, reviewApi, elementsById]);
   const elementMarks = element ? marks?.get(element.id) : undefined;
   const hl = highlightsOf(element);
   // one rule on the element: its meaning (fill) and review state (outline); several rules: the plain highlight, each rule listed beside
@@ -471,7 +471,7 @@ function RuleRow({ rule, mark, sentenceIds, index, review, onOpenRule }: { rule:
         <span className="elrule-chips">
           <span className={`rm-chip ${mark.state}`}><Icon name={icon} size={12} />{STATE_LABEL[mark.state]}</span>
           {mark.edited && <span className="rm-chip edited"><Icon name="edit" size={12} />Edited</span>}
-          {r.issues && <span className="rm-chip invalid" title="The record is not valid Rule JSON 2.0"><Icon name="braces" size={12} />Invalid Rule JSON</span>}
+          {r.issues && <span className="rm-chip invalid" title="The rule is not valid Rule JSON 3.0 within its rule set"><Icon name="braces" size={12} />Invalid Rule JSON</span>}
         </span>
       </div>
       <p ref={text} className={`elrules-title${full ? "" : " clamp"}`}>{rule.title}</p>

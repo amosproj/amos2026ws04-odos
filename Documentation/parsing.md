@@ -50,6 +50,20 @@ Validation and public JSON export follow parsing. They inspect the finished mode
 | `parsing/unsupported.py` | Reports image-only pages (out of scope) |
 | `parsing/accounting.py` | Content accounting and report writing |
 
+## German-law annexes
+
+A German act may end with numbered annexes (`Anlage 2 …`, `Anhang 3 …`) or with one unnumbered annex that has a title (`Anhang Anforderungen und Maßnahmen …`). Both close the last § and become top-level `annex` nodes. A numbered annex keeps the id `doc/anlage-<n>`; an unnumbered one is named by the act's own word (`doc/anhang`, `doc/anlage`) and flagged `unnumbered_annex_heading`. A title must start like one (a capital, `(`, `zu`), so `Anlagen zum Gesetz` or a facility called `Anlage` in running text is no annex.
+
+| Inside an annex | Result |
+|---|---|
+| Its own contents list (`Inhaltsübersicht` as a heading, or at the end of the annex heading) | a second `tableOfContents` node `doc/<annex>-toc` with its lines and a contents table whose first column holds the numbers; not annex text. It ends where the text begins: its first number again, an Absatz, a structural heading, or a long text. A short note before the list (`(Fundstelle …)`) stays annex text |
+| `1 Allgemeine Anforderungen`, `2.3 Fluchtwege`, `4.1. Sanitärräume` | `heading` nodes nested by their numbers (`doc/anhang/h-2/h-2.3`); a heading closes every open heading whose number it does not extend |
+| A numbered heading that Docling labelled as text or list item | a heading only when it is short, ends no sentence and its number continues the annex's numbering (`1.11` → `2`, `2.1`, `1.12`); `2 Meter hohe Regale …` stays text. Flag `annex_heading_labelled_text_by_docling_confirmed` |
+| A letter-spaced heading (`1 A l l geme i ne An f o r de r ungen`) | the title takes the spacing of the annex's contents list when only whitespace differs (flag `title_spacing_from_annex_contents`); `original_text` keeps the printed form |
+| `(1)`, `a)` under a heading | Absätze (`subsection`) under the heading, letters under the Absatz or heading |
+
+A heading without Absätze is a sentence unit of its own; its nested headings are units of their own and are not repeated in its sentences. Known limit: a contents line that ends with a bare `§ n` (`Anlage (zu § 3)`) is still read as a further § entry by the contents parser.
+
 ## Technical-standard parser (`technical_standard`)
 
 A generic structural parser for the layout shared by DIN, DIN EN, DIN ISO, DIN EN ISO, DIN VDE, DIN SPEC and standalone ISO / IEC / EN standards. It extracts structure only; the technical meaning is not interpreted. Document numbers in the examples below are fictional. Run it with `odos process <pdf> -o <dir> --mode technical_standard`.

@@ -3,7 +3,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ExtractionStatusPanel } from "./ExtractionStatus";
-import { lostParts, toRuleResults } from "./ruleResults";
+import { lostParts, overviewOf, toRuleResults } from "./ruleResults";
 
 const part = (targetId: string, label: string, status: string, response: string, extra: Record<string, unknown> = {}) =>
   ({ targetId, label, status, response, ruleCount: 0, reason: null, quoteRepairs: 0, uncitedNormative: 0, ...extra });
@@ -63,5 +63,55 @@ describe("extraction status", () => {
 
   it("is absent for files written before the status existed", () => {
     expect(render({ _generation: { modelId: "m" }, rules: [] })).toBe("");
+  });
+
+  it("lists missing list items one by one, by what each states, and keeps definitions apart from duties", () => {
+    const items = [
+      ...[2, 3, 4].map((n) => ({ id: `doc/art-2/pt-${n}`, text: `„Begriff ${n}“ eine erfundene Bestimmung;`, kind: "definition", listItem: true, reason: "possibly_missing" })),
+      { id: "doc/art-5/para-1/pt-b", text: "b) den Wasserstand prüfen;", kind: "obligation", listItem: true },
+      { id: "doc/art-6/para-1", text: "Der Betreiber muss Rettungsmittel bereithalten." },
+    ];
+    const data = file([part("doc/art-2", "Art. 2", "completed", "complete", { ruleCount: 1 })], items);
+    (data._generation.coverage as Record<string, unknown>).uncitedExplained = [
+      { id: "doc/art-3/para-2/pt-a", text: "a) Zierbrunnen;", kind: "exclusion", listItem: true, reason: "cited_only_by_rejected" },
+      { id: "doc/art-3/para-3", text: "Tabelle", reason: "referenced" },
+    ];
+    const g = toRuleResults(data)!.generation!;
+    expect(g.uncitedNormative!.map((u) => u.id)).toEqual([...items.map((u) => u.id), "doc/art-3/para-2/pt-a"]);
+    const html = render(data);
+    expect(html).toContain("6 passages are worded as a rule but cited by no rule (3 definitions, 1 obligation, 1 other passage, 1 held only by a rejected candidate)");
+    expect(html).toContain("detected here, they are not extracted");
+    expect(html).toContain("Possibly missing definitions");
+    expect(html).toContain("Possibly missing obligations");
+    for (const n of [2, 3, 4]) expect(html).toContain(`doc/art-2/pt-${n}`);
+    expect(html).toContain("Held only by a rejected candidate");
+    expect(html).toContain("doc/art-3/para-2/pt-a</code> exclusion: a) Zierbrunnen;");
+    expect(html).not.toContain("doc/art-3/para-3");
+    expect(html).toContain("a rule that cites one item does not cover the others");
+  });
+
+  it("lists every missing definition of a long list, not only the first eight", () => {
+    const items = Array.from({ length: 24 }, (_, i) => ({ id: `doc/chp-1/art-2/pt-${i + 7}`, text: `„Begriff ${i + 7}“ …`, kind: "definition", listItem: true }));
+    const html = render(file([part("doc/chp-1/art-2", "Art. 2", "completed", "complete", { ruleCount: 8 })], items));
+    expect(html).toContain("24 passages are worded as a rule but cited by no rule (24 definitions)");
+    expect(html).toContain("doc/chp-1/art-2/pt-30");
+    expect(html).not.toContain("more (see the extraction report)");
+  });
+
+  it("shows rejected scope declarations apart from rejected rules, with their reasons", () => {
+    const data = { ...file([part("doc/par-1", "§ 1", "completed", "complete")]), rules: [] };
+    (data._generation as Record<string, unknown>).rulesRejected = [
+      { id: "s-1.3", kind: "scope", part: "doc/par-1", reasons: ["(record): unexpected property 'review'"] },
+      { index: 2, id: "r-4", part: "doc/par-1", reasons: ["require: not valid"] },
+    ];
+    const results = toRuleResults(data)!;
+    expect(results.autoRejected.map((r) => [r.id, r.kind])).toEqual([["s-1.3", "scope"], ["r-4", undefined]]);
+    expect(overviewOf(results).autoRejected).toBe(1);  // a scope declaration is no rejected rule
+    const html = renderToStaticMarkup(<ExtractionStatusPanel generation={results.generation} rejected={results.autoRejected} />);
+    expect(html).toContain("1 scope declaration was rejected as not valid Rule JSON 3.0");
+    expect(html).toContain("where the document applies or does not apply, as stated there, is missing");
+    expect(html).toContain("<code>s-1.3</code> in <strong>§ 1</strong>: (record): unexpected property &#x27;review&#x27;");
+    expect(html).toContain("1 candidate rule was rejected as not valid Rule JSON 3.0");
+    expect(html.match(/s-1\.3/g)!.length).toBe(1);  // not listed as a rejected rule as well
   });
 });

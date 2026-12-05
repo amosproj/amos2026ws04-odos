@@ -27,7 +27,10 @@ class LegalStructureRules:
             ElementType.UNTERABSCHNITT: re.compile(rf"^Unterabschnitt\s+{NUM}\b\s*(.*)$", re.S),
             ElementType.ABSCHNITT: re.compile(rf"^Abschnitt\s+{NUM}\b\s*(.*)$", re.S),
             ElementType.PARAGRAPH: re.compile(rf"^§\s*{NUM}\b\s*(.*)$", re.S),
-            ElementType.ANLAGE: re.compile(r"^Anlage\s+(\d+[a-z]?|[IVX]+)\b\s*(.*)$", re.S),
+            # "Anlage 2 ...", "Anhang 3 ...", or an unnumbered annex with a title: "Anhang Anforderungen und Maßnahmen ...",
+            # "Anlage (zu § 3)", "Anhang zu § 5". Without a number the title must start like one (a capital, "(", "zu").
+            ElementType.ANLAGE: re.compile(
+                r"^(?:Anlage|Anhang|ANLAGE|ANHANG)(?:\s+(\d+[a-z]?|[IVX]+)\b\s*|(?:\s+(?=[A-ZÄÖÜ(„\"]|zu[mr]?\b)|\s*$))(.*)$", re.S),
         }
     )
     # hierarchy depth: a node closes every open node of equal or deeper level
@@ -59,6 +62,10 @@ class LegalStructureRules:
     buchstabe_text: re.Pattern = re.compile(r"^([a-z])\)\s+(\S.*)$", re.S)
     # a heading line that lost its "§" in the source: "23 Zertifizierung"
     numeric_heading: re.Pattern = re.compile(r"^(\d+[a-z]?)\s+([A-ZÄÖÜ]\S.*)$", re.S)
+    # a numbered heading inside an annex: "1 Allgemeine Anforderungen", "2.3 Fluchtwege", "4.1. Sanitärräume". A single
+    # number never has a trailing dot here ("1. Text" is a Nummer of a list); the title starts with a capital (also
+    # when the PDF letter-spaces it: "1 A l l geme i ne ...")
+    annex_heading: re.Pattern = re.compile(r"^(\d+(?:\.\d+)+\.?|\d+)\s+([A-ZÄÖÜ].*)$", re.S)
 
 
 GERMAN_LAW_RULES = LegalStructureRules()

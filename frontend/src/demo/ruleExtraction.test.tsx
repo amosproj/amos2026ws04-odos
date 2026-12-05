@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ResultView } from "./DemoApp";
 import { RuleExtractionView } from "./RuleExtraction";
 import type { RuleExtractionStatus } from "./live";
-import { ABS1, ABS2, NESTED, RULE_DOOR, RULE_FIRE, STORED, demoResult, rule, rulesFile, status } from "./ruleTestData";
+import { ABS1, ABS2, LEGACY_RULES_FILE, NESTED, RULE_DOOR, RULE_FIRE, STORED, demoResult, rule, rulesFile, status } from "./ruleTestData";
 
 vi.mock("../components/PdfViewer", () => ({
   PdfViewer: (p: { url: string; page: number; highlights: unknown[] }) => <div className="pdf-stub" data-page={p.page} data-highlights={p.highlights.length} />,
@@ -24,6 +24,7 @@ interface Backend {
   rules: unknown | null;
   post: { status: number; detail?: string; code?: string } | null; // null: accepted, the extraction becomes queued
   down: boolean; // the backend does not answer at all
+  preview?: Record<string, unknown>; // extra fields of the preview answer
   calls: string[];
 }
 let backend: Backend;
@@ -45,7 +46,7 @@ function installBackend(initial: Partial<Backend> = {}): Backend {
         sampleArticles: availableArticles.filter(a => articleIds?.includes(a.id)).map(a => ({ ...a, group: 1 })),
         readyChunks: count, blockedChunks: 0, canStart: count > 0, maxModelCalls: limit,
         maximumModelCalls: count * limit, estimatedInitialInputTokens: count * 600,
-        maximumOutputTokens: 32000 * count * limit, outputTokensPerCall: 32000, estimateNote: "Estimate only." });
+        maximumOutputTokens: 32000 * count * limit, outputTokensPerCall: 32000, estimateNote: "Estimate only.", ...backend.preview });
     }
     if (url.endsWith("/rule-extraction/stop")) {
       backend.status = { ...status("running"), stopRequested: true };
@@ -206,6 +207,7 @@ describe("extraction preview", () => {
     await click(button("Preview Rule Extraction"));
     expect(posts()).toEqual([]);
     expect(q<HTMLSelectElement>("#rex-call-limit")?.value).toBe("1");
+    expect([...q<HTMLSelectElement>("#rex-call-limit")!.options].map(o => o.textContent)).toEqual(["1 call - checks without a model", "Up to 3 calls - source check and one correction"]);
     expect(text()).not.toContain("Maximum workflow calls");
     expect(text()).not.toContain("Output token ceiling per call");
     expect(button("Start paid extraction")?.disabled).toBe(true);
@@ -247,6 +249,23 @@ describe("extraction preview", () => {
   });
 });
 
+describe("Rule JSON 3.0 runs", () => {
+  it("shows the prompt and the replacement of stored 2.0 rules before starting, and sends no version", async () => {
+    installBackend({ preview: { ruleJsonVersion: "3.0", promptVersion: "15", replacedRules: { ruleJsonVersion: "2.0", rules: 64 } } });
+    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await click(button("Preview Rule Extraction"));
+    await click(q('input[type="checkbox"]'));
+    expect(text()).not.toContain("Rule JSON version");
+    expect(text()).toContain("Prompt version15");
+    expect(text()).toContain("saved 64 rules were extracted as Rule JSON 2.0, which ODOS no longer reads");
+    expect(text()).toContain("without being carried over");
+    expect(text()).not.toContain("Previous rules and manual edits are kept; new candidates");
+    await click(button("Start paid extraction"));
+    const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith("/rule-extraction") && init?.method === "POST");
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ maxModelCalls: 1, articleIds: ["doc/article-1"] });
+  });
+});
+
 describe("starting an extraction", () => {
   it("sends one request even when clicked twice, shows an indeterminate progress state and then the stored rules", async () => {
     installBackend();
@@ -281,7 +300,7 @@ describe("starting an extraction", () => {
     await flush(2000);
     expect(q(".rex-progress")).toBeNull();
     expect(onRulesLoaded).toHaveBeenCalledWith(STORED);
-    expect(current()).toBe(RULE_DOOR.classification.summary); // one rule at a time, the first that waits for a decision
+    expect(current()).toBe(RULE_DOOR.title); // one rule at a time, the first that waits for a decision
     expect(pager()).toBe("1 of 3");
     expect(qa(".rex-step")[2].getAttribute("aria-current")).toBe("step"); // now: Review
     expect(posts()).toHaveLength(1);
@@ -427,7 +446,7 @@ describe("a stored rules.json", () => {
   it("is shown at once, without any request to the model, and the extraction is not started", async () => {
     installBackend({ status: status("completed"), rules: STORED });
     await mount(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} />);
-    expect(current()).toBe(RULE_DOOR.classification.summary);
+    expect(current()).toBe(RULE_DOOR.title);
     expect(button("Preview Rule Extraction")).toBeUndefined();
     expect(posts()).toEqual([]);
   });
@@ -469,17 +488,18 @@ describe("the review page: one rule at a time", () => {
     expect(qa(".rex-card")).toHaveLength(1);
     expect(q(".rv-h1")?.textContent).toBe("Rule Review");
     expect(q(".rv-id")?.textContent).toBe("tuer-breite");
-    expect(q(".rv-title .rex-cite")?.textContent).toBe("§ 1 tuer-breite");
+    expect(q(".rv-title")?.textContent).toBe(RULE_DOOR.title);
     // the document text is in the PDF beside the rule, not repeated in the page; the cited passage is named in the source control
     expect(q(".rex-quote, .rv-origtext, .rex-source")).toBeNull();
     expect(goTitle()).toContain("Absatz (1)");
     expect(q(".rex-summary-text")).toBeNull(); // the structured rule states the rule: the model's summary adds nothing here
-    expect(q(".rex-suggest")?.textContent).toContain("tuer lichte breite is at least 0.9 m"); // derived from the record, operator and unit as stored
-    expect(q(".rex-suggest")?.textContent).toContain("gebaeude hoehe is more than 7 m");
+    expect(q(".r3")?.textContent).toContain("Lichte Breite"); // the declared label of the fact, operator and unit as stored
+    expect(q(".r3")?.textContent).toContain("0.9");
+    expect(q(".r3")?.textContent).toContain("Höhe");
     expect(q(".rex-decide h2")?.textContent).toBe("Is this rule correct?"); // for screen readers; the actions say the rest
     expect(choices().map((b) => b.querySelector(".rex-choice-main")?.textContent)).toEqual(["Accept", "Edit", "Reject"]);
     // the rule, then the decision in its sticky action bar
-    expect(q(".rex-suggest")!.compareDocumentPosition(q(".rv-actionbar .rex-choices")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(q(".r3")!.compareDocumentPosition(q(".rv-actionbar .rex-choices")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("keeps the record unchanged: the Rule JSON tab shows exactly the stored record, nested structures included", async () => {
@@ -488,7 +508,7 @@ describe("the review page: one rule at a time", () => {
     await click(q("#rv-tab-json"));
     const shown = JSON.parse(q(".jsonv-code")!.textContent!);
     expect(shown).toEqual(RULE_DOOR);
-    expect(shown.applicability.conditions).toEqual(NESTED);
+    expect(shown.when).toEqual(NESTED);
     await next();
     expect(JSON.parse(q(".jsonv-code")!.textContent!)).toEqual(RULE_FIRE);
   });
@@ -499,14 +519,9 @@ describe("the review page: one rule at a time", () => {
     expect(text()).not.toMatch(/auto-?(accepted|verified|approved)/i);
     expect(text()).not.toMatch(/\b(is|are) verified\b/i);
     expect(textWithoutRing()).not.toMatch(/\b\d+\s?%/); // the only percentage is the share of rules people reviewed
-    expect(statusCount("Potential issues")).toBe(1);
-    expect(statusCount("Pending")).toBe(2); // the unflagged rule waits too; the third is marked reviewed in the file
+    expect(statusCount("Potential issues")).toBe(0); // the checks' findings come with the review state, which is not available here
+    expect(statusCount("Pending")).toBe(2); // the third is marked reviewed in the file
     expect(side()).toContain("Every rule is a draft");
-    expect(q(".rv-check")).toBeNull(); // the first rule is flagged: its notice is shown, not a "nothing noticed" line
-    expect(q(".rex-issue")).not.toBeNull();
-    await next();
-    expect(q(".rv-check")?.textContent).toContain("No issues flagged by automatic checks");
-    expect(q(".rv-check")?.getAttribute("title")).toContain("do not verify legal meaning"); // an unflagged rule is not called correct or valid
   });
 
   it("states only counts the stored result supports, and shows no technical details panel", async () => {
@@ -529,16 +544,6 @@ describe("the review page: one rule at a time", () => {
     expect(qa('[role="tab"]').map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["PDF Preview", "true"], ["Rule JSON", "false"]]); // the document context
   });
 
-  it("explains a potential issue only when asked", async () => {
-    await openStored();
-    expect(q(".rex-issue-btn")?.textContent).toContain("1 issue flagged by automatic checks");
-    expect(q(".rex-issue-list")).toBeNull();
-    await click(q(".rex-issue-btn"));
-    expect(q(".rex-issue-list")?.textContent).toContain("unit of 'tuer.lichte_breite' is not stated in the source text");
-    await next(); // an unflagged rule has no notice
-    expect(q(".rex-issue")).toBeNull();
-  });
-
   it("handles an empty result", async () => {
     const empty = rulesFile([], { modelId: "m", counts: { proposed: 0 }, rulesRejected: [] });
     await openStored(empty);
@@ -546,23 +551,26 @@ describe("the review page: one rule at a time", () => {
     expect(q(".rex-card")).toBeNull();
   });
 
-  it("copes with a partial result: records that are not Rule JSON 2.0 are reported, optional fields may be missing", async () => {
-    const bare = { schemaVersion: "2.0", id: "bare", source: { elements: [] }, classification: { type: "obligation" }, review: { status: "draft" } };
-    const file = { rules: [bare, { schemaVersion: "1.0", id: "old" }] };
-    await openStored(file);
-    expect(text()).toContain("1 record in the result file is not valid Rule JSON 2.0");
+  it("copes with a partial result: entries that are not rules are reported, optional fields may be missing", async () => {
+    const bare = { id: "bare", type: "requirement", text: "Eine Regel ohne Titel.", src: ["doc/none"], review: { status: "draft" } };
+    await openStored(rulesFile([bare, { id: "old" }]));
+    expect(text()).toContain("1 entry of the rule set is not a Rule JSON 3.0 rule and cannot be shown");
     expect(pager()).toBe("1 of 1");
-    expect(current()).toBe("bare"); // no summary: the id
+    expect(current()).toBe("Eine Regel ohne Titel."); // no title: the sentence
     expect(view()?.disabled).toBe(true);
-    expect(q(".rv-srcwarn")?.textContent).toBe("No source"); // a missing source is never hidden
-    expect(q(".rex-gap")?.textContent).toContain("cannot be shown in plain language"); // no requirement at all: said so, not hidden
+    expect(q(".rv-srcwarn")?.textContent).toBe("1 source not found"); // a missing source is never hidden
   });
 
-  it("a rule whose structure the page cannot put into words says so and points to the complete rule", async () => {
-    const odd = rule("odd", "Eine Regel mit unbekannter Form.", ABS1, {}, { requirements: [{ kind: "spline", fact: "x" }] });
-    await openStored(rulesFile([odd]));
-    expect(q(".rex-gap")?.textContent).toContain("not the complete rule");
-    expect(q(".rex-gap")?.textContent).toContain("Rule JSON tab");
+  it("shows a historical Rule JSON 2.0 result as needing a new extraction, never as rules", async () => {
+    await openStored(LEGACY_RULES_FILE);
+    expect(text()).toContain("These rules need a new extraction");
+    expect(text()).toContain("extracted as Rule JSON 2.0, which ODOS no longer reads");
+    expect(text()).toContain("are kept on the server as they are");
+    expect(qa(".rex-card")).toHaveLength(0);
+    expect(posts()).toEqual([]);
+    await click(button("Extract the rules again"));
+    expect(q('[aria-label="Extraction preview"]')).not.toBeNull();
+    expect(posts()).toEqual([]); // the preview never starts a paid request by itself
   });
 });
 
@@ -573,19 +581,19 @@ describe("the overview of all rules (hidden by default)", () => {
     await openOverview();
   };
 
-  it("lists the rules by title and citation, potential issues first", async () => {
+  it("lists the rules by title and id, in document order without findings", async () => {
     await open();
-    expect(qa(".rex-dialog .rex-rule-title").map((t) => t.textContent)).toEqual([RULE_DOOR.classification.summary, RULE_FIRE.classification.summary, "Regel mit Quelle außerhalb des Dokuments."]);
+    expect(qa(".rex-dialog .rex-rule-title").map((t) => t.textContent)).toEqual([RULE_DOOR.title, RULE_FIRE.title, "Regel mit Quelle außerhalb des Dokuments."]);
     expect(queued()).toEqual(["tuer-breite", "brandabschnitt", "fremd"]);
-    expect(qa(".rex-dialog .rex-rule .rex-chips").map((s) => s.textContent)).toEqual(["PendingPotential issue", "Pending", "Reviewed"]);
+    expect(qa(".rex-dialog .rex-rule .rex-chips").map((s) => s.textContent)).toEqual(["Pending", "Pending", "Reviewed"]);
   });
 
-  it("searches by id, summary and citation; Previous and Next then walk the matches", async () => {
+  it("searches by id, title and type; Previous and Next then walk the matches", async () => {
     await open();
     const search = q<HTMLInputElement>('input[type="search"]')!;
     await type(search, "brandabschnitt");
     expect(queued()).toEqual(["brandabschnitt"]);
-    expect(current()).toBe(RULE_FIRE.classification.summary);
+    expect(current()).toBe(RULE_FIRE.title);
     await type(search, "lichte Breite");
     expect(queued()).toEqual(["tuer-breite"]);
     await type(search, "gibt es nicht");
@@ -598,17 +606,14 @@ describe("the overview of all rules (hidden by default)", () => {
 
   it("filters by review status and by the checks' notices", async () => {
     await open();
-    expect(qa(".rex-tabs button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["All (3)", "true"], ["Pending (2)", "false"], ["Potential issues (1)", "false"], ["Reviewed (1)", "false"]]);
-    await click(button(/^Potential issues \(1\)/));
-    expect(queued()).toEqual(["tuer-breite"]);
+    expect(qa(".rex-tabs button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["All (3)", "true"], ["Pending (2)", "false"], ["Potential issues (0)", "false"], ["Reviewed (1)", "false"]]);
     await click(button(/^Reviewed \(1\)/));
     expect(queued()).toEqual(["fremd"]);
   });
 
   it("lists the rules by provision on request, without dropping any", async () => {
-    const flaggedLater = rulesFile([RULE_FIRE, RULE_DOOR]);
-    await open(flaggedLater);
-    expect(queued()).toEqual(["tuer-breite", "brandabschnitt"]); // the rule with a potential issue moves up
+    await open(rulesFile([RULE_FIRE, RULE_DOOR]));
+    expect(queued()).toEqual(["brandabschnitt", "tuer-breite"]); // no rule has a potential issue: document order
     expect(q(".rex-group-h")).toBeNull();
     const order = q<HTMLSelectElement>('select[aria-label="Order of the rules"]')!;
     await act(async () => { order.value = "document"; order.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -676,8 +681,7 @@ describe("PDF source navigation", () => {
 });
 
 describe("source references", () => {
-  const withSource = (id: string, elements: unknown[], citation: string | null = "§ 1 Test") =>
-    rule(id, `Regel ${id}`, ABS1, {}, { source: { documentId: "d", citation, elements } });
+  const withSource = (id: string, src: unknown[]) => rule(id, `Regel ${id}`, ABS1, {}, { src });
   const open = async (rules: unknown[], onShowInPdf = vi.fn()) => {
     const file = rulesFile(rules);
     installBackend({ status: status("completed"), rules: file });
@@ -685,47 +689,39 @@ describe("source references", () => {
     return onShowInPdf;
   };
 
-  it("shows the citation and the pages of the passage", async () => {
+  it("shows the pages of the passage", async () => {
     await open([RULE_DOOR]);
-    expect(q(".rex-cite")?.textContent).toBe("§ 1 tuer-breite");
     expect(goTitle()).toContain("(p. 3)");
   });
 
   it("shows every primary passage with its name, and opens the first one", async () => {
-    const multi = withSource("multi", [{ elementId: ABS1, pdfPages: [3] }, { elementId: ABS2, pdfPages: [4, 5] }], "§ 1 Abs. 1 und 2");
+    const multi = withSource("multi", [{ element: ABS1 }, { element: ABS2 }]);
     const onShowInPdf = await open([multi]);
     expect(goTitle()).toContain("Absatz (1)");
     expect(goTitle()).toContain("Absatz (2)");
-    expect(goTitle()).toContain("(p. 3–5)");
+    expect(goTitle()).toContain("(p. 3–4)");
     await click(view());
     expect(onShowInPdf).toHaveBeenLastCalledWith(ABS1);
   });
 
   it("shows context passages in the PDF as related context, apart from the direct source", async () => {
-    const ctx = withSource("ctx", [{ elementId: ABS1, role: "primary", pdfPages: [3] }, { elementId: ABS2, role: "context", pdfPages: [4] }]);
+    const ctx = withSource("ctx", [{ element: ABS1, role: "primary" }, { element: ABS2, role: "context" }]);
     await open([ctx]);
     expect(goTitle()).toContain("Absatz (1)");
     expect(goTitle()).not.toContain("Absatz (2)"); // the direct source only
   });
 
   it("opens the first primary passage that is part of the document", async () => {
-    const mixed = withSource("mixed", [{ elementId: "doc/missing", pdfPages: [2] }, { elementId: ABS2, pdfPages: [4] }]);
+    const mixed = withSource("mixed", [{ element: "doc/missing" }, { element: ABS2 }]);
     const onShowInPdf = await open([mixed]);
     expect(q(".rv-srcwarn")?.textContent).toBe("1 source not found"); // the missing passage stays visible
     await click(view());
     expect(onShowInPdf).toHaveBeenLastCalledWith(ABS2);
   });
 
-  it("drops page numbers that cannot be pages of this document instead of guessing, and falls back to the element's own pages", async () => {
-    await open([withSource("odd", [{ elementId: ABS1, pdfPages: [0, 999, 3.5, -1] }])]);
+  it("takes the pages of the cited element, never a page of its own", async () => {
+    await open([withSource("own", [ABS1])]);
     expect(goTitle()).toContain("(p. 3)"); // the document element's page, not a made-up one
-  });
-
-  it("handles a rule without citation or source elements", async () => {
-    await open([withSource("bare", [], null)]);
-    expect(q(".rex-cite")).toBeNull();
-    expect(q(".rv-srcwarn")?.textContent).toBe("No source");
-    expect(view()?.disabled).toBe(true);
   });
 });
 

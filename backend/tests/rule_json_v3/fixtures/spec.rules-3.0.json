@@ -1,0 +1,1220 @@
+{
+  "schemaVersion": "3.0",
+  "document": {
+    "id": "odos-test-zugang-001-2026-11",
+    "title": "Fiktive technische Testspezifikation",
+    "version": "1.1 / 30. November 2026",
+    "language": "de"
+  },
+  "entities": {
+    "access_component": {
+      "label": "Zugangsbauteil",
+      "src": "doc/c-1/txt-1"
+    },
+    "stair": {
+      "label": "Modelltreppe",
+      "is": "access_component",
+      "src": "doc/c-3/c-3_1"
+    },
+    "step": {
+      "label": "Stufe"
+    },
+    "stair_ladder": {
+      "label": "Modell-Stufenleiter",
+      "is": "access_component",
+      "src": "doc/c-3/c-3_2"
+    },
+    "edge": {
+      "label": "Zugängliche Plattformkante",
+      "is": "access_component"
+    },
+    "guard": {
+      "label": "Umwehrung",
+      "is": "access_component",
+      "src": "doc/c-3/c-3_4"
+    },
+    "passage": {
+      "label": "Durchgang",
+      "is": "access_component"
+    },
+    "gate": {
+      "label": "Selbstschließender Flügel"
+    },
+    "sliding_lock": {
+      "label": "Überwachte Schiebesperre"
+    },
+    "repetition": {
+      "label": "Wiederholung des Funktionstests"
+    },
+    "damage": {
+      "label": "Schaden"
+    },
+    "assessment": {
+      "label": "Prüfung und Prüfbericht"
+    }
+  },
+  "facts": {
+    "access_component.purpose": {
+      "label": "Zweck",
+      "type": "text",
+      "src": "doc/c-1/txt-1"
+    },
+    "access_component.powered": {
+      "label": "angetrieben",
+      "type": "boolean",
+      "src": "doc/c-1/txt-1"
+    },
+    "access_component.escape_route": {
+      "label": "Fluchtweg",
+      "type": "boolean",
+      "src": "doc/c-1/c-1_2"
+    },
+    "access_component.model_category": {
+      "label": "Modellkategorie",
+      "type": "text",
+      "src": "doc/c-1/c-1_2"
+    },
+    "access_component.usage_class": {
+      "label": "Nutzungsklasse",
+      "type": "enum",
+      "values": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "src": "doc/c-4/c-4_1/c-4_1_2"
+    },
+    "access_component.damages": {
+      "label": "zugeordnete Schäden",
+      "type": "collection",
+      "items": "damage"
+    },
+    "damage.open": {
+      "label": "Schaden offen",
+      "type": "boolean"
+    },
+    "damage.status": {
+      "label": "Schadensstatus",
+      "type": "text"
+    },
+    "stair.clear_width": {
+      "label": "Lichte Laufbreite",
+      "symbol": "w",
+      "type": "quantity",
+      "unit": "mm",
+      "src": "doc/c-3/c-3_3"
+    },
+    "stair.pitch_angle": {
+      "label": "Steigungswinkel",
+      "symbol": "alpha",
+      "type": "quantity",
+      "unit": "deg",
+      "src": "doc/c-3/c-3_4/tab-1"
+    },
+    "stair.single_person_access": {
+      "label": "als Einpersonen-Zugang gekennzeichnet",
+      "type": "boolean",
+      "src": "doc/c-5/c-5_1/c-5_1_3"
+    },
+    "stair.steps": {
+      "label": "Stufen",
+      "type": "collection",
+      "items": "step"
+    },
+    "step.riser_height": {
+      "label": "Steigung",
+      "symbol": "h",
+      "type": "quantity",
+      "unit": "mm",
+      "src": "doc/c-3/c-3_4/tab-1"
+    },
+    "step.tread_depth": {
+      "label": "Auftritt",
+      "symbol": "a",
+      "type": "quantity",
+      "unit": "mm",
+      "src": "doc/c-3/c-3_4/tab-1"
+    },
+    "stair_ladder.pitch_angle": {
+      "label": "Steigungswinkel",
+      "symbol": "alpha",
+      "type": "quantity",
+      "unit": "deg",
+      "src": "doc/c-3/c-3_4/tab-1"
+    },
+    "stair_ladder.steps": {
+      "label": "Stufen",
+      "type": "collection",
+      "items": "step"
+    },
+    "stair_ladder.continuous_handrail_left": {
+      "label": "durchgehender Handlauf links",
+      "type": "boolean",
+      "src": "doc/c-6/c-6_2/c-6_2_1"
+    },
+    "stair_ladder.continuous_handrail_right": {
+      "label": "durchgehender Handlauf rechts",
+      "type": "boolean",
+      "src": "doc/c-6/c-6_2/c-6_2_1"
+    },
+    "stair_ladder.geometry_complete": {
+      "label": "Geometrie lückenlos modelliert",
+      "type": "boolean",
+      "src": "doc/c-6/c-6_3/c-6_3_1"
+    },
+    "edge.platform_height": {
+      "label": "Plattformhöhe",
+      "symbol": "H_P",
+      "type": "quantity",
+      "unit": "mm",
+      "src": "doc/c-3/c-3_4/tab-1"
+    },
+    "edge.closed_wall": {
+      "label": "Kante vollständig durch geschlossene Wand begrenzt",
+      "type": "boolean",
+      "src": "doc/c-7/c-7_1/c-7_1_2"
+    },
+    "edge.guard_assigned": {
+      "label": "zugeordnete Umwehrung vorhanden",
+      "type": "boolean",
+      "src": "doc/c-7/c-7_1/c-7_1_1"
+    },
+    "guard.edge": {
+      "label": "zugeordnete Kante",
+      "type": "relation",
+      "items": "edge"
+    },
+    "guard.height": {
+      "label": "Höhe der Umwehrung",
+      "symbol": "H_G",
+      "type": "quantity",
+      "unit": "mm",
+      "src": "doc/c-3/c-3_4/tab-1"
+    },
+    "guard.platform_height": {
+      "label": "Plattformhöhe",
+      "symbol": "H_P",
+      "type": "quantity",
+      "unit": "mm",
+      "src": "doc/c-3/c-3_4/tab-1"
+    },
+    "guard.obstacle_present": {
+      "label": "Hindernis in der Begehungszone zugeordnet",
+      "type": "boolean",
+      "src": "doc/c-7/c-7_3/c-7_3_1"
+    },
+    "guard.obstacle_clearance": {
+      "label": "Freier Abstand zum Hindernis",
+      "symbol": "g",
+      "type": "quantity",
+      "unit": "mm",
+      "src": "doc/c-3/c-3_4/tab-1"
+    },
+    "guard.g_min": {
+      "label": "Mindestabstand nach Gleichung (2)",
+      "symbol": "g_min",
+      "type": "quantity",
+      "unit": "mm",
+      "src": "doc/annex-a/c-A_2/f-2"
+    },
+    "passage.guard": {
+      "label": "zugehörige Umwehrung",
+      "type": "relation",
+      "items": "guard"
+    },
+    "passage.gate": {
+      "label": "selbstschließender Flügel",
+      "type": "relation",
+      "items": "gate"
+    },
+    "passage.sliding_lock": {
+      "label": "überwachte Schiebesperre",
+      "type": "relation",
+      "items": "sliding_lock"
+    },
+    "passage.material_transfer": {
+      "label": "als Material-Übergabestelle klassifiziert",
+      "type": "boolean",
+      "src": "doc/c-8/c-8_2/c-8_2_1"
+    },
+    "passage.person_passage": {
+      "label": "als Personendurchgang klassifiziert",
+      "type": "boolean",
+      "src": "doc/c-8/c-8_2/c-8_2_2"
+    },
+    "passage.double_barrier": {
+      "label": "doppelte Trennsperre vorhanden",
+      "type": "boolean",
+      "src": "doc/c-8/c-8_2/c-8_2_1"
+    },
+    "gate.closing_time": {
+      "label": "Schließzeit",
+      "symbol": "t_C",
+      "type": "quantity",
+      "unit": "s",
+      "src": "doc/c-3/c-3_4/tab-1"
+    },
+    "gate.test_repetitions": {
+      "label": "dokumentierte Wiederholungen des Funktionstests",
+      "type": "collection",
+      "items": "repetition",
+      "src": "doc/c-9/c-9_2/c-9_2_1"
+    },
+    "repetition.closing_time": {
+      "label": "Schließzeit der Wiederholung",
+      "symbol": "t_C",
+      "type": "quantity",
+      "unit": "s"
+    }
+  },
+  "scopes": [
+    {
+      "id": "scope-document",
+      "governs": "document",
+      "subject": "access_component",
+      "text": "Gilt nur für nicht angetriebene Zugangsbauteile mit nachgewiesenem Zweck „Wartungszugang“; ausgeschlossen sind Fluchtwege und die Modellkategorie „temporärer Transport“.",
+      "when": {
+        "op": "and",
+        "args": [
+          {
+            "op": "==",
+            "args": [
+              {
+                "fact": "access_component.purpose"
+              },
+              "Wartungszugang"
+            ]
+          },
+          {
+            "op": "==",
+            "args": [
+              {
+                "fact": "access_component.powered"
+              },
+              false
+            ]
+          }
+        ]
+      },
+      "unless": [
+        {
+          "op": "==",
+          "args": [
+            {
+              "fact": "access_component.escape_route"
+            },
+            true
+          ],
+          "src": "doc/c-1/c-1_2"
+        },
+        {
+          "op": "==",
+          "args": [
+            {
+              "fact": "access_component.model_category"
+            },
+            "temporärer Transport"
+          ],
+          "src": "doc/c-1/c-1_2"
+        }
+      ],
+      "src": [
+        "doc/c-1/txt-1",
+        "doc/c-1/c-1_1",
+        "doc/c-1/c-1_2"
+      ]
+    },
+    {
+      "id": "scope-c5",
+      "governs": "doc/c-5",
+      "subject": "stair",
+      "text": "Abschnitt 5 gilt für Modelltreppen.",
+      "src": [
+        "doc/c-5",
+        "doc/c-3/c-3_2/txt-1"
+      ]
+    },
+    {
+      "id": "scope-c6",
+      "governs": "doc/c-6",
+      "subject": "stair_ladder",
+      "text": "Abschnitt 6 gilt für Modell-Stufenleitern.",
+      "src": [
+        "doc/c-6",
+        "doc/c-3/c-3_2/txt-1"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "r-4.1.2",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "access_component",
+      "text": "Die Nutzungsklasse muss als genau einer der Werte T1, T2 oder T3 angegeben sein.",
+      "require": {
+        "op": "and",
+        "args": [
+          {
+            "op": "known",
+            "args": [
+              {
+                "fact": "access_component.usage_class"
+              }
+            ]
+          },
+          {
+            "op": "in",
+            "args": [
+              {
+                "fact": "access_component.usage_class"
+              },
+              [
+                "T1",
+                "T2",
+                "T3"
+              ]
+            ]
+          }
+        ]
+      },
+      "src": [
+        "doc/c-4/c-4_1/c-4_1_2"
+      ]
+    },
+    {
+      "id": "r-4.2.1",
+      "type": "requirement",
+      "modality": "must_not",
+      "subject": "access_component",
+      "text": "Ein Zugangsbauteil mit offenem, zugangssperrendem Schaden ist nicht konform.",
+      "require": {
+        "op": "any",
+        "over": "access_component.damages",
+        "as": "$d",
+        "args": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "fact": "$d.open"
+              },
+              {
+                "op": "==",
+                "args": [
+                  {
+                    "fact": "$d.status"
+                  },
+                  "zugangssperrend"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "src": [
+        "doc/c-4/c-4_2/c-4_2_1"
+      ]
+    },
+    {
+      "id": "r-4.2.3",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "access_component",
+      "text": "Die Oberflächeneignung muss durch einen objektspezifischen Nachweis mit Kennung und Datum dokumentiert sein.",
+      "require": {
+        "evidence": "Nachweis der Oberflächeneignung (objektspezifisch)",
+        "id": "nachweis_oberflaecheneignung_objektspezi",
+        "states": [
+          "Kennung",
+          "Datum"
+        ]
+      },
+      "src": [
+        "doc/c-4/c-4_2/c-4_2_3"
+      ]
+    },
+    {
+      "id": "r-4.3.1",
+      "type": "requirement",
+      "modality": "should",
+      "subject": "access_component",
+      "text": "Die Wartungskennzeichnung sollte zusätzlich als kontrastreiche Textmarkierung hinterlegt sein.",
+      "require": {
+        "evidence": "kontrastreiche Textmarkierung der Wartungskennzeichnung",
+        "id": "kontrastreiche_textmarkierung_wartungske"
+      },
+      "src": [
+        "doc/c-4/c-4_3/c-4_3_1"
+      ]
+    },
+    {
+      "id": "r-5.1.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "stair",
+      "text": "Die lichte Laufbreite w muss mindestens dem Wert der Nutzungsklasse nach Tabelle A.1 entsprechen.",
+      "require": {
+        "op": ">=",
+        "args": [
+          {
+            "fact": "stair.clear_width"
+          },
+          {
+            "lookup": {
+              "fact": "access_component.usage_class"
+            },
+            "table": {
+              "T1": 870,
+              "T2": 1030,
+              "T3": 1190
+            },
+            "unit": "mm",
+            "src": "doc/annex-a/c-A_1/tab-A_1"
+          }
+        ]
+      },
+      "exceptions": [
+        {
+          "when": {
+            "op": "and",
+            "args": [
+              {
+                "op": "==",
+                "args": [
+                  {
+                    "fact": "access_component.usage_class"
+                  },
+                  "T1"
+                ]
+              },
+              {
+                "evidence": "dokumentierte Zutrittskontrolle",
+                "id": "dokumentierte_zutrittskontrolle"
+              },
+              {
+                "fact": "stair.single_person_access"
+              }
+            ]
+          },
+          "effect": "alternative",
+          "require": {
+            "op": ">=",
+            "args": [
+              {
+                "fact": "stair.clear_width"
+              },
+              {
+                "value": 760,
+                "unit": "mm"
+              }
+            ]
+          },
+          "text": "Bei T1 genügen 760 mm mit dokumentierter Zutrittskontrolle und Einpersonen-Kennzeichnung.",
+          "src": "doc/c-5/c-5_1/c-5_1_3"
+        }
+      ],
+      "src": [
+        "doc/c-5/c-5_1/c-5_1_1",
+        "doc/annex-a/c-A_1/tab-A_1",
+        "doc/annex-a/c-A_1/txt-1",
+        "doc/c-5/c-5_1/c-5_1_3"
+      ]
+    },
+    {
+      "id": "r-5.1.2",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "stair",
+      "text": "Der Steigungswinkel alpha muss zwischen 24 deg und 37 deg einschließlich liegen.",
+      "require": {
+        "op": "between",
+        "bounds": "[]",
+        "args": [
+          {
+            "value": 24,
+            "unit": "deg"
+          },
+          {
+            "fact": "stair.pitch_angle"
+          },
+          {
+            "value": 37,
+            "unit": "deg"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-5/c-5_1/c-5_1_2"
+      ]
+    },
+    {
+      "id": "r-5.2.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "stair",
+      "text": "Bei jeder Stufe muss die Steigung h 145 mm bis 195 mm und der Auftritt a mindestens 250 mm betragen.",
+      "require": {
+        "op": "all",
+        "over": "stair.steps",
+        "as": "$s",
+        "args": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "between",
+                "bounds": "[]",
+                "args": [
+                  {
+                    "value": 145,
+                    "unit": "mm"
+                  },
+                  {
+                    "fact": "$s.riser_height"
+                  },
+                  {
+                    "value": 195,
+                    "unit": "mm"
+                  }
+                ]
+              },
+              {
+                "op": ">=",
+                "args": [
+                  {
+                    "fact": "$s.tread_depth"
+                  },
+                  {
+                    "value": 250,
+                    "unit": "mm"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "src": [
+        "doc/c-5/c-5_2/c-5_2_1"
+      ]
+    },
+    {
+      "id": "r-5.2.2",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "stair",
+      "text": "Für jede Stufe muss 790 mm ≤ 3 × h + a ≤ 850 mm gelten (Gleichung (1)).",
+      "require": {
+        "op": "all",
+        "over": "stair.steps",
+        "as": "$s",
+        "args": [
+          {
+            "op": "between",
+            "bounds": "[]",
+            "args": [
+              {
+                "value": 790,
+                "unit": "mm"
+              },
+              {
+                "op": "+",
+                "args": [
+                  {
+                    "op": "*",
+                    "args": [
+                      3,
+                      {
+                        "fact": "$s.riser_height"
+                      }
+                    ]
+                  },
+                  {
+                    "fact": "$s.tread_depth"
+                  }
+                ]
+              },
+              {
+                "value": 850,
+                "unit": "mm"
+              }
+            ],
+            "src": "doc/c-5/c-5_2/c-5_2_2/f-1"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-5/c-5_2/c-5_2_2",
+        "doc/c-5/c-5_2/c-5_2_2/f-1"
+      ]
+    },
+    {
+      "id": "r-5.2.3",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "stair",
+      "text": "Größte minus kleinste Steigung einer Modelltreppe höchstens 6 mm.",
+      "require": {
+        "op": "<=",
+        "args": [
+          {
+            "op": "-",
+            "args": [
+              {
+                "op": "max",
+                "over": "stair.steps",
+                "as": "$s",
+                "args": [
+                  {
+                    "fact": "$s.riser_height"
+                  }
+                ]
+              },
+              {
+                "op": "min",
+                "over": "stair.steps",
+                "as": "$s",
+                "args": [
+                  {
+                    "fact": "$s.riser_height"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "value": 6,
+            "unit": "mm"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-5/c-5_2/c-5_2_3"
+      ]
+    },
+    {
+      "id": "r-6.1.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "stair_ladder",
+      "text": "Der Steigungswinkel muss größer als 52 deg und höchstens 66 deg sein.",
+      "require": {
+        "op": "between",
+        "bounds": "(]",
+        "args": [
+          {
+            "value": 52,
+            "unit": "deg"
+          },
+          {
+            "fact": "stair_ladder.pitch_angle"
+          },
+          {
+            "value": 66,
+            "unit": "deg"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-6/c-6_1/c-6_1_1"
+      ]
+    },
+    {
+      "id": "r-6.1.3",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "stair_ladder",
+      "text": "Die Steigung jeder Stufe muss zwischen 205 mm und 245 mm einschließlich liegen.",
+      "require": {
+        "op": "all",
+        "over": "stair_ladder.steps",
+        "as": "$s",
+        "args": [
+          {
+            "op": "between",
+            "bounds": "[]",
+            "args": [
+              {
+                "value": 205,
+                "unit": "mm"
+              },
+              {
+                "fact": "$s.riser_height"
+              },
+              {
+                "value": 245,
+                "unit": "mm"
+              }
+            ]
+          }
+        ]
+      },
+      "src": [
+        "doc/c-6/c-6_1/c-6_1_3"
+      ]
+    },
+    {
+      "id": "d-6.1.3",
+      "type": "derogation",
+      "subject": "stair_ladder",
+      "text": "Gleichung (1) gilt für Modell-Stufenleitern nicht.",
+      "target": {
+        "element": "doc/c-5/c-5_2/c-5_2_2/f-1"
+      },
+      "effect": "not_applicable",
+      "src": [
+        "doc/c-6/c-6_1/c-6_1_3"
+      ]
+    },
+    {
+      "id": "r-6.2.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "stair_ladder",
+      "text": "Auf beiden Seiten muss je ein durchgehender Handlauf vorhanden sein.",
+      "require": {
+        "op": "and",
+        "args": [
+          {
+            "fact": "stair_ladder.continuous_handrail_left"
+          },
+          {
+            "fact": "stair_ladder.continuous_handrail_right"
+          }
+        ]
+      },
+      "exceptions": [
+        {
+          "when": {
+            "op": "not",
+            "args": [
+              {
+                "fact": "stair_ladder.geometry_complete"
+              }
+            ]
+          },
+          "effect": "alternative",
+          "require": {
+            "evidence": "objektspezifisches Prüfergebnis zur Handlaufkontinuität",
+            "id": "objektspezifisches_pruefergebnis_handlau",
+            "states": [
+              "geprüfter Verlauf",
+              "prüfende Person"
+            ]
+          },
+          "text": "Erlaubt die Geometrie keine lückenlose Modellierung, darf die Kontinuität durch ein Prüfergebnis nachgewiesen werden.",
+          "src": "doc/c-6/c-6_3/c-6_3_1"
+        }
+      ],
+      "src": [
+        "doc/c-6/c-6_2/c-6_2_1",
+        "doc/c-6/c-6_3/c-6_3_1",
+        "doc/c-6/c-6_3/c-6_3_2"
+      ]
+    },
+    {
+      "id": "r-6.2.3",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "stair_ladder",
+      "text": "Bei Nutzungsklasse T3 muss die Zugangsfreigabe durch eine verantwortliche Person mit Datum dokumentiert sein.",
+      "when": {
+        "op": "==",
+        "args": [
+          {
+            "fact": "access_component.usage_class"
+          },
+          "T3"
+        ]
+      },
+      "require": {
+        "evidence": "Zugangsfreigabe",
+        "id": "zugangsfreigabe",
+        "by": "verantwortliche Person",
+        "states": [
+          "verantwortliche Person",
+          "Datum"
+        ]
+      },
+      "src": [
+        "doc/c-6/c-6_2/c-6_2_3"
+      ]
+    },
+    {
+      "id": "r-7.1.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "edge",
+      "text": "Eine Plattformkante über 480 mm ohne geschlossene Wand muss eine zugeordnete Umwehrung besitzen.",
+      "when": {
+        "op": "and",
+        "args": [
+          {
+            "op": ">",
+            "args": [
+              {
+                "fact": "edge.platform_height"
+              },
+              {
+                "value": 480,
+                "unit": "mm"
+              }
+            ]
+          },
+          {
+            "op": "not",
+            "args": [
+              {
+                "fact": "edge.closed_wall"
+              }
+            ]
+          }
+        ]
+      },
+      "require": {
+        "fact": "edge.guard_assigned"
+      },
+      "src": [
+        "doc/c-7/c-7_1/c-7_1_1",
+        "doc/c-7/c-7_1/c-7_1_2"
+      ]
+    },
+    {
+      "id": "r-7.2.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "guard",
+      "text": "Eine nach 7.1.1 erforderliche Umwehrung muss mindestens 1270 mm hoch sein (ab lokaler Standfläche).",
+      "when": {
+        "rule": "r-7.1.1",
+        "is": "applicable",
+        "for": "guard.edge"
+      },
+      "require": {
+        "op": ">=",
+        "args": [
+          {
+            "fact": "guard.height"
+          },
+          {
+            "value": 1270,
+            "unit": "mm"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-7/c-7_2/c-7_2_1"
+      ]
+    },
+    {
+      "id": "def-g_min",
+      "type": "definition",
+      "defines": "guard.g_min",
+      "text": "g_min = max(360 mm; 0,15 × H_P)",
+      "means": {
+        "op": "max",
+        "args": [
+          {
+            "value": 360,
+            "unit": "mm"
+          },
+          {
+            "op": "*",
+            "args": [
+              0.15,
+              {
+                "fact": "guard.platform_height"
+              }
+            ]
+          }
+        ]
+      },
+      "src": [
+        "doc/annex-a/c-A_2/f-2",
+        "doc/annex-a/c-A_2/txt-1"
+      ]
+    },
+    {
+      "id": "r-7.3.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "guard",
+      "text": "Bei T3 und vorhandenem Hindernis muss der freie Abstand g mindestens g_min nach Gleichung (2) betragen.",
+      "when": {
+        "op": "and",
+        "args": [
+          {
+            "op": "==",
+            "args": [
+              {
+                "fact": "access_component.usage_class"
+              },
+              "T3"
+            ]
+          },
+          {
+            "fact": "guard.obstacle_present"
+          }
+        ]
+      },
+      "require": {
+        "op": ">=",
+        "args": [
+          {
+            "fact": "guard.obstacle_clearance"
+          },
+          {
+            "fact": "guard.g_min"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-7/c-7_3/c-7_3_1",
+        "doc/annex-a/c-A_2/c-A_2_1",
+        "doc/annex-a/c-A_3/txt-1"
+      ]
+    },
+    {
+      "id": "r-8.1.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "passage",
+      "text": "Ein Durchgang in einer erforderlichen Umwehrung muss einen nachgewiesenen selbstschließenden Flügel oder eine nachgewiesene überwachte Schiebesperre besitzen.",
+      "when": {
+        "rule": "r-7.1.1",
+        "is": "applicable",
+        "for": "passage.guard.edge"
+      },
+      "require": {
+        "op": "or",
+        "args": [
+          {
+            "rule": "r-8.1.2",
+            "is": "met",
+            "for": "passage.gate"
+          },
+          {
+            "rule": "r-8.1.3",
+            "is": "met",
+            "for": "passage.sliding_lock"
+          }
+        ]
+      },
+      "exceptions": [
+        {
+          "when": {
+            "fact": "passage.material_transfer"
+          },
+          "effect": "alternative",
+          "require": {
+            "op": "and",
+            "args": [
+              {
+                "fact": "passage.double_barrier"
+              },
+              {
+                "evidence": "Nachweis der gegenseitigen Sperrung",
+                "id": "nachweis_gegenseitigen_sperrung",
+                "states": [
+                  "betreffendes Sperrenpaar"
+                ],
+                "src": "doc/c-8/c-8_2/c-8_2_3"
+              }
+            ]
+          },
+          "text": "Eine reine Material-Übergabestelle darf stattdessen eine doppelte Trennsperre verwenden.",
+          "src": "doc/c-8/c-8_2/c-8_2_1",
+          "exceptions": [
+            {
+              "when": {
+                "fact": "passage.person_passage"
+              },
+              "text": "Nicht für Öffnungen, die zugleich Personendurchgang sind.",
+              "src": "doc/c-8/c-8_2/c-8_2_2"
+            }
+          ]
+        }
+      ],
+      "src": [
+        "doc/c-8/c-8_1/c-8_1_1",
+        "doc/c-8/c-8_2/c-8_2_1",
+        "doc/c-8/c-8_2/c-8_2_2",
+        "doc/c-8/c-8_2/c-8_2_3"
+      ]
+    },
+    {
+      "id": "r-8.1.2",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "gate",
+      "text": "Die Schließzeit t_C muss größer als 0 s und höchstens 4,5 s sein.",
+      "require": {
+        "op": "between",
+        "bounds": "(]",
+        "args": [
+          {
+            "value": 0,
+            "unit": "s"
+          },
+          {
+            "fact": "gate.closing_time"
+          },
+          {
+            "value": 4.5,
+            "unit": "s"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-8/c-8_1/c-8_1_2"
+      ]
+    },
+    {
+      "id": "r-8.1.3",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "sliding_lock",
+      "text": "Eine überwachte Schiebesperre muss einen dokumentierten Verriegelungszustand und einen dokumentierten Funktionstest besitzen.",
+      "require": {
+        "op": "and",
+        "args": [
+          {
+            "evidence": "dokumentierter Verriegelungszustand",
+            "id": "dokumentierter_verriegelungszustand"
+          },
+          {
+            "evidence": "dokumentierter Funktionstest",
+            "id": "dokumentierter_funktionstest"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-8/c-8_1/c-8_1_3"
+      ]
+    },
+    {
+      "id": "r-9.2.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "gate",
+      "text": "Der Funktionstest muss drei dokumentierte Wiederholungen enthalten, jede innerhalb der Zeitgrenze nach 8.1.2.",
+      "require": {
+        "op": "and",
+        "args": [
+          {
+            "op": ">=",
+            "args": [
+              {
+                "op": "count",
+                "over": "gate.test_repetitions",
+                "as": "$r",
+                "args": [
+                  true
+                ]
+              },
+              3
+            ]
+          },
+          {
+            "op": "all",
+            "over": "gate.test_repetitions",
+            "as": "$r",
+            "args": [
+              {
+                "op": "between",
+                "bounds": "(]",
+                "args": [
+                  {
+                    "value": 0,
+                    "unit": "s"
+                  },
+                  {
+                    "fact": "$r.closing_time"
+                  },
+                  {
+                    "value": 4.5,
+                    "unit": "s"
+                  }
+                ],
+                "src": "doc/c-8/c-8_1/c-8_1_2"
+              }
+            ]
+          }
+        ]
+      },
+      "src": [
+        "doc/c-9/c-9_2/c-9_2_1"
+      ],
+      "review": {
+        "status": "draft",
+        "ambiguities": [
+          {
+            "about": "cardinality",
+            "text": "„drei Wiederholungen“: genau drei oder mindestens drei? Hier: mindestens drei."
+          }
+        ]
+      }
+    },
+    {
+      "id": "r-9.2.2",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "sliding_lock",
+      "text": "Der Test muss einen dokumentierten Sollzustand und das Ergebnis des Verriegelungstests ausweisen; ob eine Textbeschreibung genügt, prüft ein Mensch.",
+      "require": {
+        "op": "and",
+        "args": [
+          {
+            "evidence": "Test der Schiebesperre",
+            "id": "test_schiebesperre",
+            "states": [
+              "Sollzustand",
+              "Ergebnis des Verriegelungstests"
+            ]
+          },
+          {
+            "judgement": "Belegt die Testbeschreibung den Verriegelungstest hinreichend?"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-9/c-9_2/c-9_2_2"
+      ]
+    },
+    {
+      "id": "r-1.3",
+      "type": "requirement",
+      "modality": "must_not",
+      "subject": "assessment",
+      "text": "Ein Objekt mit fehlender Einstufungsangabe darf nicht als erfüllt oder sicher ausgeschlossen berichtet werden.",
+      "require": {
+        "action": "Objekt mit fehlender Einstufungsangabe als erfüllt oder sicher ausgeschlossen berichten",
+        "id": "objekt_fehlender_einstufungsangabe_als_e"
+      },
+      "src": [
+        "doc/c-1/c-1_3"
+      ]
+    },
+    {
+      "id": "r-9.3.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "assessment",
+      "text": "Der Bericht muss je Einzelanforderung Quellstelle, Objektkennung, verwendete Werte mit Einheiten und Ergebnisgrund nennen.",
+      "require": {
+        "evidence": "Prüfbericht",
+        "id": "pruefbericht",
+        "states": [
+          "Quellstelle",
+          "Objektkennung",
+          "verwendete Werte mit Einheiten",
+          "Ergebnisgrund"
+        ]
+      },
+      "src": [
+        "doc/c-9/c-9_3/c-9_3_1"
+      ]
+    }
+  ]
+}

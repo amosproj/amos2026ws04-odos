@@ -157,17 +157,16 @@ const filters: {
 
 export function demoRuleJson(item: DemoItem) {
   const room = item.property.startsWith("Raumhöhe");
-  return { schemaVersion: "2.0", id: item.id,
-    source: { documentId: "synthetic-demo", citation: item.citation },
-    classification: { type: "obligation", summary: item.requirement },
-    requirements: [{ kind: "numeric", fact: room ? "room_clear_height" : "setback_depth", operator: ">=", value: room ? 2.4 : 3, unit: "m" }],
-    review: { status: "draft", notes: ["Synthetic UI example; no legal compliance assessment"] } };
+  return { id: item.id, type: "requirement", modality: "must", subject: room ? "room" : "setback_area",
+    title: item.requirement, text: item.citation,
+    require: { op: ">=", args: [{ fact: room ? "room.clear_height" : "setback_area.depth" }, { value: room ? 2.4 : 3, unit: "m" }] },
+    review: { status: "draft", origin: "handwritten", notes: ["Synthetic UI example; no legal compliance assessment"] } };
 }
 export function demoTwinJson(item: DemoItem) {
   const room = item.property.startsWith("Raumhöhe");
   return { id: item.property.match(/\(([^)]+)\)/)?.[1] ?? item.id,
     type: room ? "room" : "setback_area", properties: {
-      [room ? "room_clear_height" : "setback_depth"]: { value: Number.parseFloat(item.value.replace(",", ".")), unit: "m" } } };
+      [room ? "clear_height" : "depth"]: { value: Number.parseFloat(item.value.replace(",", ".")), unit: "m" } } };
 }
 
 function statusLabel(status: ValidationStatus) {

@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+// The 3.0 rule card and the extraction status: the sentence written once, plain groups on one line, rejected candidates and
+// problems of the rule set listed. Fixture: rule3TestData.ts (test-only, fictional).
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vitest";
+import { ExtractionStatusPanel } from "./ExtractionStatus";
+import { Rule3View } from "./Rule3View";
+import { toRuleResults } from "./ruleResults";
+import { R_FORMULA, R_TABLE, R_WIDTH, RULESET3 } from "./rule3TestData";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let cleanup: (() => void) | null = null;
+function render(node: ReactNode): HTMLElement {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => root.render(node));
+  cleanup = () => { act(() => root.unmount()); host.remove(); };
+  return host;
+}
+afterEach(() => { cleanup?.(); cleanup = null; });
+const item = (rule: Record<string, unknown>) => toRuleResults({ ...RULESET3, rules: [rule] })!.items[0];
+
+describe("the 3.0 rule card", () => {
+  it("writes the sentence once: under the title, or as the heading when the rule has none", () => {
+    expect(render(<Rule3View rule={item(R_FORMULA)} />).querySelector(".r3-text")).toBeNull();
+    cleanup?.();
+    expect(render(<Rule3View rule={item(R_WIDTH)} />).querySelector(".r3-text")?.textContent).toBe(R_WIDTH.text);
+  });
+
+  it("writes a few plain conditions of a group on one line and keeps richer groups as a list", () => {
+    const when = { op: "and", args: [{ op: "==", args: [{ fact: "stair.kind" }, "Haupttreppe"] }, { fact: "stair.existing" },
+                                     { op: "in", args: [{ fact: "stair.usage_class" }, ["T1", "T2"]] }] };
+    const host = render(<Rule3View rule={item({ ...R_WIDTH, id: "r-x", when })} />);
+    const group = host.querySelector(".r3-group.and.compact")!;
+    expect(group.querySelector(".r3-group-head")?.textContent).toBe("All of these");
+    expect(group.querySelectorAll(".r3-inline > li")).toHaveLength(3);
+    expect([...group.querySelectorAll(".r3-joiner")].map((j) => j.textContent)).toEqual(["and", "and"]);
+    expect(group.querySelector('[data-r3-path="/when/args/2"] .r3-chip')?.textContent).toBe("T1"); // findings still find their node
+    cleanup?.();
+    const nested = render(<Rule3View rule={item(R_TABLE)} />); // a rule reference is not a plain condition
+    expect(nested.querySelector(".r3-group.or")?.classList.contains("compact")).toBe(false);
+  });
+});
+
+describe("the extraction status", () => {
+  const part = { targetId: "doc/c-2", label: "2 Nachweise", status: "completed", response: "complete", ruleCount: 2, reason: null, quoteRepairs: 0, uncitedNormative: 0 };
+
+  it("lists the rejected candidates with their part and reasons, and the problems of the rule set", () => {
+    const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] } }}
+                                               rejected={[{ id: "r-9", part: "doc/c-2", reasons: ["require: needs at least 2 item(s)"] }]}
+                                               setIssues={["/entities: 'flügel' is not a name in ASCII snake_case"]} />);
+    const rejected = host.querySelector('[aria-label="Rejected candidate rules"]')!;
+    expect(rejected.textContent).toContain("1 candidate rule was rejected as not valid Rule JSON 3.0");
+    expect(rejected.querySelector("li")?.textContent).toBe("r-9 in 2 Nachweise: require: needs at least 2 item(s)");
+    const set = host.querySelector('[aria-label="Problems of the rule set"]')!;
+    expect(set.textContent).toContain("The rules can still be reviewed; the approved export waits until it is fixed.");
+    expect(set.textContent).toContain("'flügel'");
+  });
+
+  it("names the restatements folded into the requirement they repeat and the object types the system declared", () => {
+    const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] },
+      consolidated: [{ rule: "r-5.1", restatement: "r-a.1", sources: ["doc/annex-a/p-1"] }], impliedEntities: ["oeffnung"] }} />);
+    const folded = host.querySelector('[aria-label="Folded restatements"]')!;
+    expect(folded.textContent).toContain("1 candidate rule only restated a requirement it cites and was folded into it.");
+    expect(folded.querySelector("li")?.textContent).toBe("r-a.1 into r-5.1, which now also cites doc/annex-a/p-1");
+    expect(host.querySelector('[aria-label="Entities declared by the system"]')?.textContent).toContain("oeffnung");
+  });
+
+  it("says what the second reading and the corrections did, and that neither confirms a rule", () => {
+    const followUp = { partsChecked: 2, grounded: 3, dropped: 1, open: 1, requested: 5, applied: 1, suggested: 2, rejected: 1, declined: 1, failed: 0 };
+    const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, followUp }} />);
+    const block = host.querySelector('[aria-label="Source check and corrections"]')!;
+    expect(block.querySelector("summary")?.textContent).toBe("5 records were sent back to the model: 1 technical repair applied, 2 corrections kept as suggestions for review.");
+    expect(block.textContent).toContain("3 claims tied to a passage, 1 dropped as not tied to the source, 1 left on its rule as a question.");
+    expect(block.textContent).toContain("1 applied as technical repairs, 2 kept as suggestions, 1 rejected (not valid Rule JSON, a new problem, part of the requirement lost, or a finding only hidden), 1 returned unchanged");
+    expect(block.textContent).toContain("A correction of its meaning (subject, scope, modality, conditions, exceptions, values, relations or the requirement) is shown as a suggestion");
+    expect(block.textContent).toContain("Neither the second reading nor a correction confirms a rule");
+    expect(block.textContent).not.toMatch(/verified|confirmed as/i);
+    const quiet = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] },
+      followUp: { ...followUp, requested: 0, applied: 0, suggested: 0, rejected: 0, declined: 0 } }} />);
+    expect(quiet.querySelector("summary")?.textContent).toBe("A model read the source a second time for 2 parts; no correction was needed.");
+  });
+
+  it("names a missing scope and a second reading that could not be used", () => {
+    const unread = { ...part, targetId: "doc/art-4", label: "Art. 4", sourceCheck: "unreadable" };
+    const followUp = { partsChecked: 1, grounded: 0, dropped: 0, open: 0, requested: 0, applied: 0, suggested: 0, rejected: 0, declined: 0, failed: 1 };
+    const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part, unread], scopeMissing: ["doc/art-1"] }, followUp }} />);
+    const missing = host.querySelector('[aria-label="Missing scope"]')!;
+    expect(missing.textContent).toContain("No scope was extracted for doc/art-1");
+    expect(missing.textContent).toContain("The approved export is refused until a scope cites this provision.");
+    const block = host.querySelector('[aria-label="Source check and corrections"]')!;
+    expect(block.textContent).toContain("The second reading could not be used for 1 part (Art. 4): its rules were checked only by the deterministic checks.");
+  });
+
+  it("says that a selection without the applicability provision carries no scope", () => {
+    const part = { targetId: "doc/art-2", label: "Art. 2", status: "completed", response: null, ruleCount: 1, reason: null, quoteRepairs: 0, uncitedNormative: 0 };
+    const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part], applicabilityNotSelected: ["doc/art-1"] } }} />);
+    const note = host.querySelector('[aria-label="Applicability not selected"]')!;
+    expect(note.textContent).toContain("Where the document applies was not extracted.");
+    expect(note.textContent).toContain("doc/art-1");
+    expect(note.textContent).toContain("The rules of this selection carry no scope");
+    expect(host.querySelector('[aria-label="Missing scope"]')).toBeNull();
+  });
+
+  it("shows the notes the extraction left on a rule", () => {
+    const noted = { ...R_WIDTH, review: { ...R_WIDTH.review, notes: ["Candidate r-a.1 restated this requirement and was folded into this rule."] } };
+    const host = render(<Rule3View rule={item(noted)} />);
+    expect(host.querySelector('[aria-label="Notes of the extraction"] li')?.textContent).toContain("r-a.1 restated this requirement");
+    expect(render(<Rule3View rule={item(R_WIDTH)} />).querySelector('[aria-label="Notes of the extraction"]')).toBeNull();
+  });
+
+  it("says nothing when the extraction kept everything", () => {
+    expect(render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] } }} />).textContent).toBe("");
+  });
+});

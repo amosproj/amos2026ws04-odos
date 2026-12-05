@@ -39,11 +39,36 @@ def _test_database_only(monkeypatch):
     monkeypatch.setenv("POSTGRES_DB", require_test_database(TEST_DATABASE))
 
 
+# Settings a developer shell may export (e.g. after `source .env`) that would point the tests at a real AWS account.
+# Tests that need one of them set it themselves with monkeypatch.
+LIVE_SETTINGS = ("AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+                 "AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE",
+                 "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_CREDENTIALS_FULL_URI")
+
+
+class LiveAwsRequestBlocked(RuntimeError):
+    """Raised instead of sending an HTTP request to AWS from a test."""
+
+
+def _refuse_send(self, request):
+    raise LiveAwsRequestBlocked(f"A test tried to send a live AWS request ({request.method} {request.url}). Tests must "
+                                "use a fake client or answer the request in a before-send hook.")
+
+
 @pytest.fixture(autouse=True)
 def _no_real_bedrock_settings(monkeypatch, tmp_path_factory):
-    """No test reads the developer's .env (with a real Bedrock key) or writes diagnostics outside a temporary folder."""
+    """No test reads the developer's .env (with a real Bedrock key), inherits AWS credentials or Bedrock settings from the
+    shell, writes diagnostics outside a temporary folder, or sends a request to AWS: botocore's network send is replaced,
+    so a request that no before-send hook answers fails before it leaves the process (nothing can be billed)."""
     monkeypatch.setenv("ODOS_ENV_FILE", str(tmp_path_factory.getbasetemp() / "no-such.env"))
-    monkeypatch.setenv("ODOS_LLM_DIAGNOSTICS_DIR", str(tmp_path_factory.mktemp("llm-diagnostics")))
+    monkeypatch.setenv("ODOS_LLM_RUNS_DIR", str(tmp_path_factory.mktemp("extraction-runs")))
+    for name in [*LIVE_SETTINGS, *(n for n in os.environ if n.startswith("ODOS_BEDROCK_"))]:
+        monkeypatch.delenv(name, raising=False)
+    missing = str(tmp_path_factory.getbasetemp() / "no-such-aws-file")
+    monkeypatch.setenv("AWS_CONFIG_FILE", missing)
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", missing)
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setattr("botocore.endpoint.Endpoint._send", _refuse_send)
 
 
 @pytest.fixture
