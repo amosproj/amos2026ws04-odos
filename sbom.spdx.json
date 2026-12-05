@@ -662,9 +662,9 @@
       "comment": "Python, backend/requirements.lock; direct runtime dependency"
     },
     {
-      "SPDXID": "SPDXRef-pypi-filelock-4.2.4",
+      "SPDXID": "SPDXRef-pypi-filelock-4.3.0",
       "name": "filelock",
-      "versionInfo": "4.2.4",
+      "versionInfo": "4.3.0",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "homepage": "https://github.com/tox-dev/py-filelock",
@@ -676,7 +676,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:pypi/filelock@4.2.4"
+          "referenceLocator": "pkg:pypi/filelock@4.3.0"
         }
       ],
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
@@ -6949,7 +6949,7 @@
     {
       "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-filelock-4.2.4"
+      "relatedSpdxElement": "SPDXRef-pypi-filelock-4.3.0"
     },
     {
       "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
@@ -7414,7 +7414,7 @@
     {
       "spdxElementId": "SPDXRef-pypi-torch-2.14.1",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-filelock-4.2.4"
+      "relatedSpdxElement": "SPDXRef-pypi-filelock-4.3.0"
     },
     {
       "spdxElementId": "SPDXRef-pypi-torch-2.14.1",

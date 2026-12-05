@@ -1072,10 +1072,10 @@
  "images": {
   "backend": {
    "architecture": "arm64/linux",
-   "id": "sha256:f8ca89e8228d1b8f7e7cd21e28e89d74e6b6ee1b956d12d96f481c012fbd0179",
-   "image": "amos2026ws04-odos-next-backend:latest",
+   "id": "sha256:71b6d28445fcd2ce0bf3e1f14f641ebf1db5d2ba71b0601cc4ef5823368be7f0",
+   "image": "odos-filelock-backend:latest",
    "repoDigests": [
-    "amos2026ws04-odos-next-backend@sha256:f8ca89e8228d1b8f7e7cd21e28e89d74e6b6ee1b956d12d96f481c012fbd0179"
+    "odos-filelock-backend@sha256:71b6d28445fcd2ce0bf3e1f14f641ebf1db5d2ba71b0601cc4ef5823368be7f0"
    ]
   }
  },
