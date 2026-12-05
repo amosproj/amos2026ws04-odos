@@ -1,0 +1,322 @@
+{
+ "schemaVersion": "3.0",
+ "document": {
+  "id": "synthetic-contract",
+  "title": "Fiktive Vertragsspezifikation",
+  "language": "de",
+  "type": "de_legislation"
+ },
+ "entities": {
+  "stair": {
+   "label": "Modelltreppe",
+   "src": "doc/par-1/abs-1"
+  }
+ },
+ "facts": {
+  "stair.clear_width": {
+   "label": "Lichte Breite",
+   "type": "quantity",
+   "unit": "mm",
+   "src": "doc/par-1/abs-2"
+  },
+  "stair.fixed_steps": {
+   "label": "feste Stufen",
+   "type": "boolean",
+   "src": "doc/par-1/abs-1"
+  },
+  "stair.indoor": {
+   "label": "Innentreppe",
+   "type": "boolean",
+   "src": "doc/par-1/abs-4"
+  },
+  "stair.secondary": {
+   "label": "Nebentreppe",
+   "type": "boolean",
+   "src": "doc/par-1/abs-3"
+  }
+ },
+ "scopes": [
+  {
+   "id": "s-1",
+   "governs": [
+    "doc/par-1"
+   ],
+   "subject": "stair",
+   "text": "Dieser Abschnitt gilt nur für Innentreppen.",
+   "for": {
+    "fact": "stair.indoor"
+   },
+   "src": [
+    {
+     "element": "doc/par-1/abs-4",
+     "sentence": "doc/par-1/abs-4/satz-1"
+    }
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "id": "d-1",
+   "type": "definition",
+   "defines": "stair",
+   "text": "Eine Modelltreppe ist eine Treppe mit festen Stufen.",
+   "src": [
+    {
+     "element": "doc/par-1/abs-1",
+     "sentence": "doc/par-1/abs-1/satz-1"
+    }
+   ],
+   "means": {
+    "fact": "stair.fixed_steps"
+   },
+   "review": {
+    "status": "draft",
+    "origin": "llm"
+   }
+  },
+  {
+   "id": "r-2",
+   "type": "requirement",
+   "modality": "must",
+   "subject": "stair",
+   "title": "Lichte Breite",
+   "text": "Modelltreppen müssen eine lichte Breite von mindestens 900 mm haben.",
+   "src": [
+    {
+     "element": "doc/par-1/abs-2",
+     "sentence": "doc/par-1/abs-2/satz-1"
+    }
+   ],
+   "require": {
+    "op": ">=",
+    "args": [
+     {
+      "fact": "stair.clear_width"
+     },
+     {
+      "value": 900,
+      "unit": "mm"
+     }
+    ]
+   },
+   "review": {
+    "status": "draft",
+    "origin": "llm"
+   }
+  },
+  {
+   "id": "x-3",
+   "type": "derogation",
+   "subject": "stair",
+   "text": "Für Nebentreppen genügt eine lichte Breite von 700 mm.",
+   "src": [
+    {
+     "element": "doc/par-1/abs-3",
+     "sentence": "doc/par-1/abs-3/satz-1"
+    }
+   ],
+   "target": {
+    "rule": "r-2"
+   },
+   "effect": "replace",
+   "when": {
+    "fact": "stair.secondary"
+   },
+   "require": {
+    "op": ">=",
+    "args": [
+     {
+      "fact": "stair.clear_width"
+     },
+     {
+      "value": 700,
+      "unit": "mm"
+     }
+    ]
+   },
+   "review": {
+    "status": "draft",
+    "origin": "llm"
+   }
+  }
+ ],
+ "_generation": {
+  "ruleJsonVersion": "3.0",
+  "origin": "llm",
+  "inputView": "llm_applicability_input_v2.json",
+  "provider": "aws-bedrock",
+  "modelId": "eu.anthropic.claude-sonnet-4-6",
+  "region": "eu-central-1",
+  "documentId": "synthetic-contract",
+  "scope": "document",
+  "runId": "<run>",
+  "generatedAt": "2026-01-01T00:00:00+00:00",
+  "promptVersion": "15",
+  "profile": "german_legislation",
+  "inputTokens": 900,
+  "outputTokens": 400,
+  "workflow": {
+   "outcome": "completed",
+   "modelCalls": 1,
+   "schemaValid": true,
+   "maxModelCallsPerChunk": 1,
+   "maxFeedbackRoundsPerChunk": 0,
+   "sourceCheck": {
+    "partsChecked": 0,
+    "failed": 0,
+    "notPerformed": 0,
+    "grounded": 0,
+    "dropped": 0,
+    "open": 0,
+    "meaning": "A second reading of the source by a model. Its grounded findings were sent to the correction or stand on their rules as questions for the reviewer; none is a verdict, and no finding confirms a rule."
+   },
+   "corrections": {
+    "requested": 0,
+    "applied": 0,
+    "suggested": 0,
+    "rejected": 0,
+    "declined": 0
+   },
+   "stopped": false,
+   "workflowVersion": 3,
+   "ruleJsonVersion": "3.0",
+   "strategy": "parallel_provisions",
+   "maxWorkers": 1,
+   "waves": [
+    {
+     "parts": [
+      "doc/par-1"
+     ],
+     "vocabulary": {
+      "entities": 0,
+      "facts": 0,
+      "sources": []
+     }
+    }
+   ],
+   "feedbackRounds": 0,
+   "reportFile": "rule_extraction_report.json",
+   "plannedChunks": 1,
+   "failedChunks": 0,
+   "sampleChunks": null,
+   "protectedChunksSkipped": []
+  },
+  "coverage": {
+   "sentences": 4,
+   "sentencesCited": 4,
+   "uncitedSentences": [],
+   "elements": 4,
+   "elementsCited": 4,
+   "uncitedElements": [],
+   "citedOnlyByRejected": [],
+   "byCategory": {
+    "provision": {
+     "units": 4,
+     "cited": 4
+    }
+   },
+   "uncitedNormative": [],
+   "nodeSources": 0,
+   "listItems": {
+    "lists": 0,
+    "items": 0,
+    "normativeItems": 0,
+    "normativeItemsCited": 0,
+    "byKind": {},
+    "uncitedByKind": {}
+   },
+   "uncitedExplained": [],
+   "scope": null
+  },
+  "rulesWithIssues": [],
+  "consolidated": [],
+  "entitiesDeclaredBySystem": [],
+  "correctionSuggestions": [],
+  "counts": {
+   "proposed": 3,
+   "consolidated": 0,
+   "accepted": 3,
+   "retained": 3,
+   "invalid": 0,
+   "rejected": 0,
+   "scopesRejected": 0,
+   "flagged": 0,
+   "repaired": 0,
+   "classes": {
+    "no_issues": 3,
+    "potential_issues": 0,
+    "requires_judgement": 0,
+    "invalid": 0
+   }
+  },
+  "modelOutput": {
+   "requests": 1,
+   "parse": "workflow",
+   "partial": false,
+   "quoteRepairs": 0
+  },
+  "extractionStatus": {
+   "complete": true,
+   "failed": 0,
+   "partial": 0,
+   "stopped": 0,
+   "repaired": 0,
+   "empty": 0,
+   "withUncitedNormativeText": 0,
+   "parts": [
+    {
+     "targetId": "doc/par-1",
+     "label": "",
+     "status": "completed",
+     "response": "complete",
+     "ruleCount": 3,
+     "reason": null,
+     "quoteRepairs": 0,
+     "uncitedNormative": 0,
+     "sourceCheck": "not_planned",
+     "rulesRejected": 0,
+     "scopesRejected": 0,
+     "rulesInvalid": 0
+    }
+   ],
+   "rejected": 0,
+   "scopesRejected": 0,
+   "invalid": 0,
+   "scopeMissing": []
+  },
+  "vocabulary": {
+   "sources": [],
+   "entities": 0,
+   "facts": 0,
+   "estimatedTokensPerRequest": 0,
+   "waves": [
+    {
+     "parts": [
+      "doc/par-1"
+     ],
+     "vocabulary": {
+      "entities": 0,
+      "facts": 0,
+      "sources": []
+     }
+    }
+   ]
+  },
+  "review": {
+   "status": "draft",
+   "humanReviewRequired": true,
+   "reason": "LLM-generated drafts; no rule is a compliance decision until a person has reviewed it."
+  },
+  "selection": {
+   "articleIds": null,
+   "sampleChunks": null,
+   "sampleSeed": null,
+   "sampleArticles": [],
+   "selectedChunkIds": [
+    "doc/par-1"
+   ],
+   "protectedChunkIds": []
+  },
+  "rulesRejected": []
+ }
+}

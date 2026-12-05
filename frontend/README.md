@@ -4,7 +4,7 @@ React, TypeScript and Vite web application for the ODOS live PDF-processing pipe
 
 Select a PDF and press **Process Document**. The browser uploads the file to the Python backend, displays processing progress and loads the results. The backend recognizes supported German-law or German-language EU structures and produces Custom Legal JSON 2.0.
 
-This simplified version has no prepared-example mode or bundled automated frontend tests. It does not require generated demo fixtures.
+This simplified version has no prepared-example mode and does not require generated demo fixtures.
 
 ## Requirements
 
@@ -79,6 +79,10 @@ Run these commands inside `frontend`:
 | `npm run typecheck` | Check TypeScript types |
 | `npm run build` | Check types and write the frontend build to `dist/` |
 | `npm run preview` | Serve the built frontend locally, normally on port 4173 |
+| `npm test` | Run the unit and component tests (Vitest) |
+| `npm run test:coverage` | The same with the coverage report and thresholds, as in CI |
+| `npm run typecheck:e2e` | Check the types of the browser tests |
+| `npm run test:e2e` | Browser tests (Playwright); they need the installed backend and PostgreSQL, see [ci.md](../Documentation/ci.md#browser-tests) |
 
 Development and preview proxy `/api` to the backend. Both require the backend for PDF processing. A separate production host needs equivalent API routing; uploading `dist/` alone does not deploy the backend.
 

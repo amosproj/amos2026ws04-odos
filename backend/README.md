@@ -611,6 +611,7 @@ This section is for project members and industry partners evaluating the current
 | `pyproject.toml` | Package metadata, direct dependencies, CLI entry point |
 | `requirements.lock` | Pinned dependency set |
 | `tests/` | Automated tests (pytest); no test calls Bedrock |
+| `scripts/typecheck.py` | mypy check against `mypy-baseline.txt` ([ci.md](../Documentation/ci.md#static-type-checking)) |
 
 ---
 

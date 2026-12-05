@@ -1,0 +1,314 @@
+{
+ "schemaVersion": "3.0",
+ "document": {
+  "id": "treppen-spec",
+  "title": "Fiktive Treppenspezifikation",
+  "language": "de",
+  "type": "technical_standard"
+ },
+ "entities": {
+  "stair": {
+   "label": "Treppe"
+  }
+ },
+ "facts": {
+  "stair.clear_width": {
+   "label": "Lichte Breite",
+   "type": "quantity",
+   "unit": "mm"
+  },
+  "stair.riser": {
+   "label": "Steigung",
+   "symbol": "h",
+   "type": "quantity",
+   "unit": "mm"
+  },
+  "stair.tread": {
+   "label": "Auftritt",
+   "symbol": "g",
+   "type": "quantity",
+   "unit": "mm"
+  },
+  "stair.existing": {
+   "label": "Bestehende Treppe",
+   "type": "boolean"
+  },
+  "stair.rebuilt": {
+   "label": "Umgebaut",
+   "type": "boolean"
+  },
+  "stair.kind": {
+   "label": "Treppenart",
+   "type": "text"
+  },
+  "stair.usage_class": {
+   "label": "Nutzungsklasse",
+   "type": "enum",
+   "values": [
+    "T1",
+    "T2"
+   ]
+  }
+ },
+ "rules": [
+  {
+   "id": "r-1.1",
+   "type": "requirement",
+   "modality": "must",
+   "subject": "stair",
+   "title": "Lichte Breite von Treppen",
+   "text": "Treppen müssen eine lichte Breite von mindestens 1000 mm haben.",
+   "require": {
+    "op": ">=",
+    "args": [
+     {
+      "fact": "stair.clear_width"
+     },
+     {
+      "value": 1000,
+      "unit": "mm"
+     }
+    ]
+   },
+   "exceptions": [
+    {
+     "id": "existing",
+     "when": {
+      "fact": "stair.existing"
+     },
+     "effect": "not_applicable",
+     "src": "doc/c-1/p-3",
+     "text": "Bestehende Treppen",
+     "exceptions": [
+      {
+       "when": {
+        "fact": "stair.rebuilt"
+       },
+       "text": "es sei denn, sie werden umgebaut"
+      }
+     ]
+    }
+   ],
+   "src": [
+    "doc/c-1/p-1"
+   ],
+   "review": {
+    "status": "draft",
+    "origin": "llm"
+   }
+  },
+  {
+   "id": "r-1.2",
+   "type": "requirement",
+   "modality": "must",
+   "subject": "stair",
+   "text": "Für Steigung und Auftritt gilt 2h + g zwischen 590 mm und 650 mm.",
+   "require": {
+    "op": "between",
+    "bounds": "[]",
+    "args": [
+     {
+      "value": 590,
+      "unit": "mm"
+     },
+     {
+      "op": "+",
+      "args": [
+       {
+        "op": "*",
+        "args": [
+         2,
+         {
+          "fact": "stair.riser"
+         }
+        ]
+       },
+       {
+        "fact": "stair.tread"
+       }
+      ]
+     },
+     {
+      "value": 650,
+      "unit": "mm"
+     }
+    ]
+   },
+   "src": [
+    "doc/c-1/p-2"
+   ],
+   "review": {
+    "status": "draft",
+    "origin": "llm",
+    "ambiguities": [
+     {
+      "about": "cardinality",
+      "text": "„zwischen“: einschließlich der Grenzen?"
+     }
+    ]
+   }
+  },
+  {
+   "id": "d-2.1",
+   "type": "derogation",
+   "subject": "stair",
+   "text": "Für Nebentreppen genügen 800 mm.",
+   "target": {
+    "rule": "r-1.1"
+   },
+   "effect": "replace",
+   "when": {
+    "op": "==",
+    "args": [
+     {
+      "fact": "stair.kind"
+     },
+     "Nebentreppe"
+    ]
+   },
+   "require": {
+    "op": ">=",
+    "args": [
+     {
+      "fact": "stair.clear_width"
+     },
+     {
+      "value": 800,
+      "unit": "mm"
+     }
+    ]
+   },
+   "src": [
+    "doc/c-2/p-1"
+   ],
+   "review": {
+    "status": "draft",
+    "origin": "llm"
+   }
+  },
+  {
+   "id": "r-2.2",
+   "type": "requirement",
+   "modality": "must",
+   "subject": "stair",
+   "actor": "Bauherr",
+   "text": "Ein Prüfbericht ist vorzulegen; Mängel sind binnen 14 Tagen zu melden.",
+   "require": {
+    "op": "and",
+    "args": [
+     {
+      "evidence": "Prüfbericht",
+      "id": "report",
+      "states": [
+       "Lichte Breite",
+       "Steigungsverhältnis"
+      ],
+      "by": "Prüfstelle",
+      "assess": true
+     },
+     {
+      "action": "Mängel melden",
+      "id": "notify",
+      "by": "Bauherr",
+      "to": "Bauaufsicht",
+      "within": "P14D",
+      "from": "Feststellung des Mangels"
+     },
+     {
+      "judgement": "Ist die Treppe sicher begehbar?",
+      "id": "safe"
+     },
+     {
+      "unresolved": "in angemessener Form",
+      "reason": "kein messbares Kriterium",
+      "id": "form"
+     }
+    ]
+   },
+   "references": [
+    {
+     "citation": "Abschnitt 1.1",
+     "rule": "r-1.1",
+     "relationship": "depends_on"
+    }
+   ],
+   "src": [
+    "doc/c-2/p-2"
+   ],
+   "review": {
+    "status": "draft",
+    "origin": "migrated"
+   }
+  },
+  {
+   "id": "r-2.3",
+   "type": "requirement",
+   "modality": "should",
+   "subject": "stair",
+   "text": "Die Mindestbreite richtet sich nach der Nutzungsklasse.",
+   "when": {
+    "op": "or",
+    "args": [
+     {
+      "op": "in",
+      "args": [
+       {
+        "fact": "stair.usage_class"
+       },
+       [
+        "T1",
+        "T2"
+       ]
+      ]
+     },
+     {
+      "rule": "r-1.1",
+      "is": "applicable"
+     }
+    ]
+   },
+   "require": {
+    "op": ">=",
+    "args": [
+     {
+      "fact": "stair.clear_width"
+     },
+     {
+      "lookup": {
+       "fact": "stair.usage_class"
+      },
+      "table": {
+       "T1": 1000,
+       "T2": 1200
+      },
+      "unit": "mm"
+     }
+    ]
+   },
+   "src": [
+    "doc/c-2/p-3"
+   ],
+   "review": {
+    "status": "draft",
+    "origin": "handwritten"
+   }
+  }
+ ],
+ "_generation": {
+  "generatedAt": "2026-12-01T10:00:00+00:00",
+  "ruleJsonVersion": "3.0",
+  "promptVersion": "9",
+  "counts": {
+   "proposed": 6,
+   "accepted": 5
+  },
+  "rulesRejected": [
+   {
+    "id": "r-9",
+    "reasons": [
+     "rules/0/require: not valid"
+    ]
+   }
+  ]
+ }
+}
