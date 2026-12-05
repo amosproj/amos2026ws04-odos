@@ -16,8 +16,8 @@ from the job's Legal JSON artifact (`document.json`) and returns at once; the mo
 executor (one paid extraction at a time, at most `MAX_QUEUED_RULE_EXTRACTIONS` waiting), outside the request. Its state
 is part of the job (`ruleExtraction`, also `GET /api/jobs/{id}/rule-extraction`) and is kept as a status file in the
 job directory (`RULE_EXTRACTION_STATUS`, restored with the job; the database schema is unchanged). The result is the
-job's `rules.json` artifact, served like the other result files. Unusable model answers are kept for diagnosis in the
-job directory (`llm-diagnostics/`, never served).
+job's `rules.json` artifact, served like the other result files. Each run's report with the raw model answers is kept in
+the job directory (`extraction-runs/<run>/`, never served).
 
 Human review of the extracted rules (needs the database and `backend/db/002_rule_reviews.sql`): `GET/POST /api/jobs/{id}/rule-reviews`,
 `GET .../rule-reviews/history` and `GET .../rule-reviews/approved-export`. Decisions are append-only events in PostgreSQL bound to one
@@ -533,15 +533,18 @@ def get_rule_review_history(job_id: str, ruleId: str) -> list[dict]:
 
 @app.get("/api/jobs/{job_id}/rule-reviews/approved-export")
 def get_approved_rules(job_id: str, download: bool = False) -> JSONResponse:
-    """The accepted rules as Rule JSON 2.0 (`review.status: approved`); rejected and pending rules are not included."""
+    """The accepted rules (`review.status: approved`) as a self-contained Rule JSON 3.0 rule set; rejected, pending and
+    stale rules are not included."""
     job, directory = _review_job(job_id)
     try:
         body = _review_db(lambda: rv.approved_export(job.id, directory))
     except rv.ExportBlocked as blocked:  # a validation failure the reviewer can fix, not a server error
         shown = "; ".join(f"{b['id']}: {b['issues'][0]}" for b in blocked.invalid[:5])
         more = f" (and {len(blocked.invalid) - 5} more)" if len(blocked.invalid) > 5 else ""
-        return JSONResponse({"detail": f"{len(blocked.invalid)} accepted rule(s) are not valid Rule JSON 2.0, so nothing was exported. "
-                                       f"Edit or reject them first: {shown}{more}", "invalidRules": blocked.invalid}, status_code=422)
+        # accepted rules, the rule set itself, or scopes (`scope:<id>`) that govern accepted rules and are not accepted
+        detail = (f"{len(blocked.invalid)} problem(s) stop the export of the accepted rules as a self-contained Rule JSON 3.0 "
+                  "rule set, so nothing was exported. Resolve them first")
+        return JSONResponse({"detail": f"{detail}: {shown}{more}", "invalidRules": blocked.invalid}, status_code=422)
     headers = {}
     if download:
         name = urllib.parse.quote(f"{Path(job.filename).stem}.approved.rules.json")
