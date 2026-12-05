@@ -45,7 +45,6 @@ services:
       ODOS_BEDROCK_REGION: ${ODOS_BEDROCK_REGION:-eu-central-1}
       ODOS_BEDROCK_MODEL_ID: ${ODOS_BEDROCK_MODEL_ID:-eu.anthropic.claude-sonnet-4-6}
       ODOS_BEDROCK_MAX_TOKENS: ${ODOS_BEDROCK_MAX_TOKENS:-32000}
-      ODOS_BEDROCK_OUTPUT_RETRIES: ${ODOS_BEDROCK_OUTPUT_RETRIES:-1}  # 0 or 1 paid re-request for an answer that is not valid JSON
       ODOS_RULE_EXTRACTION_MAX_QUEUED: ${ODOS_RULE_EXTRACTION_MAX_QUEUED:-3}
     volumes:
       - model-cache:/root/.cache
