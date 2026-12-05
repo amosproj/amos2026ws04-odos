@@ -8,6 +8,7 @@ from odos.legal_json.exporter import to_legal_json
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.rule_extraction import _walk
 from odos.parsing import parse_document
+from odos.rule_json import verification
 
 IDENTIFIER, EDITION = "DIN EN ISO 9900001:2091-01", "2091-01"
 SCOPE_TEXT = "Dieses erfundene Blatt gilt fuer Quirlophone."
@@ -50,28 +51,39 @@ def nodes(document: dict) -> dict:
     return {n["id"]: n for n in _walk(document["structure"])}
 
 
-def rule(identifier: str, element: str, value: int, kind: str = "obligation") -> dict:
-    return {"schemaVersion": "2.0", "id": identifier,
-            "source": {"documentId": "x", "documentVersion": "invented", "citation": f"{IDENTIFIER}, 4.1",
-                       "elements": [{"elementId": element, "role": "primary"}]},
-            "classification": {"type": kind, "summary": f"Die Breite betraegt {value} mm."},
-            "requirements": [{"kind": "numeric", "fact": f"width_{identifier}", "operator": ">=", "value": value, "unit": "mm"}],
-            "review": {"status": "draft"}}
+def rule(identifier: str, element: str, value: int, modality: str = "must") -> dict:
+    return {"id": identifier, "type": "requirement", "modality": modality, "subject": "glimmrad",
+            "text": f"Die Breite betraegt {value} mm.", "src": [element],
+            "require": {"op": ">=", "args": [{"fact": f"glimmrad.width_{identifier}"}, {"value": value, "unit": "mm"}]}}
+
+
+def primary(rule: dict) -> str:
+    first = rule["src"][0]
+    return first if isinstance(first, str) else first["element"]
 
 
 class FakeModel:
-    """Answers each target with the prepared rules whose primary element it contains."""
+    """Answers each target with the prepared Rule JSON 3.0 rules whose first source it contains; a source check finds
+    nothing."""
 
     def __init__(self, *rules: dict):
         self.config, self.rules, self.prompts = BedrockConfig(), rules, []
 
     def converse(self, system, user, **kwargs):
+        if user.startswith(verification.HEADER):
+            return BedrockResponse('{"findings": []}', "end_turn", 100, 50, 1, self.config.model_id)
         target = json.loads(user.split("\n", 1)[1])["target"]
         self.prompts.append((system, target))
         ids = {n["id"] for n in _walk(target["structure"])}
-        found = [r for r in self.rules if r["source"]["elements"][0]["elementId"] in ids]
-        return BedrockResponse(json.dumps({"rules": found}), "end_turn", 100, 50, 1, self.config.model_id)
+        found = [r for r in self.rules if primary(r) in ids]
+        element = primary(found[0]) if found else target["structure"][0]["id"]
+        answer = {"entities": {"glimmrad": {"label": "Glimmrad", "src": element}},
+                  "facts": {f"glimmrad.width_{r['id']}": {"label": "Breite", "type": "quantity", "unit": "mm", "src": primary(r)}
+                            for r in found},
+                  "scopes": [SCOPE] if SCOPE["src"][0] in ids else [], "rules": found}
+        return BedrockResponse(json.dumps(answer), "end_turn", 100, 50, 1, self.config.model_id)
 
 
+SCOPE = {"id": "scope-document", "governs": "document", "subject": "glimmrad", "text": SCOPE_TEXT, "src": ["doc/c-1/txt-1"]}
 RULES = (rule("clause", REQUIREMENT, 37), rule("table", TABLE, 12), rule("note", NOTE, 37),
          rule("informative", INFORMATIVE, 64), rule("annex", NORMATIVE_ANNEX, 1))

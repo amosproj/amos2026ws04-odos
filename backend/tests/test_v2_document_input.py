@@ -1,12 +1,13 @@
-"""V2 regression tests on the actual chunked extraction path; no AWS calls."""
+"""LLM input V2 (the reduced Legal JSON view) on the actual chunked Rule JSON 3.0 extraction path; no AWS calls."""
 import copy
 import json
 import unittest
 from unittest.mock import patch
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.document_extraction import check_document_request, extract_document, plan_chunks, prepare_chunk
+from odos.llm.document_extraction import check_document_request, plan_chunks, prepare_chunk
 from odos.llm.rule_extraction import InvalidScopeError, _walk
 from odos.llm_input.artifacts import build_inputs
+from odos.rule_json.extraction import extract_document
 
 
 def document():
@@ -56,14 +57,15 @@ class V2DocumentTests(unittest.TestCase):
             def converse(self, system, user, **kwargs):
                 body = json.loads(user.split("\n", 1)[1]); self.calls.append(body)
                 n = next(n for n in _walk(body["target"]["structure"]) if n.get("text"))
-                rule = {"schemaVersion": "2.0", "id": n["id"].replace("/", "-"),
-                        "source": {"documentId": "mbo", "elements": [{"elementId": n["id"]}]},
-                        "classification": {"type": "obligation", "summary": "Abstand mindestens 3 m."},
-                        "requirements": [{"kind": "numeric", "fact": "clearance", "operator": ">=", "value": 3, "unit": "m"}],
-                        "review": {"status": "draft"}}
-                return BedrockResponse(json.dumps({"rules": [rule]}), "end_turn", 100, 50, 1, self.config.model_id)
+                rule = {"id": n["id"].replace("/", "-"), "type": "requirement", "modality": "must", "subject": "building",
+                        "text": "Abstand mindestens 3 m.", "src": [n["id"]],
+                        "require": {"op": ">=", "args": [{"fact": "building.clearance"}, {"value": 3, "unit": "m"}]}}
+                answer = {"entities": {"building": {"label": "Gebäude", "src": n["id"]}},
+                          "facts": {"building.clearance": {"label": "Abstand", "type": "quantity", "unit": "m", "src": n["id"]}},
+                          "rules": [rule]}
+                return BedrockResponse(json.dumps(answer), "end_turn", 100, 50, 1, self.config.model_id)
         model = Model(); result = extract_document(document(), client=model, max_workers=1)
         self.assertEqual(len(model.calls), 3); self.assertEqual(len(result.rules), 3)
         self.assertEqual(result.generation["inputView"], "llm_applicability_input_v2.json")
         self.assertFalse(result.report["integration"]["failedChunks"])
-        self.assertTrue(result.report["checks"]["schemaValid"])
+        self.assertFalse(result.rejected)

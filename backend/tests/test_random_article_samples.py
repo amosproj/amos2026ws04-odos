@@ -5,7 +5,8 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.document_extraction import prepare_chunk, extract_document
+from odos.llm.document_extraction import prepare_chunk
+from odos.rule_json.extraction import extract_document
 from odos.llm.rule_extraction import _walk
 from test_extraction_controls import document as mbo, rule, entry
 

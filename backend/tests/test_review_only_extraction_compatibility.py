@@ -27,13 +27,15 @@ class Model:
 
     def converse(self, system, user, **kwargs):
         body = json.loads(user.split("\n", 1)[1]); self.calls.append(body)
-        rules = [{"schemaVersion": "2.0", "id": node["id"].replace("/", "-"),
-                  "source": {"documentId": "eu-2023-1230", "elements": [{"elementId": node["id"], "pdfPages": [2]}]},
-                  "classification": {"type": "obligation", "summary": "Die lichte Breite muss mindestens 3 m betragen."},
-                  "requirements": [{"kind": "numeric", "fact": "clear_width", "operator": ">=", "value": 3, "unit": "m"}],
-                  "review": {"status": "draft"}}
-                 for node in _walk(body["target"]["structure"]) if node.get("text")]
-        return BedrockResponse(json.dumps({"rules": rules}), "end_turn", 100, 50, 1, self.config.model_id)
+        nodes = [node for node in _walk(body["target"]["structure"]) if node.get("text")]
+        rules = [{"id": node["id"].replace("/", "-"), "type": "requirement", "modality": "must", "subject": "door",
+                  "text": "Die lichte Breite muss mindestens 3 m betragen.", "src": [node["id"]],
+                  "require": {"op": ">=", "args": [{"fact": "door.clear_width"}, {"value": 3, "unit": "m"}]}} for node in nodes]
+        element = nodes[0]["id"]
+        answer = {"entities": {"door": {"label": "Tür", "src": element}},
+                  "facts": {"door.clear_width": {"label": "Lichte Breite", "type": "quantity", "unit": "m", "src": element}},
+                  "rules": rules}
+        return BedrockResponse(json.dumps(answer), "end_turn", 100, 50, 1, self.config.model_id)
 
 
 class ReviewOnlyExtractionCompatibilityTests(unittest.TestCase):

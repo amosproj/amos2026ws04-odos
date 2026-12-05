@@ -21,8 +21,11 @@ const S2: Sentence = { id: "doc/p1/a1/satz-2", unit_id: "doc/p1/a1", number: "2"
 const WHOLE: Sentence = { id: "doc/p1/a2/satz-1", unit_id: "doc/p1/a2", number: "1", ranges: [range("doc/p1/a2", 0, 13, TEXT2)] };
 const M = model([S1, S2, WHOLE]);
 
-const rule = (id: string, type: string, elements: unknown[]) => toRuleItem({
-  schemaVersion: "2.0", id, source: { citation: "§ 1", elements }, classification: { type, summary: id }, review: { status: "draft" },
+const MODALITY: Record<string, string> = { obligation: "must", permission: "may", prohibition: "must_not" };
+/** A Rule JSON 3.0 requirement of the given type citing `sources` (element, optional sentence and role). */
+const rule = (id: string, type: string, sources: Array<{ elementId: string; sentenceId?: string; role?: string }>) => toRuleItem({
+  id, type: "requirement", modality: MODALITY[type], text: id, review: { status: "draft" },
+  src: sources.map(({ elementId, sentenceId, role }) => ({ element: elementId, ...(sentenceId ? { sentence: sentenceId } : {}), ...(role ? { role } : {}) })),
 });
 
 describe("sha256Hex", () => {
@@ -60,7 +63,7 @@ describe("checkSentence", () => {
 
 describe("planHighlights", () => {
   it("highlights a cited element exactly when the rule cites it without a sentence", () => {
-    const [h] = planHighlights(rule("r", "obligation", [{ elementId: "doc/p1/a1", role: "primary", pdfPages: [2] }]), M);
+    const [h] = planHighlights(rule("r", "obligation", [{ elementId: "doc/p1/a1", role: "primary" }]), M);
     expect(h).toMatchObject({ precision: "element", reason: null, sentences: [], page: 2, pages: [2], tone: "obligation", label: "Absatz (1)" });
     expect(h.boxes).toHaveLength(1);
   });
@@ -83,7 +86,7 @@ describe("planHighlights", () => {
 
   it("handles several elements on several pages, each with its own role, tone and precision", () => {
     const plan = planHighlights(rule("r", "permission", [
-      { elementId: "doc/p1/a1", sentenceId: S1.id, role: "primary" }, { elementId: "doc/p1/a2", role: "definition" }, { elementId: "doc/p1", role: "cross_reference" },
+      { elementId: "doc/p1/a1", sentenceId: S1.id, role: "primary" }, { elementId: "doc/p1/a2", role: "definition" }, { elementId: "doc/p1", role: "reference" },
     ]), M);
     expect(plan.map((h) => [h.elementId, h.tone, h.precision, h.page])).toEqual([
       ["doc/p1/a1", "permission", "fallback", 2], ["doc/p1/a2", "definition", "element", 3], ["doc/p1", "context", "element", 1],
@@ -102,10 +105,10 @@ describe("planHighlights", () => {
     expect(h.precision).toBe("fallback");
   });
 
-  it("draws nothing for a passage that is not in the document, and drops page numbers that cannot exist", () => {
-    const [gone, odd] = planHighlights(rule("r", "obligation", [{ elementId: "doc/none", pdfPages: [2] }, { elementId: "doc/p1/a1", pdfPages: [0, 99, 2.5] }]), M);
-    expect(gone).toMatchObject({ precision: "missing", boxes: [], element: null });
-    expect(odd.pages).toEqual([2]); // the element's own page, nothing invented
+  it("draws nothing for a passage that is not in the document, and takes the pages of the cited element", () => {
+    const [gone, own] = planHighlights(rule("r", "obligation", [{ elementId: "doc/none" }, { elementId: "doc/p1/a1" }]), M);
+    expect(gone).toMatchObject({ precision: "missing", boxes: [], element: null, pages: [] });
+    expect(own.pages).toEqual([2]); // the element's own page, nothing invented
   });
 
   it("draws no coordinates for an element without geometry", () => {
@@ -115,14 +118,15 @@ describe("planHighlights", () => {
 });
 
 describe("tones follow the record, never keywords", () => {
-  it("maps classification and source role", () => {
+  it("maps the rule type and the source role", () => {
     expect(toneOf("definition", "primary")).toBe("definition");
     expect(toneOf("obligation", undefined)).toBe("obligation");
     expect(toneOf("prohibition", "primary")).toBe("prohibition");
-    expect(toneOf("conditional_requirement", "primary")).toBe("conditional");
+    expect(toneOf("derogation", "primary")).toBe("exception");
     expect(toneOf("recommendation", "primary")).toBe("recommendation");
     expect(toneOf("obligation", "definition")).toBe("definition");
-    expect(toneOf("obligation", "cross_reference")).toBe("context");
+    expect(toneOf("obligation", "reference")).toBe("context");
+    expect(toneOf("obligation", "context")).toBe("context");
     expect(toneOf(null, "primary")).toBe("obligation");
   });
 });

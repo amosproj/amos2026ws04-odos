@@ -19,14 +19,18 @@ from odos.api import app
 from odos.artifact_names import RULE_JSON
 from odos.database import connect
 from odos.pipeline import Outcome
+from odos.rule_json.schemas import rule_validator
 
-RULE2 = {"schemaVersion": "2.0", "id": "par-6-abs-2",
-         "source": {"elements": [{"elementId": "doc/par-6/abs-2", "sentenceId": "doc/par-6/abs-2/satz-1", "role": "primary"}]},
-         "classification": {"type": "obligation", "summary": "Das Dach darf höchstens geneigt sein."},
-         # an angle in metres: the automated checks flag it
-         "requirements": [{"kind": "numeric", "fact": "roof_slope", "operator": "<=", "value": 30, "unit": "m"}],
-         "review": {"status": "draft"}}
-ID1, ID2 = "demo-bo-par-6-abs-1", "demo-bo-par-6-abs-2"
+# "Garagen sind zulässig." read as a duty: the checks flag the modality (a potential issue, not invalid Rule JSON)
+RULE2 = {"id": "par-6-abs-2", "type": "requirement", "modality": "must", "subject": "building", "text": "Garagen sind zulässig.",
+         "src": [{"element": "doc/par-6/abs-2", "sentence": "doc/par-6/abs-2/satz-1"}],
+         "require": {"op": "<=", "args": [{"fact": "building.distance_to_boundary"}, {"value": 30, "unit": "m"}]}}
+ID1, ID2 = "par-6-abs-1", "par-6-abs-2"
+NONE_DECIDED = {"pending": 2, "accepted": 0, "rejected": 0, "edited": 0, "stale": 0}
+
+
+def value(rule):
+    return rule["require"]["args"][1]["value"]
 
 
 @pytest.fixture
@@ -82,11 +86,12 @@ def test_every_rule_starts_pending_with_its_hash_and_the_automated_verdict(revie
     state = reviewed.state().json()
     generated = json.loads(reviewed.original)["_generation"]["generatedAt"]
     assert state["extractionId"] == generated and state["criteriaVersion"] == 1
-    assert state["counts"] == {"pending": 2, "accepted": 0, "rejected": 0, "edited": 0} and state["earlierExtractionEvents"] == 0
+    assert state["counts"] == NONE_DECIDED and state["earlierExtractionEvents"] == 0 and state["schemaVersion"] == "3.0"
     first, second = state["rules"][ID1], state["rules"][ID2]
     assert (first["state"], first["lastEventId"], first["edited"], first["effectiveRule"]) == ("pending", 0, False, None)
     assert first["ruleSha256"] == rv.canonical_sha256(next(r for r in reviewed.rules() if r["id"] == ID1))
     assert (first["verification"], second["verification"]) == ("unverified", "flagged")  # checks_passed does not exist yet
+    assert [f["code"] for f in second["findings"]] == ["modality_wording"]
     assert reviewed.unchanged()
 
 
@@ -108,7 +113,7 @@ def test_accepting_records_who_and_when_and_leaves_rules_json_untouched(reviewed
     assert (entry["state"], entry["reviewer"], entry["reason"], entry["edited"]) == ("accepted", "Dana Prüfer", "Matches § 6 Abs. 1", False)
     assert entry["lastEventId"] > 0 and entry["at"]
     state = reviewed.state().json()
-    assert state["counts"] == {"pending": 1, "accepted": 1, "rejected": 0, "edited": 0}
+    assert state["counts"] == {"pending": 1, "accepted": 1, "rejected": 0, "edited": 0, "stale": 0}
     assert state["rules"][ID1]["state"] == "accepted" and state["rules"][ID2]["state"] == "pending"
     assert reviewed.unchanged()
     assert json.loads(reviewed.rules_path.read_bytes())["rules"][0]["review"]["status"] == "draft"  # the original stays a draft
@@ -141,7 +146,7 @@ def test_a_decision_can_be_changed_in_both_directions_and_only_the_current_accep
 
 def _make_invalid(review):
     data = json.loads(review.rules_path.read_bytes())
-    data["rules"][0]["classification"]["type"] = "informational"  # a normativeCategory value, not a rule type
+    data["rules"][0]["modality"] = "obligatory"  # not a modality of Rule JSON 3.0
     review.rules_path.write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -152,18 +157,18 @@ def test_the_state_reports_structural_validity_apart_from_the_decision_and_the_c
     state = reviewed.state().json()
     entry = state["rules"][ID1]
     assert (entry["state"], entry["validity"]["valid"]) == ("pending", False)  # a pending rule can be invalid; validity is not a decision
-    assert "classification/type" in entry["validity"]["issues"][0] and "informational" not in "".join(state["rules"][ID2]["validity"]["issues"])
-    assert state["export"] == {"accepted": 0, "invalid": 1, "blockedBy": [], "ready": False}
+    assert "modality" in entry["validity"]["issues"][0] and state["rules"][ID2]["validity"]["valid"]
+    assert state["export"] == {"accepted": 0, "invalid": 1, "blockedBy": [], "blockedByScopes": [], "ready": False}
 
 
 def test_a_rule_that_is_not_valid_rule_json_cannot_be_accepted_but_can_be_rejected_or_edited(reviewed):
     _make_invalid(reviewed)
     refused = reviewed.post(ID1, "accept")
-    assert refused.status_code == 422 and "cannot be accepted" in refused.json()["detail"] and "classification/type" in refused.json()["detail"]
+    assert refused.status_code == 422 and "cannot be accepted" in refused.json()["detail"] and "modality" in refused.json()["detail"]
     assert reviewed.state().json()["rules"][ID1]["state"] == "pending"  # nothing was stored
     assert reviewed.post(ID1, "reject", reason="No operative content: not a rule").json()["state"] == "rejected"
     fixed = copy.deepcopy(json.loads(reviewed.rules_path.read_bytes())["rules"][0])
-    fixed["classification"]["type"] = "obligation"
+    fixed["modality"] = "must"
     assert reviewed.post(ID1, "edit", editedRule=fixed).status_code == 201  # the existing edit workflow validates the correction
     assert reviewed.state().json()["rules"][ID1]["validity"]["valid"] is True
     assert reviewed.post(ID1, "accept").status_code == 201  # valid after the edit
@@ -173,15 +178,15 @@ def test_an_invalid_rule_that_is_already_accepted_blocks_the_export_with_422_and
     reviewed.post(ID2, "accept")
     _make_invalid(reviewed)
     with monkeypatch.context() as m:  # an acceptance from before the gate existed
-        m.setattr(rv, "schema_issues", lambda record: [])
+        m.setattr(rv._RuleSet, "issues", lambda self, rule_id: [])
         assert reviewed.post(ID1, "accept").status_code == 201
     state = reviewed.state().json()
     assert state["rules"][ID1]["state"] == "accepted" and state["rules"][ID1]["validity"]["valid"] is False  # the decision is untouched
-    assert state["export"] == {"accepted": 2, "invalid": 1, "blockedBy": [ID1], "ready": False}
+    assert state["export"] == {"accepted": 2, "invalid": 1, "blockedBy": [ID1], "blockedByScopes": [], "ready": False}
     export = reviewed.client.get(f"{reviewed.url}/approved-export")
     assert export.status_code == 422
     body = export.json()
-    assert [r["id"] for r in body["invalidRules"]] == [ID1] and "classification/type" in body["invalidRules"][0]["issues"][0]
+    assert [r["id"] for r in body["invalidRules"]] == [ID1] and "modality" in body["invalidRules"][0]["issues"][0]
     assert ID1 in body["detail"] and "nothing was exported" in body["detail"]
     assert reviewed.post(ID1, "reject", reason="not a rule").status_code == 201  # the way out: reject (or edit) it
     export = reviewed.client.get(f"{reviewed.url}/approved-export")
@@ -212,54 +217,48 @@ def test_the_history_lists_every_event_oldest_first_and_needs_a_rule(reviewed):
 
 def test_an_edit_is_validated_stored_beside_the_original_and_returns_the_rule_to_pending(reviewed):
     reviewed.post(action="accept")
-    new = edited(reviewed, **{"classification.summary": "Gebäude halten mindestens 4 m Abstand.", "requirements.0.value": 4})
+    new = edited(reviewed, **{"text": "Gebäude halten mindestens 4 m Abstand.", "require.args.1.value": 4})
     entry = reviewed.post(action="edit", editedRule=new, reason="Corrected the distance").json()
     assert (entry["state"], entry["edited"]) == ("pending", True)  # an acceptance does not survive a change of content
-    assert entry["effectiveRule"]["requirements"][0]["value"] == 4
+    assert value(entry["effectiveRule"]) == 4
     assert entry["ruleSha256"] == rv.canonical_sha256(next(r for r in reviewed.rules() if r["id"] == ID1))  # still bound to the original
-    assert reviewed.unchanged() and next(r for r in reviewed.rules() if r["id"] == ID1)["requirements"][0]["value"] == 3
-    assert reviewed.post(action="accept").json()["effectiveRule"]["requirements"][0]["value"] == 4  # decided on the edited content
+    assert reviewed.unchanged() and value(next(r for r in reviewed.rules() if r["id"] == ID1)) == 3
+    assert value(reviewed.post(action="accept").json()["effectiveRule"]) == 4  # decided on the edited content
     reset = reviewed.post(action="reset").json()
     assert (reset["state"], reset["edited"], reset["effectiveRule"]) == ("pending", False, None)
     assert reviewed.state().json()["counts"]["edited"] == 0 and reviewed.unchanged()
 
 
 def test_save_and_accept_validates_and_stores_the_edit_in_one_event(reviewed):
-    new = edited(reviewed, **{"requirements.0.value": 4})
+    new = edited(reviewed, **{"require.args.1.value": 4})
     response = reviewed.post(action="accept", editedRule=new, reason="Corrected and checked")
     assert response.status_code == 201
     assert response.json()["state"] == "accepted"
-    assert response.json()["effectiveRule"]["requirements"][0]["value"] == 4
+    assert value(response.json()["effectiveRule"]) == 4
     history = reviewed.client.get(f"{reviewed.url}/history", params={"ruleId": ID1}).json()
     assert len(history) == 1 and history[0]["action"] == "accept" and history[0]["edited"]
     exported = reviewed.client.get(f"{reviewed.url}/approved-export").json()
-    assert exported["rules"][0]["requirements"][0]["value"] == 4
+    assert value(exported["rules"][0]) == 4
     assert reviewed.unchanged()
 
 
-def test_an_edit_recomputes_the_automated_notes(reviewed):
+def test_an_edit_recomputes_the_automated_findings(reviewed):
     assert reviewed.state().json()["rules"][ID2]["verification"] == "flagged"
-    fixed = edited(reviewed, ID2, **{"requirements.0.unit": "deg"})
-    fixed["review"].pop("ambiguities", None)
+    fixed = edited(reviewed, ID2, modality="may")
     entry = reviewed.post(ID2, "edit", editedRule=fixed).json()
-    assert entry["verification"] == "unverified"
-    assert not any(a.startswith("ODOS check:") for a in entry["effectiveRule"]["review"].get("ambiguities", []))
-    wrong = edited(reviewed, ID2, **{"requirements.0.unit": "m"})
-    wrong["review"]["ambiguities"] = ["ODOS check: forged note that is not true"]  # notes are not taken from the client
-    again = reviewed.post(ID2, "edit", editedRule=wrong).json()
+    assert (entry["verification"], entry["findings"]) == ("unverified", [])
+    again = reviewed.post(ID2, "edit", editedRule=edited(reviewed, ID2)).json()  # back to the flagged reading
     assert again["verification"] == "flagged"
-    assert not any("forged" in a for a in again["effectiveRule"]["review"]["ambiguities"])
 
 
 @pytest.mark.parametrize("change, message", [
-    ({"classification": None}, "not valid Rule JSON 2.0"),
-    ({"requirements.0.operator": "approximately"}, "not valid Rule JSON 2.0"),
+    ({"modality": None}, "not valid Rule JSON 3.0"),
+    ({"require.op": "approximately"}, "not valid Rule JSON 3.0"),
     ({"id": "another-id"}, "'id' cannot be changed"),
-    ({"schemaVersion": "1.0"}, "not valid Rule JSON 2.0"),
-    ({"source.elements.0.elementId": "doc/par-6/abs-2"}, "'source' cannot be changed"),
-    ({"review.status": "approved"}, "review.status cannot be changed"),
-    ({"requirements.0.fact": "distanceToBoundary"}, "naming rules"),
-    ({"requirements.0.fact": "größe_ä"}, "fails ODOS's checks"),
+    ({"src.0": "doc/par-6/abs-2"}, "'src' cannot be changed"),
+    ({"review": {"status": "approved"}}, "review.status cannot be changed"),
+    ({"require.args.0.fact": "building.height"}, "not consistent with its rule set"),  # an undeclared fact
+    ({"require.args.1.unit": "parsec"}, "not consistent with its rule set"),  # an unknown unit
 ])
 def test_an_invalid_edit_is_refused_with_the_reason_and_nothing_is_stored(reviewed, change, message):
     new = edited(reviewed)
@@ -274,13 +273,13 @@ def test_an_invalid_edit_is_refused_with_the_reason_and_nothing_is_stored(review
             node[int(last) if last.isdigit() else last] = value
     response = reviewed.post(action="edit", editedRule=new)
     assert response.status_code == 422 and message in response.json()["detail"]
-    assert reviewed.state().json()["counts"] == {"pending": 2, "accepted": 0, "rejected": 0, "edited": 0}
+    assert reviewed.state().json()["counts"] == NONE_DECIDED
     assert reviewed.unchanged()
 
 
 def test_an_oversized_edit_and_a_misplaced_edited_rule_are_refused(reviewed):
     big = edited(reviewed)
-    big["review"]["notes"] = ["x" * 1000] * 250
+    big.setdefault("review", {})["notes"] = ["x" * 1000] * 250
     assert "larger than" in reviewed.post(action="edit", editedRule=big).json()["detail"]
     assert reviewed.post(action="edit").status_code == 422  # edit without a record
     assert reviewed.post(action="reject", reason="Wrong action for an edit", editedRule=edited(reviewed)).status_code == 422  # edits are allowed only with edit or explicit accept
@@ -338,7 +337,7 @@ def test_a_new_extraction_starts_pending_and_the_old_decisions_stay_as_history(r
     reviewed.rules_path.write_text(json.dumps(new_file), encoding="utf-8")
     state = reviewed.state().json()
     assert state["extractionId"] != first_state["extractionId"]
-    assert state["counts"] == {"pending": 2, "accepted": 0, "rejected": 0, "edited": 0}  # no carry-over, even for identical records
+    assert state["counts"] == NONE_DECIDED  # no carry-over, even for identical records
     assert state["earlierExtractionEvents"] == 1
     assert reviewed.post(action="reject", reason="new run").status_code == 201
     history = reviewed.client.get(f"{reviewed.url}/history", params={"ruleId": ID1}).json()
@@ -355,17 +354,18 @@ def test_the_export_has_only_accepted_rules_with_status_approved_and_never_touch
     export = f"{reviewed.url}/approved-export"
     assert reviewed.client.get(export).json()["rules"] == []
     reviewed.post(ID1, "accept")
-    new = edited(reviewed, ID2, **{"requirements.0.unit": "deg"})
+    new = edited(reviewed, ID2, modality="may")
     reviewed.post(ID2, "edit", editedRule=new)
     reviewed.post(ID2, "accept")
     reviewed.post(ID1, "reject", reason="changed my mind")  # rejected: out of the export, kept in the history
     body = reviewed.client.get(export).json()
     assert [r["id"] for r in body["rules"]] == [ID2]
     rule = body["rules"][0]
-    assert rule["review"]["status"] == "approved" and rule["requirements"][0]["unit"] == "deg"  # the edited content
+    assert rule["review"]["status"] == "approved" and rule["modality"] == "may"  # the edited content
     assert rule["review"]["notes"][-1].startswith("Approved by Dana Prüfer on ")
-    assert body["_review"]["source"] == "human-accepted" and body["_review"]["count"] == 1
-    assert list(rv.rule_validator().iter_errors(rule)) == []
+    assert body["schemaVersion"] == "3.0" and "building.distance_to_boundary" in body["facts"]  # self-contained
+    assert body["_generation"]["review"]["source"] == "human-accepted" and body["_generation"]["review"]["count"] == 1
+    assert list(rule_validator().iter_errors(rule)) == []
     download = reviewed.client.get(export, params={"download": "true"})
     assert download.headers["content-disposition"].startswith("attachment; filename*=UTF-8''")
     assert ".approved.rules.json" in download.headers["content-disposition"]
@@ -441,7 +441,7 @@ def test_a_job_without_results_cannot_be_reviewed_through_any_route(db, tmp_path
 
 
 def test_rules_without_a_generation_stamp_get_an_identity_bound_to_the_file_content(reviewed):
-    bare = {"rules": json.loads(reviewed.original)["rules"]}  # a hand-made file: no _generation.generatedAt
+    bare = {k: v for k, v in json.loads(reviewed.original).items() if k != "_generation"}  # a hand-made file: no generatedAt
     reviewed.rules_path.write_text(json.dumps(bare), encoding="utf-8")
     first = reviewed.state().json()["extractionId"]
     assert first.startswith("sha256:")

@@ -54,7 +54,7 @@ describe("JsonViewer", () => {
     const expected = JSON.stringify(RULE_DOOR, null, 2);
     expect(q(".jsonv-code")!.textContent).toBe(expected);
     expect(JSON.parse(q(".jsonv-code")!.textContent!)).toEqual(RULE_DOOR);
-    expect(q(".jsonv-code")!.textContent).toContain('    "conditions": {\n      "kind": "all",'); // nested levels keep their indentation
+    expect(q(".jsonv-code")!.textContent).toContain('  "when": {\n    "op": ">",'); // nested levels keep their indentation
   });
 
   it("highlights keys, strings, numbers, booleans and null", async () => {

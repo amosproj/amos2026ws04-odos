@@ -65,19 +65,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Minimal records that validate against backend/schemas/rule-json/rule.schema.json.
-const ruleRecord = (id: string, type: string, summary: string, elementIds: string[]) => ({
-  schemaVersion: "2.0", id,
-  source: { documentId: "beispielgesetz", elements: elementIds.map((elementId) => ({ elementId })) },
-  classification: { type, summary },
-  requirements: [{ kind: "unresolved", text: "Dieses Gesetz gilt.", reason: "Fixture only." }],
-  review: { status: "draft" },
+// Minimal Rule JSON 3.0 rules of one rule set (backend/schemas/rule-json/3.0/rule.schema.json).
+const ruleRecord = (id: string, modality: string, text: string, elementIds: string[]) => ({
+  id, type: "requirement", modality, text, require: { unresolved: "Dieses Gesetz gilt.", reason: "Fixture only." }, src: elementIds,
+  review: { status: "draft", origin: "llm" },
 });
-const ruleSet = [
-  ruleRecord("rule-a", "obligation", "First fixture rule.", [ABS]),
-  ruleRecord("rule-b", "prohibition", "Second fixture rule.", [ABS, "doc/par-1"]),
-  ruleRecord("rule-c", "permission", "Other element rule.", ["doc/par-1"]),
+const rules = [
+  ruleRecord("rule-a", "must", "First fixture rule.", [ABS]),
+  ruleRecord("rule-b", "must_not", "Second fixture rule.", [ABS, "doc/par-1"]),
+  ruleRecord("rule-c", "may", "Other element rule.", ["doc/par-1"]),
 ];
+const ruleSet = { schemaVersion: "3.0", document: { id: "beispielgesetz" }, entities: {}, facts: {}, rules };
 
 describe("Rule JSON source mapping", () => {
   it("switches the selected artifact to Rule JSON", () => {
@@ -93,16 +91,17 @@ describe("Rule JSON source mapping", () => {
     expect(rulesForElement(ruleSet, "doc/par-1").map((rule) => rule.id)).toEqual(["rule-b", "rule-c"]);
   });
 
-  it("accepts a collection wrapper and returns no entries for a missing artifact or unmatched element", () => {
-    expect(ruleEntries({ rules: ruleSet })).toEqual(ruleSet);
+  it("reads the rules of the rule set and returns no entries for a missing artifact or unmatched element", () => {
+    expect(ruleEntries(ruleSet)).toEqual(rules);
     expect(rulesForElement(null, ABS)).toEqual([]);
     expect(rulesForElement(ruleSet, "doc/missing")).toEqual([]);
   });
 
-  it("ignores records that are not Rule JSON 2.0, such as the removed 1.0 shape", () => {
-    const legacy = { schemaVersion: "1.0", id: "rule-old", type: "obligation", source: [{ elementId: ABS }], summary: "Legacy rule." };
-    expect(ruleEntries([legacy, ruleSet[0]]).map((rule) => rule.id)).toEqual(["rule-a"]);
+  it("reads nothing from a file that is not a Rule JSON 3.0 rule set, such as a stored 2.0 result", () => {
+    const legacy = { schemaVersion: "2.0", id: "rule-old", source: { elements: [{ elementId: ABS }] }, classification: { type: "obligation", summary: "Legacy rule." } };
+    expect(ruleEntries([legacy, rules[0]])).toEqual([]);
     expect(rulesForElement({ rules: [legacy] }, ABS)).toEqual([]);
+    expect(rulesForElement({ rules }, ABS)).toEqual([]); // 3.0 rules outside a rule set
   });
 });
 
@@ -326,7 +325,7 @@ describe("live result view", async () => {
     const html = renderToStaticMarkup(<RuleJsonPreview result={{ ...r, live: { ...r.live!, ruleJson: ruleSet } }} element={abs} full={false} />);
     const shown = JSON.parse(/<pre[^>]*>([\s\S]*?)<\/pre>/.exec(html)![1].replace(/&quot;/g, '"'));
     expect(shown.map((rule: { id: string }) => rule.id)).toEqual(["rule-a", "rule-b"]);
-    expect(shown[1].source).toEqual(ruleSet[1].source);
+    expect(shown[1].src).toEqual(rules[1].src);
   });
 
   it("shows element and document empty states when rules are absent", () => {
@@ -336,10 +335,10 @@ describe("live result view", async () => {
   });
 
   it("shows all available rules in full-document mode", () => {
-    const html = renderToStaticMarkup(<RuleJsonPreview result={{ ...r, live: { ...r.live!, ruleJson: { rules: ruleSet } } }} element={abs} full />);
+    const html = renderToStaticMarkup(<RuleJsonPreview result={{ ...r, live: { ...r.live!, ruleJson: ruleSet } }} element={abs} full />);
     const shown = JSON.parse(/<pre[^>]*>([\s\S]*?)<\/pre>/.exec(html)![1].replace(/&quot;/g, '"'));
     expect(shown.map((rule: { id: string }) => rule.id)).toEqual(["rule-a", "rule-b", "rule-c"]);
-    expect(shown[0].source).toEqual(ruleSet[0].source);
+    expect(shown[0].src).toEqual(rules[0].src);
   });
 
   it("keeps rule artifacts out of Document Review even when saved rules exist", () => {
