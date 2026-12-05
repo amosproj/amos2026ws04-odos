@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/amosproj/amos2026ws04-odos/schemas/rule-json/rule.schema.json",
+  "$id": "https://github.com/amosproj/amos2026ws04-odos/schemas/rule-json/2.0/rule.schema.json",
   "title": "ODOS Rule JSON",
   "description": "A source-traceable, technology-independent representation of an extracted normative rule, organized around source provenance, classification, applicability, requirements, exceptions and review status. Records declare schemaVersion 2.0.",
   "$ref": "#/$defs/Rule",

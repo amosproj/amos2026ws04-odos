@@ -1,0 +1,1495 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/amosproj/amos2026ws04-odos/schemas/rule-json/3.0/rule.schema.json",
+  "title": "ODOS Rule JSON 3.0 rule set",
+  "description": "The rules of one normative document. One expression language serves applicability, requirements, exceptions, scopes and definitions. Entities and facts are declared once per rule set (the shared vocabulary). Unknown values stay unknown (three-valued logic, open world). Schema validity does not establish that a rule is correct or complete.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "document",
+    "rules"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "3.0"
+    },
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "description": "Legal JSON documentType."
+        }
+      }
+    },
+    "entities": {
+      "description": "Things a rule is evaluated for (a stair, a product, an operator), keyed by snake_case name.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/Name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/Entity"
+      }
+    },
+    "facts": {
+      "description": "Every fact an expression uses, declared once with its label, type and unit, keyed by entity.property.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/FactName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/Fact"
+      }
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Scope"
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Rule"
+      }
+    },
+    "_generation": {
+      "type": "object",
+      "description": "Run, migration and status metadata. Not part of the rule semantics."
+    }
+  },
+  "$defs": {
+    "Name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/-]*$",
+      "maxLength": 300
+    },
+    "FactName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+      "description": "entity.property (stair.clear_width); entity.relation.property follows a declared relation."
+    },
+    "Duration": {
+      "type": "string",
+      "pattern": "^P(?=\\d|T\\d)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(\\d+H)?(\\d+M)?(\\d+(\\.\\d+)?S)?)?$"
+    },
+    "Concept": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Reserved for a later ontology mapping (an IRI or code). Not interpreted."
+    },
+    "Src": {
+      "description": "Provenance: a Legal JSON element ID, or element with sentence and role. role defaults to primary: the wording the node states. context, definition and reference sources support it without being its wording.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "element"
+          ],
+          "properties": {
+            "element": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sentence": {
+              "type": "string",
+              "minLength": 1
+            },
+            "role": {
+              "enum": [
+                "primary",
+                "context",
+                "definition",
+                "reference"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "SrcList": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/Src"
+      }
+    },
+    "Entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "$ref": "#/$defs/Name",
+          "description": "The broader entity whose facts and rules this one also has (a stair is an access_component)."
+        },
+        "concept": {
+          "$ref": "#/$defs/Concept"
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      }
+    },
+    "Fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "type"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name in the document's language."
+        },
+        "symbol": {
+          "type": "string",
+          "description": "Symbol used in the document (w, H_P)."
+        },
+        "type": {
+          "enum": [
+            "quantity",
+            "number",
+            "integer",
+            "boolean",
+            "text",
+            "enum",
+            "date",
+            "duration",
+            "collection",
+            "relation"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "pattern": "^\\S+$",
+          "description": "Unit of a quantity; fixes its dimension."
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "description": "The admissible values of an enum."
+        },
+        "items": {
+          "$ref": "#/$defs/Name",
+          "description": "Entity of a relation's object or of a collection's items."
+        },
+        "concept": {
+          "$ref": "#/$defs/Concept"
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "quantity"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "unit"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "enum"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "values"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "collection",
+                  "relation"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "items"
+            ]
+          }
+        }
+      ]
+    },
+    "Scope": {
+      "description": "Where the document or some of its parts apply. It governs the rules whose primary source lies in a part of `governs` and in none of `except`, and whose subject is its subject, a subtype or supertype of it, or linked to it by a declared relation (then it is decided for the related object). It restricts only objects of its subject for which `for` holds; for those the governed rules are not applicable if `when` is false or an `unless` is true. Every scope that governs a rule must hold. An undecidable scope leaves applicability unknown, never false.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "governs",
+        "src"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "governs": {
+          "description": "\"document\", the element ID of one part, or a list of parts.",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "except": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Element IDs of provisions inside `governs` that this scope does not reach. \"For X only § 5 and Annex 1.3 apply\": governs \"document\", except those two, unless X."
+        },
+        "subject": {
+          "$ref": "#/$defs/Name"
+        },
+        "for": {
+          "$ref": "#/$defs/Expr",
+          "description": "The class of objects the scope restricts; other objects are not restricted by it. \"For X the document applies only if Y\": for X, when Y."
+        },
+        "when": {
+          "$ref": "#/$defs/Expr"
+        },
+        "unless": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Expr"
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "src": {
+          "$ref": "#/$defs/SrcList"
+        },
+        "reading": {
+          "$ref": "#/$defs/Reading"
+        }
+      }
+    },
+    "Rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "text",
+        "src"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "type": {
+          "enum": [
+            "requirement",
+            "definition",
+            "derogation"
+          ],
+          "description": "requirement: a duty, prohibition, permission or recommendation (modality). definition: a term or derived fact. derogation: changes a requirement elsewhere (target)."
+        },
+        "modality": {
+          "enum": [
+            "must",
+            "must_not",
+            "may",
+            "should",
+            "should_not"
+          ],
+          "description": "must: require must hold. must_not: it must not hold. may: permitted, never a non-compliance. should, should_not: recommended."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The rule in one or two sentences, in the document's language."
+        },
+        "src": {
+          "$ref": "#/$defs/SrcList"
+        },
+        "reading": {
+          "$ref": "#/$defs/Reading"
+        },
+        "subject": {
+          "$ref": "#/$defs/Name",
+          "description": "Entity the rule is evaluated for, once per object."
+        },
+        "actor": {
+          "type": "string",
+          "description": "Who must act, when not the subject."
+        },
+        "when": {
+          "$ref": "#/$defs/Expr",
+          "description": "The rule applies only while this holds."
+        },
+        "require": {
+          "$ref": "#/$defs/Expr",
+          "description": "The state or act the modality refers to (derogation: what applies instead)."
+        },
+        "exceptions": {
+          "type": "array",
+          "description": "A requirement's exceptions are `Exception`s; a derogation's can only cancel it (`NestedException`)."
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "description": "Scopes that govern it beyond those of its primary source."
+        },
+        "defines": {
+          "type": "string",
+          "minLength": 1,
+          "description": "definition: the term, or the fact name of a derived fact."
+        },
+        "means": {
+          "$ref": "#/$defs/Expr",
+          "description": "definition: the value or criterion of the defined fact."
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "effect": {
+          "$ref": "#/$defs/Effect"
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "review": {
+          "$ref": "#/$defs/Review"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "requirement"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "modality",
+              "require"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "defines"
+                  ]
+                },
+                {
+                  "required": [
+                    "means"
+                  ]
+                },
+                {
+                  "required": [
+                    "target"
+                  ]
+                },
+                {
+                  "required": [
+                    "effect"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "exceptions": {
+                "items": {
+                  "$ref": "#/$defs/Exception"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "definition"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "defines"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "modality"
+                  ]
+                },
+                {
+                  "required": [
+                    "require"
+                  ]
+                },
+                {
+                  "required": [
+                    "target"
+                  ]
+                },
+                {
+                  "required": [
+                    "effect"
+                  ]
+                },
+                {
+                  "required": [
+                    "exceptions"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "derogation"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "target",
+              "effect"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "modality"
+                  ]
+                },
+                {
+                  "required": [
+                    "defines"
+                  ]
+                },
+                {
+                  "required": [
+                    "means"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "derogation"
+              },
+              "effect": {
+                "enum": [
+                  "replace",
+                  "alternative"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "effect"
+            ]
+          },
+          "then": {
+            "required": [
+              "require"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "derogation"
+              },
+              "effect": {
+                "enum": [
+                  "not_applicable",
+                  "review"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "effect"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "require"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "derogation"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exceptions": {
+                "items": {
+                  "$ref": "#/$defs/NestedException"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Target": {
+      "description": "What a derogation changes: one rule (optionally one node of it, by its `id`), or a Legal JSON element whose primary wording states the affected requirement. An element target never reaches rules that cite the element only as context.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule"
+          ],
+          "properties": {
+            "rule": {
+              "$ref": "#/$defs/Id"
+            },
+            "node": {
+              "$ref": "#/$defs/Name"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "element"
+          ],
+          "properties": {
+            "element": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "Effect": {
+      "enum": [
+        "not_applicable",
+        "replace",
+        "alternative",
+        "review"
+      ],
+      "description": "While the exception applies: not_applicable: the requirement (or targeted node) does not apply. replace: its `require` replaces the requirement (or targeted node). alternative: the requirement is also met by its `require`. review: a person decides."
+    },
+    "Exception": {
+      "description": "An exception to the rule that contains it. It applies while `when` holds and none of its own exceptions applies.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "when",
+        "effect"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Name"
+        },
+        "when": {
+          "$ref": "#/$defs/Expr"
+        },
+        "effect": {
+          "$ref": "#/$defs/Effect"
+        },
+        "require": {
+          "$ref": "#/$defs/Expr"
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NestedException"
+          },
+          "description": "Each cancels this exception while its `when` holds. One level only."
+        },
+        "text": {
+          "type": "string"
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "effect": {
+                "enum": [
+                  "replace",
+                  "alternative"
+                ]
+              }
+            },
+            "required": [
+              "effect"
+            ]
+          },
+          "then": {
+            "required": [
+              "require"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "effect": {
+                "enum": [
+                  "not_applicable",
+                  "review"
+                ]
+              }
+            },
+            "required": [
+              "effect"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "require"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "NestedException": {
+      "description": "Cancels the exception that contains it while `when` holds. A further level cannot be expressed: write it as `unresolved` in `when`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "when"
+      ],
+      "properties": {
+        "when": {
+          "$ref": "#/$defs/Expr"
+        },
+        "text": {
+          "type": "string"
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      }
+    },
+    "Reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "citation"
+      ],
+      "properties": {
+        "citation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "element": {
+          "type": "string"
+        },
+        "rule": {
+          "$ref": "#/$defs/Id"
+        },
+        "documentId": {
+          "type": "string"
+        },
+        "relationship": {
+          "enum": [
+            "related_to",
+            "defined_by",
+            "depends_on",
+            "implements",
+            "derogates",
+            "supersedes"
+          ]
+        }
+      }
+    },
+    "Ambiguity": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "about",
+            "text"
+          ],
+          "properties": {
+            "about": {
+              "enum": [
+                "cardinality",
+                "reference",
+                "term",
+                "scope",
+                "unit",
+                "condition",
+                "target",
+                "other"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node": {
+              "$ref": "#/$defs/Name"
+            }
+          }
+        }
+      ]
+    },
+    "Review": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "draft",
+            "reviewed",
+            "approved"
+          ]
+        },
+        "origin": {
+          "enum": [
+            "llm",
+            "migrated",
+            "handwritten"
+          ]
+        },
+        "ambiguities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ambiguity"
+          },
+          "description": "Each one requires human review."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Reading": {
+      "description": "The words of the cited source that the logic was read from, quoted verbatim (\"…\" may stand for words left out). Provenance at phrase level, written by the extraction before the logic and checked against the source and the logic; not part of the rule's semantics.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "modal": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The words that carry the modality (\"darf nicht\", \"shall\"); for an indicative duty, its verb."
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "One quote per condition or trigger of the rule, in the order of the operands of `when`."
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "One quote per exception or alternative, in the order of `exceptions`."
+        },
+        "exclusions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Scope: one quote per exclusion, in the order of `unless`."
+        }
+      }
+    },
+    "Quantity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "pattern": "^\\S+$"
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      }
+    },
+    "Expr": {
+      "description": "A literal (number, string, boolean, list, quantity, date, duration), a fact, an operation, a lookup, cases, or a leaf: evidence, action, judgement, unresolved text or another rule.",
+      "oneOf": [
+        {
+          "type": [
+            "number",
+            "string",
+            "boolean"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "string",
+              "boolean"
+            ]
+          }
+        },
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "date"
+          ],
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "src": {
+              "$ref": "#/$defs/Src"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "duration"
+          ],
+          "properties": {
+            "duration": {
+              "$ref": "#/$defs/Duration"
+            },
+            "src": {
+              "$ref": "#/$defs/Src"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fact"
+          ],
+          "properties": {
+            "fact": {
+              "type": "string",
+              "pattern": "^\\$?[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+            },
+            "src": {
+              "$ref": "#/$defs/Src"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/Operation"
+        },
+        {
+          "$ref": "#/$defs/Lookup"
+        },
+        {
+          "$ref": "#/$defs/Cases"
+        },
+        {
+          "$ref": "#/$defs/Evidence"
+        },
+        {
+          "$ref": "#/$defs/Action"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "judgement"
+          ],
+          "description": "A qualitative requirement that a person assesses.",
+          "properties": {
+            "judgement": {
+              "type": "string",
+              "minLength": 1
+            },
+            "by": {
+              "type": "string"
+            },
+            "id": {
+              "$ref": "#/$defs/Name"
+            },
+            "src": {
+              "$ref": "#/$defs/Src"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "unresolved",
+            "reason"
+          ],
+          "description": "Wording the extraction could not express. Always requires human review.",
+          "properties": {
+            "unresolved": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "$ref": "#/$defs/Name"
+            },
+            "src": {
+              "$ref": "#/$defs/Src"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule",
+            "is"
+          ],
+          "description": "Whether another rule applies to, or is met by, the same object (or the related object at `for`).",
+          "properties": {
+            "rule": {
+              "$ref": "#/$defs/Id"
+            },
+            "is": {
+              "enum": [
+                "applicable",
+                "met"
+              ]
+            },
+            "for": {
+              "$ref": "#/$defs/FactName"
+            },
+            "id": {
+              "$ref": "#/$defs/Name"
+            },
+            "src": {
+              "$ref": "#/$defs/Src"
+            }
+          }
+        }
+      ]
+    },
+    "Operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "op",
+        "args"
+      ],
+      "properties": {
+        "op": {
+          "enum": [
+            "+",
+            "-",
+            "*",
+            "/",
+            "min",
+            "max",
+            "abs",
+            "==",
+            "!=",
+            "<",
+            "<=",
+            ">",
+            ">=",
+            "between",
+            "in",
+            "not_in",
+            "and",
+            "or",
+            "not",
+            "known",
+            "all",
+            "any",
+            "none",
+            "count",
+            "sum"
+          ]
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Expr"
+          }
+        },
+        "bounds": {
+          "enum": [
+            "[]",
+            "[)",
+            "(]",
+            "()"
+          ],
+          "description": "between: args are [low, value, high]; [ ] includes a bound, ( ) excludes it."
+        },
+        "over": {
+          "$ref": "#/$defs/FactName",
+          "description": "Aggregate: the collection it runs over, or a relation (a collection of at most one object)."
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^\\$[a-z][a-z0-9_]*$",
+          "description": "Aggregate: the name of one item."
+        },
+        "id": {
+          "$ref": "#/$defs/Name"
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "between"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "bounds"
+            ],
+            "properties": {
+              "args": {
+                "minItems": 3,
+                "maxItems": 3
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "==",
+                  "!=",
+                  "<",
+                  "<=",
+                  ">",
+                  ">=",
+                  "in",
+                  "not_in",
+                  "-",
+                  "/"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "args": {
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "not",
+                  "known",
+                  "abs"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "args": {
+                "minItems": 1,
+                "maxItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "and",
+                  "or",
+                  "+",
+                  "*"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "args": {
+                "minItems": 2
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "over"
+            ]
+          },
+          "then": {
+            "required": [
+              "as"
+            ],
+            "properties": {
+              "op": {
+                "enum": [
+                  "all",
+                  "any",
+                  "none",
+                  "count",
+                  "sum",
+                  "min",
+                  "max"
+                ]
+              },
+              "args": {
+                "maxItems": 1
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "as"
+              ]
+            },
+            "properties": {
+              "op": {
+                "not": {
+                  "enum": [
+                    "all",
+                    "any",
+                    "none",
+                    "count",
+                    "sum"
+                  ]
+                }
+              },
+              "args": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Lookup": {
+      "description": "The value of `table` for the key(s) the `lookup` expression(s) evaluate to; one expression per table level. An unknown key, or one not in the table, gives unknown.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lookup",
+        "table"
+      ],
+      "properties": {
+        "lookup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expr"
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "$ref": "#/$defs/Expr"
+              }
+            }
+          ]
+        },
+        "table": {
+          "$ref": "#/$defs/Table"
+        },
+        "unit": {
+          "type": "string",
+          "pattern": "^\\S+$"
+        },
+        "id": {
+          "$ref": "#/$defs/Name"
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      }
+    },
+    "Table": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": [
+              "number",
+              "string",
+              "boolean"
+            ]
+          },
+          {
+            "$ref": "#/$defs/Table"
+          }
+        ]
+      }
+    },
+    "Cases": {
+      "description": "The `then` of the first case whose `when` holds, else `else`; without `else`, unknown. Each branch keeps its own condition.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cases"
+      ],
+      "properties": {
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "when",
+              "then"
+            ],
+            "properties": {
+              "when": {
+                "$ref": "#/$defs/Expr"
+              },
+              "then": {
+                "$ref": "#/$defs/Expr"
+              },
+              "src": {
+                "$ref": "#/$defs/Src"
+              }
+            }
+          }
+        },
+        "else": {
+          "$ref": "#/$defs/Expr"
+        },
+        "id": {
+          "$ref": "#/$defs/Name"
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      }
+    },
+    "Evidence": {
+      "description": "A record about the subject (proof, approval, test report, declaration) that must exist and state the listed items. assess: its content must also be assessed by a qualified person.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence",
+        "id"
+      ],
+      "properties": {
+        "evidence": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What kind of record, as the document calls it."
+        },
+        "id": {
+          "$ref": "#/$defs/Name"
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "What it must name or contain."
+        },
+        "by": {
+          "type": "string",
+          "description": "Who issues it."
+        },
+        "assess": {
+          "type": "boolean"
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      }
+    },
+    "Action": {
+      "description": "Something a party must do (notify, keep, submit, test), optionally within a period after an event, for a period, or before an event or date.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "id"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "$ref": "#/$defs/Name"
+        },
+        "by": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "within": {
+          "$ref": "#/$defs/Duration"
+        },
+        "for": {
+          "$ref": "#/$defs/Duration"
+        },
+        "before": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Event or ISO date it must precede."
+        },
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Start event of within/for."
+        },
+        "src": {
+          "$ref": "#/$defs/Src"
+        }
+      },
+      "dependentRequired": {
+        "within": [
+          "from"
+        ],
+        "for": [
+          "from"
+        ]
+      }
+    }
+  }
+}
