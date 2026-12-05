@@ -13,7 +13,7 @@ import pytest
 from odos.llm.model_output import OutputParseError, json_objects, parse_model_output
 from odos.rule_json import model, verification
 from odos.rule_json.extraction import extract_document
-from tests.rule_json_v3.test_v3_extraction import LEGAL, Fake, answers_by_part
+from .test_v3_extraction import LEGAL, Fake, answers_by_part
 
 
 def answer(*ids: str) -> dict:
