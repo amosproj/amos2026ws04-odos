@@ -1,0 +1,22 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ped:  <https://example.org/odos/ped-test#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+ped:Art6Para2S1_ManufacturerObligationsShape
+    a sh:NodeShape ;
+    sh:targetClass ped:Manufacturer ;
+    sh:name "Art. 6 Abs. 2 UA 1 – Herstellerpflichten (Technische Unterlagen & Konformitätsbewertung)" ;
+
+    sh:property [
+        sh:path ped:technicalDocumentationCreatedPerAnnexIII ;
+        sh:hasValue true ;
+        sh:minCount 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-2-s1] Artikel 6 Absatz 2 UA 1: Der Hersteller muss die erforderlichen technischen Unterlagen gemäß Anhang III erstellt haben (ped:technicalDocumentationCreatedPerAnnexIII = true)." ;
+    ] ;
+
+    sh:property [
+        sh:path ped:conformityAssessmentPerformedPerArticle14 ;
+        sh:hasValue true ;
+        sh:minCount 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-2-s1] Artikel 6 Absatz 2 UA 1: Der Hersteller muss das einschlägige Konformitätsbewertungsverfahren gemäß Artikel 14 durchgeführt haben (ped:conformityAssessmentPerformedPerArticle14 = true)." ;
+    ] .

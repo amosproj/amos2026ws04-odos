@@ -1,0 +1,254 @@
+{
+  "schemaVersion": "1.0",
+  "source": "evaluator",
+  "twinName": "PED-Huldra-10-rules-all-pass.ttl",
+  "ruleSourceName": "RL_2014_68_EU_PED.rules.json",
+  "summary": {
+    "totalRules": 10,
+    "totalFindings": 10,
+    "pass": 8,
+    "fail": 0,
+    "needs_data": 2,
+    "not_applicable": 0,
+    "cacheHits": 0,
+    "llmGenerated": 8
+  },
+  "findings": [
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-2-s1-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s1",
+      "title": "Hersteller von Druckgeräten oder Baugruppen nach Artikel 4 Absätze 1 und 2 erstellen die erforderlichen technischen Unterlagen gemäß Anhang III und führen das einschlägige Konformitätsbewertungsverfahren gemäß Artikel 14 durch oder lassen es durchführen.",
+      "citation": "Artikel 6 Absatz 2 Unterabsatz 1",
+      "status": "pass",
+      "explanation": "All 1 matched Digital Twin entity satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "technical_documentation_created_per_annex_iii = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-32ecc657d359",
+        "cacheStatus": "miss",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-2-s2-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s2",
+      "title": "Wurde mit dem Konformitätsbewertungsverfahren die Konformität nachgewiesen, stellen die Hersteller eine EU-Konformitätserklärung aus und bringen die CE-Kennzeichnung an.",
+      "citation": "Artikel 6 Absatz 2 Unterabsatz 2",
+      "status": "pass",
+      "explanation": "All 2 matched Digital Twin entities satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "eu_declaration_of_conformity_issued = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-51fc13527ca9",
+        "cacheStatus": "miss",
+        "targetCount": 2
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-3-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-3",
+      "title": "Hersteller müssen die technischen Unterlagen und die EU-Konformitätserklärung nach dem Inverkehrbringen zehn Jahre lang für die zuständigen nationalen Behörden bereithalten.",
+      "citation": "Artikel 6 Absatz 3",
+      "status": "pass",
+      "explanation": "All 1 matched Digital Twin entity satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-1bb348c1285b",
+        "cacheStatus": "miss",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-4-s1-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s1",
+      "title": "Hersteller gewährleisten durch geeignete Verfahren, dass stets Konformität mit der Richtlinie sichergestellt ist.",
+      "citation": "Artikel 6 Absatz 4 Satz 1",
+      "status": "pass",
+      "explanation": "All 1 matched Digital Twin entity satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "ongoing_conformity_ensured_by_appropriate_procedures = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-6b5d99067943",
+        "cacheStatus": "miss",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-5-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "title": "Hersteller gewährleisten, dass ihre Druckgeräte oder Baugruppen eine Typen-, Chargen- oder Seriennummer oder ein anderes Kennzeichen zur Identifikation tragen; falls dies aufgrund der Größe oder Art nicht möglich ist, sind die Informationen auf der Verpackung oder in den beigefügten Unterlagen anzugeben.",
+      "citation": "Artikel 6 Absatz 5",
+      "status": "pass",
+      "explanation": "All 1 matched Digital Twin entity satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-a0177c84abc8",
+        "cacheStatus": "miss",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-6-s1-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "title": "Hersteller geben auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift an. Die Anschrift muss eine zentrale Kontaktstelle enthalten. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 6 Absatz 6 Satz 1",
+      "status": "pass",
+      "explanation": "All 2 matched Digital Twin entities satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "manufacturer_name_trademark_and_postal_address_indicated_on_equipment_or_packaging_or_documents = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-6",
+          "doc/art-6/para-6",
+          "doc/art-6/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-0dabaf103da4",
+        "cacheStatus": "miss",
+        "targetCount": 2
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-7-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-7",
+      "title": "Hersteller gewährleisten, dass Druckgeräten oder Baugruppen nach Artikel 4 Absätze 1 und 2 die Betriebsanleitung und Sicherheitsinformationen gemäß Anhang I Nummern 3.3 und 3.4 in einer leicht verständlichen Sprache beigefügt sind; diese müssen klar, verständlich und deutlich sein. Für Druckgeräte nach Artikel 4 Absatz 3 gilt eine entsprechende Pflicht.",
+      "citation": "Artikel 6 Absatz 7",
+      "status": "pass",
+      "explanation": "All 2 matched Digital Twin entities satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "instructions_and_safety_information_accompanying_equipment = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-7",
+          "doc/art-6/para-7",
+          "doc/art-6/para-7/txt-1",
+          "doc/art-6/para-7/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-fb240f8f8dfb",
+        "cacheStatus": "miss",
+        "targetCount": 2
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-3-llm-shacl_fallback",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "title": "Einführer geben ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen an. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 8 Absatz 3",
+      "status": "needs_data",
+      "explanation": "[AI shacl_fallback: likely_fail · confidence=high] The rule requires the importer to indicate their name, trade name or trademark, and postal address on the pressure equipment/assembly itself, or if not possible, on the packaging or in the accompanying documents, and that these contact details are in an easily understandable language. Two conflicting signals exist: (1) The ped:EquipmentMarking entity (iri: https://example.org/odos/ped-test#marking) records importerName='Example Imports' and importerPostalAddress='Teststrasse 2, 10115 Berlin, Germany', suggesting the importer's details are present on the equipment marking. (2) However, the ped:Importer entity (iri: https://example.org/odos/ped-test#importer) explicitly records contactDetailsOnPackagingOrAccompanyingDocuments='false', indicating that the importer's contact details are NOT present on the packaging or accompanying documents. The rule requires placement on the equipment itself OR, if not possible, on the packaging or accompanying documents. While the marking entity suggests details may be on the equipment, the importer entity's explicit 'false' for packaging/documents raises a compliance concern. Critically, there is no explicit property confirming that the importer details are affixed directly on the equipment (as opposed to merely being recorded in the digital twin's marking node). Furthermore, no language attribute is recorded for the importer contact details (neither on the marking nor on the importer entity), making it impossible to confirm compliance with the 'easily understandable language' requirement. The combination of contactDetailsOnPackagingOrAccompanyingDocuments=false and the absence of a confirmed language attribute for importer contact details leads to a likely_fail determination.",
+      "observed": "importer: contactDetailsOnPackagingOrAccompanyingDocuments=false; marking: importerName='Example Imports', importerPostalAddress='Teststrasse 2, 10115 Berlin, Germany' (no language attribute present for importer contact details); deliveryPack: instructionsAndSafetyInformationLanguage='de' (covers instructions/safety info language, but no importer contact details language confirmed)",
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-3",
+          "doc/art-8/para-3"
+        ],
+        "focusNodeIri": "https://example.org/odos/ped-test#importer",
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-8-pass",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-8",
+      "title": "Einführer halten nach dem Inverkehrbringen des Druckgeräts oder der Baugruppe zehn Jahre lang eine Abschrift der EU-Konformitätserklärung für die Marktüberwachungsbehörden bereit und sorgen dafür, dass sie ihnen die technischen Unterlagen auf Verlangen vorlegen können.",
+      "citation": "Artikel 8 Absatz 8",
+      "status": "pass",
+      "explanation": "All 1 matched Digital Twin entity satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-fc05cc11ec34",
+        "cacheStatus": "miss",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-2-s1-llm-shacl_fallback",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-s1",
+      "title": "Bevor Händler ein Druckgerät oder eine Baugruppe nach Artikel 4 Absätze 1 und 2 auf dem Markt bereitstellen, müssen sie prüfen, ob die CE-Kennzeichnung vorhanden ist, die erforderlichen Unterlagen sowie Betriebsanleitung und Sicherheitsinformationen nach Anhang I Nummern 3.3 und 3.4 in verständlicher Sprache beigefügt sind und ob Hersteller und Einführer die Anforderungen von Artikel 6 Absätze 5 und 6 bzw. Artikel 8 Absatz 3 erfüllt haben.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 1",
+      "status": "needs_data",
+      "explanation": "[AI shacl_fallback: insufficient_evidence · confidence=low] LLM qualitative evaluation failed safely: Expecting ',' delimiter: line 21 column 6 (char 3123)",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-9/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    }
+  ]
+}

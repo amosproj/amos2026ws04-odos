@@ -162,6 +162,20 @@ def run_technical_gate(data_graph: Graph, shacl_turtle: str) -> TechnicalGateRes
     )
 
 
+def _filter_used_required_paths(shacl_turtle: str, candidate_paths: list[str]) -> list[str]:
+    """Keep only `classIri|predicatePath` entries whose predicate local names actually appear in `shacl_turtle`."""
+    used: list[str] = []
+    for cp in candidate_paths:
+        if "|" not in cp:
+            continue
+        _, pred_path = cp.split("|", 1)
+        leaf_pred = pred_path.split("/")[-1].strip()
+        leaf_local = leaf_pred.split(":", 1)[-1]
+        if leaf_local and leaf_local in shacl_turtle:
+            used.append(cp)
+    return used or candidate_paths
+
+
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
     text = raw_text.strip()
     m = _FENCE_RE.search(text)
@@ -365,11 +379,15 @@ class BedrockShaclGenerator:
             )
 
             if gate.passed:
+                filtered_paths = _filter_used_required_paths(shacl_ttl, bundle.candidatePaths)
+                # Also filter LLM-provided requiredPaths to entries that exist in Twin's candidatePaths when possible.
+                valid_set = set(bundle.candidatePaths)
+                normalized_req = [p for p in req_paths if p in valid_set]
                 return GeneratedShapeResult(
                     success=True,
                     checkable=True,
                     shaclTurtle=shacl_ttl,
-                    requiredPaths=req_paths or bundle.candidatePaths,
+                    requiredPaths=normalized_req or filtered_paths,
                     reasoning=reasoning,
                     unitCheck=unit_check,
                     attempts=attempt,

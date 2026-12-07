@@ -1,0 +1,836 @@
+{
+  "generatedAt": "2026-12-04T13:26:40+00:00",
+  "twinName": "EMC-ifm-IG512A.ttl",
+  "tripleCount": 224,
+  "patternCardCount": 4,
+  "summary": {
+    "totalRules": 144,
+    "pass": 0,
+    "fail": 0,
+    "needs_data": 15,
+    "not_applicable": 129,
+    "cacheHits": 0,
+    "llmGenerated": 0
+  },
+  "rules": [
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-1-1",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-1",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-2",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-3",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-4",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-5",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-6",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-7",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-8",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-9",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-10",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-11",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-12",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-13",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-14",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-15",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-16",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-17",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-18",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-19",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-20",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-21",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-22",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-23",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-24",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-25",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-2-notify",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-2-publish",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-2-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-9-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-9-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-1-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-1-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-2-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2a",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2b",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2c",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2d",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s4",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-6-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-6-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-7",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-8-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-8-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-2-s3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-4-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-4-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-5-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-5-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-12-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-12-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-14-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-15-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-15-para-2-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-15-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-17-para-2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-17-para-3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-19-para-2-conformity-demand",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-19-para-2-remediation",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-19-para-3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-20",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-21-1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-21-2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-21-3-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-21-4",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-22-1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-22-2",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-22-3",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-22-6",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-23-1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-23-2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-24-11",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-27-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-27-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-27-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-4-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-5-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-6-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-29-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-29-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-29-para-2-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-30-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-30-para-1-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-30-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-4-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-33-1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-34-1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-34-2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-35-1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-36-1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-36-2",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-37-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r4",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r5",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-4-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-4-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-5-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-6-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-7-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-39-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-39-para-1-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-39-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-40-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-41-para-3-obligation",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-41-para-3-permission",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-42-obligation-sanctions",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-43-prohibition",
+      "triage": "skip",
+      "reason": "Non-substantive (transitional) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-1-obligation-transpose",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-1-obligation-apply",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-1-obligation-reference",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-2-obligation-notify",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-45-1",
+      "triage": "skip",
+      "reason": "Non-substantive (transitional) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-45-2",
+      "triage": "skip",
+      "reason": "Non-substantive (transitional) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-46-1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-46-2",
+      "triage": "skip",
+      "reason": "Non-substantive (transitional) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "checkable": false,
+      "generated": false,
+      "attempts": 1,
+      "inputTokens": 2569,
+      "outputTokens": 370,
+      "error": "The rule requires checking a boolean compliance flag 'device.is_compliant' on devices (Geräte) placed on the market by importers. The Digital Twin's only candidate class is 'http://schema.org/Product', which contains product catalogue data (name, SKU, price, additionalProperty entries for test standards, brand, etc.). None of the observed paths — schema1:additionalProperty, schema1:name, schema1:sku, schema1:offers, schema1:brand, schema1:description, schema1:gtin, schema1:image, schema1:alternateName — carry a compliance status, CE-marking flag, declaration-of-conformity reference, or any boolean/string property that could be mapped to 'device.is_compliant'. There is no predicate in the Pattern Cards that encodes regulatory conformity, importer identity, or market-placement status. Inventing such a predicate would violate the strict no-invention rule. Therefore the rule cannot be evaluated against this Twin in its current state.",
+      "attemptLogs": [
+        {
+          "attempt": 1,
+          "stage": "not_checkable",
+          "reasoning": "The rule requires checking a boolean compliance flag 'device.is_compliant' on devices (Geräte) placed on the market by importers. The Digital Twin's only candidate class is 'http://schema.org/Product', which contains product catalogue data (name, SKU, price, additionalProperty entries for test standards, brand, etc.). None of the observed paths — schema1:additionalProperty, schema1:name, schema1:sku, schema1:offers, schema1:brand, schema1:description, schema1:gtin, schema1:image, schema1:alternateName — carry a compliance status, CE-marking flag, declaration-of-conformity reference, or any boolean/string property that could be mapped to 'device.is_compliant'. There is no predicate in the Pattern Cards that encodes regulatory conformity, importer identity, or market-placement status. Inventing such a predicate would violate the strict no-invention rule. Therefore the rule cannot be evaluated against this Twin in its current state."
+        }
+      ]
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-3-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "checkable": false,
+      "generated": false,
+      "attempts": 1,
+      "inputTokens": 3484,
+      "outputTokens": 579,
+      "error": "The rule (Artikel 9 Absatz 3 Satz 1) requires that the importer's name, trade name or trademark, and postal address are indicated either on the device itself, or — if not possible — on the packaging or accompanying documents. The two boolean facts needed are 'device.importer_contact_details_on_device' and 'device.importer_contact_details_on_packaging_or_documents'. The Digital Twin's Pattern Cards expose only a schema.org product graph (schema1:Product, schema1:PropertyValue, schema1:Organization) with properties such as schema1:name, schema1:brand/schema1:name, schema1:additionalProperty, schema1:sku, schema1:description, schema1:gtin, schema1:offers, etc. None of these paths carry a predicate or property value that encodes (a) whether importer contact details are physically present on the device, (b) whether importer contact details are present on packaging or accompanying documents, or (c) a postal address of an importer (as distinct from a brand/manufacturer). The schema1:Organization instance only carries schema1:name ('ifm') with no address, no importer role, and no link to the product node via an importer-specific predicate. There is no predicate in the Twin that maps to 'importer', 'postal address', 'on_device', or 'on_packaging_or_documents'. Because the required facts cannot be derived from any existing class IRI, predicate, or datatype in the provided Pattern Cards, the rule cannot be evaluated and no SHACL shape can be synthesized without inventing absent predicates.",
+      "attemptLogs": [
+        {
+          "attempt": 1,
+          "stage": "not_checkable",
+          "reasoning": "The rule (Artikel 9 Absatz 3 Satz 1) requires that the importer's name, trade name or trademark, and postal address are indicated either on the device itself, or — if not possible — on the packaging or accompanying documents. The two boolean facts needed are 'device.importer_contact_details_on_device' and 'device.importer_contact_details_on_packaging_or_documents'. The Digital Twin's Pattern Cards expose only a schema.org product graph (schema1:Product, schema1:PropertyValue, schema1:Organization) with properties such as schema1:name, schema1:brand/schema1:name, schema1:additionalProperty, schema1:sku, schema1:description, schema1:gtin, schema1:offers, etc. None of these paths carry a predicate or property value that encodes (a) whether importer contact details are physically present on the device, (b) whether importer contact details are present on packaging or accompanying documents, or (c) a postal address of an importer (as distinct from a brand/manufacturer). The schema1:Organization instance only carries schema1:name ('ifm') with no address, no importer role, and no link to the product node via an importer-specific predicate. There is no predicate in the Twin that maps to 'importer', 'postal address', 'on_device', or 'on_packaging_or_documents'. Because the required facts cannot be derived from any existing class IRI, predicate, or datatype in the provided Pattern Cards, the rule cannot be evaluated and no SHACL shape can be synthesized without inventing absent predicates."
+        }
+      ]
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-4",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "checkable": false,
+      "generated": false,
+      "attempts": 1,
+      "inputTokens": 2691,
+      "outputTokens": 435,
+      "error": "The rule requires checking whether a device (Gerät) has its operating instructions and Article 18 information enclosed in the required language for end users. The Digital Twin only contains a single `schema1:Product` instance with properties covering physical/test characteristics, pricing, brand, SKU, GTIN, description, and image URL. None of the available paths (schema1:additionalProperty / schema1:name/value, schema1:description, schema1:offers, etc.) carry any structured data about: (1) the presence or absence of operating instructions (Betriebsanleitung), (2) Article 18 information (e.g. EU declaration of conformity, CE marking details, importer identity), or (3) the language(s) in which such documents are provided. The boolean fact `device.instructions_and_article18_information_enclosed_in_required_language` has no corresponding predicate or property path in the Twin. Although `schema1:additionalProperty / schema1:name` contains free-text test standard strings, none of the 30 blank-node additional properties sampled relate to documentation language compliance. There is also no importer (Einführer) entity modelled in the Twin. Without a dedicated predicate or structured annotation capturing language-tagged documentation presence, the rule cannot be evaluated programmatically.",
+      "attemptLogs": [
+        {
+          "attempt": 1,
+          "stage": "not_checkable",
+          "reasoning": "The rule requires checking whether a device (Gerät) has its operating instructions and Article 18 information enclosed in the required language for end users. The Digital Twin only contains a single `schema1:Product` instance with properties covering physical/test characteristics, pricing, brand, SKU, GTIN, description, and image URL. None of the available paths (schema1:additionalProperty / schema1:name/value, schema1:description, schema1:offers, etc.) carry any structured data about: (1) the presence or absence of operating instructions (Betriebsanleitung), (2) Article 18 information (e.g. EU declaration of conformity, CE marking details, importer identity), or (3) the language(s) in which such documents are provided. The boolean fact `device.instructions_and_article18_information_enclosed_in_required_language` has no corresponding predicate or property path in the Twin. Although `schema1:additionalProperty / schema1:name` contains free-text test standard strings, none of the 30 blank-node additional properties sampled relate to documentation language compliance. There is also no importer (Einführer) entity modelled in the Twin. Without a dedicated predicate or structured annotation capturing language-tagged documentation presence, the rule cannot be evaluated programmatically."
+        }
+      ]
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-4-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1483,
+      "outputTokens": 379,
+      "explanation": "The rule requires evidence of three applicability conditions (equipment.properly_installed, equipment.properly_maintained, equipment.used_as_intended) and one core requirement (equipment.complies_with_directive). The Digital Twin evidence for entity 'na4a25ed1a5b54a448d5d2c9a92a6a358b1' (IG512A, an inductive all-metal sensor by ifm) contains only commercial and physical test specification data (shock resistance per EN 60068-2-27, salt spray test per EN 60068-2-52, switching distance, pricing, image URL). None of the required compliance facts are present: (1) no indication of proper installation status, (2) no indication of proper maintenance status, (3) no indication of intended-use conformance, and (4) no CE marking, declaration of conformity, or any directive compliance record. Without these facts, it is impossible to evaluate whether the equipment satisfies the obligations of Artikel 4."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-2-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1839,
+      "outputTokens": 463,
+      "explanation": "The rule under Article 2(2) requires determining whether the equipment falls into one of the listed exemption categories: (a) covered by Directive 1999/5/EC (radio/telecom terminal equipment), (b) aeronautical products under Regulation (EC) 216/2008, (c) radio equipment used by radio amateurs and not placed on the market, (d) equipment with very low emission levels and sufficient immunity, or (e) custom-built evaluation modules for R&D. The Digital Twin evidence for product 'IG512A' (an inductive all-metal sensor by ifm) provides only commercial/marketing data (name, price, image, SKU, shock resistance, salt spray test, switching distance). None of the following facts necessary to evaluate the exemptions are present: (1) whether the product is classified under Directive 1999/5/EC or its successor 2014/53/EU; (2) whether it is an aeronautical product; (3) whether it is radio amateur equipment and its market placement status; (4) quantitative EMC emission levels and immunity characteristics to assess the 'very low emission / sufficient immunity' exemption; (5) whether it is a custom-built R&D evaluation module. Without these attributes, no exemption determination can be made."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-3-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1358,
+      "outputTokens": 518,
+      "explanation": "The rule in Artikel 2 Absatz 3 is a conditional displacement rule: it only applies (and can be evaluated) when 'other Union law provides more specific requirements' for one or more of the essential requirements from Annex I covering the equipment in question. The Digital Twin evidence for product 'IG512A' (an inductive all-metal sensor by ifm) contains only commercial and basic test-specification properties (price, SKU, shock resistance per EN 60068-2-27, salt spray per EN 60068-2-52, switching distance). There is no evidence in the twin data addressing: (1) which specific Union directives or regulations are applicable to this equipment and their scope relative to the LVD/EMC essential requirements; (2) whether any other Union legal act provides more specific requirements for any of the Annex I essential requirements applicable to this product; (3) the application date of any such more specific Union legislation. Without these facts, it is impossible to determine whether the triggering condition ('other_union_law_provides_more_specific_requirements == true') is met, and consequently whether the directive is displaced for any subset of requirements."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-4-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1260,
+      "outputTokens": 432,
+      "explanation": "The normative rule (Artikel 2 Absatz 4) is a meta-legislative permission clause stating that Union and national safety legislation for 'Betriebsmittel' (equipment/devices) continues to apply alongside this Directive. To evaluate compliance, the Digital Twin evidence would need to demonstrate that applicable Union and/or national safety legislation (e.g., Low Voltage Directive, Machinery Directive, ATEX, or equivalent national regulations) is acknowledged, referenced, or documented as continuing to apply to the equipment. The extracted evidence for entity 'na4a25ed1a5b54a448d5d2c9a92a6a358b1' (ifm IG512A inductive sensor) contains only commercial product data (price, SKU, image URL, brand, GTIN) and a few test standard references (EN 60068-2-27, EN 60068-2-52). There is no property indicating: (1) which Union or national safety legislation applies to this Betriebsmittel, (2) any declaration of conformity or regulatory framework acknowledgment, (3) any explicit assertion that safety_legislation_continues_to_apply = true. The required fact 'safety_legislation_continues_to_apply' cannot be derived from the available evidence."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1432,
+      "outputTokens": 443,
+      "explanation": "The rule under Artikel 5 Absatz 1 prohibits Member States from hindering the placing on the market or commissioning of directive-compliant apparatus on EMC grounds. To evaluate compliance, the Digital Twin evidence would need to demonstrate: (1) that the product conforms to the EMC Directive (e.g., CE marking, EU Declaration of Conformity, EMC test reports or standards compliance), and (2) that no Member State action has hindered its market placement or commissioning on EMC grounds. The extracted evidence for entity 'na4a25ed1a5b54a448d5d2c9a92a6a358b1' (IG512A, an inductive all-metal sensor by ifm) contains only commercial product data (price, SKU, image, alternate name, shock/salt-spray test references) and no EMC conformity declarations, CE marking status, or any information about Member State regulatory actions. The fact 'market_placement_or_commissioning_hindered_on_emc_grounds' cannot be assessed from the available data. Missing facts: (a) EMC conformity status of the product (e.g., CE marking, EU DoC, applicable EMC standards met), (b) any evidence of Member State restriction or hindrance on EMC grounds."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1940,
+      "outputTokens": 573,
+      "explanation": "Artikel 5 Absatz 2 is a Member State permission to adopt special measures for commissioning or use of 'Betriebsmittel' (apparatus/fixed installations) to resolve EMC problems at specific locations or to protect safety interests in public telecommunications or safety-related radio equipment. The rule is directed at Member States and concerns location-specific EMC regulatory measures or safety-spectrum situations. The Digital Twin evidence describes a proximity sensor (ifm IG512A) with technical properties (PNP output, switching distance 5 mm, MTTF 1116 years, temperature cycling, M12 connector, short-circuit protection, price EUR 83.50). None of the evidence addresses: (1) whether a Member State has adopted or applied any special EMC measure at a specific location relevant to this device; (2) whether the device is subject to any location-specific EMC restriction or safety-spectrum measure; (3) whether any EMC problem (existing or foreseeable) has been identified at the deployment location; (4) whether the device is used in connection with public telecommunications networks or safety-purpose radio equipment. The technical datasheet properties present in the twin are entirely insufficient to evaluate compliance with or applicability of this Member State permission norm."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-3-s1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1558,
+      "outputTokens": 415,
+      "explanation": "The rule requires evaluation of two facts: (1) whether non-compliant equipment display is permitted at trade fairs/exhibitions/similar events, and (2) whether a visible sign is present indicating that the equipment may only be placed on the market/put into service after conformity is established. The Digital Twin evidence describes a commercial product listing for an inductive sensor (IG512A by ifm) with properties such as shock resistance, salt spray test ratings, switching distance, pricing, and image URLs. None of the extracted properties address: (a) the event context (Messe, Ausstellung, ähnliche Veranstaltung), (b) the compliance status of the equipment under the directive, (c) the existence or content of any visible sign indicating conformity requirements, or (d) any regulatory/display permission status. The evidence is purely a product catalogue entry and contains no information relevant to the normative requirements of Artikel 5 Absatz 3 Satz 1. Missing facts: `event_type`, `non_compliant_equipment_display_permitted_at_events`, `visible_sign_indicating_conformity_required_before_placement`, and directive compliance status of the equipment."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-3-s2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1327,
+      "outputTokens": 371,
+      "explanation": "The rule requires evaluation of two key facts: (1) whether the equipment (Betriebsmittel) is being demonstrated at a trade fair, exhibition, or similar event (event_type condition), and (2) whether suitable measures to prevent electromagnetic interference have been taken (emc_interference_prevention_measures_taken = true). The Digital Twin evidence for entity 'na4a25ed1a5b54a448d5d2c9a92a6a358b1' (product IG512A, an inductive all-metal sensor by ifm) contains only commercial product data — name, pricing, image, SKU, and some physical test properties (shock resistance, salt spray test, switching distance). Neither the event context (Messe/Ausstellung/ähnliche Veranstaltung) nor any EMC interference prevention measures are recorded in the evidence. Without these two facts, it is impossible to determine whether the rule's applicability condition is triggered or whether the substantive requirement is satisfied."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-6",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1158,
+      "outputTokens": 593,
+      "explanation": "The rule requires that the 'Betriebsmittel' (equipment/device) meets the essential requirements listed in Annex I (wesentliche Anforderungen gemäß Anhang I). The Digital Twin evidence for entity 'na4a25ed1a5b54a448d5d2c9a92a6a358b1' (ifm inductive sensor IG512A) contains only commercial and basic technical properties: product name, SKU, brand, price, image URL, switching distance (5 mm), shock resistance (EN 60068-2-27 Ea: 40g/6ms), and salt spray test (EN 60068-2-52 Kb severity 5). None of these properties directly address or assert compliance with the essential requirements of Annex I (e.g., CE marking status, EU Declaration of Conformity, EMC compliance, low-voltage directive conformity, safety assessments, or an explicit 'essential_requirements_of_annex_i_met' flag). The test standards cited (EN 60068-2-27, EN 60068-2-52) relate to environmental robustness only and do not constitute evidence of full Annex I essential requirements compliance. Missing facts needed for a verdict: (1) explicit declaration or certification of conformity with Annex I essential requirements, (2) CE marking or EU Declaration of Conformity reference, (3) applicable harmonised standards demonstrating Annex I coverage (e.g., EMC, safety), (4) any property asserting 'essential_requirements_of_annex_i_met = true/false'."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1529,
+      "outputTokens": 520,
+      "explanation": "The normative rule (Artikel 7 Absatz 1) requires that the manufacturer ensures the device has been designed and manufactured in accordance with the essential requirements of Annex I (EMC Directive). The Digital Twin evidence for product 'IG512A' (an inductive all-metal sensor by ifm) contains only commercial and physical test data (shock resistance per EN 60068-2-27, salt spray test per EN 60068-2-52, switching distance). None of the extracted properties demonstrate or attest compliance with the essential EMC requirements of Annex I — specifically: (1) no EMC conformity assessment documentation or reference (e.g., EU Declaration of Conformity), (2) no EMC test results or standards applied (e.g., EN 61000 series), (3) no CE marking attestation, (4) no technical file reference, and (5) no explicit manufacturer declaration that the device was designed and manufactured per Annex I essential requirements. The fact that the device is offered for sale (offers.url, offers.price) suggests it may be placed on the market, but the critical compliance fact 'device_designed_and_manufactured_per_annex_i = true' cannot be derived from the available evidence."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-4-s1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1250,
+      "outputTokens": 496,
+      "explanation": "The normative rule requires that the manufacturer (Hersteller) ensures conformity during series production through appropriate procedures (e.g., quality management systems, conformity assessment procedures, production controls). The Digital Twin evidence contains only product-level commercial and technical specification data for the inductive sensor 'IG512A' (brand: ifm, SKU: IG512A, price: 83.50 EUR, test references such as EN 60068-2-27 and EN 60068-2-52). None of the extracted properties address whether the manufacturer has implemented and maintains suitable procedures to ensure ongoing series production conformity with the directive. Specifically missing are: (1) evidence of a quality management system or equivalent production conformity procedure (e.g., ISO 9001 certification, internal audit records, production control plan); (2) any declaration or record confirming series production conformity assurance mechanisms; (3) identification of the responsible manufacturer entity and their procedural obligations. The presence of test standard references (EN 60068-2-27, EN 60068-2-52) indicates type-testing was performed, but type-testing alone does not demonstrate that series production conformity procedures are in place."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-4-s2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1895,
+      "outputTokens": 494,
+      "explanation": "The rule requires evidence that the manufacturer has adequately considered changes to the device design/characteristics and changes to the harmonised standards or technical specifications referenced in the declaration of conformity (a procedural/documentary obligation under Art. 7(4) sentence 2 EMC Directive). The Digital Twin evidence contains only product-level technical properties (electrical output type PNP, MTTF 1116 years, switching distance 5 ± 10 %, torque 50 Nm, temperature-cycle test reference EN 60068-2-14 Na, connector type M12, short-circuit protection, price/URL, and manufacturer name 'ifm'). None of these properties document: (1) whether any design or feature changes have occurred and were assessed; (2) which harmonised standards or technical specifications are cited in the declaration of conformity; (3) whether those standards have been revised and whether the revision was evaluated; or (4) any change-management record, revision history, or updated DoC. The fact needed to evaluate compliance — 'design_or_standard_changes_adequately_considered = true' — is entirely absent from the evidence."
+    }
+  ]
+}

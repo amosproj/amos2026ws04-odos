@@ -1,0 +1,301 @@
+{
+  "schemaVersion": "1.0",
+  "source": "evaluator",
+  "twinName": "PED-Huldra-10-rules-half-fail.ttl",
+  "ruleSourceName": "RL_2014_68_EU_PED.rules.json",
+  "summary": {
+    "totalRules": 10,
+    "pass": 3,
+    "fail": 4,
+    "needs_data": 0,
+    "not_applicable": 5,
+    "cacheHits": 3,
+    "llmGenerated": 2
+  },
+  "findings": [
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-2-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s1",
+      "title": "Hersteller von Druckgeräten oder Baugruppen nach Artikel 4 Absätze 1 und 2 erstellen die erforderlichen technischen Unterlagen gemäß Anhang III und führen das einschlägige Konformitätsbewertungsverfahren gemäß Artikel 14 durch oder lassen es durchführen.",
+      "citation": "Artikel 6 Absatz 2 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-2-s2-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s2",
+      "title": "Wurde mit dem Konformitätsbewertungsverfahren die Konformität nachgewiesen, stellen die Hersteller eine EU-Konformitätserklärung aus und bringen die CE-Kennzeichnung an.",
+      "citation": "Artikel 6 Absatz 2 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-3-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-3",
+      "title": "Hersteller müssen die technischen Unterlagen und die EU-Konformitätserklärung nach dem Inverkehrbringen zehn Jahre lang für die zuständigen nationalen Behörden bereithalten.",
+      "citation": "Artikel 6 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-4-s1-manufacturer-1",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s1",
+      "title": "Hersteller gewährleisten durch geeignete Verfahren, dass stets Konformität mit der Richtlinie sichergestellt ist.",
+      "citation": "Artikel 6 Absatz 4 Satz 1",
+      "status": "fail",
+      "explanation": "[doc-94f3aa9c2651-art-6-para-4-s1] Artikel 6 Abs. 4 S. 1: ped:productionConformityProcedureInUse must be true - the manufacturer must operate an appropriate procedure to ensure ongoing conformity.",
+      "observed": null,
+      "expected": "ongoing_conformity_ensured_by_appropriate_procedures = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-4"
+        ],
+        "focusNodeIri": "https://example.org/odos/ped-test#manufacturer",
+        "resultPath": "https://example.org/odos/ped-test#productionConformityProcedureInUse",
+        "shapeId": "shape-baf2da327ba1",
+        "cacheStatus": "exact_hit",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-5-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "title": "Hersteller gewährleisten, dass ihre Druckgeräte oder Baugruppen eine Typen-, Chargen- oder Seriennummer oder ein anderes Kennzeichen zur Identifikation tragen; falls dies aufgrund der Größe oder Art nicht möglich ist, sind die Informationen auf der Verpackung oder in den beigefügten Unterlagen anzugeben.",
+      "citation": "Artikel 6 Absatz 5",
+      "status": "pass",
+      "explanation": "All 1 matched Digital Twin entity satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-e1329043322f",
+        "cacheStatus": "exact_hit",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-6-s1-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "title": "Hersteller geben auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift an. Die Anschrift muss eine zentrale Kontaktstelle enthalten. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 6 Absatz 6 Satz 1",
+      "status": "pass",
+      "explanation": "All 2 matched Digital Twin entities satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "manufacturer_name_trademark_and_postal_address_indicated_on_equipment_or_packaging_or_documents = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-6",
+          "doc/art-6/para-6",
+          "doc/art-6/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-fbd2580dd877",
+        "cacheStatus": "exact_hit",
+        "targetCount": 2
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-7-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-7",
+      "title": "Hersteller gewährleisten, dass Druckgeräten oder Baugruppen nach Artikel 4 Absätze 1 und 2 die Betriebsanleitung und Sicherheitsinformationen gemäß Anhang I Nummern 3.3 und 3.4 in einer leicht verständlichen Sprache beigefügt sind; diese müssen klar, verständlich und deutlich sein. Für Druckgeräte nach Artikel 4 Absatz 3 gilt eine entsprechende Pflicht.",
+      "citation": "Artikel 6 Absatz 7",
+      "status": "pass",
+      "explanation": "All 1 matched Digital Twin entity satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "instructions_and_safety_information_accompanying_equipment = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-7",
+          "doc/art-6/para-7",
+          "doc/art-6/para-7/txt-1",
+          "doc/art-6/para-7/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-f89c6bd7f527",
+        "cacheStatus": "miss",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-3-importer-1",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "title": "Einführer geben ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen an. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 8 Absatz 3",
+      "status": "fail",
+      "explanation": "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: Die Kontaktdaten des Einfuehrers muessen auf der Verpackung oder in den beigefuegten Unterlagen in leicht verstaendlicher Sprache angegeben sein. ped:contactDetailsOnPackagingOrAccompanyingDocuments ist nicht true.",
+      "observed": null,
+      "expected": "importer_name_trademark_and_postal_address_indicated_on_equipment_or_packaging_or_documents = True",
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-3",
+          "doc/art-8/para-3"
+        ],
+        "focusNodeIri": "https://example.org/odos/ped-test#importer",
+        "resultPath": "https://example.org/odos/ped-test#contactDetailsOnPackagingOrAccompanyingDocuments",
+        "shapeId": "shape-64e2fe100aa1",
+        "cacheStatus": "miss",
+        "targetCount": 3
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-3-50-CA50A-2",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "title": "Einführer geben ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen an. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 8 Absatz 3",
+      "status": "fail",
+      "explanation": "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: Das Druckgeraet hat keinen Einfuehrer mit vollstaendigen Kontaktdaten (Name und Postanschrift auf dem Geraet ODER Kontaktdaten auf Verpackung/Unterlagen).",
+      "observed": "http://example.com/hvens/ex#50-CA50A",
+      "expected": "importer_name_trademark_and_postal_address_indicated_on_equipment_or_packaging_or_documents = True",
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-3",
+          "doc/art-8/para-3"
+        ],
+        "focusNodeIri": "http://example.com/hvens/ex#50-CA50A",
+        "resultPath": null,
+        "shapeId": "shape-64e2fe100aa1",
+        "cacheStatus": "miss",
+        "targetCount": 3
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-3-marking-3",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "title": "Einführer geben ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen an. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 8 Absatz 3",
+      "status": "fail",
+      "explanation": "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: Der Einfuehrer muss seine Postanschrift auf dem Druckgeraet angeben. ped:importerPostalAddress fehlt oder ist leer.",
+      "observed": "",
+      "expected": "importer_name_trademark_and_postal_address_indicated_on_equipment_or_packaging_or_documents = True",
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-3",
+          "doc/art-8/para-3"
+        ],
+        "focusNodeIri": "https://example.org/odos/ped-test#marking",
+        "resultPath": "https://example.org/odos/ped-test#importerPostalAddress",
+        "shapeId": "shape-64e2fe100aa1",
+        "cacheStatus": "miss",
+        "targetCount": 3
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-8-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-8",
+      "title": "Einführer halten nach dem Inverkehrbringen des Druckgeräts oder der Baugruppe zehn Jahre lang eine Abschrift der EU-Konformitätserklärung für die Marktüberwachungsbehörden bereit und sorgen dafür, dass sie ihnen die technischen Unterlagen auf Verlangen vorlegen können.",
+      "citation": "Artikel 8 Absatz 8",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-2-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-s1",
+      "title": "Bevor Händler ein Druckgerät oder eine Baugruppe nach Artikel 4 Absätze 1 und 2 auf dem Markt bereitstellen, müssen sie prüfen, ob die CE-Kennzeichnung vorhanden ist, die erforderlichen Unterlagen sowie Betriebsanleitung und Sicherheitsinformationen nach Anhang I Nummern 3.3 und 3.4 in verständlicher Sprache beigefügt sind und ob Hersteller und Einführer die Anforderungen von Artikel 6 Absätze 5 und 6 bzw. Artikel 8 Absatz 3 erfüllt haben.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-9/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    }
+  ]
+}

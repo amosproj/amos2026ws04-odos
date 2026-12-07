@@ -27,7 +27,7 @@ from odos.validation.models import (
 _TOKEN_RE = re.compile(r"[A-Za-zÄÖÜäöüß0-9]+")
 _CAMEL_RE = re.compile(r"([a-z0-9])([A-Z])")
 
-_SKIP_CATEGORIES = {"procedural", "organizational", "informational", "transitional"}
+_SKIP_CATEGORIES = {"organizational", "informational", "transitional"}
 
 # Bilingual DE <-> EN BIM / legal domain synonyms for lexical recall on German laws vs English IFC/LBD models.
 _SYNONYMS: dict[str, set[str]] = {
@@ -52,12 +52,23 @@ _SYNONYMS: dict[str, set[str]] = {
     "abstandsfläche": {"setback", "distance", "clearance", "wall", "building"},
     "gebäude": {"building", "ifcbuilding", "bot"},
     "gebaeude": {"building", "ifcbuilding", "bot"},
-    "anlage": {"building", "structure", "element", "ifc"},
+    "anlage": {"building", "structure", "element", "ifc", "product"},
     "treppe": {"stair", "ifcstair"},
     "dach": {"roof", "ifcroof"},
+    "geschlecht": {"storey", "floor"},
     "geschoss": {"storey", "floor", "ifcbuildingstorey"},
     "kind": {"child", "student", "kinder", "klasse"},
     "kinder": {"child", "student", "klasse", "grundschule"},
+    "gerät": {"product", "propertyvalue", "additionalproperty", "equipment", "apparatus"},
+    "geraet": {"product", "propertyvalue", "additionalproperty", "equipment", "apparatus"},
+    "betriebsmittel": {"product", "propertyvalue", "additionalproperty", "equipment", "apparatus"},
+    "druckgerät": {"product", "propertyvalue", "additionalproperty"},
+    "produkt": {"product", "propertyvalue", "additionalproperty"},
+    "hersteller": {"brand", "manufacturer", "product"},
+    "spannung": {"additionalproperty", "propertyvalue", "name", "value"},
+    "frequenz": {"additionalproperty", "propertyvalue", "name", "value"},
+    "schutzart": {"additionalproperty", "propertyvalue", "name", "value"},
+    "norm": {"additionalproperty", "propertyvalue", "name", "value"},
 }
 
 SemanticScorer = Callable[[TriagedRule, PatternCard], float]
@@ -199,8 +210,12 @@ def triage_rule(
 
     if rule_type == "definition":
         category, reason = "skip", "Definitional clause indexed for context lookup (0 validation tokens)."
-    elif rule_type == "procedural_requirement" or norm_cat in _SKIP_CATEGORIES:
-        category, reason = "skip", f"Non-substantive ({norm_cat or rule_type}) clause skipped."
+    elif norm_cat in _SKIP_CATEGORIES:
+        category, reason = "skip", f"Non-substantive ({norm_cat}) clause skipped."
+    elif (rule_type == "procedural_requirement" or norm_cat == "procedural") and (
+        machine_checkable is False or not _has_structured_requirement(rule)
+    ):
+        category, reason = "skip", f"Procedural ({norm_cat or rule_type}) clause without checkable requirement skipped."
     elif machine_checkable is False:
         category, reason = "qualitative_review", "Marked non-machine-checkable; routed to qualitative LLM/human review."
     elif not _has_structured_requirement(rule):
@@ -284,6 +299,15 @@ def scout_patterns(
 
     scored.sort(key=lambda m: (-m.score, -m.patternCard.instanceCount, m.patternCard.classLabel))
     top_matches = scored[:top_k]
+
+    # Small-twin safety net: if a compact device/product Twin has <= 5 pattern cards total
+    # and lexical overlap missed due to generic Schema.org names (Product/PropertyValue),
+    # expose all cards rather than silently returning 0 candidates.
+    if not top_matches and len(twin_index.patternCards) <= 5:
+        top_matches = [
+            ScoutMatch(patternCard=c, score=0.1, matchedTerms=["small_twin_fallback"])
+            for c in twin_index.patternCards[:top_k]
+        ]
 
     candidate_paths: list[str] = []
     for match in top_matches:

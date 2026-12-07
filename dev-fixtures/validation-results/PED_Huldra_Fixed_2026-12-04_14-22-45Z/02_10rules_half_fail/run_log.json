@@ -1,0 +1,123 @@
+{
+  "generatedAt": "2026-12-04T14:28:30+00:00",
+  "twinName": "PED-Huldra-10-rules-half-fail.ttl",
+  "tripleCount": 61,
+  "patternCardCount": 6,
+  "summary": {
+    "totalRules": 10,
+    "totalFindings": 14,
+    "pass": 5,
+    "fail": 4,
+    "needs_data": 1,
+    "not_applicable": 0,
+    "cacheHits": 8,
+    "llmGenerated": 1
+  },
+  "rules": [
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-32ecc657d359",
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s2",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-51fc13527ca9",
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-3",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-1bb348c1285b",
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-6b5d99067943",
+      "verdicts": [
+        "fail"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-a0177c84abc8",
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-0dabaf103da4",
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-7",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-fb240f8f8dfb",
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-3c03d8f82fcb",
+      "attempts": 2,
+      "inputTokens": 15891,
+      "outputTokens": 3691,
+      "reasoning": "The rule requires that the importer's name/trademark and postal address are indicated on the equipment (or packaging/documents), and that contact details are in an easily understandable language. The Twin provides: (1) ped:EquipmentMarking with ped:importerName (sample 'Example Imports') and ped:importerPostalAddress (sample empty string - a violation); (2) ped:Importer with ped:contactDetailsOnPackagingOrAccompanyingDocuments (sample false - a violation); (3) ped:PressureVessel links to both via ped:equipmentMarking and ped:importer. Two shapes are synthesized: Shape 1 uses SPARQL on ped:PressureVessel to check that either the marking has non-empty importerName AND importerPostalAddress, OR the importer has contactDetailsOnPackagingOrAccompanyingDocuments=true. Shape 2 directly checks ped:EquipmentMarking for non-empty importerName and importerPostalAddress. Shape 3 checks ped:Importer for contactDetailsOnPackagingOrAccompanyingDocuments=true as a fallback path.",
+      "unitCheck": "All relevant properties are xsd:string (name, address) or xsd:boolean (contactDetailsOnPackagingOrAccompanyingDocuments). No numeric units involved. Language-tagged literals (@de) on ped:importerPostalAddress serve as a proxy for the easily-understandable-language requirement.",
+      "targetCount": 3,
+      "verdicts": [
+        "fail",
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-8",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-fc05cc11ec34",
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "route": "shacl_fallback",
+      "shaclError": "JSON parse error: Unterminated string starting at: line 1 column 2390 (char 2389)",
+      "verdict": "likely_fail",
+      "confidence": "high",
+      "inputTokens": 30524,
+      "outputTokens": 7022,
+      "explanation": "The rule requires the distributor to verify three things before making the equipment available on the market: (1) CE marking is affixed, (2) required documentation and instructions/safety information in an understandable language are included, and (3) the manufacturer and importer have fulfilled their obligations under Art. 6(5)&(6) and Art. 8(3). Condition (1) is satisfied: distributor.checkedCEMarking=true and equipmentMarking.ceMarkingAffixed=true. Condition (2) is satisfied: distributor.checkedRequiredDocumentsAndInstructions=true, all accompanying document flags are true, and language is 'de'. However, condition (3) fails: distributor.checkedManufacturerAndImporterMarkings=false, meaning the distributor has NOT verified that the manufacturer and importer have fulfilled their respective obligations (Art. 6(5)&(6) and Art. 8(3)). This is further corroborated by substantive deficiencies in the manufacturer and importer records: manufacturer.technicalFileAndDeclarationAvailableToAuthorities=false, manufacturer.productionConformityProcedureInUse=false, importer.contactDetailsOnPackagingOrAccompanyingDocuments=false, and importer.declarationCopyAvailableToAuthorities=false — all of which are relevant Art. 6/Art. 8 obligations. The distributor's failure to check these markings/obligations, combined with the underlying non-compliance of manufacturer and importer, means the third requirement of the rule is not met."
+    }
+  ]
+}

@@ -1,0 +1,253 @@
+{
+  "schemaVersion": "1.0",
+  "source": "evaluator",
+  "twinName": "PED-Huldra-10-rules-all-pass.ttl",
+  "ruleSourceName": "RL_2014_68_EU_PED.rules.json",
+  "summary": {
+    "totalRules": 10,
+    "pass": 3,
+    "fail": 0,
+    "needs_data": 2,
+    "not_applicable": 5,
+    "cacheHits": 0,
+    "llmGenerated": 3
+  },
+  "findings": [
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-2-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s1",
+      "title": "Hersteller von Druckgeräten oder Baugruppen nach Artikel 4 Absätze 1 und 2 erstellen die erforderlichen technischen Unterlagen gemäß Anhang III und führen das einschlägige Konformitätsbewertungsverfahren gemäß Artikel 14 durch oder lassen es durchführen.",
+      "citation": "Artikel 6 Absatz 2 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-2-s2-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s2",
+      "title": "Wurde mit dem Konformitätsbewertungsverfahren die Konformität nachgewiesen, stellen die Hersteller eine EU-Konformitätserklärung aus und bringen die CE-Kennzeichnung an.",
+      "citation": "Artikel 6 Absatz 2 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-3-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-3",
+      "title": "Hersteller müssen die technischen Unterlagen und die EU-Konformitätserklärung nach dem Inverkehrbringen zehn Jahre lang für die zuständigen nationalen Behörden bereithalten.",
+      "citation": "Artikel 6 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-4-s1-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s1",
+      "title": "Hersteller gewährleisten durch geeignete Verfahren, dass stets Konformität mit der Richtlinie sichergestellt ist.",
+      "citation": "Artikel 6 Absatz 4 Satz 1",
+      "status": "pass",
+      "explanation": "All 1 matched Digital Twin entity satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "ongoing_conformity_ensured_by_appropriate_procedures = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-baf2da327ba1",
+        "cacheStatus": "miss",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-5-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "title": "Hersteller gewährleisten, dass ihre Druckgeräte oder Baugruppen eine Typen-, Chargen- oder Seriennummer oder ein anderes Kennzeichen zur Identifikation tragen; falls dies aufgrund der Größe oder Art nicht möglich ist, sind die Informationen auf der Verpackung oder in den beigefügten Unterlagen anzugeben.",
+      "citation": "Artikel 6 Absatz 5",
+      "status": "pass",
+      "explanation": "All 1 matched Digital Twin entity satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-e1329043322f",
+        "cacheStatus": "miss",
+        "targetCount": 1
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-6-s1-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "title": "Hersteller geben auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift an. Die Anschrift muss eine zentrale Kontaktstelle enthalten. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 6 Absatz 6 Satz 1",
+      "status": "pass",
+      "explanation": "All 2 matched Digital Twin entities satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "manufacturer_name_trademark_and_postal_address_indicated_on_equipment_or_packaging_or_documents = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-6",
+          "doc/art-6/para-6",
+          "doc/art-6/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-fbd2580dd877",
+        "cacheStatus": "miss",
+        "targetCount": 2
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-7-llm-shacl_fallback",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-7",
+      "title": "Hersteller gewährleisten, dass Druckgeräten oder Baugruppen nach Artikel 4 Absätze 1 und 2 die Betriebsanleitung und Sicherheitsinformationen gemäß Anhang I Nummern 3.3 und 3.4 in einer leicht verständlichen Sprache beigefügt sind; diese müssen klar, verständlich und deutlich sein. Für Druckgeräte nach Artikel 4 Absatz 3 gilt eine entsprechende Pflicht.",
+      "citation": "Artikel 6 Absatz 7",
+      "status": "needs_data",
+      "explanation": "[AI shacl_fallback: likely_pass · confidence=high] The rule (Artikel 6 Absatz 7) requires that pressure equipment or assemblies under Article 4(1) and (2) are accompanied by operating instructions and safety information that: (1) accompany the equipment, (2) are in an easily understandable language, and (3) are clear, comprehensible, and legible. All three requirements are satisfied by the Digital Twin evidence. The EquipmentDocumentation entity (deliveryPack) explicitly records operatingInstructionsAccompanyEquipment=true, safetyInformationAccompaniesEquipment=true, requiredDocumentsAccompanyEquipment=true (requirement 1), instructionsAndSafetyInformationLanguage=de — German is an official EU member-state language readily understandable by consumers (requirement 2), and instructionsAndSafetyInformationClearAndLegible=true (requirement 3). These values are corroborated by the same properties on the PressureVessel entity (50-CA50A) under the accompanyingDocuments namespace. No exception pathway (Article 4(3)) is triggered because the equipment is a ped:PressureVessel with designPressure_barg=15.0, which places it in the Article 4(1)/(2) scope addressed by the main rule. All three normative requirements are affirmatively evidenced.",
+      "observed": "deliveryPack: operatingInstructionsAccompanyEquipment=true; deliveryPack: safetyInformationAccompaniesEquipment=true; deliveryPack: requiredDocumentsAccompanyEquipment=true",
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-7",
+          "doc/art-6/para-7",
+          "doc/art-6/para-7/txt-1",
+          "doc/art-6/para-7/txt-1"
+        ],
+        "focusNodeIri": "https://example.org/odos/ped-test#deliveryPack",
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-3-llm-shacl_fallback",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "title": "Einführer geben ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen an. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 8 Absatz 3",
+      "status": "needs_data",
+      "explanation": "[AI shacl_fallback: likely_fail · confidence=high] The rule requires the importer to indicate their name, trade name or trademark, and postal address on the pressure equipment/assembly itself, or if not possible, on the packaging or in accompanying documents, and that these contact details are in an easily understandable language. The EquipmentMarking entity (ped:EquipmentMarking, #marking) does record importerName='Example Imports' and importerPostalAddress='Teststrasse 2, 10115 Berlin, Germany', which satisfies the first requirement at the equipment-marking level. However, the ped:Importer entity (#importer) explicitly records contactDetailsOnPackagingOrAccompanyingDocuments='false', indicating that the importer's contact details are NOT present on the packaging or accompanying documents. There is no evidence that the importer details are affixed directly on the equipment itself (the EquipmentMarking entity is a logical record, not confirmed as physically on the device). Furthermore, no language attribute is recorded for the importer contact details anywhere in the evidence, so compliance with the 'easily understandable language' requirement (second requirement) cannot be confirmed. The explicit 'false' value for contactDetailsOnPackagingOrAccompanyingDocuments is the primary basis for a likely_fail verdict.",
+      "observed": "importer: contactDetailsOnPackagingOrAccompanyingDocuments=false; marking: importerName=Example Imports; importerPostalAddress=Teststrasse 2, 10115 Berlin, Germany; deliveryPack: instructionsAndSafetyInformationLanguage=de (no importer contact language attribute present)",
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-3",
+          "doc/art-8/para-3"
+        ],
+        "focusNodeIri": "https://example.org/odos/ped-test#importer",
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-8-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-8",
+      "title": "Einführer halten nach dem Inverkehrbringen des Druckgeräts oder der Baugruppe zehn Jahre lang eine Abschrift der EU-Konformitätserklärung für die Marktüberwachungsbehörden bereit und sorgen dafür, dass sie ihnen die technischen Unterlagen auf Verlangen vorlegen können.",
+      "citation": "Artikel 8 Absatz 8",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-2-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-s1",
+      "title": "Bevor Händler ein Druckgerät oder eine Baugruppe nach Artikel 4 Absätze 1 und 2 auf dem Markt bereitstellen, müssen sie prüfen, ob die CE-Kennzeichnung vorhanden ist, die erforderlichen Unterlagen sowie Betriebsanleitung und Sicherheitsinformationen nach Anhang I Nummern 3.3 und 3.4 in verständlicher Sprache beigefügt sind und ob Hersteller und Einführer die Anforderungen von Artikel 6 Absätze 5 und 6 bzw. Artikel 8 Absatz 3 erfüllt haben.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-9/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    }
+  ]
+}

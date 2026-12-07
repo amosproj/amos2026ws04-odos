@@ -166,9 +166,10 @@ class ValidationFinding(BaseModel):
 
 
 class ValidationSummary(BaseModel):
-    """Aggregate counts for one compliance validation run."""
+    """Aggregate rule-level counts for one compliance validation run."""
 
     totalRules: int = 0
+    totalFindings: int = 0
     passed: int = Field(default=0, alias="pass")
     failed: int = Field(default=0, alias="fail")
     needsData: int = Field(default=0, alias="needs_data")

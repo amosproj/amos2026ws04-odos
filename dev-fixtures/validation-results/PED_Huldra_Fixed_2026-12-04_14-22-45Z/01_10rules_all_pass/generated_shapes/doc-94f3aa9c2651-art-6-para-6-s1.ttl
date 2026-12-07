@@ -1,0 +1,68 @@
+@prefix sh:  <http://www.w3.org/ns/shacl#> .
+@prefix ped: <https://example.org/odos/ped-test#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ped:Art6Abs6S1_VesselMarkingLinkShape
+    a sh:NodeShape ;
+    sh:targetClass ped:PressureVessel ;
+    sh:name "Art.6(6)S1 - EquipmentMarking link required" ;
+    sh:property [
+        sh:path ped:equipmentMarking ;
+        sh:minCount 1 ;
+        sh:class ped:EquipmentMarking ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 Satz 1: Das Druckgeraet muss einen ped:EquipmentMarking-Knoten referenzieren (ped:equipmentMarking)." ;
+    ] .
+
+ped:Art6Abs6S1_EquipmentMarkingShape
+    a sh:NodeShape ;
+    sh:targetClass ped:EquipmentMarking ;
+    sh:name "Art.6(6)S1 - Manufacturer name, postal address and central contact point" ;
+
+    sh:property [
+        sh:path ped:manufacturerName ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 Satz 1 (Req 1): ped:manufacturerName fehlt oder ist leer. Der Hersteller muss seinen Namen auf dem Geraet oder der Verpackung angeben." ;
+    ] ;
+
+    sh:property [
+        sh:path ped:manufacturerPostalAddress ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 Satz 1 (Req 1): ped:manufacturerPostalAddress fehlt oder ist leer. Der Hersteller muss seine Postanschrift angeben." ;
+    ] ;
+
+    sh:property [
+        sh:path ped:centralContactPoint ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 Satz 1 (Req 2): ped:centralContactPoint fehlt oder ist leer. Die Anschrift muss eine zentrale Kontaktstelle enthalten." ;
+    ] ;
+
+    sh:sparql [
+        sh:name "Art.6(6)S1 - manufacturerPostalAddress must carry a language tag" ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 Satz 1 (Req 3): ped:manufacturerPostalAddress muss einen Sprachcode tragen (z.B. @de), damit die Kontaktdaten in einer leicht verstaendlichen Sprache verfasst sind." ;
+        sh:select """
+            PREFIX ped: <https://example.org/odos/ped-test#>
+            SELECT $this
+            WHERE {
+                $this a ped:EquipmentMarking .
+                $this ped:manufacturerPostalAddress ?addr .
+                FILTER ( lang(?addr) = '' )
+            }
+        """ ;
+    ] ;
+
+    sh:sparql [
+        sh:name "Art.6(6)S1 - centralContactPoint must carry a language tag" ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 Satz 1 (Req 3): ped:centralContactPoint muss einen Sprachcode tragen (z.B. @de), damit die Kontaktdaten in einer leicht verstaendlichen Sprache verfasst sind." ;
+        sh:select """
+            PREFIX ped: <https://example.org/odos/ped-test#>
+            SELECT $this
+            WHERE {
+                $this a ped:EquipmentMarking .
+                $this ped:centralContactPoint ?cp .
+                FILTER ( lang(?cp) = '' )
+            }
+        """ ;
+    ] .

@@ -1,0 +1,36 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ped:  <https://example.org/odos/ped-test#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+#############################################################
+# Shape – Importer obligations under Artikel 8 Absatz 8:   #
+#  (1) EU Declaration copy available to authorities        #
+#  (2) Retention period >= 10 years                        #
+#  (3) Technical file available on request                 #
+#############################################################
+ped:ImporterArt8Abs8Shape
+    a sh:NodeShape ;
+    sh:targetClass ped:Importer ;
+    sh:name "Importer – Aufbewahrungspflichten nach Artikel 8 Absatz 8" ;
+
+    sh:property [
+        sh:path     ped:declarationCopyAvailableToAuthorities ;
+        sh:minCount 1 ;
+        sh:hasValue true ;
+        sh:message  "[doc-94f3aa9c2651-art-8-para-8] Artikel 8 Absatz 8: Der Einführer muss eine Abschrift der EU-Konformitätserklärung für die Marktüberwachungsbehörden bereithalten (ped:declarationCopyAvailableToAuthorities muss 'true' sein)." ;
+    ] ;
+
+    sh:property [
+        sh:path         ped:declarationCopyRetentionYears ;
+        sh:minCount     1 ;
+        sh:datatype     xsd:integer ;
+        sh:minInclusive 10 ;
+        sh:message      "[doc-94f3aa9c2651-art-8-para-8] Artikel 8 Absatz 8: Der Einführer muss die Abschrift der EU-Konformitätserklärung mindestens zehn Jahre nach dem Inverkehrbringen aufbewahren (ped:declarationCopyRetentionYears muss >= 10 sein)." ;
+    ] ;
+
+    sh:property [
+        sh:path     ped:technicalFileAvailableOnRequest ;
+        sh:minCount 1 ;
+        sh:hasValue true ;
+        sh:message  "[doc-94f3aa9c2651-art-8-para-8] Artikel 8 Absatz 8: Der Einführer muss sicherstellen, dass die technischen Unterlagen den Marktüberwachungsbehörden auf Verlangen vorgelegt werden können (ped:technicalFileAvailableOnRequest muss 'true' sein)." ;
+    ] .
