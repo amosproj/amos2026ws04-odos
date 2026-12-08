@@ -69,6 +69,10 @@ _EXTERNAL_BEFORE_RX = re.compile(r"(?:\b(?:DIN|EN|ISO|IEC|VDE|ETSI|CEN|CENELEC|I
 # or just after it: "5.1 der DIN EN 9900001", "Clause 4 of ISO 9900002"
 _EXTERNAL_AFTER_RX = re.compile(r"\s*(?:in\s+der|of\s+the|in\s+the|der|des|von|in|of)\s+(?:Norm\s+)?(?:E\s+)?"
                                 r"(?:DIN|EN|ISO|IEC|VDE|ETSI|CEN|CENELEC|IEEE|VDI)\b(?:[ /-][A-Z]+)*[ -]+\d")  # fmt: skip
+# Synthetic ODOS documents are external too. Keep existing DIN/EN/ISO guards unchanged.
+_ODOS_ID = r"ODOS-TEST-[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+(?::\d{4}-\d{2})?(?![\w:-])"
+_ODOS_BEFORE_RX = re.compile(rf"\b{_ODOS_ID}\s*[,:]?\s*(?:(?:in|im|der|des|of|the)\s+)?$")
+_ODOS_AFTER_RX = re.compile(rf"\s*(?:in\s+der|of\s+the|in\s+the|der|des|von|in|of)\s+(?:Norm\s+)?\b{_ODOS_ID}")
 _DATE_RX = re.compile(r"\d{1,2}\.\d{1,2}\.(?:1[5-9]|2\d)\d{2}")
 SOURCE_TYPES = (T.TEXT, T.CLAUSE, T.DEFINITION, T.LIST_ITEM, T.DASH_ITEM, T.NOTE, T.EXAMPLE, T.FOOTNOTE, T.BIBLIOGRAPHIC_ENTRY)
 TARGET_TYPES = {"clause": (T.CLAUSE, T.DEFINITION), "annex": (T.STANDARD_ANNEX,), "table": (T.TABLE,), "figure": (T.FIGURE,),
@@ -100,7 +104,15 @@ def find_references(text: str) -> list[Found]:
             if any(a < m.end() and m.start() < b for a, b in taken):
                 continue  # a worded reference already covers it ("siehe Abschnitt 4")
             rest = text[m.end() :]
-            if _EXTERNAL_BEFORE_RX.search(text[max(0, m.start() - 60) : m.start()]) or _EXTERNAL_AFTER_RX.match(rest):
+            # A single explicitly cited letter belongs to the target, not just its clause.
+            suffix = (re.match(r"\s+([a-z])\)", rest)
+                      if kind == "clause" and re.fullmatch(_NUM, m.group("nums")) else None)
+            if suffix:
+                rest = rest[suffix.end():]
+            if (_EXTERNAL_BEFORE_RX.search(text[max(0, m.start() - 60) : m.start()])
+                    or _EXTERNAL_AFTER_RX.match(rest)
+                    or _ODOS_BEFORE_RX.search(text[max(0, m.start() - 100) : m.start()])
+                    or _ODOS_AFTER_RX.match(rest)):
                 continue
             if kind == "clause" and (is_quantity_rest(rest) or (num is _DOTTED and starts_with_unit(rest))):
                 continue  # "nach 2.5 mm": a value; without a unit word before it, any unit after the number says so
@@ -114,10 +126,12 @@ def find_references(text: str) -> list[Found]:
                     ends, span = (listed[-1].number, value), (listed[-1].start, base + n.end())
                     listed[-1] = listed[-1]._replace(range=ends, range_span=span)
                     listed.append(Found(start, base + n.end(), kind, value, ends, span))
+                elif suffix:
+                    listed.append(Found(start, m.end() + suffix.end(), kind, f"{value} {suffix.group(1)})"))
                 else:
                     listed.append(Found(start, base + n.end(), kind, value))
             found += listed
-            taken.append((m.start(), m.end()))
+            taken.append((m.start(), m.end() + (suffix.end() if suffix else 0)))
     return sorted(found)
 
 
@@ -151,6 +165,16 @@ def resolve_references(model: DocumentModel) -> None:
         for kind, types in TARGET_TYPES.items():
             if e.type in types:
                 targets.setdefault((kind, e.number), []).append(e)
+    # Letter items are indexed only under their immediate numbered clause.
+    # Missing/ambiguous letters stay unresolved/ambiguous; never fall back to the clause.
+    index = {e.id: e for e in model.elements}
+    for e in model.elements:
+        if e.type != T.LIST_ITEM or e.region in ("toc", "furniture"):
+            continue
+        parent = index.get(e.parent_id or "")
+        if (parent is not None and parent.type == T.CLAUSE and parent.number
+                and re.fullmatch(r"[a-z]\)", e.marker or "")):
+            targets.setdefault(("clause", f"{parent.number} {e.marker}"), []).append(e)
     model.cross_references = []
     for el in model.elements:
         if el.type not in SOURCE_TYPES or el.region in ("toc", "furniture"):

@@ -51,6 +51,9 @@ TITLE_RX = re.compile(r"^((?:DURCHFÜHRUNGS|DELEGIERTE )?(?:VERORDNUNG|RICHTLINI
 # Keep TITLE_RX and its precedence unchanged for the existing regulation format.
 DIRECTIVE_TITLE_RX = re.compile(r"^(RICHTLINIE)\s+(\d{4}/\d+)/(EU|EG|EWG)\s+((?:DES|DER)\s+.+)$", re.I)
 DATE_RX = re.compile(r"^vom (\d{1,2})\. (\w+) (\d{4})$")
+# Fallback only: Docling may join the adoption-date line and the subject.
+JOINED_DATE_RX = re.compile(r"^(vom (\d{1,2})\. (\w+) (\d{4}))\s+([a-zäöü].+)$", re.S)
+
 
 LEVELS = {
     T.PREAMBLE: 1, T.CHAPTER: 1, T.ANNEX: 1, T.CONCLUSIONS: 1,
@@ -428,6 +431,19 @@ def _front(b: _EuBuilder, item: SourceItem, t: str, meta: DocumentMetadata, note
         if m.group(2) in MONTHS:
             meta.adoption_date = date(int(m.group(3)), MONTHS[m.group(2)], int(m.group(1))).isoformat()
             note("adoption_date", el)
+    elif (meta.adoption_date_text is None and meta.document_number
+          and (joined := JOINED_DATE_RX.match(t)) and joined.group(3) in MONTHS):
+        try:
+            adoption = date(int(joined.group(4)), MONTHS[joined.group(3)], int(joined.group(2)))
+        except ValueError:
+            return  # Keep the original front-matter element, without inventing a date.
+        meta.adoption_date_text = joined.group(1)
+        meta.adoption_date = adoption.isoformat()
+        note("adoption_date_text", el)
+        note("adoption_date", el)
+        if meta.subject is None:
+            meta.subject = joined.group(5)
+            note("subject", el)
     elif meta.adoption_date_text and meta.subject is None and t[:1].islower():
         meta.subject = t
         note("subject", el)

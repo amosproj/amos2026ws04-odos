@@ -217,7 +217,8 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
 
         # A confirmed DGUV contact page is kept, with source geometry, outside the last §.
         if imprint_start is not None and i >= imprint_start:
-            el = b.add(item, T.TEXT, root, "conclusions", local=b.seq_local(root, "publisher"))
+            type_ = T.PICTURE if item.label == "picture" else T.TEXT
+            el = b.add(item, type_, root, "conclusions", local=b.seq_local(root, "publisher"))
             el.hygiene_flags.append("dguv_publisher_contact_block")
             continue
 
