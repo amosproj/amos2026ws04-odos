@@ -120,6 +120,9 @@ class FootnoteReference(_Out):
     elementId: str
     marker: str
     page: int
+    offset: int | None = Field(default=None, exclude_if=_none, ge=0,
+                               description="where the mark is printed in the element's `text`, which leaves it out (PDF evidence "
+                                           "settles the place); absent: the mark, if printed in the text, is part of it")
 
 
 class TextRange(_Out):

@@ -55,7 +55,6 @@ src/odos/normalization/hygiene.py: Generator has incompatible item type "int"; e
 src/odos/normalization/hygiene.py: Generator has incompatible item type "object"; expected "bool"  [misc]
 src/odos/normalization/hygiene.py: Incompatible types in assignment (expression has type "int | None", variable has type "int")  [assignment]
 src/odos/normalization/hygiene.py: Item "None" of "Any | None" has no attribute "orig"  [union-attr]
-src/odos/normalization/hygiene.py: Need type annotation for "bounds"  [var-annotated]
 src/odos/normalization/reading_order.py: "object" has no attribute "b"  [attr-defined]
 src/odos/normalization/reading_order.py: "object" has no attribute "coord_origin"  [attr-defined]
 src/odos/normalization/reading_order.py: "object" has no attribute "get_text_bounded"  [attr-defined]

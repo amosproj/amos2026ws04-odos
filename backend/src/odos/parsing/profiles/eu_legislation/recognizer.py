@@ -34,6 +34,7 @@ ARTICLE_TITLED_RX = re.compile(r"^Artikel\s+(\d+[a-z]?)\s+([A-ZÄÖÜ][^.;:]{0,1
 QUOTE_OPEN = "\"„“‚«"
 QUOTE_CLOSE = "\"“”’»"
 ANNEX_RX = re.compile(rf"^ANHANG(?:\s+({ROMAN}))?$")
+ANNEX_TITLED_RX = re.compile(rf"^ANHANG\s+({ROMAN})\s+([A-ZÄÖÜ][^.;:]{{0,150}})$")  # "ANHANG I Prüfungen" in one section header
 PART_RX = re.compile(r"^TEIL\s+([A-Z]|\d+|[IVX]+)$")
 PARA_RX = re.compile(r"^\((\d+[a-z]?)\)\s+(\S.*)$", re.S)
 NUM_RX = re.compile(r"^(\d+)\.\s+(\S.*)$", re.S)
@@ -253,7 +254,7 @@ def parse_eu_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             zone = "preamble"
             preamble = b.add(None, T.PREAMBLE, root, "preamble", local="preamble")
             b.stack = [preamble]
-        elif ANNEX_RX.match(t) and zone in ("body", "conclusions", "annex"):
+        elif (ANNEX_RX.match(t) or _titled_annex(b, item, t)) and zone in ("body", "conclusions", "annex"):
             zone = "annex"
         elif (FINAL_RX.match(t) or DONE_AT_RX.match(t)) and zone == "body" and b.quote is None:
             # regulations end with the "verbindlich" formula; directives go straight to "Geschehen zu ..."
@@ -328,6 +329,9 @@ def parse_eu_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
         else:
             if (m := ANNEX_RX.match(t)) and m.group(1):
                 _heading(b, items, i, consumed, deco, T.ANNEX, m.group(1), str(roman_value(m.group(1))), region, allow_text=True)  # fmt: skip
+                continue
+            if m := _titled_annex(b, item, t):
+                _heading(b, items, i, consumed, deco, T.ANNEX, m.group(1), str(roman_value(m.group(1))), region, allow_text=True, inline_title=m.group(2))  # fmt: skip
                 continue
             if m := PART_RX.match(t):
                 _heading(b, items, i, consumed, deco, T.ANNEX_PART, m.group(1), m.group(1).lower(), region, allow_text=False)  # fmt: skip
@@ -587,6 +591,13 @@ def _next_article(b: _EuBuilder) -> str | None:
     return str(int(m.group(1)) + 1) if m else None
 
 
+def _titled_annex(b: _EuBuilder, item: SourceItem, t: str) -> re.Match | None:
+    """The heading and the title of the next annex in one section header ("ANHANG II Lokale Prüfung"), as for articles."""
+    m = ANNEX_TITLED_RX.match(t) if item.label == "section_header" else None
+    last = next((e for e in reversed(b.elements) if e.type == T.ANNEX), None)
+    return m if m and roman_value(m.group(1)) == (roman_value(last.number or "") + 1 if last is not None else 1) else None
+
+
 def _annex_heading_labelled_furniture(b: _EuBuilder, item: SourceItem, t: str, zone: str) -> bool:
     """Docling labelled a line "ANHANG VIII" as a page header. It is the annex heading, not a running header, when it
     is not repeated on other pages (the hygiene layer flags running headers) and continues the annex numbering."""
@@ -816,11 +827,11 @@ def _continues_open_text(b: _EuBuilder, item: SourceItem, region: str) -> bool:
             return False
     elif prev.parent_id != top.id:
         return False
-    if not continuation.assess(prev, item, b.page_sizes, lambda t: _is_structural(t) or bool(DOTTED_RX.match(t)), {n.id for n in notes}).merge:  # fmt: skip
+    if not (verdict := continuation.assess(prev, item, b.page_sizes, lambda t: _is_structural(t) or bool(DOTTED_RX.match(t)), {n.id for n in notes})).merge:  # fmt: skip
         return False
     hyphen = continuation.ends_with_hyphen(prev)
     b.extend(prev, item)
-    prev.hygiene_flags.append(continuation.FLAG)
+    prev.hygiene_flags.append(verdict.flag)
     if hyphen:
         prev.hygiene_flags.append(continuation.HYPHEN_FLAG)
     for note in notes:

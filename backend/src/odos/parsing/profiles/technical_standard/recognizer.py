@@ -106,11 +106,11 @@ SOURCE_REF_RX = re.compile(r"^\[(?:IEV|SOURCE|QUELLE|SOURCE\s*:|ISO|IEC)[^\]]*\]
 CLAUSE_RX = re.compile(rf"^({NUM})\s+(\S.*)$", re.S)
 NUMBER_ONLY_RX = re.compile(rf"^({NUM})$")
 # Notes and examples are printed in capitals; "Beispiele für ..." or "Notebook" in running text must not match.
-NOTE_RX = re.compile(r"^(ANMERKUNG|NOTE)\b(?:\s+(\d+))?(?:\s+zum\s+Eintrag|\s+to\s+entry)?\s*(?:[:.]\s*)?(.*)$", re.S)
+NOTE_RX = re.compile(r"^(ANMERKUNG|NOTE)\b(?:\s+(\d+))?(?:\s+zum\s+(?:Eintrag|Begriff)|\s+to\s+entry)?\s*(?:[:.]\s*)?(.*)$", re.S)
 EXAMPLE_RX = re.compile(r"^(BEISPIEL|EXAMPLE)\b(?:\s+(\d+))?\s*(?:[:.]\s*)?(.*)$", re.S)
 # Notes and examples set in ordinary case ("Anmerkung 1: ...", "Note: ...", "Example 2: ..."): the label must be followed by a
 # colon, so that a sentence that merely begins with the word ("Note that ...", "Beispiele zeigen ...") is no note.
-NOTE_MIXED_RX = re.compile(r"^(Anmerkung|Note)(?:\s+(\d+))?(?:\s+zum\s+Eintrag|\s+to\s+entry)?\s*:\s*(\S.*)$", re.S)
+NOTE_MIXED_RX = re.compile(r"^(Anmerkung|Note)(?:\s+(\d+))?(?:\s+zum\s+(?:Eintrag|Begriff)|\s+to\s+entry)?\s*:\s*(\S.*)$", re.S)
 EXAMPLE_MIXED_RX = re.compile(r"^(Beispiel|Example)(?:\s+(\d+))?\s*:\s*(\S.*)$", re.S)
 
 
@@ -1155,9 +1155,10 @@ def _formula(b, item, number, text, region, reasons: list[str] | None = None) ->
         return
     parent = b.top()
     local = f"f-{number.replace('.', '_')}" if number else b.seq_local(parent, "f")
+    expression = _expression(text)  # a formula printed as an image: its number is its marker, not its content
     el = b.add(item, T.FORMULA, parent, region, local=b.local(parent, local), number=number,
-               marker=f"({number})" if number else None, content=text.strip(), reasons=reasons)  # fmt: skip
-    if not _expression(text):
+               marker=f"({number})" if number else None, content=text.strip() if expression else "", reasons=reasons)  # fmt: skip
+    if not expression:
         what = "only its number is in the text layer" if text.strip() else "it has no text layer"
         b.warn("TS_IMAGE_ONLY_CONTENT", f"Page {el.pages[0] if el.pages else '?'}: a formula printed as an image ({what}). "
                "It is kept with its source box; its content is not read or interpreted.", el=el, severity="info")
@@ -1220,11 +1221,11 @@ def _continues_open_text(b: _TsBuilder, item: SourceItem, region: str) -> bool:
     notes, prev = continuation.trailing_notes((e for e in reversed(b.elements) if e.region != "furniture" and e.type != T.FOOTNOTE), b.page_sizes)  # fmt: skip
     if prev is None or prev.type not in CONTINUABLE or prev.region != region or prev.parent_id != b.top().id or PICTURE_TEXT in prev.hygiene_flags:
         return False
-    if not continuation.assess(prev, item, b.page_sizes, _structural, {n.id for n in notes}).merge:
+    if not (verdict := continuation.assess(prev, item, b.page_sizes, _structural, {n.id for n in notes})).merge:
         return False
     hyphen = continuation.ends_with_hyphen(prev)
     b.extend(prev, item)
-    prev.hygiene_flags.append(continuation.FLAG)
+    prev.hygiene_flags.append(verdict.flag)
     if hyphen:
         prev.hygiene_flags.append(continuation.HYPHEN_FLAG)
     for n in notes:
@@ -1308,6 +1309,10 @@ def _float_references(b: _TsBuilder) -> None:
 LEGEND_LINE_RX = re.compile(r"^(?P<sym>[^\s=:,;.]{1,10})\s*(?P<sep>=|:|—|–|\s-\s|\bist\b|\bis\b|\s{2,})\s*(?P<desc>[^\W\d_][^\n]{0,160}?)\s*[;.,]?$")
 # without a readable expression the symbol cannot be checked: only a symbol-like token with "=", ":" or a dash counts
 _BLIND_LEGEND_SYMBOL_RX = re.compile(r"^(?:[^\W\d_]{1,2}|[^\W\d_]{1,3}[_\d'′].{0,6}|[^\x00-\x7F])$")
+# Docling collapses the printed gap of "σ   die Biegefestigkeit" to one space: a single space separates symbol and
+# description only for a symbol-like token that the formula's expression contains as a symbol of its own
+LEGEND_LINE_SPACED_RX = re.compile(r"^(?P<sym>[^\s=:,;.]{1,10})(?P<sep>\s)(?P<desc>[^\W\d_][^\n]{0,160}?)\s*[;.,]?$")
+SUPERSCRIPT_RX = re.compile(r"[⁰¹²³⁴-⁹]")  # "s²": the exponent is not part of the symbol
 LEGEND_INTRO_RX = re.compile(r"^(?:Dabei\s+(?:ist|sind)|Hierin\s+(?:ist|sind|bedeuten|bedeutet)|Darin\s+(?:ist|sind|bedeuten)|mit|wobei|where|in\s+which|with)\s*:?\s*$", re.I)
 FORMULA_LEGEND = "formula_legend"
 
@@ -1323,29 +1328,62 @@ def _formula_legends(b: _TsBuilder) -> None:
             continue
         parent = b.index[f.parent_id]
         sibs = parent.children_ids[parent.children_ids.index(f.id) + 1 :]
-        expr = _expression(f.content_text)
-        found = []
-        for k, sid in enumerate(sibs):
-            el = b.index[sid]
-            if el.type != T.TEXT or (el.pages and f.pages and el.pages[0] - f.pages[-1] > 1):
-                break
-            t = _clean(el.content_text)
-            if k == 0 and LEGEND_INTRO_RX.match(t):
-                el.hygiene_flags.append(FORMULA_LEGEND)
-                continue
-            m = LEGEND_LINE_RX.match(t)
-            if not m or len(m.group("desc").split()) > 25:
-                break
-            sym = m.group("sym")
-            inside = bool(re.search(rf"(?<![\w]){re.escape(sym)}(?![\w])", expr)) if expr else None
-            if inside is False:
-                break
-            if inside is None and (m.group("sep").strip() not in ("=", ":", "—", "–", "-") or not _BLIND_LEGEND_SYMBOL_RX.match(sym)):
-                break
-            found.append((el, sym, m.group("desc")))
+        expr = SUPERSCRIPT_RX.sub(" ", _expression(f.content_text))
+        found = _legend_run(b, f, sibs, expr)
+        if not found and not expr:
+            # nothing readable but (perhaps) its number: the layout model may have read it after the lines printed below it
+            found = _legend_run(b, f, _printed_below(b, f, parent), expr)
         for el, sym, desc in found:
             el.hygiene_flags.append(FORMULA_LEGEND)
             f.variables.append(FormulaVariable(symbol=sym, description=desc, element_id=el.id, in_expression=True if expr else None))
+
+
+def _legend_run(b: _TsBuilder, f: Element, sibs: list[str], expr: str) -> list[tuple[Element, str, str]]:
+    """The legend lines at the start of `sibs` (see `_formula_legends`)."""
+    found = []
+    for k, sid in enumerate(sibs):
+        el = b.index[sid]
+        if el.type != T.TEXT or (el.pages and f.pages and el.pages[0] - f.pages[-1] > 1):
+            break
+        t = _clean(el.content_text)
+        if k == 0 and LEGEND_INTRO_RX.match(t):
+            el.hygiene_flags.append(FORMULA_LEGEND)
+            continue
+        m = LEGEND_LINE_RX.match(t)
+        spaced = m is None and bool(expr)
+        if spaced and (m := LEGEND_LINE_SPACED_RX.match(t)) and not _BLIND_LEGEND_SYMBOL_RX.match(m.group("sym")):
+            m = None
+        if not m or len(m.group("desc").split()) > 25:
+            break
+        sym = m.group("sym")
+        inside = bool(re.search(rf"(?<![\w]){re.escape(sym)}(?![\w])", expr)) if expr else None
+        if inside is False:
+            break
+        if inside is None and (m.group("sep").strip() not in ("=", ":", "—", "–", "-") or not _BLIND_LEGEND_SYMBOL_RX.match(sym)):
+            break
+        found.append((el, sym, m.group("desc")))
+    return found
+
+
+def _printed_below(b: _TsBuilder, f: Element, parent: Element) -> list[str]:
+    """The siblings from the first one printed below the formula on its page, when the sibling before that one is printed
+    above it: the formula stands between them on the page, wherever the layout model put it in the reading order."""
+    own = next(((p.page_no, p.bbox) for p in f.provenance if p.bbox is not None), None)
+    if own is None or own[1] is None:
+        return []
+    page, box = own
+
+    def top(sid: str) -> float | None:
+        q = next((p.bbox for p in b.index[sid].provenance if p.bbox is not None and p.page_no == page), None)
+        return q.t if q is not None else None
+
+    ids = [s for s in parent.children_ids if s != f.id]
+    for k, sid in enumerate(ids):
+        t = top(sid)
+        if t is not None and t <= box.b + 2:  # page coordinates from the bottom: below the formula
+            above = top(ids[k - 1]) if k else None
+            return ids[k:] if above is not None and above >= box.t - 2 else []
+    return []
 
 
 # ---- sequence checks ----------------------------------------------------------------------------------------

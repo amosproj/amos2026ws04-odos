@@ -8,6 +8,10 @@ profiles whose footnote marks are superscripts or asterisks; see `engine.resolve
   holds its superscript reference mark. Only when the superscript references on the page (small digits or
   "*)", not glued to a following word like a Satz number "1Die") are exactly the page's footnote marks, each
   once and in order, and each mark lies in exactly one element. Otherwise nothing changes.
+* ``separate_marks``: a proven reference mark is no wording of the provision that prints it. Where the PDF glyphs
+  around the mark settle which occurrence in the element's text it is, ``content_text`` leaves it out
+  ("Tageseinrichtungen 1 einschließlich …" reads "Tageseinrichtungen einschließlich …"); the reference keeps the
+  mark and where it stood, ``original_text`` keeps the source.
 * ``marks_on_page`` / ``mark_owner``: the small marks of a page and the element whose box holds a mark (also
   used by sentence segmentation for printed Satz numbers).
 """
@@ -83,6 +87,43 @@ def _set_anchors(note: Element, refs: list[FootnoteRef], flag: str) -> None:
 def _box_of(mk) -> BoundingBox:
     return BoundingBox(l=mk.left, t=mk.top, r=mk.right, b=mk.bottom, coord_origin="BOTTOMLEFT")
 
+def _mark_span(text: str, mk) -> tuple[int, int] | None:
+    """The one occurrence of the mark in the text that stands between the glyphs the PDF prints around it, with the
+    space that set it off ("X 1 Y" -> "1 ", "X1 Y" -> "1", "X 1 ." -> " 1 "); None when no or several occurrences fit."""
+    if not (mk.prev_glyph or mk.next_glyph):
+        return None
+    hits = [m.span() for m in re.finditer(rf"(?<![\d*]){re.escape(mk.text)}(?![\d*)])", text)
+            if text[:m.start()].rstrip().endswith(mk.prev_glyph) and text[m.end():].lstrip().startswith(mk.next_glyph)]
+    if len(hits) != 1:
+        return None
+    a, b = hits[0]
+    after = len(text[b:]) - len(text[b:].lstrip())
+    if b + after == len(text) or text[b + after] in ",;.:)":  # punctuation or the end follows: no space stays before it
+        return len(text[:a].rstrip()), b + after
+    if not a or text[a - 1].isspace():  # set off by spaces: one of them goes with the mark
+        return a, b + after
+    return a, b
+
+def separate_marks(model: DocumentModel, proven: list[tuple[FootnoteRef, object]]) -> None:
+    """Take the proven reference marks out of the text of the elements that print them (headings keep theirs: their
+    text is their title). `FootnoteRef.offset` is where the mark stood in the element's `content_text`."""
+    index = model.by_id()
+    spans: dict[str, dict[tuple[int, int], list[FootnoteRef]]] = {}
+    for ref, mk in proven:
+        el = index[ref.element_id]
+        if el.title is None and (span := _mark_span(el.content_text, mk)):
+            spans.setdefault(el.id, {}).setdefault(span, []).append(ref)
+    for eid, found in spans.items():
+        el, removed = index[eid], 0
+        for (a, b), refs in sorted(found.items()):
+            if len(refs) != 1:
+                continue  # two marks claim the same characters: neither is settled
+            refs[0].offset = a - removed
+            el.content_text = el.content_text[:a - removed] + el.content_text[b - removed:]
+            removed += b - a
+        if removed:
+            el.hygiene_flags.append("footnote_reference_mark_outside_text")
+
 def anchor_page_footnotes(model: DocumentModel, evidence) -> dict[str, list[str]]:
     """Anchor page footnotes to every element that prints their reference mark. Per page, all of this must hold,
     otherwise the footnote stays unresolved (and a warning names the competing candidates):
@@ -105,6 +146,7 @@ def anchor_page_footnotes(model: DocumentModel, evidence) -> dict[str, list[str]
     claimed: dict[int, set[int]] = {}  # page -> indexes of marks used as references
     unresolved: dict[str, str] = {}
     anchored: dict[str, list[str]] = {}
+    proven: list[tuple[FootnoteRef, object]] = []  # the anchored references with their marks
 
     furniture = [(p.page_no, p.bbox) for e in model.furniture for p in e.provenance if p.bbox is not None]
 
@@ -128,6 +170,7 @@ def anchor_page_footnotes(model: DocumentModel, evidence) -> dict[str, list[str]
         zone_top = max(b.t for b in boxes)
         marks = page_marks(page, zone_top)
         found: dict[str, list[FootnoteRef]] = {}
+        marks_of_note: dict[str, list] = {}
         first_pos: list[tuple[int, str]] = []
         for note, m in zip(notes, marks_of):
             key = _key(m.group(1))
@@ -156,6 +199,7 @@ def anchor_page_footnotes(model: DocumentModel, evidence) -> dict[str, list[str]
                     found[note.id] = [FootnoteRef(element_id=o.id, mark=mk.text, page=page, bbox=_box_of(mk), mark_class=cls[i],
                                                   evidence=f"{evidence.extractor}: superscript '{mk.text}' after {mk.prev_glyph!r} (gap {mk.gap_before} pt), before {mk.next_glyph!r} (gap {mk.gap_after} pt)")  # fmt: skip
                                       for (i, mk), o in zip(refs, owners)]
+                    marks_of_note[note.id] = [mk for _, mk in refs]
                     first_pos.append((min(i for i, _ in refs), note.id))
                     claimed.setdefault(page, set()).update(i for i, _ in refs)
             if why:
@@ -169,6 +213,7 @@ def anchor_page_footnotes(model: DocumentModel, evidence) -> dict[str, list[str]
             if note.id in found:
                 _set_anchors(note, found[note.id], "footnote_anchor_from_pdf_reference_mark")
                 anchored[note.id] = note.anchor_ids
+                proven += zip(found[note.id], marks_of_note[note.id])
     for page, note, key in pending:  # the reference may stand on the previous page
         prev = [(i, mk) for i, mk, c in page_marks(page - 1, None) if c == "reference_attached" and _key(mk.text) == key
                 and i not in claimed.get(page - 1, set())]  # fmt: skip
@@ -183,6 +228,7 @@ def anchor_page_footnotes(model: DocumentModel, evidence) -> dict[str, list[str]
                                         evidence=f"{evidence.extractor}: the only unclaimed reference '{mk.text}' is on the previous page")],
                      "footnote_anchor_from_pdf_reference_mark_previous_page")  # fmt: skip
         anchored[note.id] = note.anchor_ids
+        proven.append((note.footnote_refs[0], mk))
     # reference-like marks that no footnote claimed (outside every footnote's own box): reported, never forced
     fn_boxes = [(p.page_no, p.bbox) for e in model.elements if e.type == T.FOOTNOTE for p in e.provenance if p.bbox]
     for page in sorted({int(p) for p in (evidence.small_marks or {})}):
@@ -201,4 +247,5 @@ def anchor_page_footnotes(model: DocumentModel, evidence) -> dict[str, list[str]
             model.warnings.append(ParserWarning(code="FOOTNOTE_REFERENCE_UNRESOLVED", severity="info", element_id=nid,
                                                 source_ref=index[nid].source_refs[0] if index[nid].source_refs else None,
                                                 message=f"Footnote {index[nid].original_text[:30]!r}: not anchored, {why}."))  # fmt: skip
+    separate_marks(model, proven)
     return anchored

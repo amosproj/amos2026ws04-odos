@@ -136,6 +136,8 @@ class FootnoteRef(BaseModel):
     bbox: BoundingBox | None = None
     mark_class: str  # source_marks.classify: reference_attached | reference_spaced | text_mark
     evidence: str
+    # where the mark stood in the element's content_text, which leaves it out (footnotes.separate_marks); None: it is still there
+    offset: int | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class SentenceRange(BaseModel):

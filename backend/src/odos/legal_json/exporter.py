@@ -178,7 +178,8 @@ def _footnote(el: Element, index: dict[str, Element], model: DocumentModel, name
         id=el.id, marker=el.marker, number=el.number, title=el.title, text=own_text(el), pages=list(el.pages),
         content=[_node(index[c], index, names) for c in el.children_ids],
         anchorElementIds=anchors,
-        references=[FootnoteReference(elementId=r.element_id, marker=r.mark, page=r.page) for r in el.footnote_refs if r.element_id in index],
+        references=[FootnoteReference(elementId=r.element_id, marker=r.mark, page=r.page, offset=r.offset)
+                    for r in el.footnote_refs if r.element_id in index],
     )
 
 
