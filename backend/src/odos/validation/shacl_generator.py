@@ -74,9 +74,9 @@ def _check_sparql_body_bindings(data_graph: Graph, shape_graph: Graph) -> list[s
 
         # Also inherit Turtle-level prefixes if not declared via sh:prefixes.
         declared_names = {p.split()[1].rstrip(":") for p in prefixes}
-        for pfx, ns in shape_graph.namespaces():
-            if pfx and pfx not in declared_names:
-                prefixes.append(f"PREFIX {pfx}: <{ns}>")
+        for ns_pfx, ns_uri in shape_graph.namespaces():
+            if ns_pfx and ns_pfx not in declared_names:
+                prefixes.append(f"PREFIX {ns_pfx}: <{ns_uri}>")
 
         probe_body = str(select_lit).replace("$this", "?this")
         probe_body = _SPARQL_FILTER_RE.sub("", probe_body)

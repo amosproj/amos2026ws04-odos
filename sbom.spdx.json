@@ -6388,6 +6388,132 @@
           "checksumValue": "2e03b70fdc99263029522b947e5f62140c2bb5a5f8fa5a24df0248aadb46a0a08795652a1ea6d0a67c427fcd8bf058e02ac878886a3bf21a89c202fc17a4e8d8"
         }
       ]
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-html5rdf-1.2.1",
+      "name": "html5rdf",
+      "versionInfo": "1.2.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/html5rdf@1.2.1"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-owlrl-7.6.2",
+      "name": "owlrl",
+      "versionInfo": "7.6.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "W3C-20150513",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/owlrl@7.6.2"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-prettytable-3.19.0",
+      "name": "prettytable",
+      "versionInfo": "3.19.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/prettytable@3.19.0"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-pyparsing-3.3.3",
+      "name": "pyparsing",
+      "versionInfo": "3.3.3",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pyparsing@3.3.3"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-pyshacl-0.30.1",
+      "name": "pyshacl",
+      "versionInfo": "0.30.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/pyshacl@0.30.1"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; direct runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-rdflib-7.6.0",
+      "name": "rdflib",
+      "versionInfo": "7.6.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/rdflib@7.6.0"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; direct runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-wcwidth-0.9.6",
+      "name": "wcwidth",
+      "versionInfo": "0.9.6",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/wcwidth@0.9.6"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     }
   ],
   "relationships": [
@@ -8456,6 +8582,41 @@
       "spdxElementId": "SPDXRef-npm-vitest-istanbul-lib-report-1.0.2",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-npm-vitest-istanbul-lib-coverage-1.0.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-rdflib-7.6.0",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-html5rdf-1.2.1"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-pyshacl-0.30.1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-owlrl-7.6.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-pyshacl-0.30.1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-prettytable-3.19.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-rdflib-7.6.0",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-pyparsing-3.3.3"
+    },
+    {
+      "spdxElementId": "SPDXRef-odos-backend",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-pyshacl-0.30.1"
+    },
+    {
+      "spdxElementId": "SPDXRef-odos-backend",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-rdflib-7.6.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-prettytable-3.19.0",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-wcwidth-0.9.6"
     }
   ],
   "hasExtractedLicensingInfos": [

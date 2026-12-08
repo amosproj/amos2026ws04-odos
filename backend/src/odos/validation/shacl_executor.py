@@ -12,6 +12,7 @@ from typing import Any
 
 import pyshacl
 from rdflib import Graph, Namespace, RDF, URIRef
+from rdflib.query import ResultRow
 
 from odos.validation.models import (
     CacheStatus,
@@ -82,7 +83,7 @@ def count_shape_targets(data_graph: Graph, shape_graph: Graph) -> int:
         for _, _, select_q in shape_graph.triples((target_bnode, SH.select, None)):
             try:
                 for row in data_graph.query(str(select_q)):
-                    if len(row) > 0:
+                    if isinstance(row, (tuple, ResultRow)) and len(row) > 0:
                         matched.add(row[0])
             except Exception:
                 continue

@@ -236,13 +236,20 @@ class BedrockRuleEvaluator:
             )
 
         raw_verdict = str(parsed.get("verdict") or "insufficient_evidence")
-        verdict: LlmVerdict = (
-            raw_verdict
-            if raw_verdict in ("likely_pass", "likely_fail", "insufficient_evidence")
-            else "insufficient_evidence"
-        )
+        if raw_verdict == "likely_pass":
+            verdict: LlmVerdict = "likely_pass"
+        elif raw_verdict == "likely_fail":
+            verdict = "likely_fail"
+        else:
+            verdict = "insufficient_evidence"
+
         raw_conf = str(parsed.get("confidence") or "low")
-        conf: LlmConfidence = raw_conf if raw_conf in ("high", "medium", "low") else "low"
+        if raw_conf == "high":
+            conf: LlmConfidence = "high"
+        elif raw_conf == "medium":
+            conf = "medium"
+        else:
+            conf = "low"
 
         cited = [
             CitedEntity(iri=str(c.get("iri") or ""), evidence=str(c.get("evidence") or ""))
