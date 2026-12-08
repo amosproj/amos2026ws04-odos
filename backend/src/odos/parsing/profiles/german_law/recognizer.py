@@ -16,6 +16,7 @@ from odos.parsing.builder import ROOT_ID, StructureBuilder, furniture_element
 from odos.normalization.docling_reader import SourceItem
 from odos.normalization.lang_de import MONTHS_UPPER, ORDINAL_STEMS
 from odos.document_model import DocumentMetadata, DocumentModel, Element, ElementType as T
+from odos.parsing.profiles.german_law import dguv
 from odos.parsing.profiles.german_law.rules import ORDINAL_KINDS, LegalStructureRules, number_key
 
 CONTENT_LABELS = {"text", "list_item", "code"}
@@ -181,13 +182,16 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
     root = b.root
     meta = DocumentMetadata()
 
+    dguv_document = dguv.is_dguv(items)
     toc_start, body_start = _find_toc_range(items, rules)
     if toc_start is None:
         b.warn("NO_TOC_FOUND", "No table-of-contents heading found; whole document parsed as body.", severity="info")  # fmt: skip
-        body_start = 0
+        body_start = dguv.cover_end(items) if dguv_document else 0
     elif body_start is None:
         b.warn("BODY_START_NOT_FOUND", "Table of contents found but no body start (first '§ n Title' heading); remaining items are kept as TOC entries.")  # fmt: skip
         body_start = len(items)
+
+    imprint_start = dguv.publisher_start(items, body_start) if dguv_document else None
 
     toc: Element | None = None
     footnote_head: Element | None = None
@@ -211,7 +215,13 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
             b.furniture.append(fel)
             continue
 
-        in_front = toc_start is not None and i < toc_start
+        # A confirmed DGUV contact page is kept, with source geometry, outside the last §.
+        if imprint_start is not None and i >= imprint_start:
+            el = b.add(item, T.TEXT, root, "conclusions", local=b.seq_local(root, "publisher"))
+            el.hygiene_flags.append("dguv_publisher_contact_block")
+            continue
+
+        in_front = (toc_start is not None and i < toc_start) or (dguv_document and i < body_start and toc_start is None)
         in_toc = toc_start is not None and toc_start <= i < body_start
 
         # -- front matter ----------------------------------------------------
@@ -346,8 +356,11 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
         b.add(item, T.UNRECOGNIZED, container, "body", local=b.seq_local(container, "unrec"), reasons=[f"unhandled_label_{item.label}"])  # fmt: skip
 
     _sanity_checks(b)
+    meta = _finish_meta(meta, first_headers, front_items)
+    if dguv_document:
+        meta = dguv.finish_metadata(meta, front_items)
     model = DocumentModel(
-        source=info, metadata=_finish_meta(meta, first_headers, front_items), root_id=ROOT_ID,
+        source=info, metadata=meta, root_id=ROOT_ID,
         elements=b.elements, furniture=b.furniture, warnings=b.warnings,
     )  # fmt: skip
     return model  # page furniture is detached by the engine (stage finalize_structure)

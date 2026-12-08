@@ -47,6 +47,9 @@ ENACTING_RX = re.compile(r"^(HABEN|HAT) FOLGENDE .+ ERLASSEN:?$")
 FINAL_RX = re.compile(r"^Diese (Verordnung|Richtlinie|Beschluss|Entscheidung) ist in allen ihren Teilen verbindlich")
 DONE_AT_RX = re.compile(r"^Geschehen zu \S+")
 TITLE_RX = re.compile(r"^((?:DURCHFÜHRUNGS|DELEGIERTE )?(?:VERORDNUNG|RICHTLINIE|BESCHLUSS))\s*\((EU|EG|EU, Euratom|EWG)\)\s*(?:Nr\.\s*)?(\d+/\d+)\s+(.+)$")  # fmt: skip
+# Older directives put the legal community after the number, e.g. 2014/30/EU.
+# Keep TITLE_RX and its precedence unchanged for the existing regulation format.
+DIRECTIVE_TITLE_RX = re.compile(r"^(RICHTLINIE)\s+(\d{4}/\d+)/(EU|EG|EWG)\s+((?:DES|DER)\s+.+)$", re.I)
 DATE_RX = re.compile(r"^vom (\d{1,2})\. (\w+) (\d{4})$")
 
 LEVELS = {
@@ -411,9 +414,10 @@ def _link_warnings(b: _EuBuilder) -> None:
 # ---- front matter and metadata ---------------------------------------------------------------------------------
 def _front(b: _EuBuilder, item: SourceItem, t: str, meta: DocumentMetadata, note) -> None:
     root = b.index[ROOT_ID]
-    if (m := TITLE_RX.match(t)) and meta.document_number is None:
+    if (m := TITLE_RX.match(t) or DIRECTIVE_TITLE_RX.match(t)) and meta.document_number is None:
         el = b.add(item, T.DOC_TITLE, root, "front", local="title")
-        meta.title, meta.document_type, meta.document_number, meta.issuing_bodies = t, m.group(1), m.group(3), m.group(4)
+        number = m.group(3) if m.re is TITLE_RX else m.group(2)
+        meta.title, meta.document_type, meta.document_number, meta.issuing_bodies = t, m.group(1), number, m.group(4)
         for f in ("title", "document_type", "document_number", "issuing_bodies"):
             note(f, el)
         return
