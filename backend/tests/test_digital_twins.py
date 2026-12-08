@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from jsonschema import Draft202012Validator
+from rdflib import Graph, Literal, Namespace, RDF, URIRef
 
 ROOT = Path(__file__).resolve().parents[2]
 TWINS = ROOT / "dev-fixtures" / "digital-twin-examples"
@@ -17,6 +18,12 @@ PROTOTYPE = (
     ROOT / "Deliverables" / "sprint-05" / "issue-36-standard-evaluation"
 )
 RULE_ID = "doc-edf3ddf4fbff-par-6-abs-5-satz-1"
+ODOS = Namespace("https://example.org/odos/")
+BUILDING_FIELDS = (
+    "zone", "residential", "building_class", "storeys",
+    "statutory_override",
+)
+WALL_FIELDS = ("actual_setback_m", "measure_h_m")
 
 
 @pytest.fixture(scope="module")
@@ -43,31 +50,40 @@ def evaluate_building():
     return module.evaluate_building
 
 
-def wall_facts(twin):
-    """Test-only graph adapter; missing properties stay missing.
+def read_facts(graph, subject, fields):
+    """Read RDF literals without supplying defaults for missing facts."""
+    values = {}
+    for field in fields:
+        value = graph.value(subject, ODOS[field], any=False)
+        if value is not None:
+            assert isinstance(value, Literal), f"Expected literal: {field}"
+            values[field] = value.toPython()
+    return values
 
-    Resolve each building-to-wall edge and combine the building context
-    with that wall's measurements. This is not a production DT mapping.
-    """
-    nodes = {node["id"]: node for node in twin["nodes"]}
-    assert len(nodes) == len(twin["nodes"]), "Duplicate node IDs"
-    walls = {
-        node_id for node_id, node in nodes.items()
-        if node["type"] == "ExteriorWall"
-    }
+
+def wall_facts(graph, twin):
+    """Map RDF graph relations to the existing evaluator's fact dictionary."""
+    assert set(graph.subjects(RDF.type, ODOS.DigitalTwin)) == {twin}
+    buildings = set(graph.subjects(RDF.type, ODOS.Building))
+    assert buildings and set(graph.objects(twin, ODOS.hasBuilding)) == (
+        buildings
+    )
+    walls = set(graph.subjects(RDF.type, ODOS.ExteriorWall))
     mapped = {}
-    for edge in twin["edges"]:
-        assert edge["type"] == "hasExteriorWall"
-        building = nodes[edge["source"]]
-        wall = nodes[edge["target"]]
-        assert building["type"] == "Building"
-        assert wall["type"] == "ExteriorWall"
-        assert wall["id"] not in mapped, "Wall has multiple building edges"
-        assert not building["properties"].keys() & wall["properties"].keys()
-        mapped[wall["id"]] = {
-            **building["properties"], **wall["properties"]
+    linked_walls = set()
+    for building, wall in graph.subject_objects(ODOS.hasExteriorWall):
+        assert building in buildings
+        assert wall in walls
+        assert wall not in linked_walls, "Wall has multiple building edges"
+        linked_walls.add(wall)
+        prefix = f"{twin}/"
+        wall_id = str(wall).removeprefix(prefix)
+        assert wall == URIRef(prefix + wall_id), "Unexpected wall URI"
+        mapped[wall_id] = {
+            **read_facts(graph, building, BUILDING_FIELDS),
+            **read_facts(graph, wall, WALL_FIELDS),
         }
-    assert walls and set(mapped) == walls, "Every wall must be linked"
+    assert walls and linked_walls == walls, "Every wall must be linked"
     return mapped
 
 
@@ -102,10 +118,9 @@ def wall_facts(twin):
     ],
 )
 def test_digital_twin_setback(name, expected, setback_rule, evaluate_building):
-    path = TWINS / f"{name}.json"
-    twin = json.loads(path.read_text(encoding="utf-8"))
-    assert twin["id"] == name
-    facts = wall_facts(twin)
+    path = TWINS / f"{name}.rdf"
+    graph = Graph().parse(path, format="xml")
+    facts = wall_facts(graph, ODOS[name])
     results = {
         wall_id: evaluate_building(setback_rule, data)
         for wall_id, data in facts.items()
