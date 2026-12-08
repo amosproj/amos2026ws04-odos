@@ -1,0 +1,1213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/amosproj/amos2026ws04-odos/schemas/odos-definitions/1.3/definitions.schema.json",
+  "$defs": {
+    "ContextItem": {
+      "additionalProperties": false,
+      "description": "One statement of the surrounding text about a definition, quoted verbatim with its location.",
+      "properties": {
+        "type": {
+          "enum": [
+            "exclusion",
+            "inclusion",
+            "distinction",
+            "qualification",
+            "supplementary_definition",
+            "uses_definition",
+            "extends",
+            "local_redefinition",
+            "denotes",
+            "formula",
+            "symbol_usage",
+            "calculation",
+            "result_symbol",
+            "cited_by",
+            "applies_accordingly"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "certainty": {
+          "description": "explicit: the text says it; structural: position in the hierarchy; lexical: a term or symbol occurs (not semantically confirmed); candidate: the text alone does not settle it",
+          "enum": [
+            "explicit",
+            "structural",
+            "lexical",
+            "candidate"
+          ],
+          "title": "Certainty",
+          "type": "string"
+        },
+        "text": {
+          "description": "verbatim evidence: the sentence, words or formula at elementId [start, end)",
+          "title": "Text",
+          "type": "string"
+        },
+        "elementId": {
+          "title": "Elementid",
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "null for a table row",
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        },
+        "sentenceId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the Legal JSON sentence of the evidence, where the document has sentences",
+          "title": "Sentenceid"
+        },
+        "citation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "printed markers of the evidence's element, e.g. '§ 6 (5)'",
+          "title": "Citation"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "first PDF page of the evidence's element",
+          "title": "Page"
+        },
+        "targetDefinitionId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the related definition (relationships between definitions)",
+          "title": "Targetdefinitionid"
+        },
+        "targetElementId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the formula, or the cited element",
+          "title": "Targetelementid"
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the symbol (formula, symbol_usage, result_symbol)",
+          "title": "Symbol"
+        }
+      },
+      "required": [
+        "type",
+        "certainty",
+        "text",
+        "elementId"
+      ],
+      "title": "ContextItem",
+      "type": "object"
+    },
+    "Definiens": {
+      "additionalProperties": false,
+      "description": "The exact defining expression: the predicate of a definition, the antecedent of a designation, the explanation of a\nsymbol. Verbatim ranges, never a whole requirement or a later sentence.",
+      "properties": {
+        "text": {
+          "description": "the parts' verbatim text joined by single spaces",
+          "title": "Text",
+          "type": "string"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/DefiniensPart"
+          },
+          "minItems": 1,
+          "title": "Parts",
+          "type": "array"
+        },
+        "normalizedText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "text without PDF hyphenation artefacts (soft hyphens, words split by a stray space that occur unsplit elsewhere in the document); null when the same",
+          "title": "Normalizedtext"
+        }
+      },
+      "required": [
+        "text",
+        "parts"
+      ],
+      "title": "Definiens",
+      "type": "object"
+    },
+    "DefiniensPart": {
+      "additionalProperties": false,
+      "properties": {
+        "elementId": {
+          "title": "Elementid",
+          "type": "string"
+        },
+        "start": {
+          "description": "[start, end) in code points of the element's Legal JSON `text`",
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "table rows only: index into the element's `rows` (start and end are then 0)",
+          "title": "Row"
+        },
+        "text": {
+          "description": "the verbatim text of the range",
+          "title": "Text",
+          "type": "string"
+        },
+        "column": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "table rows only: the cell of the row that holds the meaning (text is that cell)",
+          "title": "Column"
+        }
+      },
+      "required": [
+        "elementId",
+        "start",
+        "end",
+        "text"
+      ],
+      "title": "DefiniensPart",
+      "type": "object"
+    },
+    "Definition": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "stable: SHA-256 of the anchor element id and the normalized term",
+          "pattern": "^def-[0-9a-f]{16}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "term": {
+          "$ref": "#/$defs/Term"
+        },
+        "kind": {
+          "enum": [
+            "list_item",
+            "provision",
+            "sentence",
+            "parenthetical",
+            "term_entry",
+            "symbol",
+            "module",
+            "deeming"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "location": {
+          "description": "dedicated: inside a definitions unit; embedded: in an ordinary provision",
+          "enum": [
+            "dedicated",
+            "embedded"
+          ],
+          "title": "Location",
+          "type": "string"
+        },
+        "text": {
+          "description": "verbatim definition text; empty only with uncertainty 'missing_definition_text'",
+          "title": "Text",
+          "type": "string"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/TextPart"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "notes": {
+          "description": "notes to entry and examples, kept apart from the definition text",
+          "items": {
+            "$ref": "#/$defs/TextPart"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "qualifications": {
+          "items": {
+            "$ref": "#/$defs/Qualification"
+          },
+          "title": "Qualifications",
+          "type": "array"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "references": {
+          "items": {
+            "$ref": "#/$defs/Reference"
+          },
+          "title": "References",
+          "type": "array"
+        },
+        "method": {
+          "description": "the extraction rules that produced the definition",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Method",
+          "type": "array"
+        },
+        "uncertainty": {
+          "items": {
+            "enum": [
+              "spans_pages",
+              "scope_default",
+              "abbreviation",
+              "duplicate_term",
+              "deeming",
+              "extension",
+              "missing_definition_text",
+              "ambiguous_term",
+              "external_definition"
+            ],
+            "type": "string"
+          },
+          "title": "Uncertainty",
+          "type": "array"
+        },
+        "sameTermIds": {
+          "description": "other definitions of the same normalized term (not merged)",
+          "items": {
+            "type": "string"
+          },
+          "title": "Sametermids",
+          "type": "array"
+        },
+        "context": {
+          "description": "what the surrounding text says about the definition",
+          "items": {
+            "$ref": "#/$defs/ContextItem"
+          },
+          "title": "Context",
+          "type": "array"
+        },
+        "category": {
+          "default": "definition",
+          "description": "definition, designation (a term introduced for an expression of running text), alias (abbreviation, synonym or short form), symbol, supplementary (deeming or extension of a term)",
+          "enum": [
+            "definition",
+            "designation",
+            "alias",
+            "symbol",
+            "supplementary"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "definiens": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Definiens"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the exact defining expression; null for an alias or when none was found (then validation.reasons has 'missing_definiens')"
+        },
+        "designates": {
+          "anyOf": [
+            {
+              "enum": [
+                "phrase",
+                "clause"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "designations: a noun phrase, or (ambiguous) the content of a whole clause",
+          "title": "Designates"
+        },
+        "validation": {
+          "$ref": "#/$defs/Validation"
+        },
+        "normalizedText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`text` without PDF hyphenation artefacts; null when the same",
+          "title": "Normalizedtext"
+        }
+      },
+      "required": [
+        "id",
+        "term",
+        "kind",
+        "location",
+        "text",
+        "provenance",
+        "scope",
+        "method"
+      ],
+      "title": "Definition",
+      "type": "object"
+    },
+    "Designation": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "the designation as written",
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "abbreviation",
+                "symbol",
+                "synonym",
+                "short_form",
+                "full_form"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "abbreviation (letters of the term), symbol (a quantity symbol the document uses in formulas or comparisons), synonym, short_form (words of the full form), full_form (the phrase a defined short term stands for); null: an alternative term without further type",
+          "title": "Type"
+        },
+        "elementId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "where it is written, when it is a verbatim range",
+          "title": "Elementid"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "Designation",
+      "type": "object"
+    },
+    "Diagnostic": {
+      "additionalProperties": false,
+      "description": "A candidate that was found and rejected by a validation rule: kept for transparency, not a definition.",
+      "properties": {
+        "term": {
+          "title": "Term",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "negated_antecedent",
+            "part_of_term",
+            "variant_qualifier",
+            "abbreviation_of_name",
+            "name_of_symbol",
+            "designation_of_other",
+            "no_antecedent",
+            "role_assignment",
+            "stative_passive",
+            "coordinated_subjects",
+            "status_rule"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "rule": {
+          "description": "the extraction rule that proposed it",
+          "title": "Rule",
+          "type": "string"
+        },
+        "elementId": {
+          "title": "Elementid",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "text": {
+          "description": "the verbatim source range it was read from",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "term",
+        "reason",
+        "rule",
+        "elementId",
+        "start",
+        "end",
+        "text"
+      ],
+      "title": "Diagnostic",
+      "type": "object"
+    },
+    "ExtractorInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "default": "odos.definitions",
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "default": "1.3.1",
+          "title": "Version",
+          "type": "string"
+        },
+        "approach": {
+          "default": "legal-json-structure+regex",
+          "title": "Approach",
+          "type": "string"
+        }
+      },
+      "title": "ExtractorInfo",
+      "type": "object"
+    },
+    "ImportedDefinitions": {
+      "additionalProperties": false,
+      "properties": {
+        "elementId": {
+          "title": "Elementid",
+          "type": "string"
+        },
+        "text": {
+          "description": "the importing words",
+          "title": "Text",
+          "type": "string"
+        },
+        "target": {
+          "description": "the document whose definitions are imported",
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "elementId",
+        "text",
+        "target"
+      ],
+      "title": "ImportedDefinitions",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "anchorElementId": {
+          "description": "the Legal JSON element where the definition starts",
+          "title": "Anchorelementid",
+          "type": "string"
+        },
+        "elementIds": {
+          "description": "the anchor and every element the text was taken from, in document order",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Elementids",
+          "type": "array"
+        },
+        "citation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the printed markers from the top-level unit to the anchor, e.g. '§ 2 (3) 1.'",
+          "title": "Citation"
+        },
+        "pages": {
+          "description": "PDF pages of those elements",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Pages",
+          "type": "array"
+        },
+        "pageStart": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "first PDF page of the anchor element",
+          "title": "Pagestart"
+        }
+      },
+      "required": [
+        "anchorElementId",
+        "elementIds"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "Qualification": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "exception and exclusion narrow the term; inclusion widens it; condition limits when it applies; complementary: the other branch of a classification ('im Übrigen sind sie …', 'Andernfalls …'); supplementary: a further branch of the same statement ('Als T gilt auch …', '… sind T gleichgestellt')",
+          "enum": [
+            "exception",
+            "condition",
+            "inclusion",
+            "exclusion",
+            "complementary",
+            "supplementary"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "description": "verbatim: from the cue word to the end of its clause, or the whole clause that forms the component ('… sind keine T', '… gehört nicht dazu', 'Als T gilt auch …')",
+          "title": "Text",
+          "type": "string"
+        },
+        "elementId": {
+          "title": "Elementid",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "text",
+        "elementId",
+        "start",
+        "end"
+      ],
+      "title": "Qualification",
+      "type": "object"
+    },
+    "Reference": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "internal",
+            "external"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "description": "the referring words (soft hyphens removed)",
+          "title": "Text",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "external: the cited act, standard or provision; for a cited provision of another instrument: the instrument first, inflection removed ('Verordnung (EU) Nr. 1025/2012 Artikel 2 Nummer 1')",
+          "title": "Target"
+        },
+        "targetElementId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "internal: the referenced element, when Legal JSON resolved it",
+          "title": "Targetelementid"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "enum": [
+                "resolved",
+                "unresolved",
+                "ambiguous"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "of this target",
+          "title": "Status"
+        },
+        "citationStatus": {
+          "anyOf": [
+            {
+              "enum": [
+                "resolved",
+                "partially_resolved",
+                "unresolved",
+                "ambiguous"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "internal citations: whether every target the citation names was found (one reference per target; partially_resolved: some were not)",
+          "title": "Citationstatus"
+        },
+        "elementId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "where the citation is written",
+          "title": "Elementid"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "title": "Reference",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "document",
+            "part",
+            "annex",
+            "section",
+            "clause",
+            "paragraph",
+            "sentence"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "governsElementId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the element whose subtree the definition governs; null for the document",
+          "title": "Governselementid"
+        },
+        "basis": {
+          "description": "text: an explicit phrase ('im Sinne dieses Paragraphen'); structure: position; default: none found (uncertain)",
+          "enum": [
+            "text",
+            "structure",
+            "default"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "phrase": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the scope phrase as found (basis 'text')",
+          "title": "Phrase"
+        },
+        "status": {
+          "default": "unresolved",
+          "description": "explicit: a scope phrase; inferred: from structure or use, not stated; unresolved: nothing settles it",
+          "enum": [
+            "explicit",
+            "inferred",
+            "unresolved"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/ScopeEvidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "basis"
+      ],
+      "title": "Scope",
+      "type": "object"
+    },
+    "ScopeEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "phrase: the scope phrase; structure: the unit it stands in; used_outside: the term occurs outside the provision that defines it; forward_reference: 'hereinafter', 'im Folgenden'; depends_on_local: its text uses a term defined for a narrower scope; same_term: another definition of the term exists",
+          "enum": [
+            "phrase",
+            "structure",
+            "used_outside",
+            "forward_reference",
+            "depends_on_local",
+            "same_term"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "verbatim: the phrase, cue or unit title",
+          "title": "Text"
+        },
+        "elementId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elementid"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "used_outside: number of sentences outside the provision",
+          "title": "Count"
+        },
+        "targetDefinitionId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targetdefinitionid"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ScopeEvidence",
+      "type": "object"
+    },
+    "Term": {
+      "additionalProperties": false,
+      "properties": {
+        "original": {
+          "description": "the term as written (surrounding quotes, a leading article and an abbreviation in parentheses removed)",
+          "title": "Original",
+          "type": "string"
+        },
+        "normalized": {
+          "description": "lookup key: NFC, no quotes or soft hyphens, case-folded, whitespace collapsed (of citationForm if set)",
+          "title": "Normalized",
+          "type": "string"
+        },
+        "citationForm": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "nominative form when the source uses an oblique case; null when it is the original",
+          "title": "Citationform"
+        },
+        "aliases": {
+          "description": "other designations given in the same definition",
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "designations": {
+          "description": "the aliases with their type and location",
+          "items": {
+            "$ref": "#/$defs/Designation"
+          },
+          "title": "Designations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "original",
+        "normalized"
+      ],
+      "title": "Term",
+      "type": "object"
+    },
+    "TextPart": {
+      "additionalProperties": false,
+      "properties": {
+        "elementId": {
+          "title": "Elementid",
+          "type": "string"
+        },
+        "start": {
+          "description": "[start, end) in code points of the element's Legal JSON `text`",
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "table rows only: index into the element's `rows` (start and end are then 0)",
+          "title": "Row"
+        },
+        "text": {
+          "description": "the verbatim text of the range",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "elementId",
+        "start",
+        "end",
+        "text"
+      ],
+      "title": "TextPart",
+      "type": "object"
+    },
+    "Validation": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "default": "confirmed",
+          "description": "confirmed: the text states the meaning by itself; ambiguous: it has to be interpreted (see reasons); neither blocks processing",
+          "enum": [
+            "confirmed",
+            "ambiguous"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "enum": [
+              "clause_designation",
+              "tautological_designation",
+              "elliptical_antecedent",
+              "missing_definiens",
+              "amending_text"
+            ],
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        }
+      },
+      "title": "Validation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "default": "https://github.com/amosproj/amos2026ws04-odos/schemas/odos-definitions/1.3/definitions.schema.json",
+      "title": "$Schema",
+      "type": "string"
+    },
+    "version": {
+      "const": "1.3",
+      "default": "1.3",
+      "title": "Version",
+      "type": "string"
+    },
+    "language": {
+      "title": "Language",
+      "type": "string"
+    },
+    "legalJsonSha256": {
+      "description": "canonical digest of the Legal JSON the definitions come from",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Legaljsonsha256",
+      "type": "string"
+    },
+    "legalJsonSource": {
+      "description": "original document.json, or the text-reviewed working document",
+      "enum": [
+        "original",
+        "reviewed"
+      ],
+      "title": "Legaljsonsource",
+      "type": "string"
+    },
+    "extractor": {
+      "$ref": "#/$defs/ExtractorInfo"
+    },
+    "definitions": {
+      "items": {
+        "$ref": "#/$defs/Definition"
+      },
+      "title": "Definitions",
+      "type": "array"
+    },
+    "importedDefinitions": {
+      "items": {
+        "$ref": "#/$defs/ImportedDefinitions"
+      },
+      "title": "Importeddefinitions",
+      "type": "array"
+    },
+    "diagnostics": {
+      "description": "rejected candidates with the rule that rejected them",
+      "items": {
+        "$ref": "#/$defs/Diagnostic"
+      },
+      "title": "Diagnostics",
+      "type": "array"
+    }
+  },
+  "required": [
+    "language",
+    "legalJsonSha256",
+    "legalJsonSource",
+    "definitions"
+  ],
+  "title": "DefinitionsDocument",
+  "type": "object"
+}
