@@ -1,0 +1,3372 @@
+{
+  "schemaVersion": "1.0",
+  "source": "evaluator",
+  "twinName": "EMC-ifm-VTV121.ttl",
+  "ruleSourceName": "RL_2014_30_EU_EMV.rules.json",
+  "summary": {
+    "totalRules": 144,
+    "pass": 0,
+    "fail": 0,
+    "needs_data": 15,
+    "not_applicable": 129,
+    "cacheHits": 0,
+    "llmGenerated": 0
+  },
+  "findings": [
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-2-para-1-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-1-1",
+      "title": "Diese Richtlinie gilt für Betriebsmittel gemäß der Begriffsbestimmung in Artikel 3.",
+      "citation": "Artikel 2 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          5
+        ],
+        "elementIds": [
+          "doc/art-2/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-1",
+      "title": "Begriffsbestimmung: Betriebsmittel",
+      "citation": "Artikel 3 Absatz 1 Nummer 1",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-2",
+      "title": "Begriffsbestimmung: Gerät",
+      "citation": "Artikel 3 Absatz 1 Nummer 2",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-3-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-3",
+      "title": "Begriffsbestimmung: ortsfeste Anlage",
+      "citation": "Artikel 3 Absatz 1 Nummer 3",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-4-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-4",
+      "title": "Begriffsbestimmung: elektromagnetische Verträglichkeit",
+      "citation": "Artikel 3 Absatz 1 Nummer 4",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-5-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-5",
+      "title": "Begriffsbestimmung: elektromagnetische Störung",
+      "citation": "Artikel 3 Absatz 1 Nummer 5",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-6-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-6",
+      "title": "Begriffsbestimmung: Störfestigkeit",
+      "citation": "Artikel 3 Absatz 1 Nummer 6",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-7-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-7",
+      "title": "Begriffsbestimmung: Sicherheitszwecke",
+      "citation": "Artikel 3 Absatz 1 Nummer 7",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-7"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-8-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-8",
+      "title": "Begriffsbestimmung: elektromagnetische Umgebung",
+      "citation": "Artikel 3 Absatz 1 Nummer 8",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-9-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-9",
+      "title": "Begriffsbestimmung: Bereitstellung auf dem Markt",
+      "citation": "Artikel 3 Absatz 1 Nummer 9",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-9"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-10-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-10",
+      "title": "Begriffsbestimmung: Inverkehrbringen",
+      "citation": "Artikel 3 Absatz 1 Nummer 10",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-10"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-11-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-11",
+      "title": "Begriffsbestimmung: Hersteller",
+      "citation": "Artikel 3 Absatz 1 Nummer 11",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-11"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-12-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-12",
+      "title": "Begriffsbestimmung: Bevollmächtigter",
+      "citation": "Artikel 3 Absatz 1 Nummer 12",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-12"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-13-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-13",
+      "title": "Begriffsbestimmung: Einführer",
+      "citation": "Artikel 3 Absatz 1 Nummer 13",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-13"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-14-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-14",
+      "title": "Begriffsbestimmung: Händler",
+      "citation": "Artikel 3 Absatz 1 Nummer 14",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-14"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-15-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-15",
+      "title": "Begriffsbestimmung: Wirtschaftsakteure",
+      "citation": "Artikel 3 Absatz 1 Nummer 15",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-15"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-16-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-16",
+      "title": "Begriffsbestimmung: technische Spezifikation",
+      "citation": "Artikel 3 Absatz 1 Nummer 16",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-16"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-17-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-17",
+      "title": "Begriffsbestimmung: harmonisierte Norm",
+      "citation": "Artikel 3 Absatz 1 Nummer 17",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-17"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-18-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-18",
+      "title": "Begriffsbestimmung: Akkreditierung",
+      "citation": "Artikel 3 Absatz 1 Nummer 18",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-18"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-19-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-19",
+      "title": "Begriffsbestimmung: nationale Akkreditierungsstelle",
+      "citation": "Artikel 3 Absatz 1 Nummer 19",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-19"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-20-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-20",
+      "title": "Begriffsbestimmung: Konformitätsbewertung",
+      "citation": "Artikel 3 Absatz 1 Nummer 20",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-20"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-21-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-21",
+      "title": "Begriffsbestimmung: Konformitätsbewertungsstelle",
+      "citation": "Artikel 3 Absatz 1 Nummer 21",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-21"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-22-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-22",
+      "title": "Begriffsbestimmung: Rückruf",
+      "citation": "Artikel 3 Absatz 1 Nummer 22",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-22"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-23-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-23",
+      "title": "Begriffsbestimmung: Rücknahme",
+      "citation": "Artikel 3 Absatz 1 Nummer 23",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-23"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-24-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-24",
+      "title": "Begriffsbestimmung: Harmonisierungsrechtsvorschriften der Union",
+      "citation": "Artikel 3 Absatz 1 Nummer 24",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-24"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-3-def-25-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-25",
+      "title": "Begriffsbestimmung: CE-Kennzeichnung",
+      "citation": "Artikel 3 Absatz 1 Nummer 25",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-3/para-1/pt-25"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-5-para-2-notify-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-2-notify",
+      "title": "Mitgliedstaaten müssen Sondermaßnahmen nach Artikel 5 Absatz 2 der Kommission und den anderen Mitgliedstaaten notifizieren, unbeschadet der Richtlinie 98/34/EG.",
+      "citation": "Artikel 5 Absatz 2 Unterabsatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-5/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-5-para-2-publish-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-2-publish",
+      "title": "Die Kommission veröffentlicht akzeptierte Sondermaßnahmen im Amtsblatt der Europäischen Union.",
+      "citation": "Artikel 5 Absatz 2 Unterabsatz 4",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-5/para-2/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-7-para-2-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-2-s1",
+      "title": "Hersteller erstellen die technischen Unterlagen nach Anhang II oder Anhang III und führen das Konformitätsbewertungsverfahren nach Artikel 14 durch oder lassen es durchführen.",
+      "citation": "Artikel 7 Absatz 2 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-7/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-7-para-2-s2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-2-s2",
+      "title": "Wurde mit dem Konformitätsbewertungsverfahren nachgewiesen, dass das Gerät den anwendbaren Anforderungen entspricht, stellen Hersteller eine EU-Konformitätserklärung aus und bringen die CE-Kennzeichnung an.",
+      "citation": "Artikel 7 Absatz 2 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-7/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-7-para-3-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-3",
+      "title": "Hersteller bewahren die technischen Unterlagen und die EU-Konformitätserklärung zehn Jahre lang nach dem Inverkehrbringen des Geräts auf.",
+      "citation": "Artikel 7 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-7/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-7-para-9-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-9-s1",
+      "title": "Hersteller stellen der zuständigen nationalen Behörde auf deren begründetes Verlangen alle für den Konformitätsnachweis erforderlichen Informationen und Unterlagen in Papierform oder elektronisch in einer leicht verständlichen Sprache zur Verfügung.",
+      "citation": "Artikel 7 Absatz 9 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-7/para-9"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-7-para-9-s2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-9-s2",
+      "title": "Hersteller kooperieren mit der zuständigen nationalen Behörde auf deren Verlangen bei allen Maßnahmen zur Abwendung von Risiken, die mit den von ihnen in Verkehr gebrachten Geräten verbunden sind.",
+      "citation": "Artikel 7 Absatz 9 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-7/para-9"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-8-para-1-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-1-s1",
+      "title": "Ein Hersteller kann schriftlich einen Bevollmächtigten benennen.",
+      "citation": "Artikel 8 Absatz 1 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-8/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-8-para-1-s2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-1-s2",
+      "title": "Die Pflichten nach Artikel 7 Absatz 1 und die Pflicht zur Erstellung der technischen Unterlagen nach Artikel 7 Absatz 2 dürfen nicht Teil des Auftrags eines Bevollmächtigten sein.",
+      "citation": "Artikel 8 Absatz 1 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-8/para-1/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-8-para-2-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-2-s1",
+      "title": "Ein Bevollmächtigter nimmt die im vom Hersteller erhaltenen Auftrag festgelegten Aufgaben wahr.",
+      "citation": "Artikel 8 Absatz 2 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-8/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-8-para-2-s2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-2-s2",
+      "title": "Der Auftrag des Bevollmächtigten muss ihm gestatten, mindestens folgende Aufgaben wahrzunehmen: (a) Bereithaltung der EU-Konformitätserklärung und technischen Unterlagen für zehn Jahre nach Inverkehrbringen; (b) Aushändigung aller erforderlichen Informationen und Unterlagen auf begründetes Verlangen; (c) Kooperation bei Maßnahmen zur Abwendung von Risiken.",
+      "citation": "Artikel 8 Absatz 2 Satz 2 Buchstaben a, b und c",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-8/para-2",
+          "doc/art-8/para-2/pt-a",
+          "doc/art-8/para-2/pt-b",
+          "doc/art-8/para-2/pt-c"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-2-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s1",
+      "title": "Bevor ein Einführer ein Gerät in Verkehr bringt, muss er gewährleisten, dass das Konformitätsbewertungsverfahren nach Artikel 14 vom Hersteller durchgeführt wurde.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 1 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-2-s2a-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2a",
+      "title": "Bevor ein Einführer ein Gerät in Verkehr bringt, muss er gewährleisten, dass der Hersteller die technischen Unterlagen erstellt hat.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 1 Satz 2 (technische Unterlagen)",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-2-s2b-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2b",
+      "title": "Bevor ein Einführer ein Gerät in Verkehr bringt, muss er gewährleisten, dass das Gerät mit der CE-Kennzeichnung versehen ist.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 1 Satz 2 (CE-Kennzeichnung)",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-2-s2c-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2c",
+      "title": "Bevor ein Einführer ein Gerät in Verkehr bringt, muss er gewährleisten, dass dem Gerät die erforderlichen Unterlagen beigefügt sind.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 1 Satz 2 (erforderliche Unterlagen)",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-2-s2d-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2d",
+      "title": "Bevor ein Einführer ein Gerät in Verkehr bringt, muss er gewährleisten, dass der Hersteller die Anforderungen von Artikel 7 Absätze 5 und 6 erfüllt hat.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 1 Satz 2 (Artikel 7 Absätze 5 und 6)",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-2-s4-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s4",
+      "title": "Wenn mit dem Gerät ein Risiko verbunden ist, unterrichtet der Einführer den Hersteller und die Marktüberwachungsbehörden über die Nichtkonformität.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 2 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-6-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-6-s1",
+      "title": "Einführer, die der Auffassung sind oder Grund zu der Annahme haben, dass ein von ihnen in Verkehr gebrachtes Gerät nicht dieser Richtlinie entspricht, ergreifen unverzüglich die erforderlichen Korrekturmaßnahmen, um die Konformität herzustellen oder das Gerät zurückzunehmen oder zurückzurufen.",
+      "citation": "Artikel 9 Absatz 6 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-6-s2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-6-s2",
+      "title": "Wenn mit dem Gerät Risiken verbunden sind, unterrichten die Einführer unverzüglich die zuständigen nationalen Behörden der Mitgliedstaaten, in denen sie das Gerät bereitgestellt haben, und machen ausführliche Angaben über die Nichtkonformität und die ergriffenen Korrekturmaßnahmen.",
+      "citation": "Artikel 9 Absatz 6 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-7-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-7",
+      "title": "Einführer halten nach dem Inverkehrbringen des Geräts zehn Jahre lang eine Abschrift der EU-Konformitätserklärung für die Marktüberwachungsbehörden bereit und sorgen dafür, dass sie diesen die technischen Unterlagen auf Verlangen vorlegen können.",
+      "citation": "Artikel 9 Absatz 7",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-7"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-8-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-8-s1",
+      "title": "Einführer stellen der zuständigen nationalen Behörde auf deren begründetes Verlangen alle für den Nachweis der Konformität erforderlichen Informationen und Unterlagen in Papierform oder elektronisch in einer für die Behörde leicht verständlichen Sprache zur Verfügung.",
+      "citation": "Artikel 9 Absatz 8 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-8-s2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-8-s2",
+      "title": "Einführer kooperieren mit der zuständigen nationalen Behörde auf deren Verlangen bei allen Maßnahmen zur Abwendung von Risiken, die mit den von ihnen in Verkehr gebrachten Geräten verbunden sind.",
+      "citation": "Artikel 9 Absatz 8 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-10-para-2-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-2-s1",
+      "title": "Bevor Händler ein Gerät auf dem Markt bereitstellen, überprüfen sie, ob das Gerät die CE-Kennzeichnung trägt, die erforderlichen Unterlagen, die Betriebsanleitung und die Informationen nach Artikel 18 in der richtigen Sprache beigefügt sind und ob Hersteller und Einführer die Anforderungen von Artikel 7 Absätze 5 und 6 bzw. Artikel 9 Absatz 3 erfüllt haben.",
+      "citation": "Artikel 10 Absatz 2 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-10/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-10-para-2-s3-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-2-s3",
+      "title": "Wenn mit dem Gerät ein Risiko verbunden ist, unterrichtet der Händler den Hersteller oder den Einführer sowie die Marktüberwachungsbehörden darüber.",
+      "citation": "Artikel 10 Absatz 2 Unterabsatz 2 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-10/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-10-para-4-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-4-s1",
+      "title": "Händler, die der Auffassung sind oder Grund zu der Annahme haben, dass ein von ihnen auf dem Markt bereitgestelltes Gerät nicht dieser Richtlinie entspricht, sorgen dafür, dass die erforderlichen Korrekturmaßnahmen ergriffen werden, um die Konformität herzustellen oder das Gerät zurückzunehmen oder zurückzurufen.",
+      "citation": "Artikel 10 Absatz 4 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-10/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-10-para-4-s2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-4-s2",
+      "title": "Wenn mit dem Gerät Risiken verbunden sind, unterrichten die Händler unverzüglich die zuständigen nationalen Behörden der Mitgliedstaaten, in denen sie das Gerät bereitgestellt haben, und machen ausführliche Angaben über die Nichtkonformität und die ergriffenen Korrekturmaßnahmen.",
+      "citation": "Artikel 10 Absatz 4 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-10/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-10-para-5-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-5-s1",
+      "title": "Händler stellen der zuständigen nationalen Behörde auf deren begründetes Verlangen alle für den Nachweis der Konformität erforderlichen Informationen und Unterlagen in Papierform oder elektronisch zur Verfügung.",
+      "citation": "Artikel 10 Absatz 5 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-10/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-10-para-5-s2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-5-s2",
+      "title": "Händler kooperieren mit der zuständigen nationalen Behörde auf deren Verlangen bei allen Maßnahmen zur Abwendung von Risiken, die mit den von ihnen auf dem Markt bereitgestellten Geräten verbunden sind.",
+      "citation": "Artikel 10 Absatz 5 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-10/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-12-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-12-s1",
+      "title": "Wirtschaftsakteure nennen den Marktüberwachungsbehörden auf Verlangen die Wirtschaftsakteure, von denen sie ein Gerät bezogen haben, und an die sie ein Gerät abgegeben haben.",
+      "citation": "Artikel 12 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-12/txt-1",
+          "doc/art-12/pt-a",
+          "doc/art-12/pt-b"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-12-s2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-12-s2",
+      "title": "Wirtschaftsakteure müssen die Informationen nach Absatz 1 zehn Jahre nach dem Bezug des Geräts sowie zehn Jahre nach der Abgabe des Geräts vorlegen können.",
+      "citation": "Artikel 12 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-12/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-14-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-14-r1",
+      "title": "Die Übereinstimmung von Geräten mit den wesentlichen Anforderungen nach Anhang I muss anhand der internen Fertigungskontrolle (Anhang II) oder der EU-Baumusterprüfung gefolgt von der Konformität mit der Bauart auf Grundlage einer internen Fertigungskontrolle (Anhang III) nachgewiesen werden. Der Hersteller kann das Verfahren nach Buchstabe b auf einige Aspekte beschränken, sofern für die anderen Aspekte das Verfahren nach Buchstabe a durchgeführt wird.",
+      "citation": "Artikel 14",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-14/txt-1",
+          "doc/art-14/pt-a",
+          "doc/art-14/pt-b",
+          "doc/art-14/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-15-para-2-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-15-para-2-r1",
+      "title": "Die EU-Konformitätserklärung muss dem Muster in Anhang IV entsprechen, die in den einschlägigen Modulen der Anhänge II und III angegebenen Elemente enthalten und auf dem neuesten Stand gehalten werden.",
+      "citation": "Artikel 15 Absatz 2 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-15/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-15-para-2-r2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-15-para-2-r2",
+      "title": "Die EU-Konformitätserklärung muss in die Sprache(n) übersetzt werden, die von dem Mitgliedstaat vorgeschrieben wird/werden, in dem das Gerät in Verkehr gebracht bzw. auf dem Markt bereitgestellt wird.",
+      "citation": "Artikel 15 Absatz 2 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-15/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-15-para-3-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-15-para-3-r1",
+      "title": "Unterliegt ein Gerät mehreren Rechtsakten der Union, in denen jeweils eine EU-Konformitätserklärung vorgeschrieben ist, wird nur eine einzige EU-Konformitätserklärung für sämtliche Rechtsakte ausgestellt; in dieser Erklärung sind die betroffenen Rechtsakte samt ihrer Fundstelle im Amtsblatt anzugeben.",
+      "citation": "Artikel 15 Absatz 3 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-15/para-3",
+          "doc/art-15/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-17-para-2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-17-para-2",
+      "title": "Die CE-Kennzeichnung ist vor dem Inverkehrbringen des Geräts anzubringen.",
+      "citation": "Artikel 17 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-17/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-17-para-3-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-17-para-3",
+      "title": "Die Mitgliedstaaten bauen auf bestehenden Mechanismen auf, um eine ordnungsgemäße Durchführung des Systems der CE-Kennzeichnung sicherzustellen, und leiten im Falle einer missbräuchlichen Verwendung dieser Kennzeichnung angemessene Schritte ein.",
+      "citation": "Artikel 17 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-17/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-19-para-2-conformity-demand-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-19-para-2-conformity-demand",
+      "title": "Gibt es Anzeichen dafür, dass eine ortsfeste Anlage den Anforderungen dieser Richtlinie nicht entspricht, insbesondere bei Beschwerden über Störungen, so können die zuständigen Behörden des betreffenden Mitgliedstaats den Nachweis der Konformität verlangen und gegebenenfalls eine Beurteilung veranlassen.",
+      "citation": "Artikel 19 Absatz 2 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-19/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-19-para-2-remediation-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-19-para-2-remediation",
+      "title": "Wird festgestellt, dass die ortsfeste Anlage den Anforderungen nicht entspricht, so ordnen die zuständigen Behörden geeignete Maßnahmen zur Herstellung der Konformität mit den wesentlichen Anforderungen nach Anhang I an.",
+      "citation": "Artikel 19 Absatz 2 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-19/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-19-para-3-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-19-para-3",
+      "title": "Die Mitgliedstaaten erlassen die erforderlichen Vorschriften für die Notifizierung der Person oder der Personen, die für die Feststellung der Konformität einer ortsfesten Anlage mit den einschlägigen wesentlichen Anforderungen zuständig sind.",
+      "citation": "Artikel 19 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-19/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-20-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-20",
+      "title": "Die Mitgliedstaaten notifizieren der Kommission und den übrigen Mitgliedstaaten die Stellen, die befugt sind, als unabhängige Dritte Konformitätsbewertungsaufgaben gemäß dieser Richtlinie wahrzunehmen.",
+      "citation": "Artikel 20",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-20/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-21-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-21-1",
+      "title": "Die Mitgliedstaaten teilen eine notifizierende Behörde mit, die für die Einrichtung und Durchführung der Bewertungs- und Notifizierungsverfahren für Konformitätsbewertungsstellen sowie für die Überwachung notifizierter Stellen einschließlich der Einhaltung von Artikel 26 zuständig ist.",
+      "citation": "Artikel 21 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-21/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-21-2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-21-2",
+      "title": "Die Mitgliedstaaten dürfen entscheiden, dass die Bewertung und Überwachung nach Absatz 1 von einer nationalen Akkreditierungsstelle im Sinne der Verordnung (EG) Nr. 765/2008 erfolgt.",
+      "citation": "Artikel 21 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-21/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-21-3-s1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-21-3-s1",
+      "title": "Falls die notifizierende Behörde Bewertung, Notifizierung oder Überwachung an eine nicht hoheitliche Stelle delegiert, muss diese Stelle eine juristische Person sein und die Anforderungen des Artikels 22 sinngemäß erfüllen.",
+      "citation": "Artikel 21 Absatz 3 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-21/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-21-4-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-21-4",
+      "title": "Die notifizierende Behörde trägt die volle Verantwortung für die von der delegierten Stelle nach Absatz 3 durchgeführten Tätigkeiten.",
+      "citation": "Artikel 21 Absatz 4",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-21/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-22-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-22-1",
+      "title": "Eine notifizierende Behörde wird so eingerichtet, dass es zu keinerlei Interessenkonflikt mit den Konformitätsbewertungsstellen kommt.",
+      "citation": "Artikel 22 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-22/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-22-2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-22-2",
+      "title": "Eine notifizierende Behörde gewährleistet durch ihre Organisation und Arbeitsweise, dass bei der Ausübung ihrer Tätigkeit Objektivität und Unparteilichkeit gewahrt sind.",
+      "citation": "Artikel 22 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-22/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-22-3-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-22-3",
+      "title": "Eine notifizierende Behörde wird so strukturiert, dass jede Entscheidung über die Notifizierung einer Konformitätsbewertungsstelle von kompetenten Personen getroffen wird, die nicht mit den Personen identisch sind, welche die Bewertung durchgeführt haben.",
+      "citation": "Artikel 22 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-22/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-22-6-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-22-6",
+      "title": "Einer notifizierenden Behörde stehen kompetente Mitarbeiter in ausreichender Zahl zur Verfügung, so dass sie ihre Aufgaben ordnungsgemäß wahrnehmen kann.",
+      "citation": "Artikel 22 Absatz 6",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-22/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-23-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-23-1",
+      "title": "Jeder Mitgliedstaat unterrichtet die Kommission über seine Verfahren zur Bewertung und Notifizierung von Konformitätsbewertungsstellen und zur Überwachung notifizierter Stellen sowie über diesbezügliche Änderungen.",
+      "citation": "Artikel 23 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-23/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-23-2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-23-2",
+      "title": "Die Kommission macht die Informationen nach Artikel 23 Satz 1 der Öffentlichkeit zugänglich.",
+      "citation": "Artikel 23 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-23/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-24-11-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-24-11",
+      "title": "Die Konformitätsbewertungsstellen wirken an einschlägigen Normungsaktivitäten und den Aktivitäten der Koordinierungsgruppe notifizierter Stellen mit bzw. sorgen dafür, dass die zuständigen Mitarbeiter darüber informiert werden, und wenden die von dieser Gruppe erarbeiteten Verwaltungsentscheidungen und Dokumente als allgemeine Leitlinien an.",
+      "citation": "Artikel 24 Absatz 11",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          13
+        ],
+        "elementIds": [
+          "doc/art-24/para-11",
+          "doc/art-24/para-11/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-27-para-1-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-27-para-1-r1",
+      "title": "Eine Konformitätsbewertungsstelle beantragt ihre Notifizierung bei der notifizierenden Behörde des Mitgliedstaats, in dem sie ansässig ist.",
+      "citation": "Artikel 27 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          13
+        ],
+        "elementIds": [
+          "doc/art-27/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-27-para-2-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-27-para-2-r1",
+      "title": "Dem Antrag auf Notifizierung sind eine Beschreibung der Konformitätsbewertungstätigkeiten, des/der Konformitätsbewertungsmoduls/-e und des Geräts sowie, wenn vorhanden, eine Akkreditierungsurkunde beizulegen.",
+      "citation": "Artikel 27 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          13
+        ],
+        "elementIds": [
+          "doc/art-27/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-27-para-3-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-27-para-3-r1",
+      "title": "Kann die Konformitätsbewertungsstelle keine Akkreditierungsurkunde vorweisen, legt sie der notifizierenden Behörde alle erforderlichen Unterlagen vor, um zu überprüfen, festzustellen und regelmäßig zu überwachen, ob sie die Anforderungen von Artikel 24 erfüllt.",
+      "citation": "Artikel 27 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          13
+        ],
+        "elementIds": [
+          "doc/art-27/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-28-para-2-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-2-r1",
+      "title": "Die notifizierenden Behörden unterrichten die Kommission und die übrigen Mitgliedstaaten mit Hilfe des elektronischen Notifizierungsinstruments der Kommission.",
+      "citation": "Artikel 28 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-28/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-28-para-3-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-3-r1",
+      "title": "Eine Notifizierung enthält vollständige Angaben zu den Konformitätsbewertungstätigkeiten, dem/den betreffenden Konformitätsbewertungsmodul/-en, dem betreffenden Gerät sowie die Bestätigung der Kompetenz.",
+      "citation": "Artikel 28 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-28/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-28-para-4-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-4-r1",
+      "title": "Beruht eine Notifizierung nicht auf einer Akkreditierungsurkunde gemäß Artikel 27 Absatz 2, legt die notifizierende Behörde der Kommission und den übrigen Mitgliedstaaten die Kompetenznachweis-Unterlagen sowie die Vereinbarungen zur regelmäßigen Überwachung vor.",
+      "citation": "Artikel 28 Absatz 4",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-28/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-28-para-5-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-5-r1",
+      "title": "Die betreffende Stelle darf die Aufgaben einer notifizierten Stelle erst wahrnehmen, wenn weder die Kommission noch die übrigen Mitgliedstaaten innerhalb der Einspruchsfrist Einwände erhoben haben; nur dann gilt sie als notifizierte Stelle im Sinne dieser Richtlinie.",
+      "citation": "Artikel 28 Absatz 5",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-28/para-5",
+          "doc/art-28/para-5/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-28-para-6-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-6-r1",
+      "title": "Die notifizierende Behörde meldet der Kommission und den übrigen Mitgliedstaaten jede später eintretende Änderung der Notifizierung.",
+      "citation": "Artikel 28 Absatz 6",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-28/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-29-para-1-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-29-para-1-r1",
+      "title": "Die Kommission weist einer notifizierten Stelle eine Kennnummer zu.",
+      "citation": "Artikel 29 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-29/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-29-para-2-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-29-para-2-r1",
+      "title": "Die Kommission macht das Verzeichnis der nach dieser Richtlinie notifizierten Stellen samt Kennnummern und Tätigkeiten öffentlich zugänglich.",
+      "citation": "Artikel 29 Absatz 2 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-29/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-29-para-2-r2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-29-para-2-r2",
+      "title": "Die Kommission sorgt für die Aktualisierung des Verzeichnisses der notifizierten Stellen.",
+      "citation": "Artikel 29 Absatz 2 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-29/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-30-para-1-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-30-para-1-r1",
+      "title": "Falls eine notifizierende Behörde feststellt oder unterrichtet wird, dass eine notifizierte Stelle die Anforderungen nicht mehr erfüllt oder ihren Pflichten nicht nachkommt, schränkt sie die Notifizierung ein, setzt sie aus oder widerruft sie unter Berücksichtigung des Ausmaßes der Nichterfüllung.",
+      "citation": "Artikel 30 Absatz 1 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-30/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-30-para-1-r2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-30-para-1-r2",
+      "title": "Die notifizierende Behörde unterrichtet unverzüglich die Kommission und die übrigen Mitgliedstaaten über die Einschränkung, Aussetzung oder den Widerruf der Notifizierung.",
+      "citation": "Artikel 30 Absatz 1 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-30/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-30-para-2-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-30-para-2-r1",
+      "title": "Bei Einschränkung, Aussetzung oder Widerruf der Notifizierung oder bei Einstellung der Tätigkeit der notifizierten Stelle ergreift der notifizierende Mitgliedstaat geeignete Maßnahmen, um die Weiterbearbeitung oder Bereitstellung der Akten sicherzustellen.",
+      "citation": "Artikel 30 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-30/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-31-para-1-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-1-r1",
+      "title": "Die Kommission untersucht alle Fälle, in denen sie die Kompetenz einer notifizierten Stelle oder die dauerhafte Erfüllung der Anforderungen und Pflichten anzweifelt oder ihr Zweifel daran zur Kenntnis gebracht werden.",
+      "citation": "Artikel 31 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-31/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-31-para-2-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-2-r1",
+      "title": "Der notifizierende Mitgliedstaat erteilt der Kommission auf Verlangen sämtliche Auskünfte über die Grundlage für die Notifizierung oder die Erhaltung der Kompetenz der betreffenden notifizierten Stelle.",
+      "citation": "Artikel 31 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-31/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-31-para-3-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-3-r1",
+      "title": "Die Kommission stellt sicher, dass alle im Verlauf ihrer Untersuchungen erlangten sensiblen Informationen vertraulich behandelt werden.",
+      "citation": "Artikel 31 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-31/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-31-para-4-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-4-r1",
+      "title": "Stellt die Kommission fest, dass eine notifizierte Stelle die Voraussetzungen für ihre Notifizierung nicht oder nicht mehr erfüllt, erlässt sie einen Durchführungsrechtsakt, in dem sie den notifizierenden Mitgliedstaat auffordert, erforderliche Korrekturmaßnahmen zu treffen, einschließlich eines Widerrufs der Notifizierung. Der Durchführungsrechtsakt wird gemäß dem Beratungsverfahren nach Artikel 41 Absatz 2 erlassen.",
+      "citation": "Artikel 31 Absatz 4",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-31/para-4",
+          "doc/art-31/para-4/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-33-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-33-1",
+      "title": "Die Mitgliedstaaten stellen sicher, dass ein Einspruchsverfahren gegen die Entscheidungen notifizierter Stellen vorgesehen ist.",
+      "citation": "Artikel 33",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-33/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-34-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-34-1",
+      "title": "Notifizierte Stellen melden der notifizierenden Behörde: (a) jede Verweigerung, Einschränkung, Aussetzung oder Rücknahme einer Bescheinigung; (b) alle Umstände mit Folgen für den Geltungsbereich oder die Bedingungen der Notifizierung; (c) jedes Auskunftsersuchen über Konformitätsbewertungstätigkeiten von Marktüberwachungsbehörden; (d) auf Verlangen, welchen Konformitätsbewertungstätigkeiten sie nachgegangen sind und welche anderen Tätigkeiten sie ausgeführt haben.",
+      "citation": "Artikel 34 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-34/para-1",
+          "doc/art-34/para-1/pt-a",
+          "doc/art-34/para-1/pt-b",
+          "doc/art-34/para-1/pt-c",
+          "doc/art-34/para-1/pt-d"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-34-2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-34-2",
+      "title": "Notifizierte Stellen übermitteln anderen unter dieser Richtlinie notifizierten Stellen, die ähnlichen Konformitätsbewertungstätigkeiten nachgehen und dieselben Geräte abdecken, einschlägige Informationen über negative und auf Verlangen auch positive Ergebnisse von Konformitätsbewertungen.",
+      "citation": "Artikel 34 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-34/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-35-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-35-1",
+      "title": "Die Kommission organisiert den Erfahrungsaustausch zwischen den nationalen Behörden der Mitgliedstaaten, die für die Notifizierungspolitik zuständig sind.",
+      "citation": "Artikel 35",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-35/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-36-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-36-1",
+      "title": "Die Kommission sorgt dafür, dass eine zweckmäßige Koordinierung und Kooperation zwischen den im Rahmen dieser Richtlinie notifizierten Stellen in Form einer sektoralen Gruppe notifizierter Stellen eingerichtet und ordnungsgemäß betrieben wird.",
+      "citation": "Artikel 36 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-36/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-36-2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-36-2",
+      "title": "Die Mitgliedstaaten gewährleisten, dass sich die von ihnen notifizierten Stellen an der Arbeit der sektoralen Gruppe direkt oder über notifizierte Bevollmächtigte beteiligen.",
+      "citation": "Artikel 36 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (organizational) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-36/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-37-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-37-r1",
+      "title": "Für Geräte gelten Artikel 15 Absatz 3 und Artikel 16 bis 29 der Verordnung (EG) Nr. 765/2008 (Marktüberwachung und Kontrolle eingeführter Geräte).",
+      "citation": "Artikel 37",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-37/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-1-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r1",
+      "title": "Haben die Marktüberwachungsbehörden hinreichenden Grund zur Annahme, dass ein Gerät ein Risiko darstellt, müssen sie beurteilen, ob das Gerät alle einschlägigen Anforderungen dieser Richtlinie erfüllt.",
+      "citation": "Artikel 38 Absatz 1 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-38/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-1-r2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r2",
+      "title": "Die betreffenden Wirtschaftsakteure müssen im erforderlichen Umfang mit den Marktüberwachungsbehörden zusammenarbeiten.",
+      "citation": "Artikel 38 Absatz 1 Unterabsatz 1 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-38/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-1-r3-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r3",
+      "title": "Stellen die Marktüberwachungsbehörden fest, dass das Gerät nicht die Anforderungen erfüllt, fordern sie den Wirtschaftsakteur unverzüglich auf, innerhalb einer angemessenen Frist Korrekturmaßnahmen zu ergreifen, das Gerät vom Markt zu nehmen oder zurückzurufen.",
+      "citation": "Artikel 38 Absatz 1 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-38/para-1/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-1-r4-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r4",
+      "title": "Die Marktüberwachungsbehörden unterrichten die entsprechende notifizierte Stelle.",
+      "citation": "Artikel 38 Absatz 1 Unterabsatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-38/para-1/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-1-r5-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r5",
+      "title": "Artikel 21 der Verordnung (EG) Nr. 765/2008 gilt für die in Artikel 38 Absatz 1 Unterabsatz 2 genannten Maßnahmen.",
+      "citation": "Artikel 38 Absatz 1 Unterabsatz 4",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-38/para-1/txt-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-2-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-2-r1",
+      "title": "Sind die Marktüberwachungsbehörden der Auffassung, dass sich die Nichtkonformität nicht auf das Hoheitsgebiet des Mitgliedstaats beschränkt, unterrichten sie die Kommission und die übrigen Mitgliedstaaten über die Beurteilungsergebnisse und die geforderten Maßnahmen.",
+      "citation": "Artikel 38 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-38/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-4-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-4-r1",
+      "title": "Ergreift der Wirtschaftsakteur keine angemessenen Korrekturmaßnahmen innerhalb der gesetzten Frist, treffen die Marktüberwachungsbehörden alle geeigneten vorläufigen Maßnahmen (Untersagung, Einschränkung, Rücknahme oder Rückruf).",
+      "citation": "Artikel 38 Absatz 4 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-38/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-4-r2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-4-r2",
+      "title": "Die Marktüberwachungsbehörden unterrichten die Kommission und die übrigen Mitgliedstaaten unverzüglich über die getroffenen vorläufigen Maßnahmen.",
+      "citation": "Artikel 38 Absatz 4 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-38/para-4/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-5-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-5-r1",
+      "title": "Die in Artikel 38 Absatz 4 Unterabsatz 2 genannten Informationen müssen alle verfügbaren Angaben enthalten, insbesondere zur Identifizierung des Geräts, Herkunft, Art der Nichtkonformität und des Risikos, Art und Dauer der nationalen Maßnahmen sowie Argumente des Wirtschaftsakteurs; außerdem ist anzugeben, ob die Nichtkonformität auf Mängel des Geräts oder auf mangelhafte harmonisierte Normen zurückzuführen ist.",
+      "citation": "Artikel 38 Absatz 5",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-38/para-5",
+          "doc/art-38/para-5",
+          "doc/art-38/para-5/pt-a",
+          "doc/art-38/para-5/pt-b"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-6-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-6-r1",
+      "title": "Die anderen Mitgliedstaaten unterrichten die Kommission und die übrigen Mitgliedstaaten unverzüglich über alle erlassenen Maßnahmen, weitere Informationen zur Nichtkonformität und gegebenenfalls über ihre Einwände gegen die nationale Maßnahme.",
+      "citation": "Artikel 38 Absatz 6",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-38/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-38-para-7-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-7-r1",
+      "title": "Erhebt weder ein Mitgliedstaat noch die Kommission innerhalb von drei Monaten nach Erhalt der Informationen gemäß Artikel 38 Absatz 4 Unterabsatz 2 einen Einwand gegen eine vorläufige Maßnahme, gilt diese als gerechtfertigt.",
+      "citation": "Artikel 38 Absatz 7",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-38/para-7"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-39-para-1-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-39-para-1-r1",
+      "title": "Wurden Einwände gegen eine nationale Maßnahme erhoben oder hält die Kommission eine nationale Maßnahme für unionsrechtswidrig, konsultiert die Kommission unverzüglich die Mitgliedstaaten und den/die Wirtschaftsakteur/-e, beurteilt die Maßnahme und erlässt einen Durchführungsrechtsakt über deren Rechtfertigung.",
+      "citation": "Artikel 39 Absatz 1 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-39/para-1",
+          "doc/art-39/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-39-para-1-r2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-39-para-1-r2",
+      "title": "Die Kommission richtet ihren Beschluss an alle Mitgliedstaaten und teilt ihn ihnen und dem/den betreffenden Wirtschaftsakteur/-en unverzüglich mit.",
+      "citation": "Artikel 39 Absatz 1 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-39/para-1/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-39-para-3-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-39-para-3-r1",
+      "title": "Gilt die nationale Maßnahme als gerechtfertigt und wird die Nichtkonformität mit Mängeln harmonisierter Normen begründet, leitet die Kommission das Verfahren nach Artikel 11 der Verordnung (EU) Nr. 1025/2012 ein.",
+      "citation": "Artikel 39 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-39/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-40-para-1-r1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-40-para-1-r1",
+      "title": "Stellt ein Mitgliedstaat eine formale Nichtkonformität fest (fehlerhafte oder fehlende CE-Kennzeichnung, fehlende oder fehlerhafte EU-Konformitätserklärung, unvollständige technische Unterlagen, fehlende/falsche Angaben nach Artikel 7 Absatz 6 oder Artikel 9 Absatz 3, oder sonstige Verwaltungsanforderungen nach Artikel 7 oder 9 nicht erfüllt), fordert er den Wirtschaftsakteur auf, die Nichtkonformität zu korrigieren.",
+      "citation": "Artikel 40 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16,
+          17
+        ],
+        "elementIds": [
+          "doc/art-40/para-1",
+          "doc/art-40/para-1/pt-a",
+          "doc/art-40/para-1/pt-b",
+          "doc/art-40/para-1/pt-c",
+          "doc/art-40/para-1/pt-d",
+          "doc/art-40/para-1/pt-e",
+          "doc/art-40/para-1/pt-f",
+          "doc/art-40/para-1/pt-g"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-41-para-3-obligation-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-41-para-3-obligation",
+      "title": "Die Kommission muss den Ausschuss zu allen Angelegenheiten konsultieren, für die die Konsultation von Experten des jeweiligen Sektors gemäß der Verordnung (EU) Nr. 1025/2012 oder einer anderen Rechtsvorschrift der Union erforderlich ist.",
+      "citation": "Artikel 41 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-41/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-41-para-3-permission-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-41-para-3-permission",
+      "title": "Der Ausschuss darf im Einklang mit seiner Geschäftsordnung jegliche anderen Angelegenheiten im Zusammenhang mit der Anwendung dieser Richtlinie prüfen, die von seinem Vorsitz oder von einem Vertreter eines Mitgliedstaats vorgelegt werden.",
+      "citation": "Artikel 41 Absatz 3 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-41/para-3/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-42-obligation-sanctions-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-42-obligation-sanctions",
+      "title": "Die Mitgliedstaaten müssen Regelungen für Sanktionen bei Verstößen gegen die nach Maßgabe dieser Richtlinie erlassenen nationalen Rechtsvorschriften durch Wirtschaftsakteure festlegen und die zu deren Durchsetzung erforderlichen Maßnahmen treffen. Diese Regelungen können bei schweren Verstößen strafrechtliche Sanktionen vorsehen.",
+      "citation": "Artikel 42 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-42/txt-1",
+          "doc/art-42/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-43-prohibition-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-43-prohibition",
+      "title": "Die Mitgliedstaaten dürfen die Bereitstellung auf dem Markt und/oder die Inbetriebnahme von Betriebsmitteln, die der Richtlinie 2004/108/EG unterliegen, deren Anforderungen erfüllen und vor dem 20. April 2016 in Verkehr gebracht wurden, nicht behindern.",
+      "citation": "Artikel 43",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (transitional) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-43/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-44-para-1-obligation-transpose-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-1-obligation-transpose",
+      "title": "Die Mitgliedstaaten müssen spätestens bis zum 19. April 2016 die erforderlichen Rechts- und Verwaltungsvorschriften erlassen und veröffentlichen, um den genannten Artikeln und Anhängen nachzukommen, und der Kommission unverzüglich den Wortlaut dieser Maßnahmen mitteilen.",
+      "citation": "Artikel 44 Absatz 1 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-44/para-1",
+          "doc/art-44/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-44-para-1-obligation-apply-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-1-obligation-apply",
+      "title": "Die Mitgliedstaaten wenden die Umsetzungsmaßnahmen ab dem 20. April 2016 an.",
+      "citation": "Artikel 44 Absatz 1 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-44/para-1/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-44-para-1-obligation-reference-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-1-obligation-reference",
+      "title": "Bei Erlass der Umsetzungsmaßnahmen müssen die Mitgliedstaaten in den Vorschriften selbst oder durch einen Hinweis bei der amtlichen Veröffentlichung auf die vorliegende Richtlinie Bezug nehmen, eine Erklärung über die Weitergeltung von Bezugnahmen auf die aufgehobene Richtlinie einfügen und die Einzelheiten der Bezugnahme und die Formulierung der Erklärung regeln.",
+      "citation": "Artikel 44 Absatz 1 Unterabsatz 3 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-44/para-1/txt-2",
+          "doc/art-44/para-1/txt-2",
+          "doc/art-44/para-1/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-44-para-2-obligation-notify-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-2-obligation-notify",
+      "title": "Die Mitgliedstaaten müssen der Kommission den Wortlaut der wichtigsten nationalen Rechtsvorschriften mitteilen, die sie auf dem unter diese Richtlinie fallenden Gebiet erlassen.",
+      "citation": "Artikel 44 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-44/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-45-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-45-1",
+      "title": "Die Richtlinie 2004/108/EG wird unbeschadet der Umsetzungspflichten der Mitgliedstaaten gemäß Anhang V mit Wirkung vom 20. April 2016 aufgehoben.",
+      "citation": "Artikel 45 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (transitional) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-45/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-45-2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-45-2",
+      "title": "Bezugnahmen auf die aufgehobene Richtlinie 2004/108/EG gelten als Bezugnahmen auf die vorliegende Richtlinie und sind nach Maßgabe der Entsprechungstabelle in Anhang VI zu lesen.",
+      "citation": "Artikel 45 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (transitional) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-45/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-46-1-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-46-1",
+      "title": "Diese Richtlinie tritt am zwanzigsten Tag nach ihrer Veröffentlichung im Amtsblatt der Europäischen Union in Kraft.",
+      "citation": "Artikel 46 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-46/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-46-2-skipped",
+      "ruleId": "doc-c3a6ef6bb699-art-46-2",
+      "title": "Artikel 1, Artikel 2, Artikel 3 Absatz 1 Nummern 1 bis 8 und Absatz 2, Artikel 5 Absätze 2 und 3, Artikel 6, Artikel 13, Artikel 19 Absatz 3 und Anhang I sind ab dem 20. April 2016 anwendbar.",
+      "citation": "Artikel 46 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (transitional) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          18
+        ],
+        "elementIds": [
+          "doc/art-46/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-1-review",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-1",
+      "title": "Einführer dürfen nur konforme Geräte in Verkehr bringen.",
+      "citation": "Artikel 9 Absatz 1",
+      "status": "needs_data",
+      "explanation": "The rule requires checking whether a device placed on the market by an importer ('Einführer') is compliant (device.is_compliant = true). The Digital Twin's only relevant class is schema1:Product, which models product catalogue data (name, SKU, price, brand, description, technical properties like voltage/frequency range). None of the paths present in the Pattern Card carry a compliance status, conformity declaration, CE-marking flag, or any boolean/string property that could be mapped to 'device.is_compliant'. There is no predicate such as schema1:isCompliant, schema1:certification, or any custom property whose name or value encodes regulatory conformity. The additionalProperty / name samples ('Betriebsspannung [V]', 'Frequenzbereich [Hz]') are purely technical specifications, not conformity indicators. Because the Twin genuinely lacks the predicate path needed to evaluate the boolean compliance requirement, the rule cannot be checked against this data.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": "miss",
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-3-s1-review",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-3-s1",
+      "title": "Einführer geben ihren Namen, Handelsnamen oder Handelsmarke und Postanschrift auf dem Gerät selbst oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen an.",
+      "citation": "Artikel 9 Absatz 3 Satz 1",
+      "status": "needs_data",
+      "explanation": "The rule requires checking whether the importer's name/trade name/trademark and postal address are indicated on the device itself, or alternatively on the packaging or accompanying documents. The Digital Twin's Pattern Cards expose a `schema1:Product` with properties such as `schema1:name`, `schema1:brand/schema1:name`, `schema1:description`, `schema1:additionalProperty`, and a `schema1:Organization` with only `schema1:name`. None of the available paths carry the boolean facts `device.importer_contact_details_on_device` or `device.importer_contact_details_on_packaging_or_documents`, nor is there any predicate representing an importer entity (distinct from a brand/manufacturer), a postal address (`schema1:address`, `vcard:hasAddress`, etc.), or a labelling/marking attribute. The `schema1:Organization` instance appears to represent the brand 'ifm' but has no address property and is not linked as an importer. Without these predicates in the Twin, the compliance condition cannot be evaluated.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": "miss",
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-9-para-4-review",
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-4",
+      "title": "Einführer gewährleisten, dass dem Gerät die Betriebsanleitung und die in Artikel 18 genannten Informationen in einer vom betreffenden Mitgliedstaat festgelegten, für Endnutzer leicht verständlichen Sprache beigefügt sind.",
+      "citation": "Artikel 9 Absatz 4",
+      "status": "needs_data",
+      "explanation": "The rule requires checking whether a device (Gerät) has its operating instructions and Article 18 information enclosed in the required language (a boolean fact: device.instructions_and_article18_information_enclosed_in_required_language = true). The Digital Twin's only relevant class is schema1:Product, which models product catalogue data (name, SKU, price, description, brand, additionalProperty with technical specs like voltage and frequency range). None of the available paths — schema1:additionalProperty/schema1:name, schema1:additionalProperty/schema1:value, schema1:description, schema1:alternateName, schema1:image, schema1:offers, etc. — carry any information about enclosed documentation, language compliance, operating manuals, or Article 18 information. There is no predicate in the Twin that maps to 'instructions enclosed', 'language of documentation', 'Betriebsanleitung', or any equivalent compliance flag. Inventing such a predicate would violate the strict rules. Therefore the rule cannot be evaluated against this Digital Twin.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/art-9/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": "miss",
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-4-1-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-4-1",
+      "title": "Die Mitgliedstaaten treffen alle erforderlichen Maßnahmen, damit Betriebsmittel nur auf dem Markt bereitgestellt und/oder in Betrieb genommen werden können, wenn sie bei ordnungsgemäßer Installierung und Wartung sowie bei bestimmungsgemäßer Verwendung dieser Richtlinie entsprechen.",
+      "citation": "Artikel 4",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-4/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-2-para-2-1-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-2-1",
+      "title": "Diese Richtlinie findet keine Anwendung auf bestimmte Betriebsmittel: (a) von Richtlinie 1999/5/EG erfasste Betriebsmittel, (b) luftfahrttechnische Erzeugnisse nach Verordnung (EG) Nr. 216/2008, (c) von Funkamateuren genutzte Funkgeräte (sofern nicht auf dem Markt bereitgestellt), (d) Betriebsmittel mit sehr niedrigem Emissionspegel und ausreichender Störfestigkeit, (e) kunden- und anwendungsspezifisch angefertigte Erprobungsmodule für Forschung und Entwicklung.",
+      "citation": "Artikel 2 Absatz 2",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          5,
+          6
+        ],
+        "elementIds": [
+          "doc/art-2/para-2",
+          "doc/art-2/para-2/pt-a",
+          "doc/art-2/para-2/pt-b",
+          "doc/art-2/para-2/pt-c",
+          "doc/art-2/para-2/pt-d",
+          "doc/art-2/para-2/pt-d/sub-i",
+          "doc/art-2/para-2/pt-d/sub-ii",
+          "doc/art-2/para-2/pt-e",
+          "doc/art-2/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-2-para-3-1-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-3-1",
+      "title": "Werden für Betriebsmittel in anderen Rechtsvorschriften der Union spezifischere Festlegungen für einzelne oder alle wesentlichen Anforderungen aus Anhang I getroffen, gilt diese Richtlinie bezüglich dieser Anforderungen nicht bzw. nicht mehr ab dem Datum der Anwendung jener Rechtsvorschriften.",
+      "citation": "Artikel 2 Absatz 3",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-2/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-2-para-4-1-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-4-1",
+      "title": "Die Anwendung der Rechtsvorschriften der Union und der nationalen Rechtsvorschriften für die Sicherheit von Betriebsmitteln wird von dieser Richtlinie nicht berührt.",
+      "citation": "Artikel 2 Absatz 4",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          6
+        ],
+        "elementIds": [
+          "doc/art-2/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-5-para-1-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-1",
+      "title": "Mitgliedstaaten dürfen die Bereitstellung auf dem Markt und/oder die Inbetriebnahme von richtlinienkonformen Betriebsmitteln nicht aus Gründen der elektromagnetischen Verträglichkeit behindern.",
+      "citation": "Artikel 5 Absatz 1",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-5/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-5-para-2-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-2",
+      "title": "Ungeachtet der Richtlinienvorschriften können Mitgliedstaaten Sondermaßnahmen für die Inbetriebnahme oder Verwendung von Betriebsmitteln treffen, um EMV-Probleme an bestimmten Orten zu lösen oder Sicherheitsinteressen zu schützen.",
+      "citation": "Artikel 5 Absatz 2 Buchstaben a und b",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-5/para-2",
+          "doc/art-5/para-2/pt-a",
+          "doc/art-5/para-2/pt-b"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-5-para-3-s1-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-3-s1",
+      "title": "Mitgliedstaaten müssen es zulassen, dass nicht richtlinienkonforme Betriebsmittel auf Messen, Ausstellungen und ähnlichen Veranstaltungen gezeigt und/oder vorgeführt werden, sofern ein sichtbares Schild deutlich darauf hinweist, dass sie erst nach Herstellung der Konformität bereitgestellt/in Betrieb genommen werden dürfen.",
+      "citation": "Artikel 5 Absatz 3 Satz 1",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-5/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-5-para-3-s2-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-3-s2",
+      "title": "Vorführungen nicht konformer Betriebsmittel auf Veranstaltungen dürfen nur durchgeführt werden, wenn geeignete Maßnahmen zur Vermeidung elektromagnetischer Störungen getroffen worden sind.",
+      "citation": "Artikel 5 Absatz 3 Satz 2",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          7
+        ],
+        "elementIds": [
+          "doc/art-5/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-6-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-6",
+      "title": "Betriebsmittel müssen die in Anhang I aufgeführten wesentlichen Anforderungen erfüllen.",
+      "citation": "Artikel 6",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-6/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-7-para-1-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-1",
+      "title": "Hersteller müssen beim Inverkehrbringen von Geräten gewährleisten, dass diese gemäß den wesentlichen Anforderungen nach Anhang I entworfen und hergestellt wurden.",
+      "citation": "Artikel 7 Absatz 1",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-7/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-7-para-4-s1-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-4-s1",
+      "title": "Hersteller gewährleisten durch geeignete Verfahren, dass bei Serienfertigung stets Konformität mit dieser Richtlinie sichergestellt ist.",
+      "citation": "Artikel 7 Absatz 4 Satz 1",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-7/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-c3a6ef6bb699-art-7-para-4-s2-qualitative",
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-4-s2",
+      "title": "Änderungen am Geräteentwurf oder seinen Merkmalen sowie Änderungen der harmonisierten Normen oder technischen Spezifikationen, auf die bei der Konformitätserklärung verwiesen wird, werden angemessen berücksichtigt.",
+      "citation": "Artikel 7 Absatz 4 Satz 2",
+      "status": "needs_data",
+      "explanation": "Qualitative / non-SHACL rule requires human or LLM-assisted review: Marked non-machine-checkable; routed to qualitative LLM/human review.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-7/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    }
+  ]
+}

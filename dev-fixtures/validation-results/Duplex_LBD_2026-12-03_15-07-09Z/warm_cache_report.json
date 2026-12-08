@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "1.0",
+  "source": "evaluator",
+  "twinName": "Duplex_LBD.ttl",
+  "ruleSourceName": "mbo_2026-11-24_16-41-41-908546Z.rules.json",
+  "summary": {
+    "totalRules": 3,
+    "pass": 1,
+    "fail": 0,
+    "needs_data": 2,
+    "not_applicable": 0,
+    "cacheHits": 1,
+    "llmGenerated": 0
+  },
+  "findings": [
+    {
+      "id": "finding-mbo-par-37-abs-5-window-width-pass",
+      "ruleId": "mbo-par-37-abs-5-window-width",
+      "title": "Fenster, die als Rettungswege dienen, müssen im Lichten mindestens 0,90 m breit sein.",
+      "citation": "§ 37 Abs. 5",
+      "status": "pass",
+      "explanation": "All 24 matched Digital Twin entities satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "clear_width >= 0.9 m",
+      "provenance": {
+        "pdfPages": [
+          31
+        ],
+        "elementIds": [
+          "doc/teil-3/par-37/abs-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-0313eb0c7fdb",
+        "cacheStatus": "exact_hit",
+        "targetCount": 24
+      }
+    },
+    {
+      "id": "finding-mbo-par-6-abs-1-satz-2-review",
+      "ruleId": "mbo-par-6-abs-1-satz-2",
+      "title": "Satz 1 gilt entsprechend für andere Anlagen, von denen Wirkungen wie von Gebäuden ausgehen, gegenüber Gebäuden und Grundstücksgrenzen.",
+      "citation": "§ 6 Abs. 1 Satz 2",
+      "status": "needs_data",
+      "explanation": "Rule mbo-par-6-abs-1-satz-2 targets 'andere Anlagen' (other installations/structures that have building-like effects) and requires them to maintain setback areas (Abstandsflächen) relative to buildings and plot boundaries. The core requirement is the boolean fact 'setback_area_kept_clear', and the exception logic requires facts about structure type (antenna_with_mast), location (outer_area/Außenbereich), mast width (≤1.50 m), and total height (≤50 m), as well as neighbouring plot location. The Digital Twin Pattern Cards exclusively contain BOT ontology classes (bot:Building, bot:Storey, bot:Site) representing a single residential building with its storeys and spaces. There are no classes, instances, or predicates in the Twin representing: (1) 'Anlage' entities (non-building installations/structures such as antennas, masts, retaining walls, etc.); (2) any setback area / Abstandsfläche property or relationship; (3) structure type classification (antenna_with_mast); (4) location zone classification (outer_area / Außenbereich); (5) mast width or total height measurements on such structures; (6) plot/parcel boundary geometry or neighbouring plot metadata. Without any of these required classes or predicates present in the Twin, the rule cannot be evaluated and no SHACL shape can be synthesized without inventing non-existent vocabulary.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9,
+          10
+        ],
+        "elementIds": [
+          "doc/teil-2/par-6/abs-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": "miss",
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-mbo-par-6-abs-3-review",
+      "ruleId": "mbo-par-6-abs-3",
+      "title": "Abstandsflächen dürfen sich nicht überdecken; dies gilt nicht für Außenwände in einem Winkel von mehr als 75 Grad zueinander, für Außenwände zu einem fremder Sicht entzogenen Gartenhof bei Wohngebäuden der GK 1 und 2, sowie für Gebäude und andere bauliche Anlagen, die in den Abstandsflächen zulässig sind.",
+      "citation": "§ 6 Abs. 3",
+      "status": "needs_data",
+      "explanation": "The rule mbo-par-6-abs-3 requires checking whether 'Abstandsflächen' (setback areas) of buildings overlap with each other. This is a spatial/legal concept that requires: (1) explicit setback area geometries or polygons computed per building facade according to §6 MBO (depth = H × factor, projected onto the ground plane), (2) a predicate encoding 'setback_areas_overlap' as a boolean or a spatial intersection check between two setback area polygons, (3) predicates for 'exterior_walls_angle' (angle between two exterior walls in degrees), (4) predicates for 'exterior_wall.faces_private_garden_courtyard' (boolean), (5) 'building.building_class' (integer 1 or 2), (6) 'building.use' (residential string), and (7) 'structure.permitted_in_setback_area' (boolean). None of these domain-specific setback area concepts, overlap flags, wall-angle properties, building class properties, or use-type properties are present in the Digital Twin Pattern Cards. The Twin only exposes bot:Element (walls, beams, doors, windows), bot:Building/bot:Storey topology, and raw 3D geometry (bounding boxes, OBJ meshes, WKT wireframes) without any computed setback area polygons, inter-wall angles, building classification attributes, or permitted-in-setback flags. Even the bounding-box geometry available (lbd:x-min/x-max/y-min/y-max/z-min/z-max) is per individual wall element and does not represent a legally computed Abstandsfläche polygon. Computing setback areas from raw IFC geometry would require external processing (facade normal extraction, height measurement, MBO §6 depth formula, ground projection, polygon union/intersection) that cannot be expressed in SHACL/SPARQL alone against this Twin's data model. Therefore the rule is not checkable against this Digital Twin.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/teil-2/par-6/abs-3",
+          "doc/teil-2/par-6/abs-3/nr-1",
+          "doc/teil-2/par-6/abs-3/nr-2",
+          "doc/teil-2/par-6/abs-3/nr-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": "miss",
+        "targetCount": null
+      }
+    }
+  ]
+}

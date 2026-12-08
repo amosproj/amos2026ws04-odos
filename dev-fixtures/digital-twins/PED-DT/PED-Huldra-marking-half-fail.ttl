@@ -1,0 +1,66 @@
+# Synthetic PED test fixture based on Huldra filter equipment.
+# Original engineering properties are preserved. Added markings and EU-market scenario are fictional.
+# Scope: Article 6(5) and Article 6(6), first sentence, for each of two vessels.
+# The fixture records all markings and assumes marking the equipment itself is possible.
+@prefix ped: <https://example.org/odos/ped-test#> .
+@prefix ex:     <http://example.com/hvens/ex#> .
+@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
+ex:50-CA50A ex:vesselType "coarse_filter" ;
+            ex:orientation "vertical" ;
+            ex:service "Sea Water Coarse Filter Package" ;
+            ex:contents "Sea Water Note 2.0" ;
+            ex:operatingPressureMin_barg "7.0"^^xsd:double ;
+            ex:operatingPressureMax_barg "13.0"^^xsd:double ;
+            ex:designPressure_barg "15.0"^^xsd:double ;
+            ex:operatingTempMin_C "4.0"^^xsd:double ;
+            ex:operatingTempMax_C "12.5"^^xsd:double ;
+            ex:designTempMax_C "50.0"^^xsd:double ;
+            ex:internalDiameter_mm "726.0"^^xsd:double ;
+            ex:lengthTanToTan_mm "1400.0"^^xsd:double ;
+            ex:corrosionAllowance_mm "0.0"^^xsd:double ;
+            ex:flowNormal_kgh "1245.0"^^xsd:double ;
+            ex:flowMax_kgh "1305.0"^^xsd:double .
+
+ex:50-CA50B ex:vesselType "coarse_filter" ;
+            ex:orientation "vertical" ;
+            ex:service "Sea Water Coarse Filter Package" ;
+            ex:contents "Sea Water Note 2.0" ;
+            ex:operatingPressureMin_barg "7.0"^^xsd:double ;
+            ex:operatingPressureMax_barg "13.0"^^xsd:double ;
+            ex:designPressure_barg "15.0"^^xsd:double ;
+            ex:operatingTempMin_C "4.0"^^xsd:double ;
+            ex:operatingTempMax_C "12.5"^^xsd:double ;
+            ex:designTempMax_C "50.0"^^xsd:double ;
+            ex:internalDiameter_mm "726.0"^^xsd:double ;
+            ex:lengthTanToTan_mm "1400.0"^^xsd:double ;
+            ex:corrosionAllowance_mm "0.0"^^xsd:double ;
+            ex:flowNormal_kgh "1245.0"^^xsd:double ;
+            ex:flowMax_kgh "1305.0"^^xsd:double .
+
+ex:50-CA50A a ped:PressureVessel ;
+    ped:placedOnEUMarket true ;
+    ped:markingOnEquipmentPossible true ;
+    ped:equipmentMarking ped:markingA .
+
+ex:50-CA50B a ped:PressureVessel ;
+    ped:placedOnEUMarket true ;
+    ped:markingOnEquipmentPossible true ;
+    ped:equipmentMarking ped:markingB .
+
+ped:markingA a ped:EquipmentMarking ;
+    ped:serialNumber "TEST-A-001" ;
+    ped:typeNumber "" ;
+    ped:batchNumber "" ;
+    ped:otherIdentificationMark "" ;
+    ped:manufacturerName "Example Vessel Works" ;
+    ped:manufacturerPostalAddress "Teststrasse 1, 10115 Berlin, Germany"@de ;
+    ped:centralContactPoint "Kundendienst"@de .
+
+ped:markingB a ped:EquipmentMarking ;
+    ped:serialNumber "" ;
+    ped:typeNumber "" ;
+    ped:batchNumber "" ;
+    ped:otherIdentificationMark "" ;
+    ped:manufacturerName "Example Vessel Works" ;
+    ped:manufacturerPostalAddress ""@de ;
+    ped:centralContactPoint "Kundendienst"@de .

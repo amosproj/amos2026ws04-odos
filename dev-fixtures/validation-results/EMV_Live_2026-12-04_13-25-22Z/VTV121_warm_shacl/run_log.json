@@ -1,0 +1,776 @@
+{
+  "generatedAt": "2026-12-04T13:26:57+00:00",
+  "twinName": "EMC-ifm-VTV121.ttl",
+  "tripleCount": 132,
+  "patternCardCount": 4,
+  "summary": {
+    "totalRules": 144,
+    "pass": 0,
+    "fail": 0,
+    "needs_data": 15,
+    "not_applicable": 129,
+    "cacheHits": 0,
+    "llmGenerated": 0
+  },
+  "rules": [
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-1-1",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-1",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-2",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-3",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-4",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-5",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-6",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-7",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-8",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-9",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-10",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-11",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-12",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-13",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-14",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-15",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-16",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-17",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-18",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-19",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-20",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-21",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-22",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-23",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-24",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-3-def-25",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-2-notify",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-2-publish",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-2-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-9-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-9-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-1-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-1-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-8-para-2-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2a",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2b",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2c",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s2d",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-2-s4",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-6-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-6-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-7",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-8-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-8-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-2-s3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-4-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-4-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-5-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-10-para-5-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-12-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-12-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-14-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-15-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-15-para-2-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-15-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-17-para-2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-17-para-3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-19-para-2-conformity-demand",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-19-para-2-remediation",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-19-para-3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-20",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-21-1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-21-2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-21-3-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-21-4",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-22-1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-22-2",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-22-3",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-22-6",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-23-1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-23-2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-24-11",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-27-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-27-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-27-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-4-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-5-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-28-para-6-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-29-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-29-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-29-para-2-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-30-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-30-para-1-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-30-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-31-para-4-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-33-1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-34-1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-34-2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-35-1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-36-1",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-36-2",
+      "triage": "skip",
+      "reason": "Non-substantive (organizational) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-37-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r4",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-1-r5",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-2-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-4-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-4-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-5-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-6-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-38-para-7-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-39-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-39-para-1-r2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-39-para-3-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-40-para-1-r1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-41-para-3-obligation",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-41-para-3-permission",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-42-obligation-sanctions",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-43-prohibition",
+      "triage": "skip",
+      "reason": "Non-substantive (transitional) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-1-obligation-transpose",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-1-obligation-apply",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-1-obligation-reference",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-44-para-2-obligation-notify",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-45-1",
+      "triage": "skip",
+      "reason": "Non-substantive (transitional) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-45-2",
+      "triage": "skip",
+      "reason": "Non-substantive (transitional) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-46-1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-46-2",
+      "triage": "skip",
+      "reason": "Non-substantive (transitional) clause skipped."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "checkable": false,
+      "generated": false,
+      "attempts": 1,
+      "inputTokens": 2506,
+      "outputTokens": 365,
+      "error": "The rule requires checking whether a device placed on the market by an importer ('Einführer') is compliant (device.is_compliant = true). The Digital Twin's only relevant class is schema1:Product, which models product catalogue data (name, SKU, price, brand, description, technical properties like voltage/frequency range). None of the paths present in the Pattern Card carry a compliance status, conformity declaration, CE-marking flag, or any boolean/string property that could be mapped to 'device.is_compliant'. There is no predicate such as schema1:isCompliant, schema1:certification, or any custom property whose name or value encodes regulatory conformity. The additionalProperty / name samples ('Betriebsspannung [V]', 'Frequenzbereich [Hz]') are purely technical specifications, not conformity indicators. Because the Twin genuinely lacks the predicate path needed to evaluate the boolean compliance requirement, the rule cannot be checked against this data.",
+      "attemptLogs": [
+        {
+          "attempt": 1,
+          "stage": "not_checkable",
+          "reasoning": "The rule requires checking whether a device placed on the market by an importer ('Einführer') is compliant (device.is_compliant = true). The Digital Twin's only relevant class is schema1:Product, which models product catalogue data (name, SKU, price, brand, description, technical properties like voltage/frequency range). None of the paths present in the Pattern Card carry a compliance status, conformity declaration, CE-marking flag, or any boolean/string property that could be mapped to 'device.is_compliant'. There is no predicate such as schema1:isCompliant, schema1:certification, or any custom property whose name or value encodes regulatory conformity. The additionalProperty / name samples ('Betriebsspannung [V]', 'Frequenzbereich [Hz]') are purely technical specifications, not conformity indicators. Because the Twin genuinely lacks the predicate path needed to evaluate the boolean compliance requirement, the rule cannot be checked against this data."
+        }
+      ]
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-3-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "checkable": false,
+      "generated": false,
+      "attempts": 1,
+      "inputTokens": 3477,
+      "outputTokens": 440,
+      "error": "The rule requires checking whether the importer's name/trade name/trademark and postal address are indicated on the device itself, or alternatively on the packaging or accompanying documents. The Digital Twin's Pattern Cards expose a `schema1:Product` with properties such as `schema1:name`, `schema1:brand/schema1:name`, `schema1:description`, `schema1:additionalProperty`, and a `schema1:Organization` with only `schema1:name`. None of the available paths carry the boolean facts `device.importer_contact_details_on_device` or `device.importer_contact_details_on_packaging_or_documents`, nor is there any predicate representing an importer entity (distinct from a brand/manufacturer), a postal address (`schema1:address`, `vcard:hasAddress`, etc.), or a labelling/marking attribute. The `schema1:Organization` instance appears to represent the brand 'ifm' but has no address property and is not linked as an importer. Without these predicates in the Twin, the compliance condition cannot be evaluated.",
+      "attemptLogs": [
+        {
+          "attempt": 1,
+          "stage": "not_checkable",
+          "reasoning": "The rule requires checking whether the importer's name/trade name/trademark and postal address are indicated on the device itself, or alternatively on the packaging or accompanying documents. The Digital Twin's Pattern Cards expose a `schema1:Product` with properties such as `schema1:name`, `schema1:brand/schema1:name`, `schema1:description`, `schema1:additionalProperty`, and a `schema1:Organization` with only `schema1:name`. None of the available paths carry the boolean facts `device.importer_contact_details_on_device` or `device.importer_contact_details_on_packaging_or_documents`, nor is there any predicate representing an importer entity (distinct from a brand/manufacturer), a postal address (`schema1:address`, `vcard:hasAddress`, etc.), or a labelling/marking attribute. The `schema1:Organization` instance appears to represent the brand 'ifm' but has no address property and is not linked as an importer. Without these predicates in the Twin, the compliance condition cannot be evaluated."
+        }
+      ]
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-9-para-4",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "checkable": false,
+      "generated": false,
+      "attempts": 1,
+      "inputTokens": 2628,
+      "outputTokens": 377,
+      "error": "The rule requires checking whether a device (Gerät) has its operating instructions and Article 18 information enclosed in the required language (a boolean fact: device.instructions_and_article18_information_enclosed_in_required_language = true). The Digital Twin's only relevant class is schema1:Product, which models product catalogue data (name, SKU, price, description, brand, additionalProperty with technical specs like voltage and frequency range). None of the available paths — schema1:additionalProperty/schema1:name, schema1:additionalProperty/schema1:value, schema1:description, schema1:alternateName, schema1:image, schema1:offers, etc. — carry any information about enclosed documentation, language compliance, operating manuals, or Article 18 information. There is no predicate in the Twin that maps to 'instructions enclosed', 'language of documentation', 'Betriebsanleitung', or any equivalent compliance flag. Inventing such a predicate would violate the strict rules. Therefore the rule cannot be evaluated against this Digital Twin.",
+      "attemptLogs": [
+        {
+          "attempt": 1,
+          "stage": "not_checkable",
+          "reasoning": "The rule requires checking whether a device (Gerät) has its operating instructions and Article 18 information enclosed in the required language (a boolean fact: device.instructions_and_article18_information_enclosed_in_required_language = true). The Digital Twin's only relevant class is schema1:Product, which models product catalogue data (name, SKU, price, description, brand, additionalProperty with technical specs like voltage and frequency range). None of the available paths — schema1:additionalProperty/schema1:name, schema1:additionalProperty/schema1:value, schema1:description, schema1:alternateName, schema1:image, schema1:offers, etc. — carry any information about enclosed documentation, language compliance, operating manuals, or Article 18 information. There is no predicate in the Twin that maps to 'instructions enclosed', 'language of documentation', 'Betriebsanleitung', or any equivalent compliance flag. Inventing such a predicate would violate the strict rules. Therefore the rule cannot be evaluated against this Digital Twin."
+        }
+      ]
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-4-1",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-2-1",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-3-1",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-2-para-4-1",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-1",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-2",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-3-s1",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-5-para-3-s2",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-6",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-1",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-4-s1",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    },
+    {
+      "ruleId": "doc-c3a6ef6bb699-art-7-para-4-s2",
+      "triage": "qualitative_review",
+      "reason": "Marked non-machine-checkable; routed to qualitative LLM/human review."
+    }
+  ]
+}

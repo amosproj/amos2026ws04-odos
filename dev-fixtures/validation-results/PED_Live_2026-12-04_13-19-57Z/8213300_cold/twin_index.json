@@ -1,0 +1,266 @@
+{
+  "twinName": "PED-Reflex-8213300.ttl",
+  "sourceFormat": "turtle",
+  "tripleCount": 18,
+  "patternCards": [
+    {
+      "classIri": "http://schema.org/Offer",
+      "classLabel": "schema1:Offer",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "schema1:availability",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://schema.org/InStock"
+          ]
+        },
+        {
+          "path": "schema1:itemCondition",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://schema.org/NewCondition"
+          ]
+        },
+        {
+          "path": "schema1:price",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "296.55"
+          ]
+        },
+        {
+          "path": "schema1:priceCurrency",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "EUR"
+          ]
+        },
+        {
+          "path": "schema1:url",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://www.obadis.com/de/reflex-n-ausdehnungsgefass-8213300"
+          ]
+        }
+      ],
+      "sampleEntityIri": "nf87a68abbce440f997a9683294d3fc00b3",
+      "sampleTurtle": "@prefix schema1: <http://schema.org/> .\n\n[] a schema1:Offer ;\n    schema1:availability \"https://schema.org/InStock\" ;\n    schema1:itemCondition \"https://schema.org/NewCondition\" ;\n    schema1:price \"296.55\" ;\n    schema1:priceCurrency \"EUR\" ;\n    schema1:url \"https://www.obadis.com/de/reflex-n-ausdehnungsgefass-8213300-n-200-6-bar-120-c-1-ag-grau.html\" .",
+      "patternHash": "e26eb8e0f9ef366c11b65a3e40df4273b01d99c958a5c1f7eb9cb554244690f4"
+    },
+    {
+      "classIri": "http://schema.org/Product",
+      "classLabel": "schema1:Product",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "schema1:brand",
+          "hopCount": 1,
+          "datatypes": [
+            "bnode"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "schema1:brand / schema1:name",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Reflex"
+          ]
+        },
+        {
+          "path": "schema1:description",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Reflex N Ausdehnungsgef&auml;&szlig; 8213300\r\n\r\nArtikelnumme"
+          ]
+        },
+        {
+          "path": "schema1:gtin13",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "4036705110023"
+          ]
+        },
+        {
+          "path": "schema1:image",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://www.obadis.com/media/catalog/product/cache/207e23213"
+          ]
+        },
+        {
+          "path": "schema1:name",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Reflex N Ausdehnungsgefäß 8213300 N 200, 6 bar/120° C, 1\" AG"
+          ]
+        },
+        {
+          "path": "schema1:offers",
+          "hopCount": 1,
+          "datatypes": [
+            "bnode"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "schema1:offers / schema1:availability",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://schema.org/InStock"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:itemCondition",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://schema.org/NewCondition"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:price",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "296.55"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:priceCurrency",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "EUR"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:url",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://www.obadis.com/de/reflex-n-ausdehnungsgefass-8213300"
+          ]
+        },
+        {
+          "path": "schema1:productID",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "8213300"
+          ]
+        },
+        {
+          "path": "schema1:sku",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "8213300"
+          ]
+        },
+        {
+          "path": "schema1:url",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://www.obadis.com/de/reflex-n-ausdehnungsgefass-8213300"
+          ]
+        }
+      ],
+      "sampleEntityIri": "nf87a68abbce440f997a9683294d3fc00b1",
+      "sampleTurtle": "@prefix schema: <https://schema.org/> .\n@prefix schema1: <http://schema.org/> .\n\n[] a schema1:Product ;\n    schema1:brand [ a schema:Brand ;\n            schema1:name \"Reflex\" ] ;\n    schema1:description \"\"\"Reflex N Ausdehnungsgef&auml;&szlig; 8213300\\r\n\\r\nArtikelnummer 8213300 \\r\n200 Liter\\r\n6 bar\\r\n\"\"\" ;\n    schema1:gtin13 \"4036705110023\" ;\n    schema1:image \"https://www.obadis.com/media/catalog/product/cache/207e23213cf636ccdef205098cf3c8a3/k/a/kataloge_reflex_vgabild_rfb_refl...[truncated]\" ;\n    schema1:name \"Reflex N Ausdehnungsgefäß 8213300 N 200, 6 bar/120° C, 1\\\" AG, grau\" ;\n    schema1:offers [ a schema1:Offer ;\n            schema1:availability \"https://schema.org/InStock\" ;\n            schema1:itemCondition \"https://schema.org/NewCondition\" ;\n            schema1:price \"296.55\" ;\n            schema1:priceCurrency \"EUR\" ;\n            schema1:url \"https://www.obadis.com/de/reflex-n-ausdehnungsgefass-8213300-n-200-6-bar-120-c-1-ag-grau.html\" ] ;\n    schema1:productID \"8213300\" ;\n    schema1:sku \"8213300\" ;\n    schema1:url \"https://www.obadis.com/de/reflex-n-ausdehnungsgefass-8213300-n-200-6-bar-120-c-1-ag-grau.html\" .",
+      "patternHash": "ea1332d8dba573166346d135be0d4cc674e0d48523b6d321846f1070f103b376"
+    },
+    {
+      "classIri": "https://schema.org/Brand",
+      "classLabel": "schema:Brand",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "schema1:name",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Reflex"
+          ]
+        }
+      ],
+      "sampleEntityIri": "nf87a68abbce440f997a9683294d3fc00b2",
+      "sampleTurtle": "@prefix schema: <https://schema.org/> .\n@prefix schema1: <http://schema.org/> .\n\n[] a schema:Brand ;\n    schema1:name \"Reflex\" .",
+      "patternHash": "d34594ef22cb0c27f02a305c1485c7c9207325f2d37be079a13207d8fcc2b789"
+    }
+  ],
+  "allPaths": [
+    "http://schema.org/Offer|schema1:availability",
+    "http://schema.org/Offer|schema1:itemCondition",
+    "http://schema.org/Offer|schema1:price",
+    "http://schema.org/Offer|schema1:priceCurrency",
+    "http://schema.org/Offer|schema1:url",
+    "http://schema.org/Product|schema1:brand",
+    "http://schema.org/Product|schema1:brand / schema1:name",
+    "http://schema.org/Product|schema1:description",
+    "http://schema.org/Product|schema1:gtin13",
+    "http://schema.org/Product|schema1:image",
+    "http://schema.org/Product|schema1:name",
+    "http://schema.org/Product|schema1:offers",
+    "http://schema.org/Product|schema1:offers / schema1:availability",
+    "http://schema.org/Product|schema1:offers / schema1:itemCondition",
+    "http://schema.org/Product|schema1:offers / schema1:price",
+    "http://schema.org/Product|schema1:offers / schema1:priceCurrency",
+    "http://schema.org/Product|schema1:offers / schema1:url",
+    "http://schema.org/Product|schema1:productID",
+    "http://schema.org/Product|schema1:sku",
+    "http://schema.org/Product|schema1:url",
+    "https://schema.org/Brand|schema1:name"
+  ]
+}

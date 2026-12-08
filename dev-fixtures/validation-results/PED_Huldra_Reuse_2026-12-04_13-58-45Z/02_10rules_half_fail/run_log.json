@@ -1,0 +1,105 @@
+{
+  "generatedAt": "2026-12-04T14:01:32+00:00",
+  "twinName": "PED-Huldra-10-rules-half-fail.ttl",
+  "tripleCount": 61,
+  "patternCardCount": 6,
+  "summary": {
+    "totalRules": 10,
+    "pass": 3,
+    "fail": 4,
+    "needs_data": 0,
+    "not_applicable": 5,
+    "cacheHits": 3,
+    "llmGenerated": 2
+  },
+  "rules": [
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-baf2da327ba1",
+      "verdicts": [
+        "fail"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-e1329043322f",
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-fbd2580dd877",
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-7",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-f89c6bd7f527",
+      "attempts": 2,
+      "inputTokens": 17213,
+      "outputTokens": 4002,
+      "reasoning": "The Twin models pressure vessels as ped:PressureVessel instances linked via ped:accompanyingDocuments to ped:EquipmentDocumentation nodes. The EquipmentDocumentation class carries exactly the three boolean facts required by the rule: (1) ped:operatingInstructionsAccompanyEquipment and ped:safetyInformationAccompaniesEquipment map to instructions_and_safety_information_accompanying_equipment; (2) ped:instructionsAndSafetyInformationLanguage (non-empty string) maps to instructions_and_safety_information_in_easily_understandable_language; (3) ped:instructionsAndSafetyInformationClearAndLegible maps to instructions_and_safety_information_clear_comprehensible_and_legible. The rule applies to equipment falling under Article 4 para 1/2 (ped:fallsUnderArticle4Paragraph1 = true on the PressureVessel). The shape targets ped:PressureVessel instances that fall under Article 4 para 1/2 and checks all three requirement groups via a sub-shape on the linked EquipmentDocumentation node.",
+      "unitCheck": "All relevant properties are xsd:boolean or xsd:string. No numeric unit conversion required. The language tag is stored as xsd:string (e.g. 'de'); the shape checks it is present and non-empty via sh:minLength 1.",
+      "targetCount": 1,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-64e2fe100aa1",
+      "attempts": 2,
+      "inputTokens": 15891,
+      "outputTokens": 3615,
+      "reasoning": "The rule requires that the importer's name/trademark and postal address are indicated on the equipment, packaging, or accompanying documents, and that contact details are in an easily understandable language. The Twin provides: (1) ped:EquipmentMarking with ped:importerName (non-empty string present) and ped:importerPostalAddress (empty string in sample — a violation), linked from ped:PressureVessel via ped:equipmentMarking; (2) ped:Importer with ped:contactDetailsOnPackagingOrAccompanyingDocuments (boolean, false in sample — a violation). Three checks are modelled: (a) ped:importerName must be non-empty on ped:EquipmentMarking; (b) ped:importerPostalAddress must be non-empty on ped:EquipmentMarking; (c) ped:contactDetailsOnPackagingOrAccompanyingDocuments must be true on ped:Importer. All classes and predicates exist in the Twin.",
+      "unitCheck": "No numeric units involved. All relevant properties are xsd:string (importerName, importerPostalAddress) or xsd:boolean (contactDetailsOnPackagingOrAccompanyingDocuments). No unit conversion required.",
+      "targetCount": 3,
+      "verdicts": [
+        "fail",
+        "fail",
+        "fail"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-8",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    }
+  ]
+}

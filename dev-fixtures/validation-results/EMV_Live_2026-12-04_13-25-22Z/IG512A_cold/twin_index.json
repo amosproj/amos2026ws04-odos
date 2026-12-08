@@ -1,0 +1,300 @@
+{
+  "twinName": "EMC-ifm-IG512A.ttl",
+  "sourceFormat": "turtle",
+  "tripleCount": 224,
+  "patternCards": [
+    {
+      "classIri": "http://schema.org/PropertyValue",
+      "classLabel": "schema1:PropertyValue",
+      "instanceCount": 52,
+      "paths": [
+        {
+          "path": "schema1:name",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Elektrische Ausführung",
+            "MTTF [Jahre]"
+          ]
+        },
+        {
+          "path": "schema1:value",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "PNP",
+            "1116"
+          ]
+        }
+      ],
+      "sampleEntityIri": "na4a25ed1a5b54a448d5d2c9a92a6a358b10",
+      "sampleTurtle": "@prefix schema1: <http://schema.org/> .\n\n[] a schema1:PropertyValue ;\n    schema1:name \"Elektrische Ausführung\" ;\n    schema1:value \"PNP\" .",
+      "patternHash": "e2b85c2eacd9051caf99fd36f0f1a1aa38dd73250bf03bd15bfb1ab38cd3fa67"
+    },
+    {
+      "classIri": "http://schema.org/Offer",
+      "classLabel": "schema1:Offer",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "schema1:price",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "83.50"
+          ]
+        },
+        {
+          "path": "schema1:priceCurrency",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "EUR"
+          ]
+        },
+        {
+          "path": "schema1:url",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://www.ifm.com/de/de/product/IG512A"
+          ]
+        },
+        {
+          "path": "schema1:valueAddedTaxIncluded",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        }
+      ],
+      "sampleEntityIri": "na4a25ed1a5b54a448d5d2c9a92a6a358b55",
+      "sampleTurtle": "@prefix schema1: <http://schema.org/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\n[] a schema1:Offer ;\n    schema1:price \"83.50\" ;\n    schema1:priceCurrency \"EUR\" ;\n    schema1:url \"https://www.ifm.com/de/de/product/IG512A\" ;\n    schema1:valueAddedTaxIncluded false .",
+      "patternHash": "f5ae2a00f2bdddea9ffbe6e9c91a89d63321e685cbd45d56ce8eb582533ba749"
+    },
+    {
+      "classIri": "http://schema.org/Organization",
+      "classLabel": "schema1:Organization",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "schema1:name",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "ifm"
+          ]
+        }
+      ],
+      "sampleEntityIri": "na4a25ed1a5b54a448d5d2c9a92a6a358b54",
+      "sampleTurtle": "@prefix schema1: <http://schema.org/> .\n\n[] a schema1:Organization ;\n    schema1:name \"ifm\" .",
+      "patternHash": "0e2f397bda0f540074cc7312275e57e070e394c3b8ce4b039acbec6ce6a4d6f0"
+    },
+    {
+      "classIri": "http://schema.org/Product",
+      "classLabel": "schema1:Product",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "schema1:additionalProperty",
+          "hopCount": 1,
+          "datatypes": [
+            "bnode"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "schema1:additionalProperty / schema1:name",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Dauerschockfestigkeit",
+            "Salzsprühnebeltest"
+          ]
+        },
+        {
+          "path": "schema1:additionalProperty / schema1:value",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "EN 60068-2-27 Ea: 40 g 6 ms; je 4000 Schocks in jede Richtun",
+            "EN 60068-2-52 Kb: Schärfegrad 5 (4 Prüfzyklen)"
+          ]
+        },
+        {
+          "path": "schema1:alternateName",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Induktiver Ganzmetallsensor, IGK3005-APKG/AM/US104DPO/3G/3D"
+          ]
+        },
+        {
+          "path": "schema1:brand",
+          "hopCount": 1,
+          "datatypes": [
+            "bnode"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "schema1:brand / schema1:name",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "ifm"
+          ]
+        },
+        {
+          "path": "schema1:description",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Für Anwendungen in explosionsgefährdeten Bereichen, Hohe Sch"
+          ]
+        },
+        {
+          "path": "schema1:gtin",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        },
+        {
+          "path": "schema1:image",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://media.ifm.com/dam/019ef0d4-8b92-7019-b1a5-fa2f9c7d58"
+          ]
+        },
+        {
+          "path": "schema1:name",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "IG512A"
+          ]
+        },
+        {
+          "path": "schema1:offers",
+          "hopCount": 1,
+          "datatypes": [
+            "bnode"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "schema1:offers / schema1:price",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "83.50"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:priceCurrency",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "EUR"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:url",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://www.ifm.com/de/de/product/IG512A"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:valueAddedTaxIncluded",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "schema1:sku",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "IG512A"
+          ]
+        }
+      ],
+      "sampleEntityIri": "na4a25ed1a5b54a448d5d2c9a92a6a358b1",
+      "sampleTurtle": "@prefix schema1: <http://schema.org/> .\n\n[] schema1:additionalProperty [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ] .",
+      "patternHash": "865ce0193376331d0ef1e6ad67568b3a4c80bd28a72f77e74a1642cc990559ee"
+    }
+  ],
+  "allPaths": [
+    "http://schema.org/Offer|schema1:price",
+    "http://schema.org/Offer|schema1:priceCurrency",
+    "http://schema.org/Offer|schema1:url",
+    "http://schema.org/Offer|schema1:valueAddedTaxIncluded",
+    "http://schema.org/Organization|schema1:name",
+    "http://schema.org/Product|schema1:additionalProperty",
+    "http://schema.org/Product|schema1:additionalProperty / schema1:name",
+    "http://schema.org/Product|schema1:additionalProperty / schema1:value",
+    "http://schema.org/Product|schema1:alternateName",
+    "http://schema.org/Product|schema1:brand",
+    "http://schema.org/Product|schema1:brand / schema1:name",
+    "http://schema.org/Product|schema1:description",
+    "http://schema.org/Product|schema1:gtin",
+    "http://schema.org/Product|schema1:image",
+    "http://schema.org/Product|schema1:name",
+    "http://schema.org/Product|schema1:offers",
+    "http://schema.org/Product|schema1:offers / schema1:price",
+    "http://schema.org/Product|schema1:offers / schema1:priceCurrency",
+    "http://schema.org/Product|schema1:offers / schema1:url",
+    "http://schema.org/Product|schema1:offers / schema1:valueAddedTaxIncluded",
+    "http://schema.org/Product|schema1:sku",
+    "http://schema.org/PropertyValue|schema1:name",
+    "http://schema.org/PropertyValue|schema1:value"
+  ]
+}

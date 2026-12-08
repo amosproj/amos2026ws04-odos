@@ -1,0 +1,15 @@
+# Converted from the synthetic MBO setback fixture for issue 119. Distances are in metres.
+@prefix odos: <urn:odos:twin:> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+odos:building-1 a odos:Building ;
+    odos:building_class 3 ;
+    odos:hasExteriorWall odos:wall-1 ;
+    odos:residential false ;
+    odos:statutory_override false ;
+    odos:storeys 4 ;
+    odos:zone "general" .
+
+odos:wall-1 a odos:ExteriorWall ;
+    odos:actual_setback_m 4.0 ;
+    odos:measure_h_m 10 .

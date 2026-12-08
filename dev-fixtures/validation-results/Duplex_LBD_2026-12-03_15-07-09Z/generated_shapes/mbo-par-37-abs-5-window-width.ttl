@@ -1,0 +1,81 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix bot:  <https://w3id.org/bot#> .
+@prefix lbd:  <https://linkedbuildingdata.org/LBD#> .
+@prefix omg:  <https://w3id.org/omg#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+<https://example.org/shapes/mbo-par-37-abs-5-window-width>
+    a sh:NodeShape ;
+    sh:name "mbo-par-37-abs-5-window-width" ;
+    sh:description "§ 37 Abs. 5 MBO: Rettungswegfenster (IfcWindow) müssen im Lichten mindestens 0,90 m breit sein. Geprüft wird die horizontale Ausdehnung (MAX von x-Breite und y-Breite) der zugehörigen Öffnungs-Bounding-Box." ;
+
+    sh:target [
+        a sh:SPARQLTarget ;
+        sh:prefixes [
+            sh:declare [
+                sh:prefix "bot" ;
+                sh:namespace "https://w3id.org/bot#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "owl" ;
+                sh:namespace "http://www.w3.org/2002/07/owl#"^^xsd:anyURI
+            ]
+        ] ;
+        sh:select """
+            SELECT ?this WHERE {
+                ?this a bot:Element ;
+                      owl:sameAs ?sameAs .
+                FILTER(CONTAINS(STR(?sameAs), "IfcWindow"))
+            }
+        """
+    ] ;
+
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Verletzung § 37 Abs. 5 MBO (mbo-par-37-abs-5-window-width): Das Rettungswegfenster hat eine lichte Breite von {?width} m, die Mindestbreite beträgt 0,90 m." ;
+        sh:prefixes [
+            sh:declare [
+                sh:prefix "bot" ;
+                sh:namespace "https://w3id.org/bot#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "owl" ;
+                sh:namespace "http://www.w3.org/2002/07/owl#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "lbd" ;
+                sh:namespace "https://linkedbuildingdata.org/LBD#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "omg" ;
+                sh:namespace "https://w3id.org/omg#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "xsd" ;
+                sh:namespace "http://www.w3.org/2001/XMLSchema#"^^xsd:anyURI
+            ]
+        ] ;
+        sh:select """
+            SELECT $this ?width WHERE {
+                $this a bot:Element ;
+                      owl:sameAs ?sameAs .
+                FILTER(CONTAINS(STR(?sameAs), "IfcWindow"))
+
+                $this lbd:containsInBoundingBox ?opening .
+                ?opening omg:hasGeometry ?geom .
+                ?geom lbd:hasBoundingBox ?bb .
+                ?bb lbd:x-max ?xmax ;
+                    lbd:x-min ?xmin ;
+                    lbd:y-max ?ymax ;
+                    lbd:y-min ?ymin .
+
+                BIND(xsd:double(?xmax) - xsd:double(?xmin) AS ?xWidth)
+                BIND(xsd:double(?ymax) - xsd:double(?ymin) AS ?yWidth)
+                BIND(IF(?xWidth >= ?yWidth, ?xWidth, ?yWidth) AS ?width)
+
+                FILTER(?width < 0.9e0)
+            }
+        """
+    ] .

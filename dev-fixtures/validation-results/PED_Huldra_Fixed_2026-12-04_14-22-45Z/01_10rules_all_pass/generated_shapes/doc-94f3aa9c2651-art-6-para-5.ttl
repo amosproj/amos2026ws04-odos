@@ -1,0 +1,63 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ped:  <https://example.org/odos/ped-test#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+## -----------------------------------------------------------------------
+## Shape: Artikel 6 Absatz 5 — Identification marking on pressure equipment
+## Rule ID: doc-94f3aa9c2651-art-6-para-5
+## -----------------------------------------------------------------------
+
+ped:Art6Para5_IdentificationMarkingShape
+    a sh:NodeShape ;
+    sh:targetClass ped:PressureVessel ;
+    sh:name "Artikel 6 Absatz 5 – Identifikationskennzeichnung" ;
+    sh:description """Hersteller müssen sicherstellen, dass Druckgeräte entweder
+(a) direkt eine Typen-, Chargen-, Seriennummer oder ein anderes Identifikationskennzeichen tragen,
+oder (b) falls eine Kennzeichnung am Gerät aufgrund der Größe oder Art nicht möglich ist,
+die Identifikationsinformationen auf der Verpackung oder in den beigefügten Unterlagen angegeben sind.
+(Artikel 6 Absatz 5, doc-94f3aa9c2651-art-6-para-5)""" ;
+
+    ## SPARQL constraint: violation when NEITHER branch is satisfied
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Artikel 6 Abs. 5 (doc-94f3aa9c2651-art-6-para-5): Das Druckgerät '{$this}' erfüllt weder Zweig A (Kennzeichnung am Gerät mit nicht-leerer Seriennummer/Identifikation, wenn ped:markingOnEquipmentPossible = true) noch Zweig B (Identifikationsinformationen in beigefügten Unterlagen mit ped:requiredDocumentsAccompanyEquipment = true, wenn ped:markingOnEquipmentPossible = false oder fehlt)." ;
+        sh:severity sh:Violation ;
+        sh:select """
+            PREFIX ped: <https://example.org/odos/ped-test#>
+            PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+            SELECT $this
+            WHERE {
+                $this a ped:PressureVessel .
+
+                ## --- Branch A: marking directly on equipment is possible
+                ##     => equipmentMarking node must exist AND
+                ##        serialNumber (or equivalent identification string) must be non-empty
+                BIND(
+                    EXISTS {
+                        $this ped:markingOnEquipmentPossible true .
+                        $this ped:equipmentMarking ?marking .
+                        ?marking ped:serialNumber ?sn .
+                        FILTER( STRLEN(STR(?sn)) > 0 )
+                    }
+                    AS ?branchA
+                )
+
+                ## --- Branch B: marking on equipment is NOT possible
+                ##     => accompanyingDocuments must exist AND
+                ##        requiredDocumentsAccompanyEquipment = true
+                BIND(
+                    EXISTS {
+                        $this ped:markingOnEquipmentPossible false .
+                        $this ped:accompanyingDocuments ?docs .
+                        ?docs ped:requiredDocumentsAccompanyEquipment true .
+                    }
+                    AS ?branchB
+                )
+
+                ## Violation: neither branch is satisfied
+                FILTER( !?branchA && !?branchB )
+            }
+        """
+    ] .

@@ -1,0 +1,173 @@
+@prefix schema1: <http://schema.org/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+[] a schema1:Product ;
+    schema1:additionalProperty [ a schema1:PropertyValue ;
+            schema1:name "Dauerschockfestigkeit" ;
+            schema1:value "EN 60068-2-27 Ea: 40 g 6 ms; je 4000 Schocks in jede Richtung der 3 Koordinatenachsen" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Salzsprühnebeltest" ;
+            schema1:value "EN 60068-2-52 Kb: Schärfegrad 5 (4 Prüfzyklen)" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schaltabstand [mm]" ;
+            schema1:value "5" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schaltpunktdrift [% von Sr]" ;
+            schema1:value "-10...10" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Lieferumfang" ;
+            schema1:value "Befestigungsmuttern: 2" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Einbauart" ;
+            schema1:value "bündig einbaubar" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Embedded Software enthalten" ;
+            schema1:value "nein" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Hinweis zur Druckfestigkeit" ;
+            schema1:value "aktive Fläche" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Elektrische Ausführung" ;
+            schema1:value "PNP" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "MTTF [Jahre]" ;
+            schema1:value "1116" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Realschaltabstand Sr [mm]" ;
+            schema1:value "5 ± 10 %" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Anzugsdrehmoment [Nm]" ;
+            schema1:value "50" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Elektrische Ausführung" ;
+            schema1:value "PNP" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schneller Temperaturwechsel" ;
+            schema1:value "EN 60068-2-14 Na: TA = -40°C; TB = 85°C; t1 = 30 min; t2 = 10 s 50 Zyklen" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Steckverbindung" ;
+            schema1:value "1 x M12; Codierung: A; Kontakte: 3, vergoldet" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Kurzschlussschutz" ;
+            schema1:value "ja" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Stromaufnahme [mA]" ;
+            schema1:value "< 20" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Hysterese [% von Sr]" ;
+            schema1:value "1...20" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schockfestigkeit" ;
+            schema1:value "EN 60068-2-27 Ea: 100 g 11 ms Halbsinus; je 3 Schocks in jede Richtung der 3 Koordinatenachsen" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schutzklasse" ;
+            schema1:value "III" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Verpolungsschutz" ;
+            schema1:value "ja" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Verpackungseinheit" ;
+            schema1:value "1 Stück" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Ausgangsfunktion" ;
+            schema1:value "Öffner" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Applikation" ;
+            schema1:value "Für Anwendungen in explosionsgefährdeten Bereichen" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Korrekturfaktor" ;
+            schema1:value "Stahl: 1 / Edelstahl: 0,7 / Messing: 0,7 / Aluminium: 0,5 / Kupfer: 0,2" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Überlastfest" ;
+            schema1:value "ja" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Ganzmetallgehäuse" ;
+            schema1:value "ja" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Anzeige" ;
+            schema1:value "Schaltzustand: 4 x 90° LED, gelb" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Dauerhafte Strombelastbarkeit des Schaltausgangs DC [mA]" ;
+            schema1:value "100" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Umgebungstemperatur [°C]" ;
+            schema1:value "-40...60" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Gewicht [g]" ;
+            schema1:value "79,5" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Druckfestigkeit" ;
+            schema1:value "100 bar: 10 MPa" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Abmessungen [mm]" ;
+            schema1:value "M18 x 1 / L = 70" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schwingfestigkeit" ;
+            schema1:value "EN 60068-2-6 Fc: 20 g (10...3000 Hz) / 50 Frequenzzyklen, 1 Oktave/Minute, in 3 Achsen" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Max. Spannungsabfall Schaltausgang DC [V]" ;
+            schema1:value "2,5" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schaltfrequenz DC [Hz]" ;
+            schema1:value "100" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Werkstoffe" ;
+            schema1:value "Gehäuse: 1.4404 (Edelstahl / 316L); LED-Fenster: PEI; Befestigungsmuttern: Edelstahl" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Erhöhter Schaltabstand" ;
+            schema1:value "ja" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Gehäuse" ;
+            schema1:value "Gewindebauform" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Zulassung" ;
+            schema1:value "BVS 20 ATEX E 055 X; IECEx BVS 20.0042 X" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Abmessungen [mm]" ;
+            schema1:value "M18 x 1 / L = 70" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "EMV" ;
+            schema1:value "EN 61000-4-2 ESD: 4 kV CD / 8 kV AD; EN 61000-4-3 HF gestrahlt: 10 V/m; EN 61000-4-4 Burst: 2 kV; EN 61000-4-6 HF leitungsgebunden: 10 V; EN 55011: Klasse B" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Ausgangsfunktion" ;
+            schema1:value "Öffner" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Gewindebezeichnung" ;
+            schema1:value "M18 x 1" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schaltabstand [mm]" ;
+            schema1:value "5" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Betriebsspannung [V]" ;
+            schema1:value "10...30 DC" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "ATEX Gerätekennzeichnung" ;
+            schema1:value "II 3G Ex ec IIC T6 Gc" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Besondere Eigenschaft" ;
+            schema1:value "Vergoldete Kontakte; Erhöhter Schaltabstand; Ganzmetallgehäuse" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schlagfestigkeit" ;
+            schema1:value "EN 60068-2-75 Ehc: 1 J" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Arbeitsabstand [mm]" ;
+            schema1:value "0...4,05" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Gehäuse" ;
+            schema1:value "Gewindebauform" ],
+        [ a schema1:PropertyValue ;
+            schema1:name "Schutzart" ;
+            schema1:value "IP 67;  (bei Anwendung außerhalb des Ex-Bereichs: IP 65, IP 67, IP 68, IP 69K)" ] ;
+    schema1:alternateName "Induktiver Ganzmetallsensor, IGK3005-APKG/AM/US104DPO/3G/3D" ;
+    schema1:brand [ a schema1:Organization ;
+            schema1:name "ifm" ] ;
+    schema1:description "Für Anwendungen in explosionsgefährdeten Bereichen, Hohe Schutzart für die Anforderungen rauer Industrieumgebungen, Extrem robust durch aktive Fläche aus Metall, Hohe Anlagensicherheit durch besondere mechanische Festigkeit, Gut sichtbare Anzeige des Schaltzustandes" ;
+    schema1:gtin "" ;
+    schema1:image "https://media.ifm.com/dam/019ef0d4-8b92-7019-b1a5-fa2f9c7d58f7/original,f_avif,w_576,h_576,bc_white/IG512A.avif" ;
+    schema1:name "IG512A" ;
+    schema1:offers [ a schema1:Offer ;
+            schema1:price "83.50" ;
+            schema1:priceCurrency "EUR" ;
+            schema1:url "https://www.ifm.com/de/de/product/IG512A" ;
+            schema1:valueAddedTaxIncluded false ] ;
+    schema1:sku "IG512A" .

@@ -1,0 +1,30 @@
+{
+  "id": "mbo-missing-height",
+  "nodes": [
+    {
+      "id": "building-1",
+      "type": "Building",
+      "properties": {
+        "zone": "general",
+        "residential": false,
+        "building_class": 3,
+        "storeys": 4,
+        "statutory_override": false
+      }
+    },
+    {
+      "id": "wall-1",
+      "type": "ExteriorWall",
+      "properties": {
+        "actual_setback_m": 4.5
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "building-1",
+      "target": "wall-1",
+      "type": "hasExteriorWall"
+    }
+  ]
+}

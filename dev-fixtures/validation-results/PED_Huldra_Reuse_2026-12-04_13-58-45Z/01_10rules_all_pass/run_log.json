@@ -1,0 +1,117 @@
+{
+  "generatedAt": "2026-12-04T14:00:45+00:00",
+  "twinName": "PED-Huldra-10-rules-all-pass.ttl",
+  "tripleCount": 61,
+  "patternCardCount": 6,
+  "summary": {
+    "totalRules": 10,
+    "pass": 3,
+    "fail": 0,
+    "needs_data": 2,
+    "not_applicable": 5,
+    "cacheHits": 0,
+    "llmGenerated": 3
+  },
+  "rules": [
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-baf2da327ba1",
+      "attempts": 2,
+      "inputTokens": 15077,
+      "outputTokens": 2375,
+      "reasoning": "The rule requires that manufacturers ensure ongoing conformity with the directive through appropriate procedures. The Twin's ped:Manufacturer class carries two directly relevant boolean properties: ped:productionConformityProcedureInUse (flags that a procedure is in use) and ped:productionControlProcedure (a non-empty string describing the procedure). Together these operationalise the requirement. ped:conformityDemonstratedByAssessment is also present and corroborates ongoing conformity. The previous shape failed due to multi-line string literals with embedded special characters in sh:message/sh:name. Fixed by using plain ASCII single-line string literals throughout.",
+      "unitCheck": "All three properties are xsd:boolean or xsd:string - no numeric unit conversion required.",
+      "targetCount": 1,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-e1329043322f",
+      "attempts": 1,
+      "inputTokens": 6932,
+      "outputTokens": 1754,
+      "reasoning": "The rule (Artikel 6 Absatz 5) requires that pressure equipment bears a type, batch, serial number or other identification marking, OR — if marking on the equipment is not possible due to size/nature — that the identification information appears on the packaging or accompanying documents. The Twin models this via: (1) ped:PressureVessel → ped:equipmentMarking → ped:EquipmentMarking with ped:serialNumber (xsd:string), covering the 'marking on equipment' branch; (2) ped:PressureVessel → ped:markingOnEquipmentPossible (xsd:boolean, seen in sample Turtle as `true`); and (3) ped:PressureVessel → ped:accompanyingDocuments → ped:EquipmentDocumentation with ped:requiredDocumentsAccompanyEquipment (xsd:boolean). The disjunctive logic is: EITHER (markingOnEquipmentPossible = true AND equipmentMarking exists AND equipmentMarking has a non-empty serialNumber or equivalent identifier) OR (markingOnEquipmentPossible = false AND accompanyingDocuments exists AND requiredDocumentsAccompanyEquipment = true). This multi-hop disjunctive check requires SHACL-SPARQL. No invented predicates are used — all paths appear in the Pattern Cards and sample Turtle.",
+      "unitCheck": "No numeric units involved. ped:serialNumber is xsd:string; ped:markingOnEquipmentPossible and ped:requiredDocumentsAccompanyEquipment are xsd:boolean — all consistent with Twin datatypes.",
+      "targetCount": 1,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-fbd2580dd877",
+      "attempts": 1,
+      "inputTokens": 7018,
+      "outputTokens": 2026,
+      "reasoning": "The rule requires that pressure equipment carries the manufacturer's name/trademark and postal address (on the equipment, packaging, or accompanying documents), that the address includes a central contact point, and that contact details are in an easily understandable language. The Twin models this via ped:PressureVessel → ped:equipmentMarking → ped:EquipmentMarking, which carries ped:manufacturerName, ped:manufacturerPostalAddress, and ped:centralContactPoint (all xsd:string / lang-tagged literals). The PressureVessel also has ped:markingOnEquipmentPossible (xsd:boolean) and ped:accompanyingDocuments → ped:EquipmentDocumentation. All three rule requirements can be checked: (1) manufacturerName + manufacturerPostalAddress present on the marking node, (2) centralContactPoint present on the marking node, (3) manufacturerPostalAddress is lang-tagged (language present) as a proxy for 'easily understandable language'. The shape targets ped:PressureVessel and navigates via ped:equipmentMarking to the ped:EquipmentMarking node for property checks.",
+      "unitCheck": "All relevant properties are xsd:string or language-tagged literals (rdf:langString). No numeric unit conversion required.",
+      "targetCount": 2,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-7",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "route": "shacl_fallback",
+      "shaclError": "Gate 4b (Anti-empty-SPARQL-body): sh:sparql WHERE clause bound 0 rows on the Twin graph even after removing FILTER. Check the exact multi-hop predicate path in sampleTurtle.; Gate 4b (Anti-empty-SPARQL-body): sh:sparql WHERE clause bound 0 rows on the Twin graph even after removing FILTER. Check the exact multi-hop predicate path in sampleTurtle.",
+      "verdict": "likely_pass",
+      "confidence": "high",
+      "inputTokens": 32109,
+      "outputTokens": 6687,
+      "explanation": "The rule (Artikel 6 Absatz 7) requires that pressure equipment or assemblies under Article 4(1) and (2) are accompanied by operating instructions and safety information that: (1) accompany the equipment, (2) are in an easily understandable language, and (3) are clear, comprehensible, and legible. All three requirements are satisfied by the Digital Twin evidence. The EquipmentDocumentation entity (deliveryPack) explicitly records operatingInstructionsAccompanyEquipment=true, safetyInformationAccompaniesEquipment=true, requiredDocumentsAccompanyEquipment=true (requirement 1), instructionsAndSafetyInformationLanguage=de — German is an official EU member-state language readily understandable by consumers (requirement 2), and instructionsAndSafetyInformationClearAndLegible=true (requirement 3). These values are corroborated by the same properties on the PressureVessel entity (50-CA50A) under the accompanyingDocuments namespace. No exception pathway (Article 4(3)) is triggered because the equipment is a ped:PressureVessel with designPressure_barg=15.0, which places it in the Article 4(1)/(2) scope addressed by the main rule. All three normative requirements are affirmatively evidenced."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "route": "shacl_fallback",
+      "shaclError": "Gate 4b (Anti-empty-SPARQL-body): sh:sparql WHERE clause bound 0 rows on the Twin graph even after removing FILTER. Check the exact multi-hop predicate path in sampleTurtle.; Gate 4b (Anti-empty-SPARQL-body): sh:sparql WHERE clause bound 0 rows on the Twin graph even after removing FILTER. Check the exact multi-hop predicate path in sampleTurtle.",
+      "verdict": "likely_fail",
+      "confidence": "high",
+      "inputTokens": 29041,
+      "outputTokens": 5797,
+      "explanation": "The rule requires the importer to indicate their name, trade name or trademark, and postal address on the pressure equipment/assembly itself, or if not possible, on the packaging or in accompanying documents, and that these contact details are in an easily understandable language. The EquipmentMarking entity (ped:EquipmentMarking, #marking) does record importerName='Example Imports' and importerPostalAddress='Teststrasse 2, 10115 Berlin, Germany', which satisfies the first requirement at the equipment-marking level. However, the ped:Importer entity (#importer) explicitly records contactDetailsOnPackagingOrAccompanyingDocuments='false', indicating that the importer's contact details are NOT present on the packaging or accompanying documents. There is no evidence that the importer details are affixed directly on the equipment itself (the EquipmentMarking entity is a logical record, not confirmed as physically on the device). Furthermore, no language attribute is recorded for the importer contact details anywhere in the evidence, so compliance with the 'easily understandable language' requirement (second requirement) cannot be confirmed. The explicit 'false' value for contactDetailsOnPackagingOrAccompanyingDocuments is the primary basis for a likely_fail verdict."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-8",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    }
+  ]
+}

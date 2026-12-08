@@ -1,0 +1,61 @@
+@prefix sh:  <http://www.w3.org/ns/shacl#> .
+@prefix ped: <https://example.org/odos/ped-test#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ped:ImporterContactOnEquipmentOrDocumentsShape
+    a sh:NodeShape ;
+    sh:targetClass ped:PressureVessel ;
+    sh:name "Importer name and postal address on equipment or documents" ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: Einführer-Name und Postanschrift sind weder auf dem Gerät (ped:importerName / ped:importerPostalAddress nicht leer) noch über ped:contactDetailsOnPackagingOrAccompanyingDocuments = true nachgewiesen." ;
+        sh:prefixes [
+            sh:declare [ sh:prefix "ped" ; sh:namespace "https://example.org/odos/ped-test#"^^xsd:anyURI ] ;
+            sh:declare [ sh:prefix "xsd" ; sh:namespace "http://www.w3.org/2001/XMLSchema#"^^xsd:anyURI ]
+        ] ;
+        sh:select """
+            SELECT $this WHERE {
+                $this a ped:PressureVessel .
+                OPTIONAL {
+                    $this ped:equipmentMarking ?marking .
+                    ?marking ped:importerName ?iName .
+                    ?marking ped:importerPostalAddress ?iAddr .
+                    FILTER ( STR(?iName) != "" && STR(?iAddr) != "" )
+                }
+                OPTIONAL {
+                    $this ped:importer ?imp .
+                    ?imp ped:contactDetailsOnPackagingOrAccompanyingDocuments ?onDocs .
+                    FILTER ( ?onDocs = true )
+                }
+                FILTER ( !BOUND(?iName) && !BOUND(?onDocs) )
+            }
+        """
+    ] .
+
+ped:ImporterMarkingNonEmptyShape
+    a sh:NodeShape ;
+    sh:targetClass ped:EquipmentMarking ;
+    sh:name "Importer name and postal address must not be empty on EquipmentMarking" ;
+    sh:property [
+        sh:path ped:importerName ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: ped:importerName auf der EquipmentMarking darf nicht fehlen oder leer sein."
+    ] ;
+    sh:property [
+        sh:path ped:importerPostalAddress ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: ped:importerPostalAddress auf der EquipmentMarking darf nicht fehlen oder leer sein."
+    ] .
+
+ped:ImporterContactDetailsLanguageShape
+    a sh:NodeShape ;
+    sh:targetClass ped:Importer ;
+    sh:name "Importer contact details must be indicated on packaging or accompanying documents" ;
+    sh:property [
+        sh:path ped:contactDetailsOnPackagingOrAccompanyingDocuments ;
+        sh:minCount 1 ;
+        sh:hasValue true ;
+        sh:message "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: ped:contactDetailsOnPackagingOrAccompanyingDocuments muss true sein. Die Kontaktdaten des Einführers müssen auf der Verpackung oder in den beigefügten Unterlagen angegeben sein."
+    ] .

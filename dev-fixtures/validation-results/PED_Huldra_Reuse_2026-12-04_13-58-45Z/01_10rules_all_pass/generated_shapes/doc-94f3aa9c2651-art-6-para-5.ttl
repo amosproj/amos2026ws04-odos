@@ -1,0 +1,70 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ped:  <https://example.org/odos/ped-test#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+## -----------------------------------------------------------------------
+## Shape: Artikel 6 Absatz 5 — Identification marking on pressure equipment
+## Rule ID: doc-94f3aa9c2651-art-6-para-5
+## -----------------------------------------------------------------------
+
+ped:Art6Para5_IdentificationMarkingShape
+    a sh:NodeShape ;
+    sh:targetClass ped:PressureVessel ;
+    sh:name "Artikel 6 Absatz 5 – Identifikationskennzeichnung" ;
+    sh:description """Hersteller müssen sicherstellen, dass Druckgeräte entweder
+(a) eine Typen-, Chargen- oder Seriennummer oder ein anderes Identifikationskennzeichen tragen, ODER
+(b) falls eine Kennzeichnung am Gerät nicht möglich ist, die Identifikationsinformationen auf der Verpackung oder in den beigefügten Unterlagen angegeben sind.""" ;
+
+    ## SHACL-SPARQL constraint implementing the disjunctive rule:
+    ## VIOLATION when NEITHER branch is satisfied:
+    ##   Branch A: markingOnEquipmentPossible = true
+    ##             AND equipmentMarking exists
+    ##             AND equipmentMarking has a non-blank serialNumber
+    ##   Branch B: markingOnEquipmentPossible = false (or absent)
+    ##             AND accompanyingDocuments exists
+    ##             AND accompanyingDocuments / requiredDocumentsAccompanyEquipment = true
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message """[doc-94f3aa9c2651-art-6-para-5] Artikel 6 Absatz 5: Das Druckgerät {$this} erfüllt weder Zweig A (Kennzeichnung am Gerät: markingOnEquipmentPossible=true, equipmentMarking mit serialNumber vorhanden) noch Zweig B (Kennzeichnung nicht möglich: markingOnEquipmentPossible=false/unbekannt, requiredDocumentsAccompanyEquipment=true in beigefügten Unterlagen). Mindestens eine der beiden Bedingungen muss erfüllt sein.""" ;
+        sh:severity sh:Violation ;
+        sh:select """
+            PREFIX ped: <https://example.org/odos/ped-test#>
+            PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+            SELECT $this
+            WHERE {
+                $this a ped:PressureVessel .
+
+                ## --- Branch A satisfied? ---
+                ## markingOnEquipmentPossible = true
+                ## AND equipmentMarking exists
+                ## AND that marking has a non-empty serialNumber
+                BIND (
+                    EXISTS {
+                        $this ped:markingOnEquipmentPossible true .
+                        $this ped:equipmentMarking ?marking .
+                        ?marking ped:serialNumber ?sn .
+                        FILTER (isLiteral(?sn) && STR(?sn) != "")
+                    }
+                    AS ?branchA
+                )
+
+                ## --- Branch B satisfied? ---
+                ## markingOnEquipmentPossible is false or not present
+                ## AND accompanyingDocuments exists
+                ## AND requiredDocumentsAccompanyEquipment = true
+                BIND (
+                    EXISTS {
+                        FILTER NOT EXISTS { $this ped:markingOnEquipmentPossible true . }
+                        $this ped:accompanyingDocuments ?docs .
+                        ?docs ped:requiredDocumentsAccompanyEquipment true .
+                    }
+                    AS ?branchB
+                )
+
+                ## Report violation only when NEITHER branch is satisfied
+                FILTER ( !?branchA && !?branchB )
+            }
+        """
+    ] .
