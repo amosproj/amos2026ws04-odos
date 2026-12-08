@@ -1,0 +1,197 @@
+{
+ "extractionId": "2026-01-01T00:00:00+00:00",
+ "schemaVersion": "3.0",
+ "criteriaVersion": 1,
+ "counts": {
+  "pending": 1,
+  "accepted": 1,
+  "rejected": 1,
+  "edited": 1,
+  "stale": 0
+ },
+ "rules": {
+  "d-1": {
+   "ruleSha256": "fca7d371159864a635b65d16b7fbbc627c78079d485e722d8857443e102827ad",
+   "state": "accepted",
+   "edited": false,
+   "lastEventId": 3,
+   "reviewer": "Contract Reviewer",
+   "reason": null,
+   "at": "2026-01-01T00:00:00+00:00",
+   "effectiveRule": null,
+   "validity": {
+    "valid": true,
+    "issues": []
+   },
+   "schemaVersion": "3.0",
+   "dependencySha256": "a62068bd5a65b855d98f1ffc86e7b7af0e8cc1547a9d2abe51865482adf8a0ef",
+   "stale": false,
+   "staleDecision": null,
+   "origin": "llm",
+   "verification": "unverified",
+   "findings": [],
+   "classification": "no_issues",
+   "reasons": [],
+   "suggestion": null
+  },
+  "r-2": {
+   "ruleSha256": "49ac62d62bf8e15ad99c3687da92f7edef0e735bd397e5b0e236e0de868b54e3",
+   "state": "pending",
+   "edited": true,
+   "lastEventId": 1,
+   "reviewer": "Contract Reviewer",
+   "reason": null,
+   "at": "2026-01-01T00:00:00+00:00",
+   "effectiveRule": {
+    "id": "r-2",
+    "src": [
+     {
+      "element": "doc/par-1/abs-2",
+      "sentence": "doc/par-1/abs-2/satz-1"
+     }
+    ],
+    "text": "Modelltreppen müssen eine lichte Breite von mindestens 900 mm haben.",
+    "type": "requirement",
+    "title": "Lichte Breite",
+    "review": {
+     "origin": "llm",
+     "status": "draft"
+    },
+    "require": {
+     "op": ">=",
+     "args": [
+      {
+       "fact": "stair.clear_width"
+      },
+      {
+       "unit": "mm",
+       "value": 950
+      }
+     ]
+    },
+    "subject": "stair",
+    "modality": "must"
+   },
+   "validity": {
+    "valid": true,
+    "issues": []
+   },
+   "schemaVersion": "3.0",
+   "dependencySha256": "f1270e62735fd456262b3672a3e4f966975acae5016c3065deab23c1c05c62a5",
+   "stale": false,
+   "staleDecision": null,
+   "origin": "llm",
+   "verification": "flagged",
+   "findings": [
+    {
+     "category": "source_mismatch",
+     "code": "source_value_missing",
+     "message": "the cited wording states '900 mm', which no logic of the rule contains",
+     "path": "",
+     "element": "doc/par-1/abs-2"
+    }
+   ],
+   "classification": "potential_issues",
+   "reasons": [
+    {
+     "concern": "potential_issue",
+     "category": "source_mismatch",
+     "code": "source_value_missing",
+     "message": "the cited wording states '900 mm', which no logic of the rule contains",
+     "path": "",
+     "element": "doc/par-1/abs-2"
+    }
+   ],
+   "suggestion": null
+  },
+  "x-3": {
+   "ruleSha256": "fe9ff0aafb35a088ba9d22f47017c3afa2748e0d9c7e18cf42149a1b4c042ad9",
+   "state": "rejected",
+   "edited": false,
+   "lastEventId": 4,
+   "reviewer": "Contract Reviewer",
+   "reason": "Fictional reason of the contract test",
+   "at": "2026-01-01T00:00:00+00:00",
+   "effectiveRule": null,
+   "validity": {
+    "valid": true,
+    "issues": []
+   },
+   "schemaVersion": "3.0",
+   "dependencySha256": "3e41d17dc13d5645c40e6c47fee5450410ac4124734b6f767a65b055f44003fe",
+   "stale": false,
+   "staleDecision": null,
+   "origin": "llm",
+   "verification": "unverified",
+   "findings": [],
+   "classification": "no_issues",
+   "reasons": [],
+   "suggestion": null
+  }
+ },
+ "setIssues": [],
+ "scopes": {
+  "scope:s-1": {
+   "ruleSha256": "6bc0b3b7436134a86366c8ae3a40066c3ed41282abc01d04c0d4111fc4169be2",
+   "state": "accepted",
+   "edited": false,
+   "lastEventId": 2,
+   "reviewer": "Contract Reviewer",
+   "reason": null,
+   "at": "2026-01-01T00:00:00+00:00",
+   "effectiveRule": null,
+   "validity": {
+    "valid": true,
+    "issues": []
+   },
+   "schemaVersion": "3.0",
+   "kind": "scope",
+   "dependencySha256": "336996702097a880277e8ce23e95b98cf4fe54b42ca57d5cc4926dae39c1f805",
+   "stale": false,
+   "staleDecision": null,
+   "verification": "unverified",
+   "findings": [],
+   "classification": "no_issues",
+   "reasons": [],
+   "unresolvedExclusions": [],
+   "unresolvedCondition": false,
+   "affectedRules": [
+    "d-1",
+    "r-2",
+    "x-3"
+   ],
+   "suggestion": null
+  }
+ },
+ "scopeCounts": {
+  "pending": 0,
+  "accepted": 1,
+  "rejected": 0,
+  "stale": 0,
+  "unresolvedExclusions": 0
+ },
+ "classCounts": {
+  "rules": {
+   "no_issues": 2,
+   "potential_issues": 1,
+   "requires_judgement": 0,
+   "invalid": 0
+  },
+  "concerns": {
+   "potential_issue": 1,
+   "judgement": 0,
+   "assumption": 0,
+   "missing_context": 0,
+   "not_selected": 0,
+   "external": 0
+  }
+ },
+ "export": {
+  "accepted": 1,
+  "invalid": 0,
+  "blockedBy": [],
+  "blockedByScopes": [],
+  "ready": true
+ },
+ "earlierExtractionEvents": 0
+}

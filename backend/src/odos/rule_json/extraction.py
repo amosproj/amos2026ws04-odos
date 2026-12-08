@@ -1,0 +1,796 @@
+"""Rule JSON 3.0 extraction, the only extraction ODOS runs.
+
+It builds on what is not specific to the rule format: the document's parts and their context (`plan_chunks`, `prepare_chunk`: cross-references, incoming exceptions, scope and
+definition context, the LLM Input Builder), Bedrock, quotation-mark repair, raw-answer reports and the per-part status.
+
+Per part, with a budget of one or three model requests (`extract_part`):
+
+1. **Extraction** (always): the 3.0 system prompt and the shared vocabulary. The answer quotes, per rule, the words it
+   read (`reading`) before the logic; its two write forms (`forbid`, `exists`) are turned into plain 3.0 here.
+2. **Deterministic checks** (always, no request): schema, logic, source values and source fidelity
+   (`odos.rule_json.validate`, with the Legal JSON, restricted to the part).
+3. **Source check** (budget three): an independent request that reads the part's source against its rules and returns
+   defects with quotes (`odos.rule_json.verification`). Only grounded findings count, and only as claims.
+4. **Correction** (budget three, only if 2. or 3. found something): one request that returns a patch for the named
+   rules and scopes; a corrected record replaces the original only if it passes the guards
+   (`odos.rule_json.correction`). Every other rule stays exactly as extracted.
+
+An unreadable first answer costs one request of the budget (a repair request); the source check is then skipped in
+favour of the correction when deterministic problems exist. Every raw answer is kept in the part's report
+(`rounds[].rawResponse`), so the run can be reprocessed offline (`odos.llm.reprocess`).
+
+The parts are merged by `odos.rule_json.vocabulary.merge` into one self-contained rule set; the result does not depend
+on the order in which the parts finished. A part that failed, was stopped or kept only part of its answer makes the
+extraction `incomplete`, never `complete`. No finding means internally consistent and not contradicted by these
+checks, never correct: every rule stays a draft for a person."""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import os
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from odos.llm.bedrock import API_KEY_ENV, BedrockClient, BedrockError
+from odos.llm.document_extraction import (
+    RESPONSE_ACTIONS, ExtractionStopped, _chunk_status, extraction_status, plan_chunks, prepare_chunk,
+)
+from odos.llm.model_output import OutputParseError, parse_model_output, redact
+from odos.llm.profiles import profile_for
+from odos.llm.rule_extraction import (
+    DocumentTooLargeError, ExtractionResult, InvalidScopeError, NotApplicableError, _walk, _write_report, estimate_tokens,
+)
+from odos.rule_json import classification
+from odos.rule_json import correction, fidelity, model, names, prompt, schemas, verification
+from odos.rule_json.validate import coverage, validate
+from odos.rule_json.vocabulary import Merged, Part, Vocabulary, consolidate, merge
+
+log = logging.getLogger("odos.rule_json.extraction")
+
+WORKFLOW_VERSION = 3
+MAX_PARALLEL_PARTS = 4
+
+
+def document_header(legal: dict) -> dict:
+    out = {"id": legal.get("id") or "document"}
+    version = legal.get("version")
+    if isinstance(version, dict):  # Legal JSON: {"statement": "Ausgabe 2091-01", "date": "2091-01"}
+        version = version.get("statement") or version.get("date")
+    for key, value in (("title", legal.get("title")), ("version", version),
+                       ("language", legal.get("language")), ("type", legal.get("documentType"))):
+        if isinstance(value, str) and value:
+            out[key] = value
+    return out
+
+
+# ── one part ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _definition_validator(name: str):
+    from jsonschema import Draft202012Validator
+    schema = schemas.rule_schema()
+    return Draft202012Validator({"$defs": schema["$defs"], "$ref": f"#/$defs/{name}"})
+
+
+EXPRESSION_KEYS = ("when", "require", "forbid", "exceptions", "means", "unless")
+
+
+def write_forms(record: dict) -> list[str]:
+    """The two write forms of the model's answer, turned into plain Rule JSON 3.0 in place (prompt version 13):
+
+    * `forbid` of a prohibition becomes `require` (which, for `must_not` / `should_not`, is the forbidden state); a
+      `must` / `should` written with `forbid` becomes the prohibition it states;
+    * {"op": "exists", "over": relation} (or `args`: [{"fact": relation}]) becomes a `count` over it `>= 1`.
+
+    Returns what was rewritten. Nothing else of the answer is changed."""
+    changed = []
+    if "forbid" in record and "require" not in record:
+        record["require"] = record.pop("forbid")
+        changed.append("forbid")
+        if record.get("modality") in ("must", "should"):
+            record["modality"] += "_not"
+            changed.append("modality")
+
+    def visit(node):
+        if isinstance(node, list):
+            return [visit(x) for x in node]
+        if not isinstance(node, dict):
+            return node
+        node = {k: (visit(v) if k not in ("src", "table") else v) for k, v in node.items()}
+        if node.get("op") == "exists":
+            over = node.get("over")
+            if not isinstance(over, str) and isinstance(node.get("args"), list) and len(node["args"]) == 1 \
+                    and isinstance(node["args"][0], dict) and isinstance(node["args"][0].get("fact"), str):
+                over = node["args"][0]["fact"]
+            if isinstance(over, str):
+                changed.append("exists")
+                return {"op": ">=", "args": [{"op": "count", "over": over, "as": "$item", "args": [True]}, 1],
+                        **{k: node[k] for k in ("id", "src") if k in node}}
+        return node
+
+    for key in EXPRESSION_KEYS:
+        if key in record:
+            record[key] = visit(record[key])
+    return changed
+
+
+def _reading(record: dict) -> None:
+    """`reading` in the form of the schema: quotes as strings, lists as lists; anything else of it is dropped (a
+    malformed reading must not cost the rule)."""
+    reading = record.get("reading")
+    if "reading" not in record:
+        return
+    if not isinstance(reading, dict):
+        record.pop("reading")
+        return
+    out = {}
+    if isinstance(reading.get("modal"), str) and reading["modal"].strip():
+        out["modal"] = reading["modal"].strip()
+    for kind in ("conditions", "exceptions", "exclusions"):
+        value = reading.get(kind)
+        quotes = [q.strip() for q in ([value] if isinstance(value, str) else value if isinstance(value, list) else [])
+                  if isinstance(q, str) and q.strip()]
+        if quotes:
+            out[kind] = quotes
+    if out:
+        record["reading"] = out
+    else:
+        record.pop("reading")
+
+
+def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: set[str]) -> tuple[Part, list[dict], dict]:
+    """The model's answer for one part as a `Part`: each rule schema-checked on its own (a rule that is not valid 3.0
+    is kept out of the rule set, with its reasons, for the reviewer), declarations checked likewise, `review.status`
+    and `review.origin` set by the system. Nothing is renamed or repaired here."""
+    data = data if isinstance(data, dict) else {}
+    originals = list(rules)
+    data, rules, renaming = names.normalise(data, list(rules))
+    rejected, notes = [], {"declarationsRejected": [], "contextOnlyRules": [], "contextOnlyScopes": [],
+                           "identifiersNormalised": renaming["renamed"], "identifierCollisions": renaming["collisions"],
+                           "singleOperandGroups": [], "writeForms": {}}
+    kept = []
+    validator = schemas.rule_validator()
+    for index, (raw, rule) in enumerate(zip(originals, rules)):
+        if not isinstance(raw, dict):
+            rejected.append({"index": index, "id": None, "reasons": ["not a JSON object"], "candidate": raw})
+            continue
+        rule = copy.deepcopy(rule)
+        for form in write_forms(rule):
+            notes["writeForms"][form] = notes["writeForms"].get(form, 0) + 1
+        _reading(rule)
+        review = rule.get("review") if isinstance(rule.get("review"), dict) else {}
+        rule["review"] = {**{k: v for k, v in review.items() if k not in ("status", "origin")}, "status": "draft", "origin": "llm"}
+        if _single_operand_groups(rule):
+            notes["singleOperandGroups"].append(rule.get("id"))
+        errors = sorted(validator.iter_errors(rule), key=lambda e: [str(p) for p in e.absolute_path])
+        if errors:
+            reasons = list(dict.fromkeys(schemas.describe_schema_error(e) for e in errors))
+            rejected.append({"index": index, "id": rule.get("id") if isinstance(rule.get("id"), str) else None,
+                             "reasons": reasons[:6], "candidate": raw, "part": key})
+            continue
+        if not any(primary_like(rule, s) and s.element in target_ids for s, _ in model.all_sources(rule)):
+            notes["contextOnlyRules"].append(rule["id"])
+        kept.append(rule)
+    declarations = {}
+    for kind, schema_name in (("entities", "Entity"), ("facts", "Fact")):
+        validator_of = _definition_validator(schema_name)
+        declarations[kind] = {}
+        for name, decl in (data.get(kind) or {}).items() if isinstance(data.get(kind), dict) else []:
+            if isinstance(decl, dict) and not list(validator_of.iter_errors(decl)):
+                declarations[kind][name] = decl
+            else:
+                notes["declarationsRejected"].append({"kind": kind, "name": name})
+    scope_validator = _definition_validator("Scope")
+    scopes = []
+    for scope in data.get("scopes") or [] if isinstance(data.get("scopes"), list) else []:
+        if isinstance(scope, dict):
+            scope = copy.deepcopy(scope)
+            for form in write_forms(scope):
+                notes["writeForms"][form] = notes["writeForms"].get(form, 0) + 1
+            _reading(scope)
+        errors = list(scope_validator.iter_errors(scope)) if isinstance(scope, dict) else []
+        if not isinstance(scope, dict) or errors:
+            notes["declarationsRejected"].append({"kind": "scopes", "name": scope.get("id") if isinstance(scope, dict) else None,
+                                                  "reasons": list(dict.fromkeys(schemas.describe_schema_error(e) for e in errors))[:4]
+                                                  if errors else ["not a JSON object"], "candidate": scope})
+        elif not any(s.role == "primary" and s.element in target_ids for s in model.sources(scope.get("src"))):
+            # where another part's text says the document applies (given as context): that part states the scope
+            notes["contextOnlyScopes"].append(scope)
+        else:
+            scopes.append(scope)
+    return Part(key, order, declarations["entities"], declarations["facts"], scopes, kept), rejected, notes
+
+
+def primary_like(rule: dict, source) -> bool:
+    """Whether `source` is the rule's own wording: role `primary`, or role `definition` in a definition (its own text)."""
+    return source.role == "primary" or (rule.get("type") == "definition" and source.role == "definition")
+
+
+def _single_operand_groups(rule: dict) -> int:
+    """An `and` / `or` with one operand means that operand; it is read so (the schema requires two) and the rule gets a
+    review ambiguity, because the text may name a further alternative or condition the model left out."""
+    found = 0
+
+    def visit(node):
+        nonlocal found
+        if isinstance(node, list):
+            return [visit(x) for x in node]
+        if not isinstance(node, dict):
+            return node
+        if node.get("op") in ("and", "or") and isinstance(node.get("args"), list) and len(node["args"]) == 1 \
+                and set(node) <= {"op", "args"}:
+            found += 1
+            return visit(node["args"][0])
+        return {k: visit(v) if k not in ("src", "text", "review") else v for k, v in node.items()}
+
+    for key in ("when", "require", "means", "exceptions"):
+        if key in rule:
+            rule[key] = visit(rule[key])
+    if found:
+        rule["review"].setdefault("ambiguities", []).append(
+            {"about": "condition", "text": f"The model wrote {found} AND/OR group(s) with a single operand; each is read as "
+                                            "that operand. Check whether the text names a further alternative or condition."})
+    return found
+
+
+def _part_ruleset(part: Part, vocabulary: Vocabulary, header: dict) -> tuple[dict, Merged]:
+    merged = merge([part], vocabulary)
+    return {"schemaVersion": "3.0", "document": header, "entities": merged.entities, "facts": merged.facts,
+            **({"scopes": merged.scopes} if merged.scopes else {}), "rules": merged.rules}, merged
+
+
+def _part_scope(chunk) -> list[str]:
+    """The provisions a part covers (a group of selected provisions: each of them)."""
+    return list(getattr(chunk, "selected_ids", None) or [chunk.id])
+
+
+def _usable(parsed_rules: list, data) -> bool:
+    return bool(parsed_rules) or (isinstance(data, dict) and bool(data.get("scopes")))
+
+
+def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: int = 0, max_model_calls: int = 1,
+                 accept_partial: bool = False, should_stop=None, on_stage=None, on_request=None) -> tuple[Part, list, dict]:
+    """Extract one part. Returns the part, its rejected candidates and its report (with every raw answer).
+
+    `max_model_calls` 1: the extraction and the deterministic checks. 3: also the source check and one correction
+    request (see the module docstring); fewer requests are sent when there is nothing to check or to correct."""
+    if max_model_calls not in (1, 3):
+        raise ValueError("max_model_calls must be 1 or 3")
+    request, findings = prepare_chunk(legal, chunk, client.config)  # target and context; the size check follows below
+    request = replace(request, user=prompt.user_message(request.user))  # the 3.0 header line: the answer format
+    vocabulary_text = vocabulary.prompt_text()
+    system = prompt.system_prompt(legal, vocabulary_text)
+    estimated = estimate_tokens(system) + estimate_tokens(request.user)
+    if estimated + request.max_output_tokens > request.context_tokens:
+        raise DocumentTooLargeError(f"Target {chunk.id} plus its context exceeds the configured context window.")
+    target_structure = request.target_document["structure"]
+    target_ids = {n["id"] for n in _walk(target_structure)}
+    header = document_header(legal)
+    scope = _part_scope(chunk)
+    report = {"targetId": chunk.id, "ruleJsonVersion": "3.0", "promptVersion": prompt.PROMPT_VERSION,
+              "modelId": client.config.model_id, "region": client.config.region,
+              "inputDocument": copy.deepcopy(request.document), "contextFindings": findings,
+              "estimatedInputTokens": estimated, "vocabulary": {"entities": len(vocabulary.entities), "facts": len(vocabulary.facts),
+                                                                "estimatedTokens": estimate_tokens(vocabulary_text)},
+              "maxModelCalls": max_model_calls, "rounds": []}
+    responses: list = []
+    part, rejected, notes, state, incomplete = Part(chunk.id, order, {}, {}, [], []), [], {}, None, False
+
+    def check(candidate: Part) -> tuple[list[dict], dict]:
+        """The deterministic findings of a part (with the Legal JSON, restricted to this part) and its rule set."""
+        ruleset, _ = _part_ruleset(candidate, vocabulary, header)
+        return validate(ruleset, legal, scope=scope).findings, ruleset
+
+    def ask(mode: str, user: str, history=None, system_text: str = system):
+        """One request of the budget; None when it was not sent or failed after the first answer."""
+        if len(responses) >= max_model_calls:
+            return None, None
+        if should_stop and should_stop():
+            if not responses:
+                raise ExtractionStopped("Stopped before a model request")
+            report.setdefault("stoppedBecause", f"Stopped by user before the {mode.replace('_', ' ')} request")
+            return None, None
+        if on_stage:
+            on_stage("finding" if mode in ("initial", "json_repair") else "checking")
+        if on_request:
+            on_request()
+        entry = {"round": len(report["rounds"]) + 1, "mode": mode}
+        try:
+            response = client.converse(system_text, user, history=history or None)
+        except BedrockError as error:
+            if not responses:
+                raise
+            report["rounds"].append({**entry, "requestFailed": type(error).__name__})
+            report.setdefault("stoppedBecause", f"The {mode.replace('_', ' ')} request failed: {type(error).__name__}")
+            return None, None
+        responses.append(response)
+        entry.update({"rawResponse": response.text, "inputTokens": response.input_tokens,
+                      "outputTokens": response.output_tokens, "stopReason": response.stop_reason})
+        report["rounds"].append(entry)
+        return response, entry
+
+    def read(response, entry) -> str | None:
+        """The answer of an extraction (or repair) request as this part; returns the parse error, if any."""
+        nonlocal part, rejected, notes, state, incomplete
+        repairs, parse_error = [], None
+        try:
+            if response.stop_reason == "malformed_model_output":
+                raise OutputParseError("Bedrock reported malformed model output")
+            parsed = parse_model_output(response.text)
+            repairs = parsed.repairs
+            if parsed.answer_objects > 1:
+                entry["answerObjects"] = parsed.answer_objects  # a draft and a revised answer: the last one was read
+            part, rejected, notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids)
+            if response.truncated:
+                raise ValueError("Model response reached its output token limit")
+            state, incomplete = ("repaired" if repairs else "complete" if _usable(parsed.rules, parsed.data) else "empty"), False
+        except (OutputParseError, ValueError) as error:
+            parse_error = str(error)
+            entry["parseError"] = parse_error
+            if isinstance(error, OutputParseError):
+                repairs = error.repairs
+                if error.salvaged and accept_partial and not part.rules:
+                    part, rejected, notes = finalize(None, error.salvaged, chunk.id, order, target_ids)
+                    entry["recoveredRecords"] = len(error.salvaged)
+            incomplete = True
+            state = "truncated" if response.truncated else "partially_recovered" if part.rules else "unreadable"
+            log.warning("3.0 answer for %s is not usable (%s); %d rules kept", chunk.id, parse_error, len(part.rules))
+        if repairs:
+            entry["quoteRepairs"] = repairs
+        return parse_error
+
+    # 1. extraction (and, for an unreadable answer, one repair request)
+    response, entry = ask("initial", request.user)
+    parse_error = read(response, entry)
+    first_answer = response
+    if parse_error and not part.rules and not response.truncated:
+        feedback = prompt.JSON_REPAIR.format(error=parse_error)
+        repaired, repair_entry = ask("json_repair", feedback, [("user", request.user), ("assistant", response.text)])
+        if repaired is not None:
+            entry["feedback"] = feedback
+            read(repaired, repair_entry)
+            first_answer = repaired
+
+    # 2. deterministic checks
+    if on_stage:
+        on_stage("checking")
+    part_findings, ruleset = check(part)
+    outside = {r.get("id") for r in ruleset["rules"]
+               if any(not any(model.within(s.element, root) for root in scope) for s, _ in model.all_sources(r))}
+    requested = correction.problems(part_findings, rejected, ruleset, cites_other_parts=outside)
+    report["rounds"][-1]["problems"] = [f"{p['kind']} {p['target']} {p['path']}: [{p['code']}] {p['message']}" for p in requested]
+
+    # 3. source check: only with a request left for the correction it may ask for, or when nothing else needs one
+    checks = []
+    remaining = max_model_calls - len(responses)
+    usable = bool(part.rules or part.scopes) and not incomplete
+    # what became of the source check, always stated: performed, unreadable (asked, answer not usable), not_sent
+    # (asked for, but stopped or failed), skipped (no request left, or nothing usable to check), not_planned (one call)
+    verification_report = {"performed": False, "status": "not_planned" if max_model_calls == 1 else "skipped",
+                           "reason": "one call per part: no source check" if max_model_calls == 1 else
+                           "no usable rules to check" if not usable else "the repair of an unreadable answer used the request"}
+    if usable and (remaining >= 2 or (remaining == 1 and not requested)):
+        user = verification.request(target_structure, ruleset)
+        response, entry = ask("verify", user, system_text=verification.SYSTEM)
+        if response is None:
+            verification_report = {"performed": False, "status": "not_sent", "reason": "the request was stopped or failed"}
+        else:
+            found = verification.parse(response.text)
+            source_text = fidelity.norm(" ¶ ".join(json.dumps(line, ensure_ascii=False) for line in verification.source_lines(target_structure)))
+            if found is None:
+                entry["parseError"] = "the answer is not an object with a `findings` list"
+                verification_report = {"performed": False, "status": "unreadable",
+                                       "reason": "the answer of the source check could not be read; its rules were checked "
+                                                 "only deterministically"}
+            else:
+                checks, dropped = verification.ground(found, ruleset, source_text)
+                entry.update({"findings": checks, "dropped": dropped})
+                verification_report = {"performed": True, "status": "performed", "reported": len(found), "grounded": len(checks), "dropped": len(dropped),
+                                       "meaning": "Claims of a model about rules it read against the source. A grounded finding "
+                                                  "quotes the source; it is checked by the correction or by the reviewer. No "
+                                                  "finding does not confirm a rule."}
+            requested = correction.problems(part_findings, rejected, ruleset, checks, outside)
+
+    # 4. correction: a patch for the named records, taken only where it passes the guards
+    outcomes: list[dict] = []
+    # a missing scope is asked for also when the part has nothing else (an applicability provision read as no rule)
+    if requested and (part.rules or part.scopes or rejected or any(p["kind"] == "scope_missing" for p in requested)) \
+            and len(responses) < max_model_calls and not incomplete:
+        user = prompt.CORRECTION.format(problems=correction.problem_lines(requested))
+        response, entry = ask("correction", user, [("user", request.user), ("assistant", first_answer.text)])
+        if response is not None:
+            entry["feedback"] = user
+            try:
+                parsed = parse_model_output(response.text)
+                if response.truncated:
+                    raise ValueError("Model response reached its output token limit")
+                patch, patch_rejected, patch_notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids)
+                declined = parsed.data.get("unchanged") if isinstance(parsed.data, dict) and isinstance(parsed.data.get("unchanged"), list) else []
+                if parsed.repairs:
+                    entry["quoteRepairs"] = parsed.repairs
+                before_rejected = {r.get("id") for r in rejected}
+                # a scope of the reply the schema rejected is a rejected correction, not a missing one
+                not_valid = [*patch_rejected, *({"id": d["name"], "kind": "scope", "reasons": d.get("reasons", [])}
+                                               for d in patch_notes.get("declarationsRejected", [])
+                                               if d.get("kind") == "scopes" and isinstance(d.get("name"), str))]
+                part, outcomes = correction.apply(part, patch, not_valid, declined, requested, check,
+                                                  correction.provision_text(legal), candidates=rejected,
+                                                  headings=correction.heading_text(legal))
+                applied = {o["target"] for o in outcomes if o["outcome"] == "applied" and o["kind"] == "rule"}
+                rejected = [r for r in rejected if not (r.get("id") in applied and r.get("id") in before_rejected)]
+                for form, count in patch_notes.get("writeForms", {}).items():
+                    notes.setdefault("writeForms", {})[form] = notes.get("writeForms", {}).get(form, 0) + count
+            except (OutputParseError, ValueError) as error:
+                entry["parseError"] = str(error)
+                outcomes = [{"target": None, "kind": "reply", "outcome": "rejected", "reason": f"the correction could not be read: {error}"}]
+            entry["outcomes"] = outcomes
+            part_findings, ruleset = check(part)
+
+    # a source-check finding that no accepted correction answered stays on its rule as a question for the reviewer
+    # (a technical repair leaves what the rule states as it was, so the claim still stands; a rule written anew answers)
+    answered = {(o["kind"], o["target"]) for o in outcomes if o["outcome"] == "applied" and o.get("changes")}
+    open_checks = [c for c in checks if (c["kind"], c["rule"]) not in answered]
+    by_id = {r.get("id"): r for r in part.rules}
+    for finding in open_checks:
+        rule = by_id.get(finding["rule"])
+        if rule is not None:
+            rule.setdefault("review", {}).setdefault("ambiguities", []).append(verification.question(finding))
+    verification_report["open"] = len(open_checks)
+    # a scope declaration the schema rejected and no valid scope of the part replaced: shown to the reviewer with its
+    # reasons like a rejected rule (`kind` "scope"), so the text it cites is "cited only by a rejected candidate"
+    kept_scopes = {s.get("id") for s in part.scopes if isinstance(s, dict)}
+    rejected = [r for r in rejected if r.get("kind") != "scope"]
+    rejected += [{"index": None, "id": d.get("name"), "kind": "scope", "reasons": d.get("reasons", []),
+                  "candidate": d.get("candidate"), "part": chunk.id}
+                 for d in notes.get("declarationsRejected", []) if d.get("kind") == "scopes" and d.get("name") not in kept_scopes]
+    taken = [o for o in outcomes if o["outcome"] == "applied"]
+    correction_report = {"requested": len({(p["kind"], p["target"]) for p in requested}) if outcomes else 0,
+                         "applied": len(taken), "suggested": sum(o["outcome"] == "suggested" for o in outcomes),
+                         "rejected": sum(o["outcome"] == "rejected" for o in outcomes),
+                         "declined": sum(o["outcome"] in ("declined", "not_returned") for o in outcomes),
+                         "outcomes": outcomes}
+    modes = [r["mode"] for r in report["rounds"] if "rawResponse" in r]
+    report.update({"response": state or ("unreadable" if report["rounds"] else "not_sent"), "partial": incomplete,
+                   "quoteRepairs": sum(len(r.get("quoteRepairs", [])) for r in report["rounds"]),
+                   "modelCalls": len(responses), "feedbackRounds": sum(m in ("json_repair", "correction") for m in modes),
+                   "verificationCalls": modes.count("verify"),
+                   "inputTokens": sum(r.input_tokens for r in responses), "outputTokens": sum(r.output_tokens for r in responses),
+                   "rulesRejected": sum(r.get("kind") != "scope" for r in rejected),
+                   "scopesRejected": sum(r.get("kind") == "scope" for r in rejected), "notes": notes, "verification": verification_report,
+                   "correction": correction_report,
+                   "invalidLogic": sum(f["category"] == "invalid_logic" for f in part_findings)})
+    report = json.loads(redact(json.dumps(report, ensure_ascii=False), secrets=(os.environ.get(API_KEY_ENV, ""),)))
+    return part, rejected, report
+
+
+# ── the document ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def defining_parts(legal: dict, chunks: list) -> list[int]:
+    """Positions of the parts that contain definitions of the document's terms (a definitions provision or
+    `definition` elements: "Begriffe", "Begriffsbestimmungen", "Definitions", "Terms and definitions")."""
+    from odos.llm.document_extraction import defined_terms
+    defining = {element for _, element, _ in defined_terms(legal)}
+    return [i for i, chunk in enumerate(chunks)
+            if defining & {n["id"] for n in _walk(chunk.target.get("structure", []))}]
+
+
+def _wave_vocabulary(given: Vocabulary, parts: list[Part], keys: list[str]) -> Vocabulary:
+    """The vocabulary of the second wave: the given one and the names the defining parts declared (merged, so that
+    their own conflicts and synonyms are resolved as in the final rule set). It costs no model request."""
+    if not parts:
+        return given
+    merged = merge(parts, given)
+    return Vocabulary({**merged.entities, **given.entities}, {**merged.facts, **given.facts},
+                      [*given.sources, *(f"definitions of {k}" for k in keys)])
+
+
+def coverage_scope(element_ids, chunks: list) -> list[str] | None:
+    """The provisions an extraction of selected provisions covers; None when it covers the whole document. Text
+    outside them was not sent as a target, so it is not "uncited"."""
+    if element_ids:
+        return list(element_ids)
+    selected = [i for c in chunks for i in (getattr(c, "selected_ids", None) or [])]
+    return list(dict.fromkeys(selected)) or None
+
+
+def correction_suggestions(entries: list[dict], merged: Merged, ruleset: dict) -> list[dict]:
+    """The corrections each part kept as suggestions, under the IDs the merged rule set gives their records (a record
+    the merge consolidated away has none)."""
+    renamed = {(r.get("kind"), r.get("part"), r.get("from")): r.get("to") for r in merged.renamed}
+    rules = {r.get("id") for r in ruleset.get("rules", []) if isinstance(r, dict)}
+    scopes = {s.get("id") for s in ruleset.get("scopes", []) or [] if isinstance(s, dict)}
+    out = []
+    for entry in entries:
+        part = entry.get("targetId")
+        for o in ((entry.get("report") or {}).get("correction") or {}).get("outcomes") or []:
+            if o.get("outcome") != "suggested" or not isinstance(o.get("suggestion"), dict):
+                continue
+            target = renamed.get((o["kind"], part, o["target"]), o["target"])
+            if target not in (rules if o["kind"] == "rule" else scopes):
+                continue
+            record = copy.deepcopy(o["suggestion"])
+            record["id"] = target
+            out.append({"kind": o["kind"], "target": target, "part": part, "problems": o.get("problems", []),
+                        "resolves": o.get("resolved", []), "changes": o.get("changes", []), "reason": o.get("reason"),
+                        "record": record, "declarations": o.get("declarations") or {"entities": {}, "facts": {}}})
+    return out
+
+
+def _status_of_rules(status: dict, chunks: list, origin: dict, invalid: list[str], rejected: list[dict], cov: dict,
+                     missing_scopes: list[dict] = ()) -> None:
+    """Per part, what became of its rules: candidates rejected by the schema, rules kept with invalid logic, and text
+    that may hold a missing requirement. A part whose answer was complete is still `completed`; its notice says it."""
+    def inside(unit, chunk):  # a group of selected provisions owns the text of each of them
+        return any(unit == root or unit.startswith(root + "/") for root in (getattr(chunk, "selected_ids", None) or [chunk.id]))
+    by_id = {c.id: c for c in chunks}
+    for part in status["parts"]:
+        chunk = by_id.get(part["targetId"])
+        part["rulesRejected"] = sum(r.get("part") == part["targetId"] and r.get("kind") != "scope" for r in rejected)
+        part["scopesRejected"] = sum(r.get("part") == part["targetId"] and r.get("kind") == "scope" for r in rejected)
+        part["rulesInvalid"] = sum(origin.get(r) == part["targetId"] for r in invalid)
+        part["uncitedNormative"] = sum(inside(e["id"], chunk) for e in cov.get("uncitedNormative", [])) if chunk else 0
+        notes = [part["notice"]] if part.get("notice") else []
+        missing = [f["element"] for f in missing_scopes if chunk and (inside(f["element"], chunk)
+                   or any(root.startswith(f["element"] + "/") for root in (getattr(chunk, "selected_ids", None) or [chunk.id])))]
+        if missing:
+            part["scopeMissing"] = missing
+            notes.append(f"The text states where the document applies ({', '.join(missing[:3])}), but no scope was extracted: "
+                         "the rules would apply to every object, also to objects the text excludes. They cannot be exported "
+                         "until a scope cites this provision.")
+        if part["rulesRejected"]:
+            notes.append(f"{part['rulesRejected']} candidate rule(s) were rejected as not valid Rule JSON 3.0; their reasons "
+                         "are listed with the rejected candidates.")
+        if part["scopesRejected"]:
+            notes.append(f"{part['scopesRejected']} scope declaration(s) were rejected as not valid Rule JSON 3.0: where the "
+                         "text applies or does not apply is not in the rule set; their reasons are listed with the rejected "
+                         "candidates.")
+        if part["rulesInvalid"]:
+            notes.append(f"{part['rulesInvalid']} rule(s) were kept with invalid logic and cannot be accepted until edited.")
+        if notes:
+            part["notice"] = " ".join(notes)
+    status["rejected"] = sum(r.get("kind") != "scope" for r in rejected)
+    status["scopesRejected"] = sum(r.get("kind") == "scope" for r in rejected)
+    status["invalid"] = len(invalid)
+    status["withUncitedNormativeText"] = sum(bool(p["uncitedNormative"]) for p in status["parts"])
+    status["scopeMissing"] = sorted({f["element"] for f in missing_scopes})
+
+
+
+def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabulary: Vocabulary | None = None,
+                     runs_dir: Path | None = None, accept_partial: bool = False, max_workers: int | None = None,
+                     max_model_calls: int = 1, planned_chunks=None, should_stop=None, on_stage=None,
+                     on_request=None) -> ExtractionResult:
+    """Extract the document's parts concurrently and merge them into one Rule JSON 3.0 rule set."""
+    if type(max_model_calls) is not int or max_model_calls not in (1, 3):
+        raise ValueError("max_model_calls must be 1 or 3")
+    began = time.perf_counter()
+    client = client or BedrockClient()
+    vocabulary = vocabulary or Vocabulary()
+    scoped, chunks = plan_chunks(legal_json, element_ids)
+    if planned_chunks is not None:
+        chunks = list(planned_chunks)
+    if not chunks:
+        raise InvalidScopeError("No extraction targets remain")
+    workers = min(MAX_PARALLEL_PARTS if max_workers is None else max_workers, len(chunks))
+    if workers < 1:
+        raise ValueError("max_workers must be a positive integer")
+    if isinstance(client, BedrockClient):
+        _ = client.client  # initialise the lazy boto3 client before the worker threads share it
+    run_id = uuid4().hex
+    run_dir = runs_dir / run_id if runs_dir else None
+    submitted = time.perf_counter()
+
+    def process(position, chunk, vocabulary):
+        started = time.perf_counter()
+        entry = {"index": position, "targetId": chunk.id, "kind": chunk.kind, "chapterPath": chunk.path,
+                 "startedAt": datetime.now(timezone.utc).isoformat(), "queueSeconds": round(started - submitted, 4)}
+        part, rejected, failure = None, [], None
+        try:
+            if should_stop and should_stop():
+                raise ExtractionStopped("Stopped before a model request")
+            try:
+                part, rejected, report = extract_part(legal_json, chunk, client=client, vocabulary=vocabulary, order=position,
+                                                      max_model_calls=max_model_calls, accept_partial=accept_partial,
+                                                      should_stop=should_stop, on_stage=on_stage, on_request=on_request)
+            except NotApplicableError:
+                entry.update({"status": "not_applicable", "ruleCount": None,
+                              "reason": "Removed by LLM input reduction and applicability filtering; nothing was sent."})
+                return entry, None, [], None
+            entry.update({"status": _chunk_status(report["response"], len(part.rules)), "response": report["response"],
+                          "ruleCount": len(part.rules), "report": report, "partial": report["partial"],
+                          "contextFindings": report["contextFindings"],
+                          "rulesWithoutTargetPrimarySource": report["notes"].get("contextOnlyRules", [])})
+            if report["response"] in RESPONSE_ACTIONS:
+                entry["actionRequired"] = RESPONSE_ACTIONS[report["response"]]
+            notices = []
+            if report.get("quoteRepairs"):
+                notices.append(f"{report['quoteRepairs']} quotation mark(s) in the model's answer were repaired locally; "
+                               "review the rules of this part.")
+            check_state = (report.get("verification") or {}).get("status")
+            entry["sourceCheck"] = check_state
+            if max_model_calls == 3 and check_state in ("unreadable", "not_sent", "skipped"):
+                notices.append({"unreadable": "The source check's answer could not be read: no second reading was used, ",
+                                "not_sent": "The source check was not sent: ",
+                                "skipped": "No source check was made: "}[check_state]
+                               + "the rules of this part were checked only by the deterministic checks.")
+            if notices:
+                entry["notice"] = " ".join(notices)
+            if run_dir:
+                relative = Path("chunks") / f"{position + 1:04d}"
+                _write_report({"entities": part.entities, "facts": part.facts, "scopes": part.scopes, "rules": part.rules},
+                              run_dir / relative / "rules.json")
+                _write_report(report, run_dir / relative / "report.json")
+                entry["artifacts"] = {"rules": str(relative / "rules.json"), "report": str(relative / "report.json")}
+        except ExtractionStopped:
+            entry.update({"status": "stopped", "partial": True, "ruleCount": 0})
+        except Exception as error:  # noqa: BLE001 - each part is isolated; the others must finish
+            failure = error
+            entry.update({"status": "failed", "response": "request_failed", "errorType": type(error).__name__,
+                          "actionRequired": RESPONSE_ACTIONS["request_failed"]})
+        entry["finishedAt"] = datetime.now(timezone.utc).isoformat()
+        entry["elapsedSeconds"] = round(time.perf_counter() - started, 4)
+        return entry, part, rejected, failure
+
+    finished: dict[int, tuple] = {}
+    # the parts that define the document's terms go first; the names they declare are the vocabulary of the others
+    waves = defining_parts(legal_json, chunks)
+    waves = [waves, [i for i in range(len(chunks)) if i not in waves]] if waves and len(waves) < len(chunks) else [list(range(len(chunks)))]
+    given = vocabulary
+    wave_report = []
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="rule3-part") as pool:
+        for number, positions in enumerate(waves):
+            if number:
+                vocabulary = _wave_vocabulary(given, [finished[i][1] for i in waves[0] if finished.get(i) and finished[i][1]],
+                                              [chunks[i].id for i in waves[0]])
+            wave_report.append({"parts": [chunks[i].id for i in positions], "vocabulary": {
+                "entities": len(vocabulary.entities), "facts": len(vocabulary.facts), "sources": list(vocabulary.sources)}})
+            futures, queue = {}, list(positions)
+
+            def dispatch():
+                while len(futures) < workers and queue and not (should_stop and should_stop()):
+                    position = queue.pop(0)
+                    futures[pool.submit(process, position, chunks[position], vocabulary)] = position
+            dispatch()
+            while futures:
+                done, _ = wait(futures, return_when=FIRST_COMPLETED)
+                for future in done:
+                    finished[futures.pop(future)] = future.result()
+                dispatch()
+                if run_dir:
+                    _write_report({"runId": run_id, "status": "running", "plannedChunks": len(chunks), "completedChunks": len(finished),
+                                   "chunks": [finished[i][0] for i in sorted(finished)]}, run_dir / "progress.json")
+        for position in range(len(chunks)):
+            if position not in finished:
+                finished[position] = ({"index": position, "targetId": chunks[position].id, "status": "stopped", "partial": True,
+                                       "ruleCount": 0, "elapsedSeconds": 0}, None, [], None)
+
+    entries = [finished[i][0] for i in range(len(chunks))]
+    parts = [finished[i][1] for i in range(len(chunks)) if finished[i][1] is not None]
+    rejected = [r for i in range(len(chunks)) for r in finished[i][2]]
+    rejected_rules = [r for r in rejected if r.get("kind") != "scope"]  # rejected scope declarations are counted apart
+    errors = [finished[i][3] for i in range(len(chunks)) if finished[i][3] is not None]
+    not_applicable = sum(e["status"] == "not_applicable" for e in entries)
+    if errors and len(errors) == len(chunks) - not_applicable:
+        raise errors[0]
+
+    merge_started = time.perf_counter()
+    merged = merge(parts, vocabulary)  # with the definitions' names, if a first wave declared them
+    merged.rules, consolidated = consolidate(merged.rules, merged.entities, merged.facts)
+    header = {"schemaVersion": "3.0", "document": document_header(legal_json), "entities": merged.entities,
+              "facts": merged.facts, **({"scopes": merged.scopes} if merged.scopes else {})}
+    ruleset = {**header, "rules": merged.rules}
+    covered = coverage_scope(element_ids, chunks)
+    report_v = validate(ruleset, legal_json, rejected=rejected, scope=covered)
+    cov = {**coverage(ruleset, legal_json, covered, rejected=rejected), "scope": covered}
+    by_rule: dict[str, set[str]] = {}
+    for f in report_v.findings:
+        if f["rule"]:
+            by_rule.setdefault(f["rule"], set()).add(f["category"])
+    invalid = sorted(r for r, cats in by_rule.items() if "invalid_logic" in cats)
+    # the classes the review shows: a rule whose findings all ask for a person (a judgement, wording left open, content
+    # outside the selection) is not flagged as a potential issue
+    classes = classification.rule_classes(ruleset, report_v.findings, legal_json, element_ids)
+    flagged = sorted(r for r, c in classes.items() if c == "potential_issues")
+    status = extraction_status(entries)
+    check_of = {e["targetId"]: e.get("sourceCheck") for e in entries}
+    for part_status in status["parts"]:
+        if check_of.get(part_status["targetId"]):
+            part_status["sourceCheck"] = check_of[part_status["targetId"]]
+    missing_scopes = [f for f in report_v.findings if f["code"] == "scope_missing" and f.get("element")]
+    set_invalid = [f for f in report_v.findings if f["category"] == "invalid_logic" and not f["rule"]]
+    _status_of_rules(status, chunks, merged.origin, invalid, rejected, cov, missing_scopes)
+    unselected = sorted({f["element"] for f in report_v.findings if f["code"] == "applicability_not_selected" and f.get("element")})
+    if unselected:  # a selection without the provision that says where the document applies: its rules carry no scope
+        status["applicabilityNotSelected"] = unselected
+    partial = bool(should_stop and should_stop()) or bool(errors) or any(e.get("partial") for e in entries)
+    incomplete = bool(errors or not status["complete"] or any(e["status"] == "stopped" for e in entries))
+    unchecked = max_model_calls == 3 and any(not (e.get("report", {}).get("verification") or {}).get("performed")
+                                             for e in entries if e.get("report"))
+    issues = bool(unchecked or invalid or set_invalid or flagged or merged.conflicts or merged.renamed or rejected or merged.implied
+                  or cov["uncitedSentences"] or cov["uncitedElements"])
+    outcome = "incomplete" if incomplete else "completed_with_issues" if issues else "completed"
+    calls = sum(e.get("report", {}).get("modelCalls", 0) for e in entries)
+    verified = [e.get("report", {}).get("verification") or {} for e in entries]
+    corrected = [e.get("report", {}).get("correction") or {} for e in entries]
+    planned = max_model_calls == 3
+    source_check = {"partsChecked": sum(bool(v.get("performed")) for v in verified),
+                    "failed": sum(v.get("status") in ("unreadable", "not_sent") for v in verified) if planned else 0,
+                    "notPerformed": sum(not v.get("performed") for v in verified) if planned else 0,
+                    "grounded": sum(v.get("grounded", 0) for v in verified), "dropped": sum(v.get("dropped", 0) for v in verified),
+                    "open": sum(v.get("open", 0) for v in verified),
+                    "meaning": "A second reading of the source by a model. Its grounded findings were sent to the correction or "
+                               "stand on their rules as questions for the reviewer; none is a verdict, and no finding confirms a rule."}
+    corrections = {k: sum(c.get(k, 0) for c in corrected) for k in ("requested", "applied", "suggested", "rejected", "declined")}
+    suggestions = correction_suggestions(entries, merged, ruleset)
+    tokens_in = sum(e.get("report", {}).get("inputTokens", 0) for e in entries)
+    tokens_out = sum(e.get("report", {}).get("outputTokens", 0) for e in entries)
+    vocabulary_tokens = estimate_tokens(vocabulary.prompt_text())
+    integration = {"plannedChunks": len(chunks), "completedChunks": sum(e["status"] == "completed" for e in entries),
+                   "failedChunks": [e["targetId"] for e in entries if e["status"] == "failed"],
+                   "stoppedChunks": [e["targetId"] for e in entries if e["status"] == "stopped"],
+                   "partialChunks": [e["targetId"] for e in entries if e.get("partial")],
+                   "vocabularyConflicts": merged.conflicts, "possibleSynonyms": merged.synonyms,
+                   "renamedIds": merged.renamed, "possibleDuplicateGroups": merged.duplicates, "unifiedNames": merged.unified,
+                   "identifiersNormalised": [{"part": e["targetId"], **n} for e in entries
+                                             for n in e.get("report", {}).get("notes", {}).get("identifiersNormalised", [])],
+                   "scopesOfOtherParts": [{"part": e["targetId"], "scope": s.get("id")} for e in entries
+                                          for s in e.get("report", {}).get("notes", {}).get("contextOnlyScopes", [])],
+                   "declarationsFromVocabulary": merged.from_vocabulary, "entitiesDeclaredBySystem": merged.implied,
+                   "ruleReferencesResolved": merged.resolved,
+                   "consolidatedRestatements": consolidated,
+                   "contextOnlyRules": [{"chunkIndex": e["index"], "ruleIds": e["rulesWithoutTargetPrimarySource"]}
+                                        for e in entries if e.get("rulesWithoutTargetPrimarySource")],
+                   "semanticCompletenessVerified": False}
+    timing = {"extractionSeconds": round(merge_started - submitted, 4), "mergeSeconds": round(time.perf_counter() - merge_started, 4),
+              "totalSeconds": round(time.perf_counter() - began, 4)}
+    workflow = {"outcome": outcome, "modelCalls": calls, "schemaValid": not any(f["code"] == "schema" for f in report_v.findings),
+                "maxModelCallsPerChunk": max_model_calls, "maxFeedbackRoundsPerChunk": 1 if max_model_calls == 3 else 0,
+                "sourceCheck": source_check, "corrections": corrections,
+                "stopped": bool(should_stop and should_stop()), "workflowVersion": WORKFLOW_VERSION, "ruleJsonVersion": "3.0",
+                "strategy": "definitions_first" if len(waves) > 1 else "parallel_provisions", "maxWorkers": workers,
+                "timing": timing, "waves": wave_report,
+                "feedbackRounds": sum(e.get("report", {}).get("feedbackRounds", 0) for e in entries),
+                "reportFile": "rule_extraction_report.json", "plannedChunks": len(chunks),
+                "failedChunks": len(integration["failedChunks"])}
+    report = {"runId": run_id, "documentId": legal_json.get("id"), "scope": element_ids or "document", "ruleJsonVersion": "3.0",
+              "promptVersion": prompt.PROMPT_VERSION, "maxModelCallsPerChunk": max_model_calls, "workflowVersion": WORKFLOW_VERSION,
+              "chunks": entries, "integration": integration, "validation": report_v.to_json(), "partial": partial,
+              "outcome": outcome, "modelCalls": calls, "inputTokens": tokens_in, "outputTokens": tokens_out,
+              "sourceCheck": source_check, "corrections": corrections,
+              "vocabulary": {"sources": vocabulary.sources, "entities": len(vocabulary.entities), "facts": len(vocabulary.facts),
+                             "estimatedTokensPerRequest": vocabulary_tokens, "waves": wave_report},
+              # what the run was given (the definitions' names are derived again), so that an offline reprocessing
+              # merges exactly as this run did
+              "vocabularyDeclarations": {"entities": given.entities, "facts": given.facts},
+              "runDirectory": str(Path("extraction-runs") / run_id) if run_dir else None, "timing": timing,
+              "notVerified": "Schema, logic and source checks do not establish semantic completeness or legal correctness."}
+    generation = {"ruleJsonVersion": "3.0", "origin": "llm", "inputView": "llm_applicability_input_v2.json",
+                  "provider": "aws-bedrock", "modelId": client.config.model_id, "region": client.config.region,
+                  "documentId": legal_json.get("id"), "scope": element_ids or "document", "runId": run_id,
+                  "generatedAt": datetime.now(timezone.utc).isoformat(), "promptVersion": prompt.PROMPT_VERSION,
+                  "profile": profile_for(legal_json).name, "inputTokens": tokens_in, "outputTokens": tokens_out,
+                  "workflow": workflow, "coverage": cov, "rulesWithIssues": [{"id": r} for r in invalid],
+                  "consolidated": [{k: c[k] for k in ("rule", "restatement", "sources")} for c in consolidated],
+                  "entitiesDeclaredBySystem": merged.implied,
+                  # corrections that would change what a rule or scope states: for the reviewer, never applied
+                  "correctionSuggestions": suggestions,
+                  "counts": {"proposed": len(merged.rules) + len(rejected_rules) + len(consolidated), "consolidated": len(consolidated),
+                             "accepted": len(merged.rules) - len(invalid),
+                             "retained": len(merged.rules), "invalid": len(invalid), "rejected": len(rejected_rules),
+                             "scopesRejected": len(rejected) - len(rejected_rules),
+                             "flagged": len(flagged), "repaired": corrections["applied"],
+                             "classes": classification.class_counts(classes)},
+                  "modelOutput": {"requests": calls, "parse": "workflow", "partial": partial,
+                                  "quoteRepairs": sum(e.get("report", {}).get("quoteRepairs", 0) for e in entries)},
+                  "extractionStatus": status, "vocabulary": report["vocabulary"],
+                  "review": {"status": "draft", "humanReviewRequired": True,
+                             "reason": "LLM-generated drafts; no rule is a compliance decision until a person has reviewed it."}}
+    report["extractionStatus"] = status
+    if run_dir:
+        _write_report({"runId": run_id, "status": "completed", "integration": integration}, run_dir / "progress.json")
+        _write_report(report, run_dir / "report.json")
+    return ExtractionResult(rules=merged.rules, rejected=rejected, generation=generation, report=report,
+                         header={k: v for k, v in header.items()})

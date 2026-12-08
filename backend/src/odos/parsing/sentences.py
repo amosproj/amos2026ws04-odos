@@ -36,6 +36,9 @@ NOT_TEXT = {T.FOOTNOTE, T.FOOTNOTE_HEADING, T.TABLE, T.PICTURE, T.PAGE_HEADER, T
 BOUNDARY = re.compile(r"[.!?][“”\"')\]]?(?=\s+[„\"(]?[A-ZÄÖÜ§])")
 NUMBER_AT_START = re.compile(r"(\d{1,2}) (?=[A-ZÄÖÜ§\[„(\"])")
 SENTENCE_START_BEFORE = ".:;!?)]“”\"["  # "[" : a bracketed (optional) sentence "[2 Werden ...]"
+# a number after a citation abbreviation is part of the citation ("§ 30 Abs. 2 Nr. 1"), never a Satz number, even
+# though the abbreviation ends with a period
+CITATION_BEFORE = re.compile(r"(?:^|[\s(\[])(?:Abs|Nr|Nrn|Art|Artt|S|Buchst|Unterabs|UAbs|Rn|Kap|Anh|Anl|Ziff|lit|Hs|Halbs|Abschn|Pkt|Fn|Abb|Tab|Anm)\.$")
 
 
 def _sha(s: str) -> str:
@@ -64,12 +67,13 @@ def units(model: DocumentModel) -> list[Element]:
 
 
 def sequence(model: DocumentModel, unit: Element) -> list[Element]:
-    """The unit's text-bearing elements in document order (the unit itself, its list items, texts after lists)."""
+    """The unit's text-bearing elements in document order (the unit itself, its list items, texts after lists). A
+    nested element of the unit's own type (an annex heading "1.2" under "1") is a unit of its own, not part of it."""
     index = model.by_id()
     out, stack = [], [unit.id]
     while stack:
         e = index[stack.pop()]
-        if e.type in NOT_TEXT:
+        if e.type in NOT_TEXT or (e.type == unit.type and e.id != unit.id):
             continue
         out.append(e)
         stack.extend(reversed(e.children_ids))
@@ -104,6 +108,8 @@ def _number_candidates(text: str) -> list[tuple[int, str]]:
             continue
         before = text[:p].rstrip()
         if before and before[-1] not in SENTENCE_START_BEFORE and not re.search(r"\]\s*\d+$|[A-Za-zäöüß)]\s+\d+$", before):
+            continue
+        if CITATION_BEFORE.search(before):
             continue
         out.append((p, m.group(1)))
     return out

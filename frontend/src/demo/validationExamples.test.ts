@@ -10,12 +10,12 @@ describe("validation preview examples", () => {
   });
   it("shows matching facts and units in the rule and twin snippets", () => {
     for (const item of demoItems) {
-      const requirement = demoRuleJson(item).requirements[0];
+      const [fact, limit] = demoRuleJson(item).require.args as [{ fact: string }, { value: number; unit: string }];
       const twin = demoTwinJson(item);
-      const properties = twin.properties as Record<string, { value: number; unit: string }>;
-      expect(properties[requirement.fact].unit).toBe(requirement.unit);
-      if (item.status === "pass") expect(properties[requirement.fact].value).toBeGreaterThanOrEqual(requirement.value);
-      if (item.status === "fail") expect(properties[requirement.fact].value).toBeLessThan(requirement.value);
+      const property = (twin.properties as Record<string, { value: number; unit: string }>)[fact.fact.split(".")[1]!]!;
+      expect(property.unit).toBe(limit.unit);
+      if (item.status === "pass") expect(property.value).toBeGreaterThanOrEqual(limit.value);
+      if (item.status === "fail") expect(property.value).toBeLessThan(limit.value);
     }
   });
 });

@@ -11,7 +11,11 @@ a separate (flagged) element:
 
 * structure: the open element is a text-bearing unit or text block that has no child yet, and nothing structural
   stands between it and the item (the caller checks the builder's stack);
-* page boundary: the item starts on a later page than the open element ends on;
+* page boundary: the item starts on a later page than the open element ends on, or Docling split one text block on
+  a page: the item is the unmarked start of a merged item (the hygiene layer found later paragraphs in it) and its box
+  starts right under the open element's box, which does not end like a list item before a closing clause, or the PDF
+  text layer prints the item's first line as the next line of the open element (a re-ordered piece,
+  `reading_order.WRAPPED_LINE_FLAG`; its re-ordered source is then no doubt about its order);
 * no legal marker: the item is plain text (no "(2)", "3.", "b)", heading, Satz number ...; the profile's
   `is_marker` decides) and not a table, picture or footnote;
 * intact source: the item's own segmentation and reading order are not in doubt (`boundary_flags`, `order_flags`);
@@ -20,7 +24,7 @@ a separate (flagged) element:
 * text: the open element is not closed (no sentence end, colon or semicolon; abbreviations like "Abs." do not
   close it) AND the item either starts in lowercase, or the open element ends in a clearly unfinished phrase
   (comma, hyphen, dangling article/preposition/conjunction) or is a sentence-sized text that stops without any
-  sentence end, and the geometry confirms the page boundary.
+  sentence end, and the geometry confirms the page boundary (or the text layer the next line).
 """
 
 from __future__ import annotations
@@ -31,8 +35,10 @@ from dataclasses import dataclass, field
 
 from odos.document_model import Element
 from odos.normalization.docling_reader import SourceItem
+from odos.normalization.reading_order import WRAPPED_LINE_FLAG
 
 FLAG = "page_break_continuation_merged_confirmed"  # on the element that received the continuation
+SPLIT_FLAG = "block_split_on_page_merged_confirmed"  # ... of a text block that Docling split on one page
 HYPHEN_FLAG = "page_break_line_end_hyphen_kept"
 NOTE_FLAG = "page_foot_note_labelled_as_body_by_docling"  # a note left separate between a text and its continuation
 
@@ -44,6 +50,8 @@ NOT_RUNNING_TEXT = {"section_header", "title", "table", "picture", "footnote", "
 BOTTOM_SHARE = 0.30
 TOP_SHARE = 0.20
 
+MAX_SPLIT_GAP = 6.0  # points between the two boxes of one text block that Docling split on a page
+LIST_CLOSING = re.compile(r"[,;]\s*(?:und|oder|sowie|and|or)$")  # "..., und" may be followed by a closing clause
 MIN_WORDS_UNTERMINATED = 5  # a text this long that stops without any sentence end was cut off, not finished
 CLOSING = ".!?:;"
 QUOTES = "\"'“”„‚‘’»«)]"
@@ -77,6 +85,10 @@ class Verdict:
     merge: bool
     evidence: list[str] = field(default_factory=list)  # why it is a continuation
     vetoes: list[str] = field(default_factory=list)  # why it is not (or may not be treated as one)
+
+    @property
+    def flag(self) -> str:
+        return SPLIT_FLAG if {"block_split_on_page", "next_line_in_pdf_text_layer"} & {*self.evidence} else FLAG
 
 
 def _tail(text: str) -> str:
@@ -145,6 +157,16 @@ def _geometry(prev: Element, item: SourceItem, page_sizes: dict[int, tuple[float
     return below[1] <= BOTTOM_SHARE * page_sizes[last.page_no][1] and above[0] >= (1 - TOP_SHARE) * page_sizes[first.page_no][1]  # fmt: skip
 
 
+def _split_on_page(prev: Element, item: SourceItem, page_sizes: dict[int, tuple[float, float]] | None) -> bool:
+    """Docling split one text block on a page (see the module docstring)."""
+    if "segment_kind_intro" not in item.hygiene_flags or not page_sizes or not prev.provenance or not item.provenance:
+        return False
+    last, first = max(prev.provenance, key=lambda p: p.page_no), min(item.provenance, key=lambda p: p.page_no)
+    below, above = _edge(last, page_sizes), _edge(first, page_sizes)
+    return (last.page_no == first.page_no and below is not None and above is not None
+            and 0 <= below[1] - above[0] <= MAX_SPLIT_GAP and not LIST_CLOSING.search(_tail(prev.original_text)))  # fmt: skip
+
+
 def trailing_notes(recent: Iterable[Element], page_sizes: dict[int, tuple[float, float]] | None) -> tuple[list[Element], Element | None]:
     """Split off the page-foot notes that Docling labelled as body text from the end of the body.
 
@@ -190,7 +212,9 @@ def assess(prev: Element, item: SourceItem, page_sizes: dict[int, tuple[float, f
     text-bearing element (see the module docstring); this function weighs the evidence in the item and its source."""
     v = Verdict(merge=False)
     text = item.orig.strip()
-    if not prev.pages or not item.pages or item.pages[0] <= prev.pages[-1]:
+    split = _split_on_page(prev, item, page_sizes)
+    wrapped = WRAPPED_LINE_FLAG in item.hygiene_flags
+    if not (split or wrapped) and (not prev.pages or not item.pages or item.pages[0] <= prev.pages[-1]):
         v.vetoes.append("not_on_a_later_page")
     if any(c not in notes for c in prev.children_ids):  # page-foot notes between the text and the page break are not children of its own text  # fmt: skip
         v.vetoes.append("open_element_has_children")
@@ -200,7 +224,7 @@ def assess(prev: Element, item: SourceItem, page_sizes: dict[int, tuple[float, f
         v.vetoes.append("not_running_text")
     if is_marker(text):
         v.vetoes.append("starts_with_legal_marker")
-    if item.boundary_flags or item.order_flags:
+    if item.boundary_flags or (item.order_flags and not wrapped):
         v.vetoes.append("source_segmentation_or_order_uncertain")
     if FOOTNOTE_LIKE.match(prev.original_text.strip()):
         v.vetoes.append("open_element_looks_like_a_footnote")
@@ -208,7 +232,7 @@ def assess(prev: Element, item: SourceItem, page_sizes: dict[int, tuple[float, f
         v.vetoes.append("open_element_is_a_bare_number")  # a page number no running-furniture rule has caught
     if _is_closed(prev.original_text):
         v.vetoes.append("open_element_ends_its_sentence")
-    geometry = _geometry(prev, item, page_sizes)
+    geometry = None if split or wrapped else _geometry(prev, item, page_sizes)
     if geometry is False:
         v.vetoes.append("not_at_page_boundary_by_geometry")
     if v.vetoes:
@@ -217,13 +241,17 @@ def assess(prev: Element, item: SourceItem, page_sizes: dict[int, tuple[float, f
     unterminated = len(prev.content_text.split()) >= MIN_WORDS_UNTERMINATED  # a sentence-sized text with no end at all
     if geometry:
         v.evidence.append("geometry_page_end_to_page_start")
+    if split:
+        v.evidence.append("block_split_on_page")
+    if wrapped:
+        v.evidence.append("next_line_in_pdf_text_layer")
     if lower:
         v.evidence.append("starts_lowercase")
     if phrase:
         v.evidence.append(f"open_end:{phrase}")
     elif unterminated:
         v.evidence.append("no_sentence_end")
-    v.merge = lower or (bool(geometry) and (phrase is not None or unterminated))
+    v.merge = lower or ((bool(geometry) or wrapped) and (phrase is not None or unterminated))
     if not v.merge:
         v.vetoes.append("no_text_evidence")
     return v

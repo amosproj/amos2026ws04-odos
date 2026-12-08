@@ -1,0 +1,2099 @@
+{
+  "schemaVersion": "2.0",
+  "id": "odos-test-zugang-001-2026-11",
+  "title": "Fiktive technische Testspezifikation",
+  "shortTitle": "ODOS-TEST-ZUGANG-001:2026-11",
+  "documentType": "technical_standard",
+  "legalSystem": "ts",
+  "language": "de",
+  "version": {
+    "statement": "1.1 / 30. November 2026",
+    "date": "2026-11"
+  },
+  "subject": "Zugangsbauteile in einem erfundenen Anlagenmodell",
+  "identifiers": {
+    "documentNumber": "ODOS-TEST-ZUGANG-001"
+  },
+  "pageCount": 12,
+  "frontMatter": [
+    {
+      "id": "doc/front-1",
+      "type": "frontMatter",
+      "text": "ODOS TEST SPECIFICATION | ODOS-TEST-ZUGANG-001 | Ausgabe 1.1",
+      "pages": [
+        1
+      ]
+    },
+    {
+      "id": "doc/front-2",
+      "type": "frontMatter",
+      "text": "Fiktive technische Testspezifikation",
+      "pages": [
+        1
+      ]
+    },
+    {
+      "id": "doc/front-3",
+      "type": "frontMatter",
+      "text": "Zugangsbauteile in einem erfundenen Anlagenmodell",
+      "pages": [
+        1
+      ]
+    },
+    {
+      "id": "doc/front-4",
+      "type": "frontMatter",
+      "text": "Treppen, Stufenleitern, Umwehrungen und Durchgänge",
+      "pages": [
+        1
+      ]
+    },
+    {
+      "id": "doc/tab-1",
+      "type": "table",
+      "numRows": 7,
+      "numCols": 2,
+      "rows": [
+        [
+          "Status",
+          "Festlegung"
+        ],
+        [
+          "Dokumentart",
+          "Eigenständig erstelltes synthetisches Testmaterial"
+        ],
+        [
+          "Kennung",
+          "ODOS-TEST-ZUGANG-001"
+        ],
+        [
+          "Ausgabe",
+          "1.1 / 30. November 2026"
+        ],
+        [
+          "Sprache",
+          "Deutsch"
+        ],
+        [
+          "Verwendungszweck",
+          "Tests von Dokumentparsern, KI-Extraktion, Rule JSON, RUML und digitalen Zwillingen"
+        ],
+        [
+          "Technischer Status",
+          "Alle Grenzwerte, Formeln, Kategorien und Prüfungen sind frei erfunden."
+        ]
+      ],
+      "pages": [
+        1
+      ]
+    },
+    {
+      "id": "doc/front-5",
+      "type": "frontMatter",
+      "text": "KEINE DIN-, EN-, ISO-, IEC- ODER VDE-NORM",
+      "pages": [
+        1
+      ]
+    },
+    {
+      "id": "doc/front-6",
+      "type": "frontMatter",
+      "text": "Dieses Dokument darf nicht für Planung, Herstellung, Montage, Betrieb, Arbeitsschutz oder Konformitätsnachweise realer Anlagen verwendet werden. Auch ein bestandener Softwaretest belegt keine reale Sicherheit.",
+      "pages": [
+        1
+      ]
+    },
+    {
+      "id": "doc/front-7",
+      "type": "frontMatter",
+      "text": "Die normähnliche Gliederung dient ausschließlich der Softwareentwicklung. Der Text und die technischen Beispiele wurden neu verfasst. Es handelt sich weder um eine Abschrift noch um eine verlässliche Zusammenfassung einer veröffentlichten Norm.",
+      "pages": [
+        1
+      ]
+    },
+    {
+      "id": "doc/front-8",
+      "type": "frontMatter",
+      "text": "Zahlen und Einheiten sind Testdaten. Eine Übereinstimmung einzelner Zahlen mit realen Dokumenten ist nicht als fachliche Bestätigung zu verstehen.",
+      "pages": [
+        1
+      ]
+    }
+  ],
+  "tableOfContents": [
+    {
+      "id": "doc/toc",
+      "type": "tableOfContents",
+      "title": "Inhalt",
+      "pages": [
+        2
+      ],
+      "children": [
+        {
+          "id": "doc/toc/entry-1",
+          "type": "table",
+          "numRows": 13,
+          "numCols": 3,
+          "rows": [
+            [
+              "Abschnitt",
+              "Bezeichnung",
+              "Seite"
+            ],
+            [
+              "-",
+              "Vorwort und Einleitung",
+              "2"
+            ],
+            [
+              "1",
+              "Anwendungsbereich",
+              "3"
+            ],
+            [
+              "2",
+              "Normative Verweisungen",
+              "3"
+            ],
+            [
+              "3",
+              "Begriffe und Symbole",
+              "4"
+            ],
+            [
+              "4",
+              "Allgemeine Modellanforderungen",
+              "5"
+            ],
+            [
+              "5",
+              "Anforderungen an Modelltreppen",
+              "6"
+            ],
+            [
+              "6",
+              "Anforderungen an Modell-Stufenleitern",
+              "7"
+            ],
+            [
+              "7",
+              "Anforderungen an Umwehrungen",
+              "8"
+            ],
+            [
+              "8",
+              "Durchgänge und Übergabestellen",
+              "9"
+            ],
+            [
+              "9",
+              "Nachweis und Prüfung",
+              "10"
+            ],
+            [
+              "Anhang A",
+              "Normativ: Nutzungsklassen und Abstandsfunktion",
+              "11"
+            ],
+            [
+              "Anhang B",
+              "Informativ: Ausgewählte Testfälle und Literatur",
+              "12"
+            ]
+          ],
+          "pages": [
+            2
+          ]
+        }
+      ]
+    }
+  ],
+  "structure": [
+    {
+      "id": "doc/foreword",
+      "type": "foreword",
+      "germanType": "Vorwort",
+      "title": "Vorwort",
+      "pages": [
+        2
+      ],
+      "children": [
+        {
+          "id": "doc/foreword/txt-1",
+          "type": "text",
+          "text": "Diese Testspezifikation verbindet typische Dokumentbausteine technischer Regelwerke mit erfundenen Anforderungen. Sie enthält bewusst unterschiedliche sprachliche Formen und Datenabhängigkeiten. Die Kennung ist eine interne Testkennung und keine registrierte Normnummer.",
+          "pages": [
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/intro",
+      "type": "introduction",
+      "germanType": "Einleitung",
+      "title": "Einleitung",
+      "pages": [
+        2
+      ],
+      "children": [
+        {
+          "id": "doc/intro/txt-1",
+          "type": "text",
+          "text": "Ein Parser soll Hierarchie, Text, Tabellen, Abbildungen und Quellstellen erhalten. Die anschließende Extraktion soll Anforderungen von Empfehlungen, Erlaubnissen und Erläuterungen unterscheiden. Informative Beispiele sind keine zusätzlichen Produktanforderungen.",
+          "pages": [
+            2
+          ]
+        },
+        {
+          "id": "doc/intro/txt-2",
+          "type": "text",
+          "text": "Im fiktiven Regelmodell bezeichnet „muss“ eine Anforderung, „darf nicht“ ein Verbot, „sollte“ eine Empfehlung, „darf“ eine Erlaubnis und „kann“ eine Möglichkeit. Diese Festlegung gilt für dieses Testdokument.",
+          "pages": [
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/c-1",
+      "type": "clause",
+      "germanType": "Abschnitt",
+      "number": "1",
+      "marker": "1",
+      "title": "Anwendungsbereich",
+      "pages": [
+        3
+      ],
+      "children": [
+        {
+          "id": "doc/c-1/txt-1",
+          "type": "text",
+          "text": "Diese Testspezifikation gilt ausschließlich für nicht angetriebene Zugangsbauteile, die in einem digitalen Anlagenmodell ausdrücklich dem Zweck „Wartungszugang“ zugeordnet sind. Erfasst werden Modelltreppen, Modell-Stufenleitern, Umwehrungen und deren Durchgänge.",
+          "pages": [
+            3
+          ]
+        },
+        {
+          "id": "doc/c-1/c-1_1",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "1.1",
+          "marker": "1.1",
+          "text": "Ein Zugang ist nur dann im Anwendungsbereich, wenn die Angaben „nicht angetrieben“ und „Wartungszugang“ für das konkrete Objekt nachgewiesen sind. Die Zugehörigkeit zu einem Gebäude allein begründet keine Anwendbarkeit.",
+          "pages": [
+            3
+          ]
+        },
+        {
+          "id": "doc/c-1/c-1_2",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "1.2",
+          "marker": "1.2",
+          "text": "Ausgeschlossen sind angetriebene Zugänge, Fluchtwege und Bauteile mit der Modellkategorie „temporärer Transport“. Der Ausschluss muss durch die zugehörige Objektklassifikation belegt sein.",
+          "pages": [
+            3
+          ]
+        },
+        {
+          "id": "doc/c-1/c-1_3",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "1.3",
+          "marker": "1.3",
+          "text": "Fehlt eine für die Einstufung notwendige Angabe, bleibt die Anwendbarkeit ungeklärt. Ein solches Objekt darf im Prüfbericht nicht als erfüllt oder als sicher ausgeschlossen ausgegeben werden.",
+          "pages": [
+            3
+          ],
+          "children": [
+            {
+              "id": "doc/c-1/c-1_3/note-1",
+              "type": "note",
+              "germanType": "Anmerkung",
+              "marker": "ANMERKUNG:",
+              "text": "Die Bezeichnungen sind künstliche Modellkategorien. Sie ersetzen keine realen baurechtlichen oder sicherheitstechnischen Einstufungen.",
+              "pages": [
+                3
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/c-2",
+      "type": "clause",
+      "germanType": "Abschnitt",
+      "number": "2",
+      "marker": "2",
+      "title": "Normative Verweisungen",
+      "pages": [
+        3
+      ],
+      "children": [
+        {
+          "id": "doc/c-2/c-2_1",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "2.1",
+          "marker": "2.1",
+          "text": "Es gibt keine externen normativen Verweisungen. Die nachstehende Übersicht enthält ausschließlich interne Verweise auf dieses Testdokument.",
+          "pages": [
+            3
+          ],
+          "children": [
+            {
+              "id": "doc/c-2/c-2_1/tab-1",
+              "type": "table",
+              "numRows": 5,
+              "numCols": 2,
+              "rows": [
+                [
+                  "Ziel",
+                  "Bedeutung"
+                ],
+                [
+                  "Abschnitt 3",
+                  "Begriffe und Messgrößen"
+                ],
+                [
+                  "Anhang A.1, Tabelle A.1",
+                  "Grenzwerte der fiktiven Nutzungsklassen"
+                ],
+                [
+                  "Anhang A.2, Gleichung (2)",
+                  "Zusätzlicher Abstand bei Nutzungsklasse T3"
+                ],
+                [
+                  "Abschnitt 9",
+                  "Erforderliche Nachweise und Berichtszustände"
+                ]
+              ],
+              "pages": [
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-2/c-2_2",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "2.2",
+          "marker": "2.2",
+          "text": "Verweist eine Anforderung auf eine Tabelle oder Gleichung, muss deren Inhalt gemeinsam mit den zugehörigen Bedingungen berücksichtigt werden. Ein allein aus der Verweisnummer abgeleiteter Grenzwert ist unzulässig.",
+          "pages": [
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/c-3",
+      "type": "clause",
+      "germanType": "Abschnitt",
+      "number": "3",
+      "marker": "3",
+      "title": "Begriffe und Symbole",
+      "pages": [
+        4
+      ],
+      "children": [
+        {
+          "id": "doc/c-3/c-3_1",
+          "type": "definition",
+          "germanType": "Definition",
+          "number": "3.1",
+          "marker": "3.1",
+          "title": "Modelltreppe",
+          "pages": [
+            4
+          ],
+          "children": [
+            {
+              "id": "doc/c-3/c-3_1/txt-1",
+              "type": "text",
+              "text": "Zugangsobjekt mit der Typangabe „Modelltreppe“, einer geordneten Folge von Stufen und einem angegebenen Steigungswinkel. Die Bezeichnung wird nicht allein aus dem Winkel abgeleitet.",
+              "pages": [
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-3/c-3_2",
+          "type": "definition",
+          "germanType": "Definition",
+          "number": "3.2",
+          "marker": "3.2",
+          "title": "Modell-Stufenleiter",
+          "pages": [
+            4
+          ],
+          "children": [
+            {
+              "id": "doc/c-3/c-3_2/txt-1",
+              "type": "text",
+              "text": "Zugangsobjekt mit der Typangabe „Modell-Stufenleiter“. Für diese Objektklasse gelten die besonderen Festlegungen in Abschnitt 6; Abschnitt 5 wird nicht zusätzlich angewendet.",
+              "pages": [
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-3/c-3_3",
+          "type": "definition",
+          "germanType": "Definition",
+          "number": "3.3",
+          "marker": "3.3",
+          "title": "Lichte Laufbreite",
+          "pages": [
+            4
+          ],
+          "children": [
+            {
+              "id": "doc/c-3/c-3_3/txt-1",
+              "type": "text",
+              "text": "Kleinster frei nutzbarer horizontaler Abstand zwischen den begrenzenden Bauteiloberflächen im Gehbereich. Handläufe und andere hineinragende Bauteile sind bei der Bestimmung dieses Abstands zu berücksichtigen. Außenbreite und lichte Laufbreite sind unterschiedliche Messgrößen.",
+              "pages": [
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-3/c-3_4",
+          "type": "definition",
+          "germanType": "Definition",
+          "number": "3.4",
+          "marker": "3.4",
+          "title": "Umwehrung und lokale Standfläche",
+          "pages": [
+            4
+          ],
+          "children": [
+            {
+              "id": "doc/c-3/c-3_4/txt-1",
+              "type": "text",
+              "text": "Eine Umwehrung ist ein Bauteil, das im Modell einer bestimmten begehbaren Kante zugeordnet ist. Die lokale Standfläche ist die Oberfläche, von der ihre Höhe gemessen wird. Eine globale Höhenkoordinate ist keine Umwehrungshöhe.",
+              "pages": [
+                4
+              ]
+            },
+            {
+              "id": "doc/c-3/c-3_4/tab-1",
+              "type": "table",
+              "numRows": 9,
+              "numCols": 3,
+              "rows": [
+                [
+                  "Symbol",
+                  "Bedeutung",
+                  "Einheit"
+                ],
+                [
+                  "w",
+                  "Lichte Laufbreite",
+                  "mm"
+                ],
+                [
+                  "h",
+                  "Steigung einer Stufe",
+                  "mm"
+                ],
+                [
+                  "a",
+                  "Horizontaler Auftritt einer Stufe",
+                  "mm"
+                ],
+                [
+                  "alpha",
+                  "Steigungswinkel des Zugangs",
+                  "deg"
+                ],
+                [
+                  "H_P",
+                  "Plattformhöhe über Bezugsniveau",
+                  "mm"
+                ],
+                [
+                  "H_G",
+                  "Höhe der Umwehrung über lokaler Standfläche",
+                  "mm"
+                ],
+                [
+                  "g",
+                  "Freier Abstand zum zugeordneten Hindernis",
+                  "mm"
+                ],
+                [
+                  "t_C",
+                  "Schließzeit eines Durchgangs",
+                  "s"
+                ]
+              ],
+              "pages": [
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-3/c-3_5",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "3.5",
+          "marker": "3.5",
+          "text": "Messwerte dürfen in anderen eindeutig bezeichneten Einheiten geliefert werden. Vor einem Vergleich müssen sie dimensionsrichtig in die jeweils verlangte Einheit umgerechnet werden.",
+          "pages": [
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/c-4",
+      "type": "clause",
+      "germanType": "Abschnitt",
+      "number": "4",
+      "marker": "4",
+      "title": "Allgemeine Modellanforderungen",
+      "pages": [
+        5
+      ],
+      "children": [
+        {
+          "id": "doc/c-4/c-4_1",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "4.1",
+          "marker": "4.1",
+          "title": "Identität und Zuordnung",
+          "pages": [
+            5
+          ],
+          "children": [
+            {
+              "id": "doc/c-4/c-4_1/c-4_1_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "4.1.1",
+              "marker": "4.1.1",
+              "text": "Jedes zu prüfende Zugangsobjekt muss eine im Datensatz eindeutige Kennung besitzen. Jede Stufe und jede Umwehrung muss dem zugehörigen Zugang über dessen Kennung zugeordnet sein.",
+              "pages": [
+                5
+              ]
+            },
+            {
+              "id": "doc/c-4/c-4_1/c-4_1_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "4.1.2",
+              "marker": "4.1.2",
+              "text": "Die Nutzungsklasse muss als genau einer der Werte T1, T2 oder T3 angegeben sein. Ein leeres Feld und eine unbekannte Kategorie sind keine gültige Nutzungsklasse.",
+              "pages": [
+                5
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-4/c-4_2",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "4.2",
+          "marker": "4.2",
+          "title": "Zustand und Nachweise",
+          "pages": [
+            5
+          ],
+          "children": [
+            {
+              "id": "doc/c-4/c-4_2/c-4_2_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "4.2.1",
+              "marker": "4.2.1",
+              "text": "Ein Zugangsobjekt darf nicht als konform ausgewiesen werden, wenn ein ihm zugeordneter, noch offener Schaden den Status „zugangssperrend“ besitzt.",
+              "pages": [
+                5
+              ]
+            },
+            {
+              "id": "doc/c-4/c-4_2/c-4_2_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "4.2.2",
+              "marker": "4.2.2",
+              "text": "Die Angabe „kein Schaden bekannt“ muss von einer fehlenden Schadensangabe unterscheidbar sein. Ein fehlender Eintrag darf nicht automatisch in „kein Schaden“ umgewandelt werden.",
+              "pages": [
+                5
+              ]
+            },
+            {
+              "id": "doc/c-4/c-4_2/c-4_2_3",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "4.2.3",
+              "marker": "4.2.3",
+              "text": "Die Oberflächeneignung muss durch einen objektspezifischen Nachweis mit Kennung und Datum dokumentiert sein. Eine bloße Textangabe „sicher“ ohne Nachweis ist nicht ausreichend.",
+              "pages": [
+                5
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-4/c-4_3",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "4.3",
+          "marker": "4.3",
+          "title": "Empfehlungen und Möglichkeiten",
+          "pages": [
+            5
+          ],
+          "children": [
+            {
+              "id": "doc/c-4/c-4_3/c-4_3_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "4.3.1",
+              "marker": "4.3.1",
+              "text": "Die Wartungskennzeichnung sollte zusätzlich als kontrastreiche Textmarkierung am Modellobjekt hinterlegt werden. Das Fehlen dieser empfohlenen Markierung ist getrennt von verpflichtenden Abweichungen zu berichten.",
+              "pages": [
+                5
+              ]
+            },
+            {
+              "id": "doc/c-4/c-4_3/c-4_3_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "4.3.2",
+              "marker": "4.3.2",
+              "text": "Ein Datensatz kann Messwerte aus einem Tabellenexport oder aus einer Sensorquelle enthalten. Dieser Satz beschreibt eine Möglichkeit und begründet weder eine Pflicht zur Sensorik noch eine Erlaubnis, andere Anforderungen zu ignorieren.",
+              "pages": [
+                5
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-4/c-4_4",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "4.4",
+          "marker": "4.4",
+          "title": "Umfang einer Prüfung",
+          "pages": [
+            5
+          ],
+          "children": [
+            {
+              "id": "doc/c-4/c-4_4/c-4_4_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "4.4.1",
+              "marker": "4.4.1",
+              "text": "Die Anforderungen sind für jedes anwendbare Objekt einzeln zu bewerten. Ein geeignetes Musterobjekt ersetzt nicht die Prüfung weiterer Objekte. Für eine unvollständige Objektmenge darf kein vollständiger Gesamtnachweis ausgegeben werden.",
+              "pages": [
+                5
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/c-5",
+      "type": "clause",
+      "germanType": "Abschnitt",
+      "number": "5",
+      "marker": "5",
+      "title": "Anforderungen an Modelltreppen",
+      "pages": [
+        6
+      ],
+      "children": [
+        {
+          "id": "doc/c-5/c-5_1",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "5.1",
+          "marker": "5.1",
+          "title": "Lichte Breite und Winkel",
+          "pages": [
+            6
+          ],
+          "children": [
+            {
+              "id": "doc/c-5/c-5_1/c-5_1_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "5.1.1",
+              "marker": "5.1.1",
+              "text": "Für jede Modelltreppe muss die lichte Laufbreite w mindestens dem Wert ihrer Nutzungsklasse in Tabelle A.1 entsprechen.",
+              "pages": [
+                6
+              ]
+            },
+            {
+              "id": "doc/c-5/c-5_1/c-5_1_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "5.1.2",
+              "marker": "5.1.2",
+              "text": "Der Steigungswinkel alpha muss mindestens 24 deg und höchstens 37 deg betragen. Beide Grenzwerte sind eingeschlossen.",
+              "pages": [
+                6
+              ]
+            },
+            {
+              "id": "doc/c-5/c-5_1/c-5_1_3",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "5.1.3",
+              "marker": "5.1.3",
+              "text": "Abweichend von 5.1.1 darf bei Nutzungsklasse T1 eine lichte Laufbreite von mindestens 760 mm verwendet werden, wenn zugleich eine dokumentierte Zutrittskontrolle vorhanden ist und der Zugang als Einpersonen-Zugang gekennzeichnet ist. Die Ausnahme verändert keine Winkel- oder Stufenanforderung.",
+              "pages": [
+                6
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-5/c-5_2",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "5.2",
+          "marker": "5.2",
+          "title": "Stufenmaße",
+          "pages": [
+            6
+          ],
+          "children": [
+            {
+              "id": "doc/c-5/c-5_2/c-5_2_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "5.2.1",
+              "marker": "5.2.1",
+              "text": "Bei jeder Stufe muss die Steigung h mindestens 145 mm und höchstens 195 mm betragen. Der Auftritt a muss mindestens 250 mm betragen. Die Messrichtungen sind in Bild 1 dargestellt.",
+              "pages": [
+                6
+              ]
+            },
+            {
+              "id": "doc/c-5/c-5_2/c-5_2_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "5.2.2",
+              "marker": "5.2.2",
+              "text": "Für jede Stufe muss zusätzlich Gleichung (1) erfüllt sein. Die Größen h und a sind in Millimetern einzusetzen.",
+              "pages": [
+                6
+              ],
+              "children": [
+                {
+                  "id": "doc/c-5/c-5_2/c-5_2_2/f-1",
+                  "type": "formula",
+                  "germanType": "Formel",
+                  "number": "1",
+                  "marker": "(1)",
+                  "text": "790 mm <= 3 × h + a <= 850 mm (1)",
+                  "pages": [
+                    6
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "doc/c-5/c-5_2/c-5_2_3",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "5.2.3",
+              "marker": "5.2.3",
+              "text": "Die Differenz zwischen der größten und der kleinsten Steigung innerhalb einer Modelltreppe darf höchstens 6 mm betragen. Dazu sind die Steigungen aller zugehörigen Stufen heranzuziehen.",
+              "pages": [
+                6
+              ],
+              "children": [
+                {
+                  "id": "doc/c-5/c-5_2/c-5_2_3/txt-1",
+                  "type": "text",
+                  "text": "Beispielwerte zu 5.2.1 und 5.2.2",
+                  "pages": [
+                    6
+                  ]
+                },
+                {
+                  "id": "doc/c-5/c-5_2/c-5_2_3/fig-1",
+                  "type": "figure",
+                  "germanType": "Bild",
+                  "number": "1",
+                  "marker": "Bild 1",
+                  "title": "Stufenmaße zu 5.2.1 und 5.2.2: h = 180 mm, a = 260 mm; Summe 800 mm. Nur diese Einzelanforderungen sind erfüllt; keine Gesamtbewertung. Schematisch, nicht maßstäblich.",
+                  "pages": [
+                    6
+                  ],
+                  "children": [
+                    {
+                      "id": "doc/c-5/c-5_2/c-5_2_3/fig-1/txt-1",
+                      "type": "text",
+                      "text": "3 × 180 mm + 260 mm = 800 mm; nur die genannten Stufenmaße sind illustriert.",
+                      "pages": [
+                        6
+                      ]
+                    },
+                    {
+                      "id": "doc/c-5/c-5_2/c-5_2_3/fig-1/txt-2",
+                      "type": "text",
+                      "text": "a = 260 mm",
+                      "pages": [
+                        6
+                      ]
+                    },
+                    {
+                      "id": "doc/c-5/c-5_2/c-5_2_3/fig-1/txt-3",
+                      "type": "text",
+                      "text": "h = 180 mm",
+                      "pages": [
+                        6
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/c-6",
+      "type": "clause",
+      "germanType": "Abschnitt",
+      "number": "6",
+      "marker": "6",
+      "title": "Anforderungen an Modell-Stufenleitern",
+      "pages": [
+        7
+      ],
+      "children": [
+        {
+          "id": "doc/c-6/c-6_1",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "6.1",
+          "marker": "6.1",
+          "title": "Geometrie",
+          "pages": [
+            7
+          ],
+          "children": [
+            {
+              "id": "doc/c-6/c-6_1/c-6_1_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "6.1.1",
+              "marker": "6.1.1",
+              "text": "Der Steigungswinkel einer Modell-Stufenleiter muss größer als 52 deg und kleiner oder gleich 66 deg sein.",
+              "pages": [
+                7
+              ]
+            },
+            {
+              "id": "doc/c-6/c-6_1/c-6_1_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "6.1.2",
+              "marker": "6.1.2",
+              "text": "Die lichte Laufbreite muss mindestens 610 mm betragen. Jede Stufe muss einen horizontalen Auftritt von mindestens 135 mm besitzen.",
+              "pages": [
+                7
+              ]
+            },
+            {
+              "id": "doc/c-6/c-6_1/c-6_1_3",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "6.1.3",
+              "marker": "6.1.3",
+              "text": "Die Steigung jeder Stufe muss zwischen 205 mm und 245 mm einschließlich liegen. Gleichung (1) gilt für diese Objektklasse nicht.",
+              "pages": [
+                7
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-6/c-6_2",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "6.2",
+          "marker": "6.2",
+          "title": "Haltemöglichkeiten",
+          "pages": [
+            7
+          ],
+          "children": [
+            {
+              "id": "doc/c-6/c-6_2/c-6_2_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "6.2.1",
+              "marker": "6.2.1",
+              "text": "Eine Modell-Stufenleiter muss auf beiden Seiten jeweils einen durchgehenden Handlauf besitzen. Ein nur auf einer Seite vorhandener Handlauf erfüllt diese Anforderung nicht.",
+              "pages": [
+                7
+              ]
+            },
+            {
+              "id": "doc/c-6/c-6_2/c-6_2_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "6.2.2",
+              "marker": "6.2.2",
+              "text": "Jeder Handlauf muss der Modell-Stufenleiter über deren Kennung zugeordnet sein. Ein nicht zugeordnetes Handlaufobjekt darf nicht allein aufgrund eines ähnlichen Namens als Nachweis verwendet werden.",
+              "pages": [
+                7
+              ]
+            },
+            {
+              "id": "doc/c-6/c-6_2/c-6_2_3",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "6.2.3",
+              "marker": "6.2.3",
+              "text": "Für Nutzungsklasse T3 muss zusätzlich die Zugangsfreigabe durch eine verantwortliche Person mit Datum dokumentiert sein. Diese Freigabe ist ein eigenständiger Nachweis; sie ersetzt keine geometrische Prüfung.",
+              "pages": [
+                7
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-6/c-6_3",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "6.3",
+          "marker": "6.3",
+          "title": "Alternative Nachweisquelle",
+          "pages": [
+            7
+          ],
+          "children": [
+            {
+              "id": "doc/c-6/c-6_3/c-6_3_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "6.3.1",
+              "marker": "6.3.1",
+              "text": "Die Handlaufkontinuität darf durch ein explizites, objektspezifisches Prüfergebnis nachgewiesen werden, wenn die Geometriedaten keine lückenlose Modellierung erlauben. Das Prüfergebnis muss den geprüften Verlauf und die prüfende Person benennen.",
+              "pages": [
+                7
+              ]
+            },
+            {
+              "id": "doc/c-6/c-6_3/c-6_3_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "6.3.2",
+              "marker": "6.3.2",
+              "text": "Fehlen sowohl auswertbare Geometrie als auch ein Nachweis nach 6.3.1, bleibt die Kontinuität ungeklärt. Das Vorhandensein des Wortes „Handlauf“ im Bauteilnamen reicht nicht aus.",
+              "pages": [
+                7
+              ],
+              "children": [
+                {
+                  "id": "doc/c-6/c-6_3/c-6_3_2/note-1",
+                  "type": "note",
+                  "germanType": "Anmerkung",
+                  "marker": "ANMERKUNG:",
+                  "text": "Fachliche Eignung und Glaubwürdigkeit eines solchen Nachweises können eine menschliche Bewertung erfordern.",
+                  "pages": [
+                    7
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/c-7",
+      "type": "clause",
+      "germanType": "Abschnitt",
+      "number": "7",
+      "marker": "7",
+      "title": "Anforderungen an Umwehrungen",
+      "pages": [
+        8
+      ],
+      "children": [
+        {
+          "id": "doc/c-7/c-7_1",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "7.1",
+          "marker": "7.1",
+          "title": "Anwendungsbedingung",
+          "pages": [
+            8
+          ],
+          "children": [
+            {
+              "id": "doc/c-7/c-7_1/c-7_1_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "7.1.1",
+              "marker": "7.1.1",
+              "text": "Jede zugängliche Plattformkante muss eine zugeordnete Umwehrung besitzen, wenn die Plattformhöhe H_P größer als 480 mm ist und die Kante nicht vollständig durch eine geschlossene Wand begrenzt ist.",
+              "pages": [
+                8
+              ]
+            },
+            {
+              "id": "doc/c-7/c-7_1/c-7_1_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "7.1.2",
+              "marker": "7.1.2",
+              "text": "Die Bedingung „geschlossene Wand“ muss für die konkrete Kante nachgewiesen sein. Eine Wand an einer anderen Seite der Plattform begründet keine Ausnahme.",
+              "pages": [
+                8
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-7/c-7_2",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "7.2",
+          "marker": "7.2",
+          "title": "Maße",
+          "pages": [
+            8
+          ],
+          "children": [
+            {
+              "id": "doc/c-7/c-7_2/c-7_2_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "7.2.1",
+              "marker": "7.2.1",
+              "text": "Die Höhe H_G einer nach 7.1.1 erforderlichen Umwehrung muss mindestens 1270 mm betragen. Bild 2 veranschaulicht die Messung ab der lokalen Standfläche.",
+              "pages": [
+                8
+              ]
+            },
+            {
+              "id": "doc/c-7/c-7_2/c-7_2_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "7.2.2",
+              "marker": "7.2.2",
+              "text": "Die größte freie Öffnung in der Füllung darf höchstens 95 mm betragen. Die Prüfung muss alle modellierten Öffnungen der betroffenen Umwehrung umfassen.",
+              "pages": [
+                8
+              ]
+            },
+            {
+              "id": "doc/c-7/c-7_2/c-7_2_3",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "7.2.3",
+              "marker": "7.2.3",
+              "text": "Ist eine Fußleiste vorhanden, muss ihre Höhe mindestens 145 mm betragen. Dieser Absatz begründet für sich allein keine Pflicht, eine Fußleiste vorzusehen.",
+              "pages": [
+                8
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-7/c-7_3",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "7.3",
+          "marker": "7.3",
+          "title": "Zusätzlicher Abstand",
+          "pages": [
+            8
+          ],
+          "children": [
+            {
+              "id": "doc/c-7/c-7_3/c-7_3_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "7.3.1",
+              "marker": "7.3.1",
+              "text": "Für Nutzungsklasse T3 muss der freie Abstand g zu einem in der Begehungszone zugeordneten Hindernis mindestens dem nach Anhang A.2 berechneten Wert entsprechen. Die Anforderung gilt nur, wenn ein solches Hindernis vorhanden ist.",
+              "pages": [
+                8
+              ],
+              "children": [
+                {
+                  "id": "doc/c-7/c-7_3/c-7_3_1/fig-2",
+                  "type": "figure",
+                  "germanType": "Bild",
+                  "number": "2",
+                  "marker": "Bild 2",
+                  "title": "Beispiel zu 7.2 bei bestätigter Umwehrungspflicht: H_G = 1300 mm, größte freie Öffnung = 90 mm, vorhandene Fußleiste = 150 mm. Die drei Maßanforderungen sind erfüllt. Schematisch, nicht maßstäblich; die Beschriftungen nennen die Testwerte.",
+                  "pages": [
+                    8
+                  ],
+                  "children": [
+                    {
+                      "id": "doc/c-7/c-7_3/c-7_3_1/fig-2/txt-1",
+                      "type": "text",
+                      "text": "H_G = 1300 mm",
+                      "pages": [
+                        8
+                      ]
+                    },
+                    {
+                      "id": "doc/c-7/c-7_3/c-7_3_1/fig-2/txt-2",
+                      "type": "text",
+                      "text": "Fußleiste: 150 mm",
+                      "pages": [
+                        8
+                      ]
+                    },
+                    {
+                      "id": "doc/c-7/c-7_3/c-7_3_1/fig-2/txt-3",
+                      "type": "text",
+                      "text": "freie Öffnung: 90 mm",
+                      "pages": [
+                        8
+                      ]
+                    },
+                    {
+                      "id": "doc/c-7/c-7_3/c-7_3_1/fig-2/txt-4",
+                      "type": "text",
+                      "text": "Beispiel zu 7.2",
+                      "pages": [
+                        8
+                      ]
+                    },
+                    {
+                      "id": "doc/c-7/c-7_3/c-7_3_1/fig-2/txt-5",
+                      "type": "text",
+                      "text": "Lokale Standfläche",
+                      "pages": [
+                        8
+                      ]
+                    },
+                    {
+                      "id": "doc/c-7/c-7_3/c-7_3_1/fig-2/txt-6",
+                      "type": "text",
+                      "text": "Füllstäbe",
+                      "pages": [
+                        8
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/c-8",
+      "type": "clause",
+      "germanType": "Abschnitt",
+      "number": "8",
+      "marker": "8",
+      "title": "Durchgänge und Übergabestellen",
+      "pages": [
+        9
+      ],
+      "children": [
+        {
+          "id": "doc/c-8/c-8_1",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "8.1",
+          "marker": "8.1",
+          "title": "Durchgänge",
+          "pages": [
+            9
+          ],
+          "children": [
+            {
+              "id": "doc/c-8/c-8_1/c-8_1_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "8.1.1",
+              "marker": "8.1.1",
+              "text": "Ein Durchgang in einer nach 7.1.1 erforderlichen Umwehrung muss mindestens eine der folgenden Einrichtungen besitzen: einen selbstschließenden Flügel oder eine überwachte Schiebesperre. Mindestens eine der beiden Alternativen muss vollständig nachgewiesen sein; beide Einrichtungen gemeinsam sind zulässig.",
+              "pages": [
+                9
+              ]
+            },
+            {
+              "id": "doc/c-8/c-8_1/c-8_1_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "8.1.2",
+              "marker": "8.1.2",
+              "text": "Bei einem selbstschließenden Flügel muss die gemessene Schließzeit t_C größer als 0 s und höchstens 4,5 s sein. Ein exakt mit 0 s angegebener Wert erfüllt die Anforderung nicht.",
+              "pages": [
+                9
+              ]
+            },
+            {
+              "id": "doc/c-8/c-8_1/c-8_1_3",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "8.1.3",
+              "marker": "8.1.3",
+              "text": "Eine überwachte Schiebesperre muss sowohl einen dokumentierten Verriegelungszustand als auch einen dokumentierten Funktionstest besitzen. Nur eines dieser Merkmale ist nicht ausreichend.",
+              "pages": [
+                9
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-8/c-8_2",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "8.2",
+          "marker": "8.2",
+          "title": "Übergabestellen",
+          "pages": [
+            9
+          ],
+          "children": [
+            {
+              "id": "doc/c-8/c-8_2/c-8_2_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "8.2.1",
+              "marker": "8.2.1",
+              "text": "Ist eine Öffnung ausschließlich als Material-Übergabestelle klassifiziert, darf anstelle der Alternativen aus 8.1.1 eine doppelte Trennsperre verwendet werden. Dabei muss nachgewiesen sein, dass beide Sperren nicht gleichzeitig geöffnet werden können.",
+              "pages": [
+                9
+              ]
+            },
+            {
+              "id": "doc/c-8/c-8_2/c-8_2_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "8.2.2",
+              "marker": "8.2.2",
+              "text": "Die Ausnahme nach 8.2.1 gilt nicht für Öffnungen, die zugleich als Personendurchgang klassifiziert sind. In diesem Fall bleibt 8.1.1 anzuwenden.",
+              "pages": [
+                9
+              ]
+            },
+            {
+              "id": "doc/c-8/c-8_2/c-8_2_3",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "8.2.3",
+              "marker": "8.2.3",
+              "text": "Der Nachweis der gegenseitigen Sperrung muss sich auf genau das betreffende Sperrenpaar beziehen. Eine Beschreibung des Funktionsprinzips ohne Objektbezug genügt nicht.",
+              "pages": [
+                9
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-8/c-8_3",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "8.3",
+          "marker": "8.3",
+          "title": "Dokumentation",
+          "pages": [
+            9
+          ],
+          "children": [
+            {
+              "id": "doc/c-8/c-8_3/c-8_3_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "8.3.1",
+              "marker": "8.3.1",
+              "text": "Durchgänge und Übergabestellen müssen mit der Kennung der betroffenen Umwehrung verknüpft sein. Eine räumliche Nähe ohne eindeutige Beziehung ist als ungeklärte Zuordnung zu behandeln.",
+              "pages": [
+                9
+              ],
+              "children": [
+                {
+                  "id": "doc/c-8/c-8_3/c-8_3_1/note-1",
+                  "type": "note",
+                  "germanType": "Anmerkung",
+                  "marker": "ANMERKUNG:",
+                  "text": "Dieser Abschnitt enthält eine ODER-Verknüpfung, eine UND-Verknüpfung und eine eingeschränkte Alternative. Sie dienen als getrennte Extraktionsfälle.",
+                  "pages": [
+                    9
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/c-9",
+      "type": "clause",
+      "germanType": "Abschnitt",
+      "number": "9",
+      "marker": "9",
+      "title": "Nachweis und Prüfung",
+      "pages": [
+        10
+      ],
+      "children": [
+        {
+          "id": "doc/c-9/c-9_1",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "9.1",
+          "marker": "9.1",
+          "title": "Geometrische Prüfung",
+          "pages": [
+            10
+          ],
+          "children": [
+            {
+              "id": "doc/c-9/c-9_1/c-9_1_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "9.1.1",
+              "marker": "9.1.1",
+              "text": "Ein geometrischer Prüfdatensatz muss Objektkennung, Messgröße, Zahlenwert, Einheit, Messdatum und Quellenkennung enthalten. Vor der Auswertung sind Datentyp und Dimension zu prüfen.",
+              "pages": [
+                10
+              ]
+            },
+            {
+              "id": "doc/c-9/c-9_1/c-9_1_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "9.1.2",
+              "marker": "9.1.2",
+              "text": "Einheiten sind vor dem Vergleich zu normalisieren. Beispielsweise bedeuten 0,87 m und 870 mm denselben Zahlenwert in unterschiedlichen Einheiten. Dieser Beispielsatz setzt keinen zusätzlichen Grenzwert fest.",
+              "pages": [
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-9/c-9_2",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "9.2",
+          "marker": "9.2",
+          "title": "Funktionstest im künstlichen Modell",
+          "pages": [
+            10
+          ],
+          "children": [
+            {
+              "id": "doc/c-9/c-9_2/c-9_2_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "9.2.1",
+              "marker": "9.2.1",
+              "text": "Der Funktionstest eines selbstschließenden Flügels muss drei dokumentierte Wiederholungen enthalten. Jede Wiederholung muss die Zeitgrenze nach 8.1.2 einhalten; ein Mittelwert darf einzelne Überschreitungen nicht verdecken.",
+              "pages": [
+                10
+              ]
+            },
+            {
+              "id": "doc/c-9/c-9_2/c-9_2_2",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "9.2.2",
+              "marker": "9.2.2",
+              "text": "Der Test der überwachten Schiebesperre muss einen dokumentierten Sollzustand und das Ergebnis des Verriegelungstests ausweisen. Ob eine Textbeschreibung den Test hinreichend belegt, ist bei unklarer Aussage einer menschlichen Prüfung zuzuführen.",
+              "pages": [
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/c-9/c-9_3",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "9.3",
+          "marker": "9.3",
+          "title": "Ergebniszustände",
+          "pages": [
+            10
+          ],
+          "children": [
+            {
+              "id": "doc/c-9/c-9_3/tab-1",
+              "type": "table",
+              "numRows": 5,
+              "numCols": 2,
+              "rows": [
+                [
+                  "Status",
+                  "Verwendung in dieser Testspezifikation"
+                ],
+                [
+                  "ERFÜLLT",
+                  "Anwendbarkeit bestätigt; alle für diese Einzelanforderung notwendigen Nachweise liegen vor und erfüllen die Bedingung."
+                ],
+                [
+                  "NICHT ERFÜLLT",
+                  "Anwendbarkeit bestätigt; ein belastbarer Nachweis widerspricht der Einzelanforderung."
+                ],
+                [
+                  "UNKLAR",
+                  "Notwendige Daten, Beziehungen, Referenzen oder eine belastbare Interpretation fehlen."
+                ],
+                [
+                  "NICHT ANWENDBAR",
+                  "Ein belegter Anwendungs- oder Ausschlussgrund schließt die konkrete Einzelanforderung aus."
+                ]
+              ],
+              "pages": [
+                10
+              ]
+            },
+            {
+              "id": "doc/c-9/c-9_3/c-9_3_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "9.3.1",
+              "marker": "9.3.1",
+              "text": "Der Bericht muss je Einzelanforderung die Quellstelle, die Objektkennung, die verwendeten Werte einschließlich Einheiten und den Ergebnisgrund nennen. Ein technischer Ausführungsfehler darf nicht als ERFÜLLT ausgegeben werden.",
+              "pages": [
+                10
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/annex-a",
+      "type": "annex",
+      "germanType": "Anhang",
+      "number": "A",
+      "marker": "Anhang A",
+      "title": "Nutzungsklassen und Abstandsfunktion",
+      "classification": "normative",
+      "pages": [
+        11
+      ],
+      "children": [
+        {
+          "id": "doc/annex-a/txt-1",
+          "type": "text",
+          "text": "„Normativ“ bezeichnet hier ausschließlich den internen Status dieses Anhangs innerhalb des fiktiven Testmodells. Es entsteht keine Verbindlichkeit für reale Anlagen.",
+          "pages": [
+            11
+          ]
+        },
+        {
+          "id": "doc/annex-a/c-A_1",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "A.1",
+          "marker": "A.1",
+          "title": "Nutzungsklassen",
+          "pages": [
+            11
+          ],
+          "children": [
+            {
+              "id": "doc/annex-a/c-A_1/txt-1",
+              "type": "text",
+              "text": "Tabelle A.1 legt die Grundwerte der lichten Laufbreite für Modelltreppen nach 5.1.1 fest. Die Ausnahme nach 5.1.3 ist gesondert zu prüfen.",
+              "pages": [
+                11
+              ]
+            },
+            {
+              "id": "doc/annex-a/c-A_1/tab-A_1",
+              "type": "table",
+              "number": "A.1",
+              "marker": "Tabelle A.1",
+              "title": "Grundwerte für Modelltreppen; alle Zahlen sind erfunden.",
+              "numRows": 4,
+              "numCols": 3,
+              "rows": [
+                [
+                  "Nutzungsklasse",
+                  "Beschreibung im Testmodell",
+                  "Mindestwert w [mm]"
+                ],
+                [
+                  "T1",
+                  "Zugang mit geringer modellierter Nutzung",
+                  "870"
+                ],
+                [
+                  "T2",
+                  "Zugang mit mittlerer modellierter Nutzung",
+                  "1030"
+                ],
+                [
+                  "T3",
+                  "Zugang mit hoher modellierter Nutzung",
+                  "1190"
+                ]
+              ],
+              "pages": [
+                11
+              ]
+            },
+            {
+              "id": "doc/annex-a/c-A_1/note-1",
+              "type": "note",
+              "germanType": "Anmerkung",
+              "marker": "ANMERKUNG:",
+              "text": "Die Beschreibungen „gering“, „mittel“ und „hoch“ definieren keine eigenständigen Personenzahlen. Die Klasse muss im Datensatz ausdrücklich angegeben sein.",
+              "pages": [
+                11
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/annex-a/c-A_2",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "A.2",
+          "marker": "A.2",
+          "title": "Abstandsfunktion",
+          "pages": [
+            11
+          ],
+          "children": [
+            {
+              "id": "doc/annex-a/c-A_2/txt-1",
+              "type": "text",
+              "text": "Der zusätzliche Mindestabstand nach 7.3.1 wird mit Gleichung (2) berechnet. H_P ist die Plattformhöhe in Millimetern; der Faktor 0,15 ist dimensionslos.",
+              "pages": [
+                11
+              ]
+            },
+            {
+              "id": "doc/annex-a/c-A_2/f-2",
+              "type": "formula",
+              "germanType": "Formel",
+              "number": "2",
+              "marker": "(2)",
+              "text": "g_min = max(360 mm; 0,15 × H_P) (2)",
+              "pages": [
+                11
+              ]
+            },
+            {
+              "id": "doc/annex-a/c-A_2/c-A_2_1",
+              "type": "clause",
+              "germanType": "Abschnitt",
+              "number": "A.2.1",
+              "marker": "A.2.1",
+              "text": "Der gemessene Abstand g muss größer oder gleich g_min sein. Die Zahl 360 mm ist ein unterer Grenzwert des berechneten Mindestabstands und keine unabhängige Alternative zum höhenabhängigen Anteil.",
+              "pages": [
+                11
+              ]
+            }
+          ]
+        },
+        {
+          "id": "doc/annex-a/c-A_3",
+          "type": "clause",
+          "germanType": "Abschnitt",
+          "number": "A.3",
+          "marker": "A.3",
+          "title": "Bezug zur Hauptanforderung",
+          "pages": [
+            11
+          ],
+          "children": [
+            {
+              "id": "doc/annex-a/c-A_3/txt-1",
+              "type": "text",
+              "text": "Die Gleichung ist nur unter den Anwendungsbedingungen aus 7.3.1 auszuwerten. Für andere Nutzungsklassen wird aus diesem Anhang keine zusätzliche Abstandspflicht abgeleitet.",
+              "pages": [
+                11
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doc/annex-b",
+      "type": "annex",
+      "germanType": "Anhang",
+      "number": "B",
+      "marker": "Anhang B",
+      "title": "Ausgewählte Testfälle für Softwareprüfungen",
+      "classification": "informative",
+      "pages": [
+        12
+      ],
+      "children": [
+        {
+          "id": "doc/annex-b/txt-1",
+          "type": "text",
+          "text": "Die Fälle beziehen sich jeweils nur auf die genannte Einzelanforderung. Alle sonst erforderlichen Bedingungen werden nur dort als erfüllt angenommen, wo dies ausdrücklich angegeben ist. Kein Ergebnis ist eine Gesamtfreigabe.",
+          "pages": [
+            12
+          ]
+        },
+        {
+          "id": "doc/annex-b/tab-1",
+          "type": "table",
+          "numRows": 13,
+          "numCols": 3,
+          "rows": [
+            [
+              "Fall / Bezug",
+              "Gegebene Testdaten",
+              "Erwartung"
+            ],
+            [
+              "B01 / 5.1.1",
+              "T2; w = 1,03 m; Anwendbarkeit bestätigt",
+              "ERFÜLLT"
+            ],
+            [
+              "B02 / 5.1.1",
+              "T2; w = 1029 mm; Anwendbarkeit bestätigt",
+              "NICHT ERFÜLLT"
+            ],
+            [
+              "B03 / 5.1.3",
+              "T1; w = 760 mm; Zutrittskontrolle und Einpersonen-Kennzeichnung nachgewiesen",
+              "ERFÜLLT (Breite)"
+            ],
+            [
+              "B04 / 5.1.3",
+              "T1; w = 800 mm; Nachweis der Zutrittskontrolle fehlt; Einpersonen-Kennzeichnung vorhanden",
+              "UNKLAR (Ausnahme)"
+            ],
+            [
+              "B05 / 5.2.2",
+              "h = 180 mm; a = 260 mm; Modelltreppe; Summe = 800 mm",
+              "ERFÜLLT"
+            ],
+            [
+              "B06 / 5.2.2",
+              "h = 195 mm; a = 270 mm; Modelltreppe; Summe = 855 mm",
+              "NICHT ERFÜLLT"
+            ],
+            [
+              "B07 / 6.1.1",
+              "Modell-Stufenleiter; alpha = 52 deg",
+              "NICHT ERFÜLLT"
+            ],
+            [
+              "B08 / 7.1.1",
+              "H_P = 480 mm; keine Wand; keine Umwehrung",
+              "NICHT ANWENDBAR (Umwehrungspflicht aus 7.1.1)"
+            ],
+            [
+              "B09 / 7.2.1",
+              "Umwehrungspflicht bestätigt; H_G fehlt",
+              "UNKLAR"
+            ],
+            [
+              "B10 / A.2",
+              "T3; Hindernis vorhanden; H_P = 3000 mm; g = 450 mm; Anwendbarkeit bestätigt",
+              "ERFÜLLT"
+            ],
+            [
+              "B11 / 8.1.2",
+              "Selbstschließender Flügel; t_C = 4,5 s; Anwendbarkeit bestätigt",
+              "ERFÜLLT"
+            ],
+            [
+              "B12 / 8.1.2",
+              "Selbstschließender Flügel; t_C = 0 s; Anwendbarkeit bestätigt",
+              "NICHT ERFÜLLT"
+            ]
+          ],
+          "pages": [
+            12
+          ]
+        },
+        {
+          "id": "doc/annex-b/txt-2",
+          "type": "text",
+          "text": "Literatur und Versionshinweis",
+          "pages": [
+            12
+          ]
+        },
+        {
+          "id": "doc/annex-b/txt-3",
+          "type": "text",
+          "text": "Es gibt keine externen normativen Quellen. Sämtliche Anforderungen, Beispieldaten und Fallbezeichnungen sind für dieses Testmaterial erfunden. Ausgabe 1.1 vom 30. November 2026 ist die erste Ausgabe.",
+          "pages": [
+            12
+          ]
+        },
+        {
+          "id": "doc/annex-b/txt-4",
+          "type": "text",
+          "text": "Für KI- und Parsertests können Anhang B und die redaktionellen Einleitungsseiten getrennt ausgewählt werden. Erwartete Ergebnisse aus Anhang B dürfen eine unabhängige Auswertung der Anforderungen nicht ersetzen.",
+          "pages": [
+            12
+          ]
+        }
+      ]
+    }
+  ],
+  "footnotes": [],
+  "tableOfContentsEntries": [
+    {
+      "id": "toc/line",
+      "kind": "text",
+      "marker": "",
+      "title": "Vorwort und Einleitung",
+      "level": 9,
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            1,
+            1
+          ],
+          "start": 0,
+          "end": 22
+        }
+      ]
+    },
+    {
+      "id": "toc/clause-1",
+      "kind": "clause",
+      "marker": "1",
+      "number": "1",
+      "title": "Anwendungsbereich",
+      "level": 2,
+      "targetElementId": "doc/c-1",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            2,
+            0
+          ],
+          "start": 0,
+          "end": 1
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            2,
+            1
+          ],
+          "start": 0,
+          "end": 17
+        }
+      ]
+    },
+    {
+      "id": "toc/clause-2",
+      "kind": "clause",
+      "marker": "2",
+      "number": "2",
+      "title": "Normative Verweisungen",
+      "level": 2,
+      "targetElementId": "doc/c-2",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            3,
+            0
+          ],
+          "start": 0,
+          "end": 1
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            3,
+            1
+          ],
+          "start": 0,
+          "end": 22
+        }
+      ]
+    },
+    {
+      "id": "toc/clause-3",
+      "kind": "clause",
+      "marker": "3",
+      "number": "3",
+      "title": "Begriffe und Symbole",
+      "level": 2,
+      "targetElementId": "doc/c-3",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            4,
+            0
+          ],
+          "start": 0,
+          "end": 1
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            4,
+            1
+          ],
+          "start": 0,
+          "end": 20
+        }
+      ]
+    },
+    {
+      "id": "toc/clause-4",
+      "kind": "clause",
+      "marker": "4",
+      "number": "4",
+      "title": "Allgemeine Modellanforderungen",
+      "level": 2,
+      "targetElementId": "doc/c-4",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            5,
+            0
+          ],
+          "start": 0,
+          "end": 1
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            5,
+            1
+          ],
+          "start": 0,
+          "end": 30
+        }
+      ]
+    },
+    {
+      "id": "toc/clause-5",
+      "kind": "clause",
+      "marker": "5",
+      "number": "5",
+      "title": "Anforderungen an Modelltreppen",
+      "level": 2,
+      "targetElementId": "doc/c-5",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            6,
+            0
+          ],
+          "start": 0,
+          "end": 1
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            6,
+            1
+          ],
+          "start": 0,
+          "end": 30
+        }
+      ]
+    },
+    {
+      "id": "toc/clause-6",
+      "kind": "clause",
+      "marker": "6",
+      "number": "6",
+      "title": "Anforderungen an Modell-Stufenleitern",
+      "level": 2,
+      "targetElementId": "doc/c-6",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            7,
+            0
+          ],
+          "start": 0,
+          "end": 1
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            7,
+            1
+          ],
+          "start": 0,
+          "end": 37
+        }
+      ]
+    },
+    {
+      "id": "toc/clause-7",
+      "kind": "clause",
+      "marker": "7",
+      "number": "7",
+      "title": "Anforderungen an Umwehrungen",
+      "level": 2,
+      "targetElementId": "doc/c-7",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            8,
+            0
+          ],
+          "start": 0,
+          "end": 1
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            8,
+            1
+          ],
+          "start": 0,
+          "end": 28
+        }
+      ]
+    },
+    {
+      "id": "toc/clause-8",
+      "kind": "clause",
+      "marker": "8",
+      "number": "8",
+      "title": "Durchgänge und Übergabestellen",
+      "level": 2,
+      "targetElementId": "doc/c-8",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            9,
+            0
+          ],
+          "start": 0,
+          "end": 1
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            9,
+            1
+          ],
+          "start": 0,
+          "end": 30
+        }
+      ]
+    },
+    {
+      "id": "toc/clause-9",
+      "kind": "clause",
+      "marker": "9",
+      "number": "9",
+      "title": "Nachweis und Prüfung",
+      "level": 2,
+      "targetElementId": "doc/c-9",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            10,
+            0
+          ],
+          "start": 0,
+          "end": 1
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            10,
+            1
+          ],
+          "start": 0,
+          "end": 20
+        }
+      ]
+    },
+    {
+      "id": "toc/annex-A",
+      "kind": "annex",
+      "marker": "Anhang A",
+      "number": "A",
+      "title": "Normativ: Nutzungsklassen und Abstandsfunktion",
+      "level": 1,
+      "targetElementId": "doc/annex-a",
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            11,
+            0
+          ],
+          "start": 0,
+          "end": 8
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            11,
+            1
+          ],
+          "start": 0,
+          "end": 46
+        }
+      ]
+    },
+    {
+      "id": "toc/annex-B",
+      "kind": "annex",
+      "marker": "Anhang B",
+      "number": "B",
+      "title": "Informativ: Ausgewählte Testfälle und Literatur",
+      "level": 1,
+      "ranges": [
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            12,
+            0
+          ],
+          "start": 0,
+          "end": 8
+        },
+        {
+          "elementId": "doc/toc/entry-1",
+          "cell": [
+            12,
+            1
+          ],
+          "start": 0,
+          "end": 47
+        }
+      ]
+    }
+  ]
+}

@@ -8,41 +8,16 @@ extraction could look like. They are not results of the ODOS LLM pipeline and no
 | `eu-machinery.rules.json` | Regulation (EU) 2023/1230 (EU Machinery Regulation) | 5 |
 | `mbo.rules.json` | Musterbauordnung (MBO) | 6 |
 
-Each file is `{ "_simulationLabel": ..., "description": ..., "rules": [ ... ] }`; every entry of `rules` is one Rule JSON
-record (`schemaVersion` `2.0`). Element IDs, `pdfPages`, sentence IDs, citations and quoted wording were checked against the
-ODOS Legal JSON 2.0 of the two documents (current parser output) and against the original PDFs. A sentence ID is only given
-where the Legal JSON's sentence split is correct; § 37 Abs. 5 MBO has none because the parser splits its Satz 1 at
-"§ 33 Abs. 2".
+**Historical: Rule JSON 2.0.** Every entry of `rules` is one Rule JSON 2.0 record (`schemaVersion` `2.0`). ODOS no
+longer reads or writes 2.0: the extraction writes only Rule JSON 3.0 ([Documentation/rule-json-3.md](../../Documentation/rule-json-3.md)).
+The files are kept unchanged as the examples the 2.0 design and the RUML assessment refer to. Element IDs, `pdfPages`,
+sentence IDs, citations and quoted wording were checked against the ODOS Legal JSON 2.0 of the two documents when they
+were written.
 
-The schema is [backend/schemas/rule-json/rule.schema.json](../../backend/schemas/rule-json/rule.schema.json)
-(design: [Documentation/rule-json.md](../../Documentation/rule-json.md)).
-
-## Validate
-
-From the repository root:
+The retained schema is [backend/schemas/rule-json/2.0/rule.schema.json](../../backend/schemas/rule-json/2.0/rule.schema.json)
+(design: [Documentation/rule-json.md](../../Documentation/rule-json.md)). The schema tests check that the examples
+still match it:
 
 ```bash
-python3 - <<'PY'
-import json, glob
-from jsonschema import Draft202012Validator, FormatChecker
-v = Draft202012Validator(json.load(open("backend/schemas/rule-json/rule.schema.json")), format_checker=FormatChecker())
-for path in sorted(glob.glob("dev-fixtures/rule-json-examples/*.rules.json")):
-    rules = json.load(open(path, encoding="utf-8"))["rules"]
-    errors = [e.message for r in rules for e in v.iter_errors(r)]
-    print(path, len(rules), "rules:", "OK" if not errors else errors)
-PY
-```
-
-The same check runs as part of the schema tests:
-
-```bash
-cd backend && python3 -m pytest tests/test_rule_json_schema.py --noconftest -v
-```
-
-To also check element IDs, `pdfPages` and sentence IDs against the Legal JSON, pass the `document.json` of a processed
-MBO and EU job (otherwise these tests are skipped):
-
-```bash
-cd backend && ODOS_MBO_LEGAL_JSON_PATH=/path/to/mbo/document.json ODOS_EU_LEGAL_JSON_PATH=/path/to/eu/document.json \
-  python3 -m pytest tests/test_rule_json_schema.py --noconftest -v
+cd backend && python3 -m pytest tests/test_rule_json_schema.py -v
 ```

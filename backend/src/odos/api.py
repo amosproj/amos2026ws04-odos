@@ -16,12 +16,18 @@ from the job's Legal JSON artifact (`document.json`) and returns at once; the mo
 executor (one paid extraction at a time, at most `MAX_QUEUED_RULE_EXTRACTIONS` waiting), outside the request. Its state
 is part of the job (`ruleExtraction`, also `GET /api/jobs/{id}/rule-extraction`) and is kept as a status file in the
 job directory (`RULE_EXTRACTION_STATUS`, restored with the job; the database schema is unchanged). The result is the
-job's `rules.json` artifact, served like the other result files. Unusable model answers are kept for diagnosis in the
-job directory (`llm-diagnostics/`, never served).
+job's `rules.json` artifact, served like the other result files. Each run's report with the raw model answers is kept in
+the job directory (`extraction-runs/<run>/`, never served).
 
 Human review of the extracted rules (needs the database and `backend/db/002_rule_reviews.sql`): `GET/POST /api/jobs/{id}/rule-reviews`,
 `GET .../rule-reviews/history` and `GET .../rule-reviews/approved-export`. Decisions are append-only events in PostgreSQL bound to one
 extraction and one record hash; `rules.json` is never modified (Documentation/review-state-design.md).
+
+Definitions (deterministic, from the Legal JSON; no model call): processing writes the job's `definitions.json` right
+after `document.json`. `GET /api/jobs/{id}/definitions` serves the Definitions JSON of the current Legal JSON (with the
+text edits of its structure review) and extracts it again first when that text or the extractor changed;
+`GET .../definitions/status` says whether the stored file is current, and `POST .../definitions/regenerate` extracts
+again (Documentation/definitions-json.md).
 """
 
 from __future__ import annotations
@@ -45,7 +51,8 @@ from fastapi import Body, FastAPI, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, computed_field
 
-from odos.artifact_names import DOCUMENT_MODEL, LEGAL_JSON, DOCLING_RAW, RULE_JSON, LLM_INPUT_V1, LLM_INPUT_V2, LLM_INPUT_REPORT
+from odos.artifact_names import DEFINITIONS_JSON, DOCUMENT_MODEL, LEGAL_JSON, DOCLING_RAW, RULE_JSON, LLM_INPUT_V1, LLM_INPUT_V2, LLM_INPUT_REPORT
+from odos.definitions import artifacts as definitions
 from odos.llm_input.artifacts import write_input_artifacts
 from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
@@ -83,7 +90,8 @@ _log_odos_messages()
 MAX_UPLOAD_BYTES = int(os.environ.get("ODOS_MAX_UPLOAD_MB", "50")) * 1024 * 1024
 MAX_JOBS = 10  # when a new job comes in, the oldest finished ones beyond this are deleted with their files
 # the job files the frontend reads; nothing else in a job directory is served
-RESULT_FILES = (DOCUMENT_MODEL, LEGAL_JSON, DOCLING_RAW, RULE_JSON, LLM_INPUT_V1, LLM_INPUT_V2, LLM_INPUT_REPORT, "rule_extraction_report.json", lsr.WORKING_FILE)
+RESULT_FILES = (DOCUMENT_MODEL, LEGAL_JSON, DOCLING_RAW, RULE_JSON, LLM_INPUT_V1, LLM_INPUT_V2, LLM_INPUT_REPORT, "rule_extraction_report.json", lsr.WORKING_FILE,
+                DEFINITIONS_JSON)
 SOURCE_PDF = "source.pdf"  # the uploaded PDF inside a job directory; kept only with database persistence
 FAILED_MESSAGE = "The PDF could not be processed. It may be damaged, encrypted or a scanned image without a text layer."
 NOT_STORED_MESSAGE = "The PDF was processed, but its result could not be stored in the database."
@@ -249,6 +257,9 @@ def get_file(job_id: str, name: str, download: bool = False) -> FileResponse:
     if name == lsr.WORKING_FILE:
         with _lock:
             lsr._write(path, lsr.working_document(path.parent))
+    if name == DEFINITIONS_JSON:  # current for the reviewed Legal JSON, never an older extraction
+        with _lock:
+            _definitions(lambda: definitions.current_definitions(path.parent))
     if not path.is_file():  # e.g. a restored job whose files were removed or live under another ODOS_STORAGE_DIR
         raise HTTPException(404, "The result file is no longer available.")
     filename = None
@@ -257,7 +268,8 @@ def get_file(job_id: str, name: str, download: bool = False) -> FileResponse:
                   LLM_INPUT_V2: ".llm-applicability-input-v2.json",
                   LLM_INPUT_REPORT: ".llm-input-report.json",
                   "rule_extraction_report.json": ".report.json",
-                  lsr.WORKING_FILE: ".reviewed.legal.json"}.get(name, ".legal.json")
+                  lsr.WORKING_FILE: ".reviewed.legal.json",
+                  DEFINITIONS_JSON: ".definitions.json"}.get(name, ".legal.json")
         filename = f"{Path(job.filename).stem}{suffix}"
     return FileResponse(path, media_type="application/json", filename=filename)
 
@@ -484,6 +496,59 @@ def post_legal_structure_review(job_id: str, request: lsr.StructureDecision) -> 
         return lsr.record_decision(_storage / job.id, request)
 
 
+# ── definitions (from the Legal JSON, deterministic; extracted under the job lock, like the reviewed Legal JSON) ───────
+
+
+class DefinitionsUnavailable(Exception):
+    def __init__(self, error: definitions.DefinitionsError):
+        self.error = error
+
+
+@app.exception_handler(DefinitionsUnavailable)
+def _definitions_unavailable(_request, exc: DefinitionsUnavailable) -> JSONResponse:
+    return JSONResponse({"detail": exc.error.message, "code": exc.error.code}, status_code=exc.error.status_code)
+
+
+def _definitions(call):
+    try:
+        return call()
+    except definitions.DefinitionsError as error:
+        raise DefinitionsUnavailable(error) from None
+
+
+def _definitions_directory(job_id: str) -> Path:
+    job = _job(job_id)
+    if job.status != "completed":
+        raise HTTPException(409, "The job has no results.")
+    return _storage / job.id
+
+
+@app.get("/api/jobs/{job_id}/definitions")
+def get_definitions(job_id: str) -> JSONResponse:
+    """The Definitions JSON of the document's current Legal JSON (with its reviewed text edits); extracted again first
+    when that text or the extractor has changed since the stored extraction."""
+    with _lock:
+        directory = _definitions_directory(job_id)
+        return JSONResponse(_definitions(lambda: definitions.current_definitions(directory)))
+
+
+@app.get("/api/jobs/{job_id}/definitions/status")
+def get_definitions_status(job_id: str) -> dict:
+    """Whether the stored definitions are current (`state`: current, stale, missing or failed), without extracting."""
+    with _lock:
+        directory = _definitions_directory(job_id)
+        return _definitions(lambda: definitions.definitions_status(directory))
+
+
+@app.post("/api/jobs/{job_id}/definitions/regenerate")
+def regenerate_definitions(job_id: str, force: bool = False) -> dict:
+    """Extract the definitions again if they are not current (`force`: in any case); returns the new status."""
+    with _lock:
+        directory = _definitions_directory(job_id)
+        _definitions(lambda: definitions.current_definitions(directory, force=force))
+        return _definitions(lambda: definitions.definitions_status(directory))
+
+
 # ── human review of the extracted rules (decisions are events in PostgreSQL; rules.json is never modified) ──────────────
 
 
@@ -533,15 +598,18 @@ def get_rule_review_history(job_id: str, ruleId: str) -> list[dict]:
 
 @app.get("/api/jobs/{job_id}/rule-reviews/approved-export")
 def get_approved_rules(job_id: str, download: bool = False) -> JSONResponse:
-    """The accepted rules as Rule JSON 2.0 (`review.status: approved`); rejected and pending rules are not included."""
+    """The accepted rules (`review.status: approved`) as a self-contained Rule JSON 3.0 rule set; rejected, pending and
+    stale rules are not included."""
     job, directory = _review_job(job_id)
     try:
         body = _review_db(lambda: rv.approved_export(job.id, directory))
     except rv.ExportBlocked as blocked:  # a validation failure the reviewer can fix, not a server error
         shown = "; ".join(f"{b['id']}: {b['issues'][0]}" for b in blocked.invalid[:5])
         more = f" (and {len(blocked.invalid) - 5} more)" if len(blocked.invalid) > 5 else ""
-        return JSONResponse({"detail": f"{len(blocked.invalid)} accepted rule(s) are not valid Rule JSON 2.0, so nothing was exported. "
-                                       f"Edit or reject them first: {shown}{more}", "invalidRules": blocked.invalid}, status_code=422)
+        # accepted rules, the rule set itself, or scopes (`scope:<id>`) that govern accepted rules and are not accepted
+        detail = (f"{len(blocked.invalid)} problem(s) stop the export of the accepted rules as a self-contained Rule JSON 3.0 "
+                  "rule set, so nothing was exported. Resolve them first")
+        return JSONResponse({"detail": f"{detail}: {shown}{more}", "invalidRules": blocked.invalid}, status_code=422)
     headers = {}
     if download:
         name = urllib.parse.quote(f"{Path(job.filename).stem}.approved.rules.json")

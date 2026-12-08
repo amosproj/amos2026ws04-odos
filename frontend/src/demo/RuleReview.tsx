@@ -1,25 +1,24 @@
 // The Rule Validation page of the extracted rules, one rule at a time, in three panels: on the left the rule navigation (rule
 // types, what the rules contain, review status, export), in the centre the selected rule in a structured, human-readable form
 // with Accept / Edit / Reject, and on the right the document context (the original PDF and the Rule JSON record; RuleContext.tsx).
-// Everything is read from the Rule JSON 2.0 record as stored: a section, a threshold or a check result is shown only when the
-// record (or ODOS's own checks) states it.
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+// Everything is read from the Rule JSON 3.0 rule set as stored: a part of a rule or a check result is shown only when the
+// rule set (or ODOS's own checks) states it.
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "../components/Icon";
 import type { DocElement } from "../types";
 import { NAME_MISSING, NOT_ACCEPTABLE, REVIEW_NO_BACKEND, REVIEW_STALE, REVIEW_UNAVAILABLE, REVIEW_UNIDENTIFIED, reviewStateLine, type ReviewState } from "./ReviewControls";
 import { RuleStatus } from "./RuleQueue";
 import type { SourceHighlight } from "./sourceMap";
-import { ComponentNavContext } from "./componentSource";
-import { LONG_DEFINITION, parseDefinitionList, type DefItem } from "./definitionList";
 import { NUMERIC_OPERATORS, OPERATOR_LABEL, pathKey } from "./ruleEdit";
 import {
-  FACETS, pagesLabel, reviewLabel, ruleFacets, typeCounts,
+  FACETS, isScopeItem, pagesLabel, reviewLabel, ruleFacets, typeCounts,
   type Overview, type ReviewFilter, type RuleCategory, type RuleItem,
 } from "./ruleResults";
-import { OPERATOR_SYMBOL, OPERATOR_WORDS, formulaParameters, mathName, type Formula, type MathToken } from "./ruleMath";
-import { KIND_LABEL, readRule, type ReadableRule, type TextBlock, type TextLine, type Threshold } from "./ruleText";
 import type { ReviewApi } from "./useRuleReviews";
+import type { CorrectionSuggestion } from "./live";
+import { Rule3View, ScopeView } from "./Rule3View";
+import { kind3 } from "./rule3";
 
 // ── progress ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -85,11 +84,13 @@ export function ValidationFooter({ decided, total, percent, onBack, onContinue }
 // ── left panel: rule navigation ────────────────────────────────────────────────────────────────────────────────────────
 
 const TYPE_ICON: Record<string, IconName> = {
-  definition: "book", obligation: "check-square", prohibition: "ban", permission: "check", conditional_requirement: "branch", procedural_requirement: "list",
+  definition: "book", obligation: "check-square", prohibition: "ban", permission: "check", recommendation: "info",
+  derogation: "branch", scope: "cube",
 };
 const TYPE_PLURAL: Record<string, string> = {
   definition: "Definitions", obligation: "Obligations", prohibition: "Prohibitions", permission: "Permissions",
-  conditional_requirement: "Conditional requirements", procedural_requirement: "Procedural requirements",
+  recommendation: "Recommendations",
+  derogation: "Derogations", scope: "Scopes",
 };
 const FACET_UI: Record<(typeof FACETS)[number], { label: string; icon: IconName; title: string }> = {
   conditions: { label: "With conditions", icon: "branch", title: "Rules whose applicability states conditions or scope exclusions" },
@@ -97,7 +98,7 @@ const FACET_UI: Record<(typeof FACETS)[number], { label: string; icon: IconName;
   thresholds: { label: "Limits / thresholds", icon: "chart", title: "Rules with a numeric requirement (parameter, operator, value)" },
 };
 export const STATUS_LABEL: Record<ReviewFilter, string> = {
-  all: "All statuses", pending: "Pending", accepted: "Accepted", rejected: "Rejected", edited: "Edited", flagged: "Potential issues", invalid: "Invalid Rule JSON", reviewed: "Reviewed (in file)",
+  all: "All statuses", pending: "Pending", accepted: "Accepted", rejected: "Rejected", edited: "Edited", flagged: "Potential issues", assess: "Requires human judgement", clear: "No issues detected", invalid: "Invalid Rule JSON", reviewed: "Reviewed (in file)",
 };
 
 interface SidebarProps {
@@ -126,9 +127,10 @@ export function ReviewSidebar({ ov, api, items, category, onCategory, filters, f
   const ready = api.kind === "ready";
   const accepted = ready ? api.data.counts.accepted : 0;
   const exportInfo = ready ? api.data.export : undefined;
+  const setProblems = ready ? api.data.setIssues?.length ?? 0 : 0; // a problem of the rule set itself (a declaration, a scope) blocks the export too
   const types = useMemo(() => typeCounts(items), [items]);
   const facets = useMemo(() => {
-    const all = items.map((r) => ruleFacets(r.effective));
+    const all = items.filter((r) => !isScopeItem(r)).map((r) => ruleFacets(r.effective)); // a scope is not a rule: it has no facets
     return FACETS.map((f) => ({ facet: f, count: all.filter((x) => x[f]).length })).filter((f) => f.count > 0);
   }, [items]);
   const cat = (key: RuleCategory, label: string, icon: IconName, count: number, title?: string) => (
@@ -138,7 +140,7 @@ export function ReviewSidebar({ ov, api, items, category, onCategory, filters, f
       </button>
     </li>
   );
-  const STATUS_ICON: Record<ReviewFilter, IconName> = { all: "layers", pending: "clock", accepted: "check", rejected: "x", edited: "edit", flagged: "alert", invalid: "braces", reviewed: "check-square" };
+  const STATUS_ICON: Record<ReviewFilter, IconName> = { all: "layers", pending: "clock", accepted: "check", rejected: "x", edited: "edit", flagged: "alert", assess: "user", clear: "check", invalid: "braces", reviewed: "check-square" };
   const statusRow = (f: ReviewFilter) => (
     <li key={f}>
       <button type="button" className={`rv-nav-row rv-status-row ${f}`} aria-pressed={filter === f} onClick={() => onFilter(f)}>
@@ -166,12 +168,12 @@ export function ReviewSidebar({ ov, api, items, category, onCategory, filters, f
       <div className="rv-status" role="group" aria-labelledby="rv-status-h">
         <h3 className="rv-side-h" id="rv-status-h">Review status</h3>
         <ul className="rv-nav">
-          {filters.filter((f) => f !== "flagged" && f !== "invalid").map((f) => statusRow(f))}
+          {filters.filter((f) => f !== "flagged" && f !== "assess" && f !== "clear" && f !== "invalid").map((f) => statusRow(f))}
         </ul>
         {filters.includes("flagged") && (
           <>
             <h3 className="rv-side-h" id="rv-checks-h">Automatic checks</h3>
-            <ul className="rv-nav" aria-labelledby="rv-checks-h">{statusRow("flagged")}</ul>
+            <ul className="rv-nav" aria-labelledby="rv-checks-h">{statusRow("flagged")}{filters.includes("assess") && statusRow("assess")}{filters.includes("clear") && statusRow("clear")}</ul>
           </>
         )}
         {filters.includes("invalid") && (
@@ -188,7 +190,7 @@ export function ReviewSidebar({ ov, api, items, category, onCategory, filters, f
           <summary className="rv-side-h">Rule types</summary>
           <ul className="rv-nav">
             {cat("all", "All rules", "layers", ov.total)}
-            {types.map(({ type, count }) => cat(`type:${type}`, TYPE_PLURAL[type] ?? KIND_LABEL[type] ?? type.replace(/_/g, " "), TYPE_ICON[type] ?? "file", count, `classification.type: ${type}`))}
+            {types.map(({ type, count }) => cat(`type:${type}`, TYPE_PLURAL[type] ?? type.replace(/_/g, " "), TYPE_ICON[type] ?? "file", count, `Rule type: ${type.replace(/_/g, " ")}`))}
           </ul>
         </details>
         {facets.length > 0 && (
@@ -204,14 +206,18 @@ export function ReviewSidebar({ ov, api, items, category, onCategory, filters, f
       <div className="rex-side-foot">
         {ready && (
           <button type="button" className="btn rex-side-btn" disabled={accepted === 0 || exporting} onClick={onDownload}
-                  title={accepted > 0 ? "The accepted rules as Rule JSON 2.0 (status approved); rejected and open rules are not included" : "No rule has been accepted yet"}>
+                  title={accepted > 0 ? "The accepted rules as a self-contained Rule JSON 3.0 rule set (status approved); rejected and open rules are not included" : "No rule has been accepted yet"}>
             <Icon name="download" size={16} />Download approved rules{accepted > 0 ? ` (${accepted})` : ""}
           </button>
         )}
         {ready && exportInfo && exportInfo.accepted > 0 && (
           exportInfo.blockedBy.length > 0
-            ? <p className="rv-exportnote blocked" role="status"><Icon name="braces" size={14} /><span>Export blocked: {exportInfo.blockedBy.length} accepted {exportInfo.blockedBy.length === 1 ? "rule is" : "rules are"} not valid Rule JSON 2.0. <button type="button" className="link" onClick={() => onFilter("invalid")}>Show {exportInfo.blockedBy.length === 1 ? "it" : "them"}</button></span></p>
-            : <p className="rv-exportnote ok" role="status"><Icon name="check" size={14} /><span>{exportInfo.accepted} accepted {exportInfo.accepted === 1 ? "rule is" : "rules are"} ready to export</span></p>
+            ? <p className="rv-exportnote blocked" role="status"><Icon name="braces" size={14} /><span>Export blocked: {exportInfo.blockedBy.length} accepted {exportInfo.blockedBy.length === 1 ? "rule is" : "rules are"} not valid Rule JSON 3.0 within the rule set. <button type="button" className="link" onClick={() => onFilter("invalid")}>Show {exportInfo.blockedBy.length === 1 ? "it" : "them"}</button></span></p>
+            : (exportInfo.blockedByScopes?.length ?? 0) > 0
+              ? <p className="rv-exportnote blocked" role="status"><Icon name="cube" size={14} /><span>Export blocked: {exportInfo.blockedByScopes!.length} {exportInfo.blockedByScopes!.length === 1 ? "scope decides" : "scopes decide"} where accepted rules apply but {exportInfo.blockedByScopes!.length === 1 ? "is" : "are"} not accepted ({exportInfo.blockedByScopes!.map((k) => k.slice(6)).join(", ")}). <button type="button" className="link" onClick={() => onCategory("type:scope")}>Review the scopes</button></span></p>
+            : setProblems > 0
+              ? <p className="rv-exportnote blocked" role="status"><Icon name="braces" size={14} /><span>Export blocked: the rule set itself has {setProblems} problem{setProblems === 1 ? "" : "s"} (a declaration or a scope), listed above the rules.</span></p>
+              : <p className="rv-exportnote ok" role="status"><Icon name="check" size={14} /><span>{exportInfo.accepted} accepted {exportInfo.accepted === 1 ? "rule is" : "rules are"} ready to export</span></p>
         )}
         {ruleDownload && <a className="btn rex-side-btn" href={ruleDownload.href} download={ruleDownload.name} title="The extracted rules.json as stored, without review decisions"><Icon name="download" size={16} />Download Rule JSON (original)</a>}
         {menu}
@@ -237,6 +243,8 @@ interface CardProps {
   onGoToSource?: (elementId: string) => void;
   /** The rule's cited passages, verified (sourceMap.ts). */
   highlights: SourceHighlight[];
+  /** Opens another rule of the set (Rule JSON 3.0: a derogation, a dependency, a reference). */
+  onSelectRule?: (id: string) => void;
   review: ReviewState;
   reviewer: string;
   onReviewer: (name: string) => void;
@@ -245,94 +253,110 @@ interface CardProps {
   onAdvance?: (on: boolean) => void;
 }
 
-export function ReviewMain({ rule, position, count, scope, onPrevious, onNext, onShowInPdf, onGoToSource, highlights, review, reviewer, onReviewer, advance, onAdvance }: CardProps) {
-  const reading = useMemo(() => readRule(rule.effective), [rule.effective]);
+export function ReviewMain({ rule, position, count, scope, onPrevious, onNext, onShowInPdf, onGoToSource, highlights, review, reviewer, onReviewer, advance, onAdvance, onSelectRule }: CardProps) {
+  const isScope = isScopeItem(rule);
+  const kind = isScope ? "Scope" : kind3(rule.effective);
   return (
     <section className="rex-main rv-center" aria-label="Review rule">
       <header className="rv-center-head">
         <nav className="rex-pager" aria-label="Rule navigation">
           <button type="button" className="rex-pager-btn" onClick={onPrevious} disabled={position <= 1} aria-label="Previous rule" title="Previous rule (←)"><Icon name="chevron-left" size={18} /></button>
           <button type="button" className="rex-pager-btn" onClick={onNext} disabled={position >= count} aria-label="Next rule" title="Next rule (→)"><Icon name="chevron-right" size={18} /></button>
-          <span className="rex-pager-pos" aria-live="polite">Rule {position} of {count}{scope ? <small> · {scope}</small> : null}</span>
+          <span className="rex-pager-pos" aria-live="polite">{isScope ? "Scope · item" : "Rule"} {position} of {count}{scope ? <small> · {scope}</small> : null}</span>
         </nav>
         <div className="rv-chips">
-          <span className={`rex-kind${rule.type === "definition" ? " def" : ""}`} title={rule.type ? `classification.type: ${rule.type}` : undefined}>{reading.kind}</span>
+          <span className={`rex-kind${rule.type === "definition" ? " def" : ""}`}>{kind}</span>
           <SourceButtons highlights={highlights} onShowInPdf={onShowInPdf} onGoToSource={onGoToSource} />
         </div>
       </header>
       <div className="rv-title-row">
-        <h2 className="rv-title">{rule.citation ? <span className="rex-cite">{rule.citation}</span> : <span className="rv-title-fallback">{rule.title}</span>}</h2>
+        <h2 className="rv-title"><span className="rv-title-fallback">{rule.title}</span></h2>
         <RuleStatus rule={rule} />
       </div>
-      <p className="rv-meta"><span>Rule ID</span><code className="rv-id">{rule.id}</code></p>
+      <p className="rv-meta"><span>{isScope ? "Scope ID" : "Rule ID"}</span><code className="rv-id">{isScope ? String(rule.effective.id ?? rule.id) : rule.id}</code></p>
 
       <article className="rex-card" aria-label={rule.title}>
-        <RuleContent rule={rule} reading={reading} />
-        <CheckStatus rule={rule} />
+        {isScope ? <ScopeView scope={rule} onSelectRule={onSelectRule} onShowInPdf={onGoToSource ?? onShowInPdf} />
+          : <><GoverningScopes ruleId={rule.id} api={review.api} onSelectRule={onSelectRule} /><Rule3View rule={rule} onSelectRule={onSelectRule} onShowInPdf={onGoToSource ?? onShowInPdf} /></>}
         {review.issues && <InvalidNotice issues={review.issues} />}
+        {review.entry?.suggestion && <SuggestionPanel suggestion={review.entry.suggestion} noun={isScope ? "scope" : "rule"}
+          onUse={review.api.kind === "ready" ? () => review.openEdit("json", review.entry!.suggestion!.record) : undefined} />}
         <Decision review={review} reviewer={reviewer} onReviewer={onReviewer} advance={advance} onAdvance={onAdvance} />
       </article>
     </section>
   );
 }
 
-/** The record is not valid Rule JSON 2.0: what is wrong, and the two ways out. Structural validity is its own fact, apart from the decision and
- *  from the automatic checks (which can say "no issues" for a record the schema refuses). */
+/** 3.0: scopes that are not reviewed, were rejected, changed since their decision, or hold exclusions not expressed as logic.
+ *  Until a scope is accepted, whether the rules it governs apply has not been checked by a person, and they are not exported. */
+export function ScopeWarning({ api, onReview }: { api: ReviewApi; onReview: () => void }) {
+  if (api.kind !== "ready" || !api.data.scopes) return null;
+  const scopes = Object.values(api.data.scopes);
+  const open = scopes.filter((e) => e.state !== "accepted");
+  const unresolved = scopes.filter((e) => (e.unresolvedExclusions?.length ?? 0) > 0 || e.unresolvedCondition);
+  if (!open.length && !unresolved.length) return null;
+  const governed = new Set(open.flatMap((e) => e.affectedRules ?? []));
+  const exclusions = scopes.reduce((n, e) => n + (e.unresolvedExclusions?.length ?? 0), 0);
+  return (
+    <div className="alert warn rv-scope-warning" role="status" aria-label="Scope review">
+      <Icon name="cube" size={14} />
+      <span>
+        {open.length > 0 && <>{open.length} of {scopes.length} {scopes.length === 1 ? "scope" : "scopes"} {open.length === 1 ? "is" : "are"} not accepted{open.some((e) => e.stale) ? " (or changed since the decision)" : ""}
+          {governed.size > 0
+            ? <>: {open.length === 1 ? "it decides" : "they decide"} where {governed.size} {governed.size === 1 ? "rule applies, which cannot be evaluated reliably and is" : "rules apply, which cannot be evaluated reliably and are"} not exported until {open.length === 1 ? "it is" : "they are"} accepted. </>
+            : <> ({open.length === 1 ? "it governs" : "they govern"} no rule of this set). </>}</>}
+        {exclusions > 0 && <>{exclusions} {exclusions === 1 ? "exclusion is" : "exclusions are"} not expressed as logic (unresolved){unresolved.some((e) => e.unresolvedCondition) ? ", and a scope condition is partly unresolved" : ""}: a person decides those cases. </>}
+        {!exclusions && unresolved.some((e) => e.unresolvedCondition) && <>A scope condition is partly not expressed as logic: a person decides those cases. </>}
+        <button type="button" className="link" onClick={onReview}>Review the scopes</button>
+      </span>
+    </div>
+  );
+}
+
+const SCOPE_STATE: Record<string, string> = { accepted: "accepted", rejected: "rejected", pending: "not reviewed" };
+
+/** 3.0: the scopes that decide where this rule applies, with their review state. A rule whose scope is not accepted cannot be
+ *  exported: whether it applies has not been reviewed. */
+function GoverningScopes({ ruleId, api, onSelectRule }: { ruleId: string; api: ReviewApi; onSelectRule?: (id: string) => void }) {
+  if (api.kind !== "ready" || !api.data.scopes) return null;
+  const governing = Object.entries(api.data.scopes).filter(([, e]) => e.affectedRules?.includes(ruleId));
+  if (!governing.length) {
+    // the rule set states where the document applies, but none of its scopes reaches this rule: it would apply everywhere
+    if (!Object.keys(api.data.scopes).length) return null;
+    return (
+      <div className="r3-governing open" role="note" aria-label="Scopes that govern this rule">
+        <Icon name="alert" size={14} /><span>No scope of this rule set governs this rule: the applicability the document states (and its exclusions)
+          does not reach it, so it would apply to every object of its kind. Check whether that is right; the scope findings name the kinds of
+          objects a scope cannot reach.</span>
+      </div>
+    );
+  }
+  const open = governing.filter(([, e]) => e.state !== "accepted");
+  return (
+    <div className={`r3-governing${open.length ? " open" : ""}`} role="note" aria-label="Scopes that govern this rule">
+      <Icon name="cube" size={14} /><span>Where it applies is decided by</span>
+      {governing.map(([key, e]) => (
+        <span key={key}>
+          {onSelectRule ? <button type="button" className="r3-rulelink" onClick={() => onSelectRule(key)} title={`Open scope ${key.slice(6)}`}>{key.slice(6)}</button> : key.slice(6)}
+          {" "}<span className={`r3-scope-state ${e.state}`}>{e.stale ? "changed since its decision" : SCOPE_STATE[e.state] ?? e.state}{e.unresolvedExclusions?.length ? ` · ${e.unresolvedExclusions.length} unresolved exclusion${e.unresolvedExclusions.length === 1 ? "" : "s"}` : ""}</span>
+        </span>
+      ))}
+      {open.length > 0 && <span className="r3-muted">This rule is not exported until {open.length === 1 ? "that scope is" : "those scopes are"} accepted.</span>}
+    </div>
+  );
+}
+
+/** The rule is not valid Rule JSON 3.0 within its rule set: what is wrong, and the two ways out. Structural validity is its own
+ *  fact, apart from the decision and from the automatic checks (which can say "no issues" for a rule the schema refuses). */
 function InvalidNotice({ issues }: { issues: string[] }) {
   return (
     <div className="rv-invalid" role="note" aria-label="Rule JSON validation">
       <Icon name="braces" size={18} />
       <div>
-        <strong>Not valid Rule JSON 2.0: this rule cannot be accepted yet.</strong>
+        <strong>Not valid Rule JSON 3.0 within its rule set: this rule cannot be accepted yet.</strong>
         <ul>{issues.map((i) => <li key={i}><code>{i}</code></li>)}</ul>
         <p>Correct it with <em>Edit</em> (advanced editor), or reject it if the passage is not an operative rule. The decision and the automatic checks are separate from this.</p>
       </div>
-    </div>
-  );
-}
-
-/** ODOS's automatic checks for the rule: their notices when they flagged something, else a plain statement that they flagged
- *  nothing. Never a claim that the rule is valid or correct: the checks do not compare meaning. */
-function CheckStatus({ rule }: { rule: RuleItem }) {
-  return (
-    <>
-      {rule.checkFlags.length > 0 ? <IssueNotice rule={rule} /> : (
-        <p className="rv-check" role="note" title={CHECK_SCOPE}>
-          <Icon name="check" size={16} />No issues flagged by automatic checks
-          <span className="rv-check-info" aria-hidden="true"><Icon name="info" size={14} /></span>
-          <span className="sr-only">. {CHECK_SCOPE}</span>
-        </p>
-      )}
-      {rule.checkNotes.length > 0 && <CheckNotes rule={rule} />}
-    </>
-  );
-}
-
-/** Informational results of the automatic checks (not potential issues): shown neutrally, with the check's own wording on request. */
-function CheckNotes({ rule }: { rule: RuleItem }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [rule.id]);
-  return (
-    <div className="rv-checknote">
-      <button type="button" className="rv-checknote-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Icon name="info" size={15} />Numbers appear only in the definition text, so automatic checks cannot verify them<span className="rex-issue-more">{open ? "Hide" : "Details"}</span>
-      </button>
-      {open && <ul className="rv-checknote-list" aria-label="Informational notes of ODOS's automatic checks">{rule.checkNotes.map((f, i) => <li key={i}>{f}</li>)}</ul>}
-    </div>
-  );
-}
-const CHECK_SCOPE = "ODOS's automatic checks look at form, units, numbers and sources. They do not verify legal meaning: please review the rule against its source.";
-
-function IssueNotice({ rule }: { rule: RuleItem }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [rule.id]);
-  if (rule.checkFlags.length === 0) return null;
-  return (
-    <div className="rex-issue">
-      <button type="button" className="rex-issue-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Icon name="alert" size={16} />{rule.checkFlags.length === 1 ? "1 issue" : `${rule.checkFlags.length} issues`} flagged by automatic checks — please look closely<span className="rex-issue-more">{open ? "Hide" : "Details"}</span>
-      </button>
-      {open && <ul className="rex-issue-list" aria-label="Noticed by ODOS's automatic checks">{rule.checkFlags.map((f, i) => <li key={i}>{f}</li>)}</ul>}
     </div>
   );
 }
@@ -367,218 +391,32 @@ function SourceButtons({ highlights, onShowInPdf, onGoToSource }: { highlights: 
     </>
   );
 }
-// ── the rule's content, adapted to what the record holds ──────────────────────────────────────────────────────────────
+// ── a correction suggestion ────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A fact in a formula: its short symbol or its name in words; the exact identifier is its tooltip and is in the legend. */
-const Var = ({ id }: { id: string }) => {
-  const n = mathName(id);
-  return <span className={`rv-m-fact${n.symbol ? " sym" : ""}`} title={id}>{n.text}</span>;
-};
-const MathText = ({ tokens }: { tokens: MathToken[] }) => <>{tokens.map((t, i) => (t.kind === "fact" ? <Var key={i} id={t.text} /> : <span key={i} className={`rv-m-${t.kind}`}>{t.text}</span>))}</>;
-
-/** The variables of a formula or bound: how each is written, its exact Rule JSON identifier and its unit. */
-function VarLegend({ vars }: { vars: Array<{ id: string; unit?: string; note?: string }> }) {
+/** A semantic correction the extraction kept for the reviewer: what it would change and why. It is not in force: the record
+ *  above is as extracted, with its findings. "Edit with suggestion" opens the JSON editor with the suggested record. */
+function SuggestionPanel({ suggestion, noun, onUse }: { suggestion: CorrectionSuggestion; noun: string; onUse?: () => void }) {
+  const declared = [...Object.keys(suggestion.declarations?.entities ?? {}), ...Object.keys(suggestion.declarations?.facts ?? {})];
   return (
-    <dl className="rv-params" aria-label="Variables">
-      {vars.map((v) => (
-        <div key={v.id}><dt><Var id={v.id} /></dt><dd><code>{v.id}</code>{v.unit ? ` · in ${v.unit}` : ""}{v.note ? ` · ${v.note}` : ""}</dd></div>
-      ))}
-    </dl>
-  );
-}
-
-/** A numeric requirement as a bound: the comparison written as mathematics, operator, value and unit exactly as stored. */
-export function ThresholdTiles({ t }: { t: Threshold }) {
-  const op = OPERATOR_SYMBOL[t.operator] ?? t.operator;
-  return (
-    <div className="rv-limit" role="group" aria-label={`Limit: ${t.fact} ${OPERATOR_WORDS[t.operator] ?? t.operator} ${String(t.value)}${t.unit ? ` ${t.unit}` : ""}`}>
-      <p className="rv-eq" aria-hidden="true">
-        <Var id={t.fact} /><span className="rv-m-rel" title={OPERATOR_LABEL[t.operator] ?? t.operator}>{op}</span>
-        <span className="rv-m-num">{String(t.value)}</span>{t.unit && <span className="rv-m-unit">{"\u00a0"}{t.unit}</span>}
-      </p>
-      <VarLegend vars={[{ id: t.fact, unit: t.unit || undefined }]} />
-    </div>
-  );
-}
-
-/** A `formula` requirement as mathematics: fact ⟨relation⟩ expression, with the unit and a legend of its variables. `=` means
- *  the formula determines the fact; ≥ and ≤ are a minimum and a maximum. */
-export function FormulaCard({ f }: { f: Formula }) {
-  const params = formulaParameters(f);
-  const op = OPERATOR_SYMBOL[f.operator];
-  const spoken = `${f.fact} ${OPERATOR_WORDS[f.operator]} ${f.expression.tokens.map((t) => t.text).join("")}${f.unit ? `, in ${f.unit}` : ""}`;
-  return (
-    <figure className="rv-formula" aria-label={`Formula: ${spoken}`}>
-      <p className="rv-eq" aria-hidden="true">
-        <Var id={f.fact} /><span className="rv-m-rel" title={OPERATOR_WORDS[f.operator]}>{op}</span><MathText tokens={f.expression.tokens} />
-        {f.unit && <span className="rv-m-unit rv-m-in">[{f.unit}]</span>}
-      </p>
-      <VarLegend vars={params.map((p) => ({ id: p.name, unit: p.unit, note: p.name === f.fact ? (f.operator === "==" ? "determined by this formula" : f.operator === "<=" || f.operator === "<" ? "bounded above" : "bounded below") : undefined }))} />
-    </figure>
-  );
-}
-
-/** The passage one part of the rule comes from, when its wording verifiably matches exactly one cited passage; nothing otherwise
- *  (the rule's citation in the header then applies). Clicking shows the passage in the PDF panel. */
-const ParentCite = createContext<string | null>(null);
-const citeKey = (s: { elementId: string; sentenceId: string | null }) => `${s.elementId}#${s.sentenceId ?? ""}`;
-function PartCite({ text }: { text: string | null | undefined }) {
-  const nav = useContext(ComponentNavContext);
-  const parent = useContext(ParentCite);
-  const src = nav?.resolve(text) ?? null;
-  if (!nav || !src || citeKey(src) === parent) return null; // a part inside an exception that comes from the same passage: said once
-  const how = src.precision === "exact" ? "The PDF highlight is exactly this passage." : "This is one sentence of a longer passage; the sentence's position on the page is not in the document data, so the whole passage is highlighted.";
-  const active = nav.focused?.elementId === src.elementId && nav.focused?.sentenceId === src.sentenceId;
-  return (
-    <button type="button" className={`rv-pcite${src.precision === "element" ? " approx" : ""}`} aria-pressed={active} onClick={() => nav.go(src)}
-            title={`Source of this part: ${src.citation} (matched by its wording). ${how} Click to show it in the PDF.`} aria-label={`Show source ${src.citation} in the PDF`}>
-      {src.citation}
-    </button>
-  );
-}
-
-function ExceptionParts({ description, children }: { description: string; children: ReactNode }) {
-  const nav = useContext(ComponentNavContext);
-  const src = nav?.resolve(description) ?? null;
-  return <ParentCite.Provider value={src ? citeKey(src) : null}>{children}</ParentCite.Provider>;
-}
-
-function Lines({ lines }: { lines: TextLine[] }) {
-  return (
-    <ul className="rex-lines">
-      {lines.map((l, i) => (
-        <li key={i} className={l.unclear ? "unclear" : undefined}>
-          <span className="rex-line-text">{l.unclear && <span className="rex-unclear-tag">Unclear</span>}{l.text}</span>
-          {l.note && <span className="rex-line-note">{l.note}<PartCite text={l.note} /></span>}
-          {l.formula && <FormulaCard f={l.formula} />}
-          {l.threshold && <ThresholdTiles t={l.threshold} />}
-          {l.children && l.children.length > 0 && <Lines lines={l.children} />}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-type Tone = "main" | "def" | "cond" | "exc" | "plain";
-const SECTION: Record<TextBlock["key"], { label: string; tone: Tone; icon: IconName }> = {
-  definition: { label: "Definition", tone: "def", icon: "book" },
-  requires: { label: "Main rule", tone: "main", icon: "target" },
-  targets: { label: "Applies to", tone: "plain", icon: "cube" },
-  actors: { label: "Who is involved", tone: "plain", icon: "users" },
-  when: { label: "Conditions", tone: "cond", icon: "branch" },
-  notWhen: { label: "Scope exclusions", tone: "cond", icon: "ban" },
-  exceptions: { label: "Exceptions", tone: "exc", icon: "alert" },
-  references: { label: "References", tone: "plain", icon: "link" },
-};
-/** The order of the sections: what the rule says first, then when it applies, then its exceptions. */
-const SECTION_ORDER: TextBlock["key"][] = ["definition", "requires", "targets", "actors", "when", "notWhen", "exceptions", "references"];
-
-function Section({ block, children }: { block: TextBlock; children: ReactNode }) {
-  const ui = SECTION[block.key];
-  const label = block.key === "exceptions" && block.lines.length === 1 ? "Exception" : ui.label;
-  // the block's own title ("Applies when all of these are true", "Requirements (all must be met)") says how the parts combine,
-  // exactly as the record's all / any does; it is shown only when it says more than the label
-  const sub = block.title !== label && block.title !== "Requirement" && block.title !== "Definition" && !(block.key === "exceptions") ? block.title : null;
-  return (
-    <details className={`rv-sec ${ui.tone}`} open>
-      <summary>
-        <Icon name={ui.icon} size={18} />
-        <span className="rv-sec-label">{label}</span>
-        {sub && <span className="rv-sec-sub">{sub}</span>}
-        {block.key === "exceptions" && block.lines.length > 1 && <span className="rv-count">{block.lines.length}</span>}
-        <span className="rv-sec-chev" aria-hidden="true"><Icon name="chevron-down" size={16} /></span>
-      </summary>
-      <div className="rex-block rv-sec-body">{children}</div>
+    <details className="alert rv-suggestion" aria-label="Correction suggestion">
+      <summary><Icon name="info" size={14} />Correction suggestion (not applied): it would change the {suggestion.changes.join(", ") || "record"} of this {noun}.</summary>
+      <p>A model proposed this correction for {suggestion.problems.join(", ") || "a problem of the checks"}{suggestion.resolves.length ? `; the suggested ${noun} no longer has ${suggestion.resolves.join(", ")}` : ""}.
+        It changes what the {noun} states, so it is applied only if you take it over. The {noun} above is as extracted, with its findings.</p>
+      {declared.length > 0 && <p className="rex-muted">It declares {declared.map((d, i) => <span key={d}>{i ? ", " : ""}<code>{d}</code></span>)}; they are declared with your edit when it uses them.</p>}
+      <pre className="rv-suggestion-json">{JSON.stringify(suggestion.record, null, 2)}</pre>
+      {onUse && <div className="rex-actions"><button type="button" className="btn small" onClick={onUse}><Icon name="edit" size={14} />Edit with suggestion</button></div>}
     </details>
-  );
-}
-
-/** A definition's text: an explicit enumeration in it as separate items (cut only at the text's own markers), else the text as
- *  written. A long definition gets its own bounded scroll area. */
-function DefinitionText({ text }: { text: string }) {
-  const list = useMemo(() => parseDefinitionList(text), [text]);
-  const long = text.length > LONG_DEFINITION;
-  const body = list ? (
-    <>
-      {list.intro && <p className="rv-def-text rv-def-intro">{list.intro}</p>}
-      <DefItems items={list.items} />
-    </>
-  ) : <p className="rv-def-text">{text}</p>;
-  return long ? <div className="rv-def-scroll" tabIndex={0} role="region" aria-label="Definition text">{body}</div> : body;
-}
-function DefItems({ items, nested = false }: { items: DefItem[]; nested?: boolean }) {
-  return (
-    <ul className={nested ? "rv-def-list nested" : "rv-def-list"}>
-      {items.map((it, i) => (
-        <li key={i}>
-          <span className="rv-def-marker">{it.marker}</span>
-          <div className="rv-def-item">
-            {it.text && <span>{it.text}</span>}
-            {it.items && <DefItems items={it.items} nested />}
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function RuleContent({ rule, reading }: { rule: RuleItem; reading: ReadableRule }) {
-  const def = rule.effective.definition as Record<string, unknown> | undefined;
-  const blocks = [...reading.blocks].sort((a, b) => SECTION_ORDER.indexOf(a.key) - SECTION_ORDER.indexOf(b.key));
-  return (
-    <section className="rex-suggest rv-content" aria-labelledby={`rex-sug-${rule.id}`}>
-      <h3 className="sr-only" id={`rex-sug-${rule.id}`}>Rule content</h3>
-      {/* the model's one-sentence summary only where the structured rule alone does not state the rule (nothing to read, or parts it cannot put into words) */}
-      {reading.summary && (reading.gaps.length > 0 || !reading.blocks.some((b) => b.key === "requires" || b.key === "definition")) && (
-        <p className="rex-summary-text rv-summary-line"><span className="rv-field-label">Summary</span>{reading.summary}</p>
-      )}
-      {rule.edited && <p className="rex-muted rex-edited-note"><Icon name="edit" size={14} />Edited by a reviewer. The extracted version is kept; compare both in the Rule JSON tab.</p>}
-      {blocks.map((b) => (
-        <Section key={b.key} block={b}>
-          {b.key === "definition" && def && typeof def.term === "string" && typeof def.text === "string" ? (
-            <>
-              <div className="rv-def">
-                <p className="rv-field-label">Term</p>
-                <p className="rv-term">{def.term}</p>
-                <p className="rv-field-label">Definition</p>
-                <DefinitionText text={def.text} />
-                <PartCite text={def.text} />
-              </div>
-              {b.lines[0]?.children && b.lines[0].children.length > 0 && <Lines lines={b.lines[0].children} />}
-            </>
-          ) : b.key === "exceptions" ? (
-            <ol className="rv-exc-list">
-              {b.lines.map((l, i) => (
-                <li key={i} className={`rv-exc${l.unclear ? " unclear" : ""}`}>
-                  <p className="rv-exc-head">{l.unclear && <span className="rex-unclear-tag">Unclear</span>}{l.tag && l.text.startsWith(`${l.tag}: `)
-                    ? <><span className={`rv-exc-tag ${l.tag.toLowerCase().replace(/\s+/g, "-")}`}>{l.tag}</span>{l.text.slice(l.tag.length + 2)}<PartCite text={l.text.slice(l.tag.length + 2)} /></> : l.text}</p>
-                  <ExceptionParts description={l.tag && l.text.startsWith(`${l.tag}: `) ? l.text.slice(l.tag.length + 2) : l.text}>
-                    {l.formula && <FormulaCard f={l.formula} />}
-                    {l.threshold && <ThresholdTiles t={l.threshold} />}
-                    {l.children && l.children.length > 0 && <Lines lines={l.children} />}
-                  </ExceptionParts>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <Lines lines={b.lines} />
-          )}
-        </Section>
-      ))}
-      {reading.gaps.length > 0 && (
-        <div className="alert warn rex-gap" role="note">
-          <Icon name="alert" size={14} />
-          <span>Part of this rule cannot be shown in plain language, so the text above is not the complete rule. Check the complete rule in the Rule JSON tab.</span>
-        </div>
-      )}
-    </section>
   );
 }
 
 // ── decision ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function Decision({ review, reviewer, onReviewer, advance, onAdvance }: { review: ReviewState; reviewer: string; onReviewer: (name: string) => void; advance?: boolean; onAdvance?: (on: boolean) => void }) {
-  const { api, entry, busy, form, setForm, send, openEdit, setError, error, rule, jobId } = review;
+  const { api, entry, busy, form, setForm, send, openEdit, setError, error, rule, jobId, scopeUncertainty } = review;
+  const isScope = isScopeItem(rule);
+  const noun = isScope ? "scope" : "rule";
+  // a scope a check cannot decide (unresolved exclusions or conditions, open findings) is accepted only with the reviewer's reason (the backend requires it)
+  const accept = () => { if (scopeUncertainty.length) { setForm(form === "accept" ? null : "accept"); setError(null); } else void send("accept"); };
   const ready = api.kind === "ready" && !!entry;
   const off = !ready || busy;
   const offTitle = api.kind === "stale" ? "The extraction has changed; reload the results" : api.kind === "loading" ? "Loading the review state" : !ready ? REVIEW_UNAVAILABLE : undefined;
@@ -589,15 +427,15 @@ function Decision({ review, reviewer, onReviewer, advance, onAdvance }: { review
       <div className="rv-actionbar">
       {state && <p className={`rex-decided ${entry?.state ?? ""}`} role="status">{entry?.state === "accepted" ? <Icon name="check" size={16} /> : entry?.state === "rejected" ? <Icon name="x" size={16} /> : <Icon name="edit" size={16} />}{state}</p>}
       {entry && entry.state !== "pending" && entry.reason && <p className="rex-muted rex-decided-reason">Reason: {entry.reason}</p>}
-      <h2 className="sr-only">Is this rule correct?</h2>
+      <h2 className="sr-only">Is this {noun} correct?</h2>
       <div className="rex-choices" role="group" aria-label="Review actions">
-        <button type="button" className="rex-choice yes" disabled={off || entry?.state === "accepted" || !!review.issues} title={review.issues ? NOT_ACCEPTABLE : offTitle ?? "The rule is correct"} onClick={() => void send("accept")}>
+        <button type="button" className="rex-choice yes" disabled={off || entry?.state === "accepted" || !!review.issues} title={review.issues ? NOT_ACCEPTABLE : offTitle ?? (scopeUncertainty.length ? "The scope is correct as far as it is expressed (asks for a reason: a check cannot decide all of it)" : `The ${noun} is correct`)} aria-expanded={scopeUncertainty.length ? form === "accept" : undefined} onClick={accept}>
           <Icon name="check" size={18} /><span className="rex-choice-main">Accept</span>
         </button>
-        <button type="button" className="rex-choice" disabled={off} title={offTitle ?? "Change the rule"} aria-expanded={form === "edit"} onClick={() => (form === "edit" ? setForm(null) : openEdit())}>
+        <button type="button" className="rex-choice" disabled={off} title={offTitle ?? `Change the ${noun}`} aria-expanded={form === "edit"} onClick={() => (form === "edit" ? setForm(null) : openEdit())}>
           <Icon name="edit" size={18} /><span className="rex-choice-main">Edit</span>
         </button>
-        <button type="button" className="rex-choice no" disabled={off || entry?.state === "rejected"} title={offTitle ?? "The rule is incorrect (asks for a reason)"} aria-expanded={form === "reject"} onClick={() => { setForm(form === "reject" ? null : "reject"); setError(null); }}>
+        <button type="button" className="rex-choice no" disabled={off || entry?.state === "rejected"} title={offTitle ?? `The ${noun} is incorrect (asks for a reason)`} aria-expanded={form === "reject"} onClick={() => { setForm(form === "reject" ? null : "reject"); setError(null); }}>
           <Icon name="trash" size={18} /><span className="rex-choice-main">Reject</span>
         </button>
       </div>
@@ -621,10 +459,21 @@ function Decision({ review, reviewer, onReviewer, advance, onAdvance }: { review
 
       {ready && form === "reject" && (
         <div className="rex-form">
-          <label className="rex-field"><span>Why is this rule incorrect? (required)</span>
+          <label className="rex-field"><span>Why is this {noun} incorrect? (required)</span>
             <textarea rows={3} value={review.rejectReason} maxLength={2000} onChange={(e) => review.setRejectReason(e.target.value)} /></label>
           <div className="rex-actions">
-            <button type="button" className="btn danger" disabled={busy || !review.rejectReason.trim()} onClick={() => void send("reject", { reason: review.rejectReason.trim() })}>Reject rule</button>
+            <button type="button" className="btn danger" disabled={busy || !review.rejectReason.trim()} onClick={() => void send("reject", { reason: review.rejectReason.trim() })}>Reject {noun}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {ready && form === "accept" && (
+        <div className="rex-form">
+          <p className="rex-muted"><Icon name="alert" size={14} />A check cannot decide all of this scope ({scopeUncertainty.join("; ")}), so whether the rules it governs apply is uncertain for some cases. Accept only if that is acceptable for the export, and say why; otherwise edit the scope.</p>
+          <label className="rex-field"><span>Why can this scope be accepted as it is? (required)</span>
+            <textarea rows={3} value={review.acceptReason} maxLength={2000} onChange={(e) => review.setAcceptReason(e.target.value)} /></label>
+          <div className="rex-actions">
+            <button type="button" className="btn primary" disabled={busy || !review.acceptReason.trim()} onClick={() => void send("accept", { reason: review.acceptReason.trim() })}>Accept scope</button>
             <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
           </div>
         </div>

@@ -34,11 +34,9 @@ MBO = {
     ],
 }
 ONLY_EXCLUDED = {**MBO, "structure": [MBO["structure"][1]], "sentences": [MBO["sentences"][1]]}
-RULE = {"schemaVersion": "2.0", "id": "par-6-abs-1",
-        "source": {"elements": [{"elementId": "mbo/par-6/abs-1", "sentenceId": "mbo/par-6/abs-1/satz-1", "role": "primary"}]},
-        "classification": {"type": "obligation", "summary": "Gebäude halten mindestens 3 m Abstand."},
-        "requirements": [{"kind": "numeric", "fact": "distance_to_boundary", "operator": ">=", "value": 3, "unit": "m"}],
-        "review": {"status": "draft"}}
+RULE = {"id": "par-6-abs-1", "type": "requirement", "modality": "must", "subject": "building",
+        "text": "Gebäude halten mindestens 3 m Abstand.", "src": [{"element": "mbo/par-6/abs-1", "sentence": "mbo/par-6/abs-1/satz-1"}],
+        "require": {"op": ">=", "args": [{"fact": "building.distance_to_boundary"}, {"value": 3, "unit": "m"}]}}
 
 
 @pytest.fixture(autouse=True)
@@ -98,11 +96,11 @@ def test_whole_document_extraction_runs_and_sends_only_the_applicable_section(mb
     assert done["status"] == "completed", done
     assert fake.calls == 1  # § 6 only; nothing was sent for the filtered-out § 52
     report = json.loads((odos.api._storage / job_id / done["reportFile"]).read_text(encoding="utf-8"))
-    assert report["integration"]["notApplicableChunks"] == ["mbo/par-52"]
+    assert [c["targetId"] for c in report["chunks"]] == ["mbo/par-6"]  # § 52 is not in LLM input V2: no part for it
     assert report["integration"]["failedChunks"] == []
     assert report["partial"] is False
     rules = client.get(f"/api/jobs/{job_id}/files/rules.json").json()
-    assert [r["source"]["elements"][0]["elementId"] for r in rules["rules"]] == ["mbo/par-6/abs-1"]
+    assert [r["src"][0]["element"] for r in rules["rules"]] == ["mbo/par-6/abs-1"]
 
 
 def test_a_document_with_nothing_applicable_is_refused_before_anything_is_paid(mbo_api, monkeypatch):

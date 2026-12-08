@@ -41,7 +41,6 @@ API_KEY_ENV = "AWS_BEARER_TOKEN_BEDROCK"  # read by botocore, not by ODOS
 DEFAULT_REGION = "eu-central-1"
 DEFAULT_MODEL_ID = "eu.anthropic.claude-sonnet-4-6"
 SERVICE = "bedrock-runtime"
-MAX_OUTPUT_RETRIES = 1  # hard cap on paid re-requests for an unusable answer, whatever the configuration says
 
 
 # ── errors ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -192,7 +191,6 @@ class BedrockConfig:
     read_timeout: float = 600.0  # seconds; a long answer is generated before the response arrives
     max_attempts: int = 3  # total attempts per request, including the first
     context_tokens: int = 1_000_000  # the model's context window (AWS model card for Claude Sonnet 4.6)
-    output_retries: int = 1  # extra model calls when an answer is not valid JSON: 0 or 1 (MAX_OUTPUT_RETRIES), never more
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> BedrockConfig:
@@ -223,15 +221,7 @@ class BedrockConfig:
             read_timeout=number("ODOS_BEDROCK_READ_TIMEOUT_SECONDS", d.read_timeout, float, 1.0),
             max_attempts=number("ODOS_BEDROCK_MAX_ATTEMPTS", d.max_attempts, int, 1),
             context_tokens=number("ODOS_BEDROCK_CONTEXT_TOKENS", d.context_tokens, int, 1),
-            output_retries=_at_most(number("ODOS_BEDROCK_OUTPUT_RETRIES", d.output_retries, int, 0),
-                                    MAX_OUTPUT_RETRIES, "ODOS_BEDROCK_OUTPUT_RETRIES"),
         )
-
-
-def _at_most(value: int, limit: int, name: str) -> int:
-    if value > limit:
-        raise BedrockConfigError(f"{name} must be at most {limit} (each retry is a paid model call), got {value}.")
-    return value
 
 
 # ── response ──────────────────────────────────────────────────────────────────────────────────────────────────────────

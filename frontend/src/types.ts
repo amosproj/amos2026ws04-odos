@@ -46,6 +46,43 @@ export interface DocElement {
   uncertainty_reasons: string[];
   source_spans?: SourceSpan[]; // present only for segments of a split Docling item
   highlight_boxes?: Provenance[]; // exact per-line rectangles proven from the PDF glyphs (else provenance is drawn)
+  table?: TableData | null;
+  variables?: FormulaVariable[]; // a formula's symbols, read from the legend printed below it
+}
+
+/** A merged table cell: the grid repeats its text in every position it covers. */
+export interface CellSpan {
+  row: number;
+  col: number;
+  row_span: number;
+  col_span: number;
+}
+
+export interface TableData {
+  rows: string[][];
+  spans?: CellSpan[];
+}
+
+export interface FormulaVariable {
+  symbol: string;
+  description: string;
+  element_id: string; // the legend line
+  in_expression?: boolean | null; // null: the formula is an image, the symbol could not be checked
+}
+
+/** An internal reference printed in an element's text; [start, end) are code points of its content_text. */
+export interface CrossReference {
+  id: string;
+  source_element_id: string;
+  start: number;
+  end: number;
+  text: string;
+  kind: "clause" | "annex" | "table" | "figure" | "formula";
+  number: string;
+  target_id: string | null; // only when exactly one element carries kind and number
+  candidate_ids?: string[]; // ambiguous: every element that does
+  status: "resolved" | "unresolved" | "ambiguous";
+  range?: string[]; // [first, last] when the reference is part of a printed range
 }
 
 /** One line of the document's printed table of contents, linked to its body element when that is proven. */
@@ -84,4 +121,5 @@ export interface DocumentModel {
   root_id: string;
   elements: DocElement[];
   toc_entries?: TocEntry[]; // normalized TOC lines in printed order
+  cross_references?: CrossReference[]; // technical standards; absent in older models
 }

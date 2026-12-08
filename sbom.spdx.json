@@ -5,11 +5,11 @@
   "name": "odos-mid-project-release",
   "documentNamespace": "https://github.com/amosproj/amos2026ws04-odos/spdx/ea4731a1-548c-5d7e-bf0c-32cefeaca6b5",
   "creationInfo": {
-    "created": "2026-11-21T14:30:14Z",
+    "created": "2026-12-05T15:14:18Z",
     "creators": [
       "Tool: ODOS lockfile-to-SPDX generator (local script, not part of the repository)"
     ],
-    "comment": "Generated from backend/requirements.lock, frontend/package-lock.json, the Dockerfiles and compose.yaml of develop at e600640. Python licenses and requirements come from PyPI metadata plus manual license review; npm data comes from package-lock.json. Docker images are listed by tag only and the three apt packages have no pinned version; operating-system packages inside the images are not enumerated. setuptools and websockets are not pinned in requirements.lock; their versions were observed in locally built backend images. licenseConcluded is NOASSERTION throughout. Scope: every package in frontend/package-lock.json and every pin in backend/requirements.lock (with setuptools and websockets, which the lock leaves out), the three Docker base images by tag and the apt packages backend/Dockerfile installs. These are inventory entries from lockfiles: development dependencies and platform-specific optional packages are listed and marked in each package's comment, and are not necessarily installed in any deployed image. Deliberately not listed: the operating-system packages and runtime software inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages vendored inside other packages. See frontend/notices/README.md."
+    "comment": "Generated from backend/requirements.lock, frontend/package-lock.json, the Dockerfiles and compose.yaml of develop at e600640. Python licenses and requirements come from PyPI metadata plus manual license review; npm data comes from package-lock.json. Docker images are listed by tag only and the three apt packages have no pinned version; operating-system packages inside the images are not enumerated. setuptools and websockets are not pinned in requirements.lock; their versions were observed in locally built backend images. licenseConcluded is NOASSERTION throughout. Scope: every package in frontend/package-lock.json and every pin in backend/requirements.lock (with setuptools and websockets, which the lock leaves out), the three Docker base images by tag and the apt packages backend/Dockerfile installs. These are inventory entries from lockfiles: development dependencies and platform-specific optional packages are listed and marked in each package's comment, and are not necessarily installed in any deployed image. Deliberately not listed: the operating-system packages and runtime software inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages vendored inside other packages. See frontend/notices/README.md. The npm development entries of @vitest/coverage-v8, @playwright/test and the packages they add were appended later from frontend/package-lock.json."
   },
   "packages": [
     {
@@ -662,9 +662,9 @@
       "comment": "Python, backend/requirements.lock; direct runtime dependency"
     },
     {
-      "SPDXID": "SPDXRef-pypi-filelock-4.2.4",
+      "SPDXID": "SPDXRef-pypi-filelock-4.3.0",
       "name": "filelock",
-      "versionInfo": "4.2.4",
+      "versionInfo": "4.3.0",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "homepage": "https://github.com/tox-dev/py-filelock",
@@ -676,7 +676,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:pypi/filelock@4.2.4"
+          "referenceLocator": "pkg:pypi/filelock@4.3.0"
         }
       ],
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
@@ -5998,6 +5998,396 @@
           "checksumValue": "2599c328af01d11083c3ce0535d0c022964af89b89c3eb3b2f3f2792c23b488b94dd45c926c954b61b22fae5815183b03c5c16ed6ecf44b45f50aa718ed8c50b"
         }
       ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-babel-helper-string-parser-7.29.17",
+      "name": "@babel/helper-string-parser",
+      "versionInfo": "7.29.17",
+      "downloadLocation": "https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.17.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40babel/helper-string-parser@7.29.17"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "898e65bea1617e0317a78a38cd669db3836f4195e2cc1c730a80033ce80531c3309355de7c074125b73d8b5cbde1a7e5639ee5a248ce8d14dadc038e5bd47b05"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-babel-helper-validator-identifier-7.29.17",
+      "name": "@babel/helper-validator-identifier",
+      "versionInfo": "7.29.17",
+      "downloadLocation": "https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.17.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40babel/helper-validator-identifier@7.29.17"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "006fa894b07eb5e2a1910d9660979a66a27034b8ed593cf5c1a4083ffb446084f3573a5d1cb3fb217c7673f6c7d894ec34282f5a592a742bfdd7171bf25ba5f1"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-babel-parser-7.29.17",
+      "name": "@babel/parser",
+      "versionInfo": "7.29.17",
+      "downloadLocation": "https://registry.npmjs.org/@babel/parser/-/parser-7.29.17.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40babel/parser@7.29.17"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "23ed28955a96326f5b8a640973fe41de39f59e2bcd0d7b6732d0d5b34ed7747cd92dc59ad8dfe69424cf980b1083de5070aa174ae143d98cf87f076da3293b0d"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-babel-types-7.29.17",
+      "name": "@babel/types",
+      "versionInfo": "7.29.17",
+      "downloadLocation": "https://registry.npmjs.org/@babel/types/-/types-7.29.17.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40babel/types@7.29.17"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "933a3795951b234800440e10be198e4c7fdac2cd92ad9f3cd040904488cf3d2add7c13346d90a48f553b50dd9f07418d7976b2a8288b5576b6fb58c0867dfbed"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-bcoe-v8-coverage-1.0.2",
+      "name": "@bcoe/v8-coverage",
+      "versionInfo": "1.0.2",
+      "downloadLocation": "https://registry.npmjs.org/@bcoe/v8-coverage/-/v8-coverage-1.0.2.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40bcoe/v8-coverage@1.0.2"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "eb300193f10203f418482435346895c306d07ab50267e4d06e9eb843702099f36fbab1c7d23f13b576b5a9b4a15c0eaaaa4a408f85795bca4fea62ded6670ca8"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-playwright-test-1.65.2",
+      "name": "@playwright/test",
+      "versionInfo": "1.65.2",
+      "downloadLocation": "https://registry.npmjs.org/@playwright/test/-/test-1.65.2.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40playwright/test@1.65.2"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; direct development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "6023624c73d708bed5dd23977e3016dbb59c9b086ab489efb126f3f1bcb59d1299ee7ebf1868197d7b44c7600b2ecfb252988ca6d3c5093f55e07b244d5c3c4e"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "name": "@vitest/coverage-v8",
+      "versionInfo": "5.0.5",
+      "downloadLocation": "https://registry.npmjs.org/@vitest/coverage-v8/-/coverage-v8-5.0.5.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40vitest/coverage-v8@5.0.5"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; direct development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "e0aa6419d22b4aa062871fc9c8ffdef92f88281f7c7ad8355c34222c0c64b0b7dc4a19f08b555178678e4fd348e3784b1db927a2c2a9ff50822e7f5981cb3c9a"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-vitest-istanbul-lib-coverage-1.0.2",
+      "name": "@vitest/istanbul-lib-coverage",
+      "versionInfo": "1.0.2",
+      "downloadLocation": "https://registry.npmjs.org/@vitest/istanbul-lib-coverage/-/istanbul-lib-coverage-1.0.2.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40vitest/istanbul-lib-coverage@1.0.2"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "f49fc933039ff40a09840cb086b9fb49c2932f7f21b1640ffea3c6eb43ad68015c4393973f02acc591656e7b822a667ad66f3f94680762716977241952f1bf88"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-vitest-istanbul-lib-report-1.0.2",
+      "name": "@vitest/istanbul-lib-report",
+      "versionInfo": "1.0.2",
+      "downloadLocation": "https://registry.npmjs.org/@vitest/istanbul-lib-report/-/istanbul-lib-report-1.0.2.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/%40vitest/istanbul-lib-report@1.0.2"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "814b1f5d925bccf6a6a086394ef1c588c3285c4481ad4328fb1a9a8fead8ad623af7e127bd19580653fde999c73d8e2f5fc9325298009c5502839c191bf1e40d"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-ast-v8-to-istanbul-1.0.8",
+      "name": "ast-v8-to-istanbul",
+      "versionInfo": "1.0.8",
+      "downloadLocation": "https://registry.npmjs.org/ast-v8-to-istanbul/-/ast-v8-to-istanbul-1.0.8.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/ast-v8-to-istanbul@1.0.8"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "94f7696a0935dc035757e1c294912909933b914b25e5772f82a2b36616a3e957b5645202718dac1a100dd67d6f4f4b4c2fa11c953edb7d5813c6a2f9ec6929a3"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-js-tokens-10.0.2",
+      "name": "js-tokens",
+      "versionInfo": "10.0.2",
+      "downloadLocation": "https://registry.npmjs.org/js-tokens/-/js-tokens-10.0.2.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/js-tokens@10.0.2"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "0d72fdf05e4db050700f3ee471be14525ae0f5e3c380108f8cae229d4622e606a1c6c4eb28d5bc3a1e85dd602e87b867b5b3f8d442ff0e451871c46c0df2d02d"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-magicast-0.5.5",
+      "name": "magicast",
+      "versionInfo": "0.5.5",
+      "downloadLocation": "https://registry.npmjs.org/magicast/-/magicast-0.5.5.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/magicast@0.5.5"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "52271d5cdf3343724797156afb6f1a7cc5cfaf5cfb58d63afbb1099f34dd41691302530b1797cd0822b1247050c0668d191d75e7cd44890990cf1ef7f8cbeccc"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-playwright-1.65.2",
+      "name": "playwright",
+      "versionInfo": "1.65.2",
+      "downloadLocation": "https://registry.npmjs.org/playwright/-/playwright-1.65.2.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/playwright@1.65.2"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "05f83d95f527aa49c5ce35abbf3d8631c925eb9e93598c031e247e4fc3102b557e4a9d43f8e0eec6972c9cc437d41607f8b0622acea45d13089deb2a3bc178d7"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-playwright-core-1.65.2",
+      "name": "playwright-core",
+      "versionInfo": "1.65.2",
+      "downloadLocation": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.2.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/playwright-core@1.65.2"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "687bbd178e8cc7985af62881f952d931452d7b1dcf070e1a9bd307a6d734217689873fbee985ec1fde9e1324e1c02c0c90852207c4dd65cc17aa76f7c4a0f398"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-npm-tinyrainbow-3.2.0",
+      "name": "tinyrainbow",
+      "versionInfo": "3.2.0",
+      "downloadLocation": "https://registry.npmjs.org/tinyrainbow/-/tinyrainbow-3.2.0.tgz",
+      "filesAnalyzed": false,
+      "homepage": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "package-lock.json license field",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/tinyrainbow@3.2.0"
+        }
+      ],
+      "comment": "npm, frontend/package-lock.json; transitive development dependency",
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "2e03b70fdc99263029522b947e5f62140c2bb5a5f8fa5a24df0248aadb46a0a08795652a1ea6d0a67c427fcd8bf058e02ac878886a3bf21a89c202fc17a4e8d8"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -6559,7 +6949,7 @@
     {
       "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-filelock-4.2.4"
+      "relatedSpdxElement": "SPDXRef-pypi-filelock-4.3.0"
     },
     {
       "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
@@ -7024,7 +7414,7 @@
     {
       "spdxElementId": "SPDXRef-pypi-torch-2.14.1",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-filelock-4.2.4"
+      "relatedSpdxElement": "SPDXRef-pypi-filelock-4.3.0"
     },
     {
       "spdxElementId": "SPDXRef-pypi-torch-2.14.1",
@@ -7946,6 +8336,126 @@
       "spdxElementId": "SPDXRef-npm-whatwg-url-17.3.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-npm-webidl-conversions-8.0.1"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-playwright-test-1.65.2",
+      "relationshipType": "DEV_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-odos-frontend"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEV_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-odos-frontend"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-ast-v8-to-istanbul-1.0.8",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-estree-walker-3.0.3"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-ast-v8-to-istanbul-1.0.8",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-jridgewell-trace-mapping-0.3.31"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-ast-v8-to-istanbul-1.0.8",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-js-tokens-10.0.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-babel-parser-7.29.17",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-babel-types-7.29.17"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-babel-types-7.29.17",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-babel-helper-string-parser-7.29.17"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-babel-types-7.29.17",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-babel-helper-validator-identifier-7.29.17"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-magicast-0.5.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-babel-parser-7.29.17"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-magicast-0.5.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-babel-types-7.29.17"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-magicast-0.5.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-source-map-js-1.2.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-playwright-1.65.2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-playwright-core-1.65.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-playwright-test-1.65.2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-playwright-1.65.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-vitest-coverage-v8-5.0.5"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-ast-v8-to-istanbul-1.0.8"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-bcoe-v8-coverage-1.0.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-magicast-0.5.5"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-obug-3.0.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-std-env-4.3.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-tinyrainbow-3.2.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-vitest-5.0.5"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-vitest-istanbul-lib-coverage-1.0.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-coverage-v8-5.0.5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-vitest-istanbul-lib-report-1.0.2"
+    },
+    {
+      "spdxElementId": "SPDXRef-npm-vitest-istanbul-lib-report-1.0.2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-npm-vitest-istanbul-lib-coverage-1.0.2"
     }
   ],
   "hasExtractedLicensingInfos": [

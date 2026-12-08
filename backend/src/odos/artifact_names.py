@@ -16,6 +16,8 @@ VALIDATION_REPORT_MD = "validation_report.md"
 LEGAL_JSON = "document.json"  # public JSON serialization of the canonical model
 RULE_JSON = "rules.json"  # optional extracted Rule JSON collection; written by `odos extract-rules` (odos.llm), not by live processing
 LEGAL_JSON_REPORT = "legal_json_validation_report.json"
+DEFINITIONS_JSON = "definitions.json"  # Definitions JSON of the effective (structure-reviewed) Legal JSON; odos.definitions
+DEFINITIONS_STATUS = "definitions_status.json"  # the last extraction's outcome; not a downloadable artifact
 
 LLM_INPUT_V1 = "llm_input_v1.json"
 LLM_INPUT_V2 = "llm_applicability_input_v2.json"

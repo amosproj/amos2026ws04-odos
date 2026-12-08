@@ -38,7 +38,7 @@ function MarksLegend({ invalid }: { invalid: boolean }) {
   return (
     <ul className="marks-legend" aria-label="Review status legend">
       {STATES.map((st) => <li key={st} className={`st ${st}`}><span className={`rm-dot ${st}`} aria-hidden="true"><Icon name={STATE_ICON[st]} size={11} /></span>{STATE_LABEL[st]}</li>)}
-      {invalid && <li className="st invalidkey" title="The rule's record is not valid Rule JSON 2.0: it cannot be accepted until it is edited into shape (or it is rejected)"><span className="rm-dot invalid" aria-hidden="true"><Icon name="braces" size={11} /></span>Invalid Rule JSON</li>}
+      {invalid && <li className="st invalidkey" title="The rule is not valid Rule JSON 3.0 within its rule set: it cannot be accepted until it is edited into shape (or it is rejected)"><span className="rm-dot invalid" aria-hidden="true"><Icon name="braces" size={11} /></span>Invalid Rule JSON</li>}
       <li className="scope" title="A solid chip counts the rules of this element itself"><span className="rm-sample" aria-hidden="true" />This element</li>
       <li className="scope" title="A dashed chip counts the rules of the elements below it"><span className="rm-sample below" aria-hidden="true" />Sub-elements</li>
     </ul>

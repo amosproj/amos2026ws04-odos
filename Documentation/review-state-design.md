@@ -2,11 +2,13 @@
 
 **Status: implemented and in use** (backend, frontend, tests). The migration `backend/db/002_rule_reviews.sql` is applied to the ODOS database of the development environment; other installations apply it once, as described in [database-poc.md](database-poc.md). Only `flagged` and `unverified` exist as automated verification; `checks_passed` waits for calibration (section 5.7). Without the database or the `rule_reviews` table the review endpoints answer `503` with an explanation and the Rule Extraction page keeps Accept / Reject / Edit disabled.
 
+> Since 2026-12-05 ODOS reads and writes only Rule JSON 3.0. Sections 1–5.8 record the design as it was made on Rule JSON 2.0 records; where they name 2.0 fields (`source`, `classification`, `rule.schema.json`), the 3.0 counterparts in §5.9 apply. A job whose `rules.json` is still 2.0 is described in §5.4.
+
 ## 1. Starting point
 
 | Fact | Where |
 |---|---|
-| A rule's `review.status` is `draft`, `reviewed` or `approved` (`Review` has `additionalProperties: false`). The extractor always writes `draft`; nothing can change it. | `backend/schemas/rule-json/rule.schema.json`, `llm/rule_extraction.py` |
+| A rule's `review.status` is `draft`, `reviewed` or `approved` (`Review` has `additionalProperties: false`). The extractor always writes `draft`; nothing can change it. | `backend/schemas/rule-json/2.0/rule.schema.json`, `llm/rule_extraction.py` |
 | The result is one file per job, `rules.json` (`{ _generation, rules }`), replaced atomically by every successful extraction. Rule IDs are written by the model, so the same ID can mean a different rule in the next run. | `rule_extraction_jobs.py`, `llm/rule_extraction.py` |
 | ODOS's automated checks add `ODOS check: …` notes to `review.ambiguities`. They check form, units, duplicates, cross-rule consistency, that numbers of a cited sentence appear in the logic, and that provenance exists. They do not check meaning (operator direction, scope, exceptions, actors, modality, completeness). | `llm/rule_checks.py`, `llm/source_checks.py` |
 | The `documents` table holds the document library. Extraction status and `rules.json` live in the job directory, not in PostgreSQL; review decisions are the only extraction-related data in the database (`rule_reviews`). | `backend/db/001_documents.sql`, `002_rule_reviews.sql` |
@@ -140,9 +142,11 @@ All four require a completed job (`409` otherwise); review writes are refused wh
 
 **Structural validity** is a fact of its own, apart from the decision, the advisory `verification` and `review.machineCheckable`. Every entry of `GET .../rule-reviews` carries `validity: { valid, issues[] }` for the record in force (the edited record, else the original), and the state carries `export: { accepted, invalid, blockedBy[], ready }`. A rule that is not valid Rule JSON 2.0 (for example a model that wrote `informational`, a `normativeCategory` value, as `classification.type`) cannot be newly accepted (`POST` answers 422 with the reason); it can be rejected, or edited into shape through the normal edit, which is validated by the same schema. A valid rule that is not machine-checkable can be accepted. An acceptance that predates this rule stays as it is (no decision or history is changed), and the export then answers **422** `{ detail, invalidRules: [{ id, issues[] }] }` instead of exporting a partial file: nothing is silently left out or repaired.
 
-### 5.4 Rule JSON 2.0 compatibility and immutability
+### 5.4 Immutability and historical Rule JSON 2.0 jobs
 
-`rules.json` is never opened for writing by review code; a test hashes the file before and after a sequence of decisions. Edited records and exports validate against the unchanged 2.0 schema. `review.status` stays `draft` in the stored file; `approved` appears only in the export.
+`rules.json` is never opened for writing by review code; a test hashes the file before and after a sequence of decisions. Edited rules and exports validate against the 3.0 schema within their rule set. `review.status` stays `draft` in the stored file; `approved` appears only in the export.
+
+A job whose `rules.json` is Rule JSON 2.0 (extracted before 3.0) is not read: `GET/POST .../rule-reviews`, the history of a rule and the approved export answer `409` with the message that the rules must be extracted again (header `X-ODOS-Error: legacy_rule_json`). Its events stay in `rule_reviews` unchanged. A new extraction replaces the file (a copy is kept in `extraction-runs/<run>/replaced-rules.json`); the old events are history of the earlier extraction and are never carried over.
 
 ### 5.5 Frontend integration
 
@@ -171,3 +175,26 @@ Reviewers decide a sample using the new controls; a script compares criteria v1 
 ### 5.8 Known limits
 
 The reviewer name is not authenticated and the API has no access control; this is acceptable only while the API is reachable from the local machine alone (compose binds it to `127.0.0.1`). Authentication is required before any shared deployment. Deleting a document deletes its history. Decisions apply to one extraction. One reviewer's concurrent decision wins by order of arrival (the other gets a `409`).
+
+### 5.9 Rule JSON 3.0
+
+For a Rule JSON 3.0 rule set, the states, events and API of §3–§5.3 apply unchanged.
+
+**When a decision stops being in force.** A decision follows the rule's *dependency hash* (under 2.0 it followed only the rule's own hash): the rule together with the facts, entities, scopes, rules and derogations its meaning depends on.
+
+- When any of these changes, an earlier accept or reject is shown as stale: state `pending`, with `stale: true` and `staleDecision`. The history keeps the decision.
+- An earlier accept or reject is carried into a revision only while that hash is unchanged.
+
+**Where the hash is stored.** The hash a decision was made on is stored in the event's `rule_sha256`, so no database change was needed.
+
+**Edits.** An edit must be valid 3.0 within its rule set.
+
+**Export.** The approved export is a self-contained 3.0 rule set. Every rule an exported rule depends on must be accepted.
+
+**Correction suggestions.** A correction that would change what a rule or scope states is not applied (see [rule-json-3.md §4](rule-json-3.md)). The review entry of the rule or scope carries it as `suggestion` (what it changes, the problems it would resolve, the record, the declarations it needs). Taking it over is an ordinary edit: the editor opens with the suggestion, the edit declares the facts and entities it uses, and it is validated like any edit. Nothing is decided by the suggestion itself.
+
+**Uncertain scopes.** Accepting a scope that has an open finding, an unresolved exclusion or an unresolved condition needs a reason (422 without one). The export records, per scope, `unresolvedExclusions`, `unresolvedCondition` and `openFindings`. An accepted scope that is not valid within its rule set blocks the export, as an invalid rule does.
+
+Decisions on 2.0 records are never transferred to 3.0 rules (§5.4).
+
+See [rule-json-3.md §5](rule-json-3.md#5-review).

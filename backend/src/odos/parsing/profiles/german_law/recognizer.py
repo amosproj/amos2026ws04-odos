@@ -16,14 +16,16 @@ from odos.parsing.builder import ROOT_ID, StructureBuilder, furniture_element
 from odos.normalization.docling_reader import SourceItem
 from odos.normalization.lang_de import MONTHS_UPPER, ORDINAL_STEMS
 from odos.document_model import DocumentMetadata, DocumentModel, Element, ElementType as T
+from odos.parsing.profiles.german_law import dguv
 from odos.parsing.profiles.german_law.rules import ORDINAL_KINDS, LegalStructureRules, number_key
 
 CONTENT_LABELS = {"text", "list_item", "code"}
 SLUG = {
     T.TEIL: "teil", T.KAPITEL: "kapitel", T.ABSCHNITT: "abschnitt",
     T.UNTERABSCHNITT: "unterabschnitt", T.PARAGRAPH: "par", T.ABSATZ: "abs",
-    T.NUMMER: "nr", T.BUCHSTABE: "lit", T.DOPPELBUCHSTABE: "lit2", T.ANLAGE: "anlage",
+    T.NUMMER: "nr", T.BUCHSTABE: "lit", T.DOPPELBUCHSTABE: "lit2", T.ANLAGE: "anlage", T.ANNEX_HEADING: "h",
 }  # fmt: skip
+ANNEX_HEADING_LEVEL = 1.5  # below an Anlage (1), above every § level: "1" = 1.5, "1.1" = 1.6, "1.1.1" = 1.7 ...
 
 
 def _norm(s: str) -> str:
@@ -39,6 +41,18 @@ class _Builder(StructureBuilder):
         self.page_sizes = page_sizes or {}
         self.list_open = False  # the previous body item was (part of) an enumerated list
         self._nr_run: dict[str, int] = {}  # parent_id → current Nummer run (1 = first, 2+ = restarted)
+        # the annex's own table of contents while it is read: {"annex": element, "toc": element or None, "first": number
+        # of its first numbered entry}
+        self.annex_toc: dict | None = None
+        self.annex_titles: dict[tuple[str, str], str] = {}  # (annex id, heading number) -> title in its contents list
+
+    def level(self, el: Element) -> int | float:
+        if el.type == T.ANNEX_HEADING:
+            return ANNEX_HEADING_LEVEL + 0.1 * min((el.number or "").count("."), 4)
+        return super().level(el)
+
+    def in_annex(self) -> Element | None:
+        return next((e for e in reversed(self.stack) if e.type == T.ANLAGE), None)
 
     def run_local(self, parent: Element, type_: T, number: str, *, new_run: bool = False) -> str:
         """Assign a run-prefixed local id for a restarted numbered list: run2-nr-1, run3-nr-2, etc."""
@@ -69,7 +83,7 @@ def _match_heading(text: str, rules: LegalStructureRules) -> HeadingMatch | None
         m = pat.match(text)
         if m:
             title = re.sub(r"\s+", " ", m.group(2)).strip()
-            return HeadingMatch(t, m.group(1), title, text[: m.start(2)].strip() if title else text.strip())
+            return HeadingMatch(t, m.group(1) or "", title, text[: m.start(2)].strip() if title else text.strip())
     return None
 
 
@@ -168,13 +182,16 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
     root = b.root
     meta = DocumentMetadata()
 
+    dguv_document = dguv.is_dguv(items)
     toc_start, body_start = _find_toc_range(items, rules)
     if toc_start is None:
         b.warn("NO_TOC_FOUND", "No table-of-contents heading found; whole document parsed as body.", severity="info")  # fmt: skip
-        body_start = 0
+        body_start = dguv.cover_end(items) if dguv_document else 0
     elif body_start is None:
         b.warn("BODY_START_NOT_FOUND", "Table of contents found but no body start (first '§ n Title' heading); remaining items are kept as TOC entries.")  # fmt: skip
         body_start = len(items)
+
+    imprint_start = dguv.publisher_start(items, body_start) if dguv_document else None
 
     toc: Element | None = None
     footnote_head: Element | None = None
@@ -198,7 +215,14 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
             b.furniture.append(fel)
             continue
 
-        in_front = toc_start is not None and i < toc_start
+        # A confirmed DGUV contact page is kept, with source geometry, outside the last §.
+        if imprint_start is not None and i >= imprint_start:
+            type_ = T.PICTURE if item.label == "picture" else T.TEXT
+            el = b.add(item, type_, root, "conclusions", local=b.seq_local(root, "publisher"))
+            el.hygiene_flags.append("dguv_publisher_contact_block")
+            continue
+
+        in_front = (toc_start is not None and i < toc_start) or (dguv_document and i < body_start and toc_start is None)
         in_toc = toc_start is not None and toc_start <= i < body_start
 
         # -- front matter ----------------------------------------------------
@@ -227,6 +251,13 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
         text = item.orig.strip()
         container = b.stack[-1] if b.stack else root
 
+        # -- an annex's own table of contents (navigation, kept apart from the annex text) ---------------------------
+        if b.annex_toc is None and item.label == "section_header" and _norm(item.text) in rules.toc_titles \
+                and (annex := b.in_annex()) is not None and b.stack[-1] is annex and not annex.children_ids:  # fmt: skip
+            b.annex_toc = {"annex": annex, "toc": None, "first": None}
+        if b.annex_toc is not None and _annex_toc_item(b, item, text):
+            continue
+
         if item.label == "footnote":  # Docling's page-footnote label
             anchor = _footnote_anchor(b)
             b.add(item, T.FOOTNOTE, anchor, "body", local=b.seq_local(anchor, "fn"),
@@ -242,6 +273,9 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
             footnote_head = None
             hm = _match_heading(text, rules)
             reasons: list[str] = []
+            if hm is None and (found := _annex_heading_candidate(b, item, text)) is not None:
+                _open_annex_heading(b, item, *found)
+                continue
             if hm is None:
                 hm = _numeric_paragraph(b, text)
                 if hm is not None:
@@ -256,6 +290,10 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
                 b.list_open = False
                 continue
             if _numbered_line(b, item, text):
+                continue
+            if continuation.starts_lowercase(text):  # no heading starts in lowercase: running text Docling took for one
+                flags = [*item.hygiene_flags, "running_text_labelled_as_heading_by_docling"]
+                _add_text(b, item.model_copy(update={"label": "text", "hygiene_flags": flags}), T.TEXT, [], b.list_open)
                 continue
             b.warn("UNRECOGNIZED_HEADING", f"Section header matches no structural rule: {text[:70]!r}", item=item)  # fmt: skip
             b.add(item, T.UNRECOGNIZED, container, "body", local=b.seq_local(container, "unrec"),  # fmt: skip
@@ -275,6 +313,9 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
         if item.label == "text":
             if _numbered_line(b, item, text):
                 continue
+            if (found := _annex_heading_candidate(b, item, text)) is not None:
+                _open_annex_heading(b, item, *found)
+                continue
             hm = _match_heading(text, rules)
             reasons = []
             if hm is not None:
@@ -289,6 +330,9 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
                 _open_absatz(b, item, m, text, [] if marker else ["absatz_marker_in_text_of_list_item"])
                 b.list_open = False
                 continue
+            if (found := _annex_heading_candidate(b, item, text)) is not None:
+                _open_annex_heading(b, item, *found)
+                continue
             if item.enumerated and (m := rules.nummer_marker.match(marker)):
                 _open_numbered(b, item, T.NUMMER, m.group(1), marker, item.text, [])
             elif item.enumerated and (m := rules.buchstabe_marker.match(marker)):
@@ -297,6 +341,8 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
                 _open_numbered(b, item, T.DOPPELBUCHSTABE, m.group(1), marker, item.text, [])
             elif (m := rules.nummer_text.match(text)) and any(e.type in (T.PARAGRAPH, T.ANLAGE) for e in b.stack):
                 _open_numbered(b, item, T.NUMMER, m.group(1), text[: m.start(2)].strip(), m.group(2), ["numbered_item_marker_only_in_text_of_list_item"])  # fmt: skip
+            elif _numbered_line(b, item, text):  # "aa) …" in the text of a list item that Docling did not enumerate
+                continue
             else:
                 b.warn("LIST_ITEM_WITHOUT_RECOGNIZED_MARKER", f"List item with marker {marker!r} kept unnumbered: {text[:60]!r}", item=item)  # fmt: skip
                 reasons_li: list[str] = ["list_item_without_recognized_marker"]
@@ -317,8 +363,11 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
         b.add(item, T.UNRECOGNIZED, container, "body", local=b.seq_local(container, "unrec"), reasons=[f"unhandled_label_{item.label}"])  # fmt: skip
 
     _sanity_checks(b)
+    meta = _finish_meta(meta, first_headers, front_items)
+    if dguv_document:
+        meta = dguv.finish_metadata(meta, front_items)
     model = DocumentModel(
-        source=info, metadata=_finish_meta(meta, first_headers, front_items), root_id=ROOT_ID,
+        source=info, metadata=meta, root_id=ROOT_ID,
         elements=b.elements, furniture=b.furniture, warnings=b.warnings,
     )  # fmt: skip
     return model  # page furniture is detached by the engine (stage finalize_structure)
@@ -359,12 +408,27 @@ def _numbered_line(b: _Builder, item: SourceItem, text: str) -> bool:
                        confirmed_flags=[f"numbered_item_{how}_confirmed"] if mislabel else [])
         b.list_open = True
         return True
-    if (m := rules.buchstabe_text.match(text)) and any(e.type == T.NUMMER for e in b.stack):
+    # a lettered item continues an open lettered list exactly ("b)" after "a)", "aa)" in "a)", "bb)" after "aa)"), or
+    # it is the "a)" that the segmentation cut out of a merged source item as the first of a run of list items
+    lit, dbl = (next((e for e in reversed(b.stack) if e.type == t), None) for t in (T.BUCHSTABE, T.DOPPELBUCHSTABE))
+    if (m := rules.buchstabe_text.match(text)) and (any(e.type == T.NUMMER for e in b.stack) or b.in_annex() is not None
+                                                   or (lit is not None and _next_letter(lit.number, m.group(1)))
+                                                   or (m.group(1) == "a" and "segment_kind_point" in item.hygiene_flags)):
         _open_numbered(b, item, T.BUCHSTABE, m.group(1), text[: m.start(2)].strip(), m.group(2), [],
                        confirmed_flags=[f"lettered_item_{how}_confirmed"] if mislabel else [])
         b.list_open = True
         return True
+    if (m := rules.doppelbuchstabe_text.match(text)) and lit is not None and \
+            (m.group(1) == "aa" if dbl is None else _next_letter((dbl.number or "")[:1], m.group("l"))):
+        _open_numbered(b, item, T.DOPPELBUCHSTABE, m.group(1), text[: m.start("content")].strip(), m.group("content"), [],
+                       confirmed_flags=[f"lettered_item_{how}_confirmed"] if mislabel else [])
+        b.list_open = True
+        return True
     return False
+
+
+def _next_letter(previous: str | None, letter: str) -> bool:
+    return bool(previous) and len(previous) == 1 and ord(letter) == ord(previous) + 1  # type: ignore[arg-type]
 
 
 def _open_heading(b: _Builder, item, hm: HeadingMatch, absorbed: SourceItem | None, reasons: list[str]) -> None:
@@ -375,18 +439,31 @@ def _open_heading(b: _Builder, item, hm: HeadingMatch, absorbed: SourceItem | No
     if absorbed is not None:
         title = re.sub(r"\s+", " ", absorbed.orig).strip()
         absorbed_flag = True
+    contents_list = False
+    if htype == T.ANLAGE:
+        # "Anhang Anforderungen ... Inhaltsübersicht": the annex's own table of contents starts in its heading item
+        word = next((w for w in b.rules.toc_titles if title.lower().endswith(w)), None)
+        if word and len(title) > len(word):
+            title, contents_list = title[: -len(word)].rstrip(" ,;:–-"), True
     b.pop_to_below(b.rules.levels[htype])
     parent = b.stack[-1] if b.stack else b.index[ROOT_ID]
     if not title:
         reasons.append("heading_without_title_on_same_line")
         b.warn("HEADING_WITHOUT_TITLE", f"{marker!r} has no title in the same item; title not invented.", item=item, severity="info")  # fmt: skip
-    el = b.add(item, htype, parent, "body", local=f"{SLUG[htype]}-{number}", number=number,
+    # an unnumbered annex is named by the act's own word ("Anhang" -> anhang); numbered ones keep anlage-<n>
+    local = f"{SLUG[htype]}-{number}" if number else re.sub(r"\W+", "-", marker.lower()).strip("-") or SLUG[htype]
+    el = b.add(item, htype, parent, "body", local=local, number=number or None,
                marker=marker, title=title or None, content=title, reasons=reasons,
                merge=[absorbed] if absorbed is not None else None)  # fmt: skip
     if absorbed_flag:
         el.hygiene_flags.append("title_taken_from_next_header_line")
+    if htype == T.ANLAGE and not number:
+        el.hygiene_flags.append("unnumbered_annex_heading")
     _check_heading_sequence(b, el, parent)
     b.stack.append(el)
+    if contents_list:
+        el.hygiene_flags.append("annex_contents_list_title_in_heading")
+        b.annex_toc = {"annex": el, "toc": None, "first": None}
 
 
 def _check_heading_sequence(b: _Builder, el: Element, parent: Element) -> None:
@@ -397,7 +474,7 @@ def _check_heading_sequence(b: _Builder, el: Element, parent: Element) -> None:
         elif prev and number_key(el.number)[0] > number_key(prev.number)[0] + 1:
             b.warn("PARAGRAPH_GAP", f"§ {el.number} follows § {prev.number} (gap).", el, severity="info")  # fmt: skip
         return
-    if el.type == T.ANLAGE:
+    if el.type in (T.ANLAGE, T.ANNEX_HEADING):
         return
     sibs = [b.index[c] for c in parent.children_ids[:-1] if b.index[c].type == el.type]
     exp = (number_key(sibs[-1].number)[0] + 1) if sibs else 1
@@ -408,7 +485,7 @@ def _check_heading_sequence(b: _Builder, el: Element, parent: Element) -> None:
 def _open_absatz(b: _Builder, item, m, text: str, reasons: list[str] | None = None,
                  confirmed_flags: list[str] | None = None) -> None:
     number = m.group(1)
-    if not any(e.type == T.PARAGRAPH for e in b.stack):
+    if not any(e.type in (T.PARAGRAPH, T.ANNEX_HEADING, T.ANLAGE) for e in b.stack):
         b.warn("ABSATZ_OUTSIDE_PARAGRAPH", f"'({number})' found outside any §; kept as text.", item=item)  # fmt: skip
         _add_text(b, item, T.TEXT, ["absatz_marker_outside_paragraph", *(reasons or [])], False)
         return
@@ -444,8 +521,10 @@ def _open_numbered(b: _Builder, item, type_: T, number: str, marker: str, conten
                    confirmed_flags: list[str] | None = None) -> None:  # fmt: skip
     b.pop_to_below(b.rules.levels[type_])
     parent = b.stack[-1] if b.stack else b.index[ROOT_ID]
-    expected_parent = {T.NUMMER: (T.ABSATZ, T.PARAGRAPH, T.ANLAGE), T.BUCHSTABE: (T.NUMMER,),
+    expected_parent = {T.NUMMER: (T.ABSATZ, T.PARAGRAPH, T.ANLAGE, T.ANNEX_HEADING), T.BUCHSTABE: (T.NUMMER,),
                        T.DOPPELBUCHSTABE: (T.BUCHSTABE,)}[type_]  # fmt: skip
+    if type_ == T.BUCHSTABE and b.in_annex() is not None:  # annexes letter the items of an Absatz or a heading directly
+        expected_parent = (T.NUMMER, T.ABSATZ, T.ANNEX_HEADING, T.ANLAGE)
     reasons = list(reasons)
     if parent.type not in expected_parent:
         reasons.append(f"{type_.value}_under_{parent.type.value}")
@@ -477,6 +556,123 @@ def _open_numbered(b: _Builder, item, type_: T, number: str, marker: str, conten
     b.stack.append(el)
 
 
+def _next_annex_numbers(last: str | None) -> set[str]:
+    """The numbers that may follow annex heading `last`: its first child, the next sibling at each level."""
+    if not last:
+        return {"1"}
+    parts = last.split(".")
+    out = {f"{last}.1"}
+    for i in range(len(parts)):
+        if parts[i].isdigit():
+            out.add(".".join([*parts[:i], str(int(parts[i]) + 1)]))
+    return out
+
+
+def _annex_heading_candidate(b: _Builder, item: SourceItem, text: str) -> tuple[str, str, list[str]] | None:
+    """(number, title, reasons) for a numbered heading inside an annex ("1 Allgemeine Anforderungen", "2.3 Fluchtwege").
+    Docling's section headers count as headings; a text or list line only when it is short, ends no sentence and its
+    number follows the annex's numbering (so that "2 Meter ..." in a sentence is never a heading)."""
+    annex = b.in_annex()
+    if annex is None or b.annex_toc is not None or not (m := b.rules.annex_heading.match(text)):
+        return None
+    number, title = m.group(1).rstrip("."), m.group(2)
+    last = next((e for e in reversed(b.elements) if e.type == T.ANNEX_HEADING and _within(b, e, annex)), None)
+    fits = number in _next_annex_numbers(last.number if last else None)
+    if item.label != "section_header":
+        if not fits or len(text) > 150 or text.rstrip().endswith((".", ":", ";", ",")):
+            return None
+        return number, title, ["annex_heading_from_text_line"]
+    return number, title, [] if fits else ["annex_heading_sequence_break"]
+
+
+def _within(b: _Builder, el: Element, ancestor: Element) -> bool:
+    while el.parent_id is not None:
+        if el.parent_id == ancestor.id:
+            return True
+        el = b.index[el.parent_id]
+    return False
+
+
+def _open_annex_heading(b: _Builder, item: SourceItem, number: str, raw_title: str, reasons: list[str]) -> None:
+    """A numbered heading inside an annex: under the annex, or under the heading whose number it extends ("1.2" under
+    "1"). Its Absätze, Nummern, letters and text follow as its children."""
+    annex = b.in_annex()
+    assert annex is not None
+    b.pop_to_below(ANNEX_HEADING_LEVEL + 0.1 * min(number.count("."), 4))
+    while b.stack and b.stack[-1].type == T.ANNEX_HEADING and not number.startswith(b.stack[-1].number + "."):
+        b.stack.pop()  # a heading whose number this one does not extend is closed ("2.1" after "1.3" without "2")
+    parent = b.stack[-1]
+    title = re.sub(r"\s+", " ", raw_title).strip()
+    listed = b.annex_titles.get((annex.id, number))
+    spaced = len(re.findall(r"(?<!\S)\w(?!\S)", title)) >= 3  # three or more single letters: printed letter-spaced
+    if listed and listed != title and re.sub(r"\s", "", listed) == re.sub(r"\s", "", title):
+        title = listed  # a letter-spaced heading ("A l l geme i ne ..."): the same letters, spaced as in the contents list
+        spaced = False
+        reasons = [*reasons, "title_spacing_from_annex_contents"]
+    marker = item.orig.strip()[: len(item.orig.strip()) - len(raw_title)].strip()
+    if "annex_heading_sequence_break" in reasons:
+        b.warn("ANNEX_HEADING_SEQUENCE", f"Annex heading {number} does not follow the numbering before it.", item=item)
+    el = b.add(item, T.ANNEX_HEADING, parent, "body", local=f"{SLUG[T.ANNEX_HEADING]}-{number}", number=number,
+               marker=marker or number, title=title, content=title,
+               reasons=[r for r in reasons if r not in ("annex_heading_from_text_line", "title_spacing_from_annex_contents")])  # fmt: skip
+    if "annex_heading_from_text_line" in reasons:
+        el.hygiene_flags.append("annex_heading_labelled_text_by_docling_confirmed")
+    if "title_spacing_from_annex_contents" in reasons:
+        el.hygiene_flags.append("title_spacing_from_annex_contents")
+    if spaced:
+        el.hygiene_flags.append("letter_spaced_title_kept_verbatim")
+    b.stack.append(el)
+    b.list_open = False
+
+
+def _annex_toc_item(b: _Builder, item: SourceItem, text: str) -> bool:
+    """An item of an annex's own table of contents: kept as a contents entry (navigation, not annex text). The list
+    ends where the annex text begins: its first numbered heading again, an Absatz, a structural heading, a table or a
+    long text. Returns False (the item is not consumed) when the list has ended."""
+    st, rules = b.annex_toc, b.rules
+    assert st is not None
+    annex = st["annex"]
+    if st["toc"] is None and item.label == "section_header" and _norm(item.text) in rules.toc_titles:
+        st["toc"] = b.add(item, T.TOC, b.index[ROOT_ID], "toc", local=f"{annex.id.rsplit('/', 1)[-1]}-toc", title=item.text)
+        return True
+    if item.table is not None:  # a contents list printed as a table: its first column holds the heading numbers
+        rows = [r for r in item.table.rows if r and any(c.strip() for c in r)]
+        numbered = [r for r in rows if len(r) >= 2 and ANNEX_NUMBER.match(r[0].strip())]
+        if st["first"] is None or not rows or len(numbered) * 3 < len(rows) * 2:
+            b.annex_toc = None
+            return False
+        for r in numbered:
+            b.annex_titles[(annex.id, r[0].strip().rstrip("."))] = re.sub(r"\s+", " ", " ".join(r[1:])).strip()
+        b.add(item, T.TABLE, _annex_toc_element(b, st), "toc", local=b.seq_local(st["toc"], "entry"))
+        return True
+    m = rules.annex_heading.match(text)
+    if m is None and st["first"] is None and item.label != "section_header" and len(text) <= 160:
+        return False  # annex text before its contents list (a source note): kept as annex text, the list may follow
+    ended = (item.label == "table" or m is None or rules.absatz.match(text) is not None
+             or _match_heading(text, rules) is not None
+             or (st["first"] is not None and m.group(1).rstrip(".") == st["first"]))  # fmt: skip
+    if ended:
+        b.annex_toc = None
+        return False
+    number = m.group(1).rstrip(".")
+    st["first"] = st["first"] or number
+    b.annex_titles[(annex.id, number)] = re.sub(r"\s+", " ", m.group(2)).strip()
+    b.add(item, T.TOC_ENTRY, _annex_toc_element(b, st), "toc", local=b.seq_local(st["toc"], "entry"))
+    return True
+
+
+ANNEX_NUMBER = re.compile(r"^\d+(?:\.\d+)*\.?$")
+
+
+def _annex_toc_element(b: _Builder, st: dict) -> Element:
+    if st["toc"] is None:  # the contents title was part of the annex heading
+        annex = st["annex"]
+        st["toc"] = b.add(None, T.TOC, b.index[ROOT_ID], "toc", local=f"{annex.id.rsplit('/', 1)[-1]}-toc",
+                          title=f"{annex.marker} {annex.title or ''}".strip())  # fmt: skip
+        st["toc"].hygiene_flags.append("annex_table_of_contents")
+    return st["toc"]
+
+
 UNIT_TYPES = (T.ABSATZ, T.NUMMER, T.BUCHSTABE, T.DOPPELBUCHSTABE)
 
 
@@ -499,7 +695,7 @@ def _add_text(b: _Builder, item, type_: T, reasons: list[str], after_list: bool)
         if verdict.merge:
             hyphen = continuation.ends_with_hyphen(host)
             b.extend(host, item)
-            host.hygiene_flags.append(continuation.FLAG)
+            host.hygiene_flags.append(verdict.flag)
             if hyphen:
                 host.hygiene_flags.append(continuation.HYPHEN_FLAG)
             for note in notes:  # the page-foot notes stay separate elements, between the text and its continuation

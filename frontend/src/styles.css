@@ -172,11 +172,11 @@ select { cursor: pointer; }
 /* Highlights with a meaning. Fill = what the passage is (the rule's classification or the source's role); outline = the review state of
    its rule; a blue underline marks an edited rule. Two layers: a tone never says "accepted" and a status never says "obligation". */
 .hl[class*="tone-"] { --tone: 45, 212, 191; background: rgba(var(--tone), .16); border: 1.5px solid rgba(var(--tone), .7); }
-.hl.tone-obligation, .hl.tone-procedural { --tone: 45, 212, 191; }   /* ODOS teal */
+.hl.tone-obligation { --tone: 45, 212, 191; }                        /* ODOS teal */
 .hl.tone-definition { --tone: 187, 164, 247; }                        /* purple */
-.hl.tone-conditional { --tone: 165, 177, 214; }                       /* slate indigo, as conditions */
 .hl.tone-permission { --tone: 56, 189, 248; }                         /* sky */
 .hl.tone-prohibition { --tone: 244, 114, 182; }                       /* pink */
+.hl.tone-recommendation { --tone: 163, 190, 140; }                    /* sage: advisory, not binding */
 .hl.tone-context { --tone: 148, 163, 184; background: rgba(var(--tone), .07); border-style: dashed; border-width: 1px; }
 .hl.approx[class*="tone-"] { background: rgba(var(--tone), .1); border-style: dashed; }
 .hl.tone-exception { --tone: 212, 147, 106; }                        /* muted copper */
@@ -292,6 +292,8 @@ select { cursor: pointer; }
 /* the same icon tiles in the Legal Structure legend and in the Rule Validation filters */
 .rm-dot.edited { --c: var(--st-edited); }
 .rm-dot.flagged { --c: var(--warn, #F59E0B); }
+.rm-dot.assess { --c: var(--muted); }
+.rm-dot.clear { --c: var(--st-accepted); }
 .rm-dot.all, .rm-dot.reviewed { --c: var(--muted); }
 
 /* structural validity of the Rule JSON: a fact of its own, with its own colour, never merged with the decision */
@@ -303,3 +305,16 @@ select { cursor: pointer; }
 .elrule-invalid ul { margin: 0 0 4px; padding-left: 16px; overflow-wrap: anywhere; }
 .elrule-invalid p { margin: 0; color: var(--muted); }
 .node:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -2px; }
+
+/* technical-standard details: tables with merged cells, formula symbols, internal references */
+.dsection { margin-top: 10px; }
+.dtable-scroll { overflow-x: auto; }
+.dtable { border-collapse: collapse; font-size: 13px; }
+.dtable td { border: 1px solid var(--border); padding: 3px 8px; vertical-align: top; }
+.dtable td.merged { background: color-mix(in srgb, var(--accent-hover) 8%, transparent); text-align: center; }
+.dvar { display: contents; }
+.dnote { color: var(--muted); font-size: 12.5px; }
+.drefs { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.dref-status { margin-left: 8px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700; border: 1px solid var(--border); }
+.dref-status.resolved { color: var(--st-accepted); } .dref-status.ambiguous { color: var(--st-edited); } .dref-status.unresolved { color: var(--st-rejected); }
+.dref-target { margin-left: 6px; }
