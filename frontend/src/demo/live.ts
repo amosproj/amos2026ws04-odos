@@ -1,5 +1,6 @@
 import type { DocElement, DocumentModel } from "../types";
 import { findNode, forPresentation, toJsonText } from "./excerpts.mjs";
+import type { DefinitionsDocument, DefinitionsStatus } from "./definitions";
 import type { DemoResult } from "./fixtures";
 import { isRule3, isRuleSet3, srcElement } from "./rule3";
 
@@ -114,9 +115,10 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
     throw new UnreachableError();
   }
   if (!res.ok) {
-    const detail = await res.json().then((b: { detail?: unknown }) => (typeof b.detail === "string" ? b.detail : null), () => null);
-    throw new HttpError(detail ?? (res.status >= 500 ? UNREACHABLE : `The request failed (HTTP ${res.status}).`), res.status,
-                        res.headers.get("X-ODOS-Error") ?? undefined);
+    const body = await res.json().then((b: { detail?: unknown; code?: unknown }) => b, () => null);
+    const detail = typeof body?.detail === "string" ? body.detail : null;
+    const code = res.headers.get("X-ODOS-Error") ?? (typeof body?.code === "string" ? body.code : null);
+    throw new HttpError(detail ?? (res.status >= 500 ? UNREACHABLE : `The request failed (HTTP ${res.status}).`), res.status, code ?? undefined);
   }
   return res;
 }
@@ -559,20 +561,35 @@ function dispositionName(header: string | null): string | null {
   return header?.match(/filename="?([^";]+)"?/i)?.[1] ?? null;
 }
 
-/** Fetches the approved export and saves it as a file. A failed request (409, 503, backend down) throws with the backend's
- *  explanation and saves nothing: an error answer is never written to disk as if it were an approved-rules file. */
-export async function downloadApprovedRules(jobId: string): Promise<void> {
-  const res = await request(approvedExportUrl(jobId));
+/** Fetches `url` and saves the answer as a file. A failed request (409, 503, backend down) throws with the backend's
+ *  explanation and saves nothing: an error answer is never written to disk as if it were the file. */
+async function saveFile(url: string, fallbackName: string): Promise<void> {
+  const res = await request(url);
   const blob = await res.blob();
   const href = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = href;
-  a.download = dispositionName(res.headers.get("Content-Disposition")) ?? "approved.rules.json";
+  a.download = dispositionName(res.headers.get("Content-Disposition")) ?? fallbackName;
   document.body.append(a);
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
+
+export const downloadApprovedRules = (jobId: string) => saveFile(approvedExportUrl(jobId), "approved.rules.json");
+
+// ── definitions (extracted by the backend from the current Legal JSON; Documentation/definitions-json.md) ─────────────
+
+const definitionsUrl = (job: string) => `${API}/jobs/${job}/definitions`;
+
+export const getDefinitionsStatus = (job: string, signal?: AbortSignal) => call<DefinitionsStatus>(`${definitionsUrl(job)}/status`, { signal });
+/** The Definitions JSON of the current Legal JSON; the backend extracts it first when the stored one is not current. */
+export const getDefinitions = (job: string, signal?: AbortSignal) => call<DefinitionsDocument>(definitionsUrl(job), { signal });
+/** Extracts the definitions again (`force`: even when the stored ones are current). */
+export const regenerateDefinitions = (job: string, force = false, signal?: AbortSignal) =>
+  call<DefinitionsStatus>(`${definitionsUrl(job)}/regenerate${force ? "?force=true" : ""}`, { method: "POST", signal });
+export const downloadDefinitions = (job: string, filename: string) =>
+  saveFile(fileUrl(job, "definitions.json", true), `${filename.replace(/\.pdf$/i, "")}.definitions.json`);
 
 /** The rules of a Rule JSON 3.0 rule set (`schemaVersion: "3.0"` at its root; its rules carry no version of their own).
  *  Anything else, a Rule JSON 2.0 file from before 3.0 included, has none. */

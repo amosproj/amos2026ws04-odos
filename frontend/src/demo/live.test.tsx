@@ -299,7 +299,7 @@ describe("live result view", async () => {
       expect(html).toContain(s);
     }
     expect(html).not.toMatch(/Processing details|processed as|schema-valid|parser warning|precomputed result|class="chip/);
-    expect(html.match(/role="tab"/g)).toHaveLength(2);
+    expect(html.match(/role="tab"/g)).toHaveLength(3); // Legal structure, Definitions, Artifacts
   });
 
   it("previews the selected element with germanType and downloads the complete document.json", () => {

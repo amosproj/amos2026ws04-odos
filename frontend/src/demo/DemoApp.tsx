@@ -16,6 +16,8 @@ import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./Digit
 import { WorkflowNav } from "./WorkflowNav";
 import { WorkflowProgressProvider } from "./WorkflowProgress";
 import { LegalStructureReview } from "./LegalStructureReview";
+import { DefinitionsPanel, useDefinitionsView } from "./DefinitionsPanel";
+import { useDefinitions } from "./useDefinitions";
 import {
   RuleValidationResults,
   exampleValidationReport,
@@ -358,8 +360,11 @@ if (
 
 export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onContinueToRules, onOpenRule, onStep }: { result: DemoResult; pdfUrl: string; initialSelectedId?: string; onReset: () => void; onContinueToRules?: () => void; onOpenRule?: (ruleId: string) => void; onStep?: (step: WorkflowStep) => void }) {
   const { model } = result;
-  const [tab, setTab] = useState<"structure" | "artifacts">("structure");
+  const [tab, setTab] = useState<"structure" | "definitions" | "artifacts">("structure");
   const [structureReview, setStructureReview] = useState(false);
+  // asked for only while the tab is on screen; coming back from the structure review checks again that they are current
+  const definitions = useDefinitions(result.live?.jobId, tab === "definitions" && !structureReview);
+  const [definitionsView, setDefinitionsView] = useDefinitionsView(result.live?.jobId);
   // opened from a rule's "Show in PDF": that element is selected (the PDF shows its page and highlights it)
   const initial = initialSelectedId ? model.elements.find((e) => e.id === initialSelectedId) : undefined;
   const [selected, setSelected] = useState<string | null>(initial?.id ?? null);
@@ -389,6 +394,12 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   const groups = useMemo(() => (single && hl.boxes.length ? [{ boxes: hl.boxes, approximate: hl.approximate, tone: toneOf(single.rule.type, single.role),
     status: single.role === "primary" || single.role === "definition" ? single.mark.state : undefined, edited: single.mark.edited }] : undefined), [single, hl.boxes, hl.approximate]);
 
+  // on the Definitions tab the PDF shows the source of the definition looked at, never of an extraction that is not on screen
+  const definitionGroups = useMemo(() => (definitions.state.kind === "ready" ? definitionsView.focus ?? [] : []).flatMap((id) => {
+    const h = highlightsOf(elementsById.get(id));
+    return h.boxes.length ? [{ boxes: h.boxes, approximate: h.approximate, tone: "definition" }] : [];
+  }), [definitions.state, definitionsView.focus, elementsById]);
+
   const select = useCallback((id: string) => {
     setSelected(id);
     const page = firstPage(model.elements.find((e) => e.id === id));
@@ -410,12 +421,13 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
       </div>
       <div className="split" ref={splitRef} style={splitVars(split)}>
         <section className="pane left" aria-label="Original PDF">
-          <PdfViewer url={pdfUrl} page={page} onPageChange={setPage} highlights={hl.boxes} approximate={hl.approximate} groups={groups} />
+          <PdfViewer url={pdfUrl} page={page} onPageChange={setPage} highlights={hl.boxes} approximate={hl.approximate} groups={tab === "definitions" ? definitionGroups : groups} />
         </section>
         <SplitDivider containerRef={splitRef} value={split} onCommit={setSplit} />
         <section className="pane right" aria-label="Recognized legal structure">
           <div className="lsr-document-toolbar"><div className="tabs" role="tablist" aria-label="Document views">
             <button role="tab" aria-selected={tab === "structure"} className={tab === "structure" ? "active" : ""} onClick={() => setTab("structure")}>Legal structure</button>
+            <button role="tab" aria-selected={tab === "definitions"} className={tab === "definitions" ? "active" : ""} onClick={() => setTab("definitions")}>Definitions</button>
             <button role="tab" aria-selected={tab === "artifacts"} className={tab === "artifacts" ? "active" : ""} onClick={() => setTab("artifacts")}>Artifacts</button>
           </div><button type="button" className="btn small lsr-open-review" disabled={!result.live} onClick={() => setStructureReview(true)}
             title={result.live ? "Review the recognized legal text" : "Available for a document processed by the backend"}>Review legal structure</button></div>
@@ -429,6 +441,8 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
                   : <div className="detail-hint"><Icon name="info" size={16} /><span>Select an element to highlight its source text in the PDF.</span></div>}
               </div>
             )}
+            {tab === "definitions" && <DefinitionsPanel jobId={result.live?.jobId} filename={result.filename ?? result.title} state={definitions.state} view={definitionsView} onView={setDefinitionsView}
+                                                        elements={elementsById} page={page} onGoToPage={setPage} onCheck={definitions.check} onRegenerate={definitions.regenerate} />}
             {tab === "artifacts" && <Artifacts result={result} element={element} full={full} onFull={result.live ? setFull : undefined} />}
           </div>
         </section>
