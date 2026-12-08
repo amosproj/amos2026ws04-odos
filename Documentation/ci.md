@@ -10,7 +10,7 @@ The workflows are in `.github/workflows/`. `ci.yml` runs on pushes and pull requ
 | Frontend (typecheck · test · build) | `tsc`, Vitest with coverage thresholds (includes the frontend half of the Rule JSON 3.0 contract and the SBOM and license-notice checks), production build | |
 | Python Lint (ruff) | `ruff check src/ tests/ scripts/` (rules F and E9) | |
 | Backend (pytest, no slow tests) | mypy against a baseline, PostgreSQL integration tests (strict), all other tests, combined coverage threshold | PostgreSQL 17 |
-| Browser End-to-End (Playwright, offline) | type check of `frontend/e2e/`, two browser tests against the real API | PostgreSQL 17 |
+| Browser End-to-End (Playwright, offline) | type check of `frontend/e2e/`, three browser tests against the real API | PostgreSQL 17 |
 | Secret Scan (gitleaks) | the whole history of the checked-out commit | |
 | Docker Build | `docker compose config`, backend and frontend images | |
 | Docker Compose Smoke Test | starts the stack, checks API, database connection and frontend (after Docker Build) | |
@@ -62,7 +62,8 @@ change is described in [the folder's README](../contracts/rule-json-3.0/README.m
 `frontend/e2e/` runs the built frontend in Chromium against `backend/tests/e2e_server.py`: the real API, parser, rule
 extraction workflow, review and PostgreSQL. Only the Docling conversion (it downloads layout models) and the Bedrock
 model are fakes. The tests cover upload, structure, extraction, review decisions, the blocked and the allowed export,
-reopening after a reload, and the refusal of a non-PDF.
+reopening after a reload, the refusal of a non-PDF, and the Definitions view with its PDF sources, its context items, download and a
+structure-review correction.
 
 To run them locally, with the PostgreSQL setup above and the backend installed with `pip install --no-deps -e '.[dev]'`,
 from `frontend`:

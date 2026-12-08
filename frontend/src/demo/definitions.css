@@ -1,0 +1,136 @@
+/* The Definitions tab of Document Review. Tokens come from styles.css; nothing here introduces a new palette. */
+.defs { display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 22px; }
+.defs .alert { margin: 0; }
+.defs .alert p { margin: 4px 0; }
+.def-body .alert .icon { margin-right: 6px; vertical-align: -2px; }
+.defs-wait { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 48px 20px; color: var(--muted); text-align: center; }
+.defs-wait .spinner { flex: none; }
+
+/* summary: four numbers that are also filters */
+.defs-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
+.defs-stat { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); text-align: left; cursor: pointer; }
+.defs-stat:hover { border-color: var(--accent-hover); }
+.defs-stat[aria-pressed="true"] { border-color: var(--accent); background: rgba(45, 212, 191, .1); }
+.defs-stat .rex-stat-value { font-size: 20px; }
+.defs-stat.teal .rex-stat-value { color: var(--accent-hover); }
+.defs-stat.blue .rex-stat-value { color: rgb(var(--tone)); }
+.defs-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--muted); font-size: 12.5px; }
+.defs-note .icon { margin-top: 2px; }
+.defs-hint { margin: 0 0 6px; color: var(--muted); font-size: 12.5px; }
+
+/* the display switch and the file actions */
+.defs-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.defs-actions .rex-jsonview { margin-right: auto; }
+/* search and filters stay in reach while the list scrolls */
+.defs-tools { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 -20px; padding: 8px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.defs-tools .rex-search { flex: 2 1 220px; height: 34px; }
+.defs-tools select { flex: 1 1 130px; min-width: 0; height: 34px; color: var(--text); font-size: 13px; }
+.defs-download-error { flex: 1 1 100%; order: 1; }
+.defs-count { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12.5px; }
+.defs-empty { padding: 28px 16px; border: 1px dashed var(--border); border-radius: var(--r-sm); color: var(--muted); text-align: center; }
+.defs-empty strong { display: block; margin-bottom: 4px; color: var(--text); }
+.defs-empty p { margin: 0; font-size: 13px; }
+
+/* cards, in document order */
+.defs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.def { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--bg) 70%, transparent); overflow: hidden; scroll-margin-top: 64px; }
+.def::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--border); }
+.def.warn::before { background: var(--warn); }
+.def.purple::before { background: rgb(var(--tone)); }
+.def.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.def-head { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.def-toggle { display: inline-flex; align-items: baseline; flex: 1 1 200px; gap: 8px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.def-toggle .icon { align-self: center; flex: none; color: var(--muted); }
+.def-toggle:hover .def-term { color: var(--accent-hover); }
+.def-term { font-size: 15.5px; font-weight: 600; overflow-wrap: anywhere; }
+.def-cform { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.def-cform::before { content: "→ "; }
+.def-where { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); font-size: 12.5px; }
+.def-citation { overflow-wrap: anywhere; }
+.defs-nopage { font-size: 12px; }
+.def-tags { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.def-tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.def-tag.type { color: var(--accent-hover); border-color: var(--info-line); background: var(--info-bg); }
+.def-tag.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+.def-tag.note { border-color: var(--border); background: var(--hover); } /* blue-grey: a note, not a warning */
+.def-tag.info { border-style: dashed; }
+.def-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; color: var(--text); font-size: 13.5px; overflow-wrap: anywhere; }
+.def-preview.missing { color: var(--warn); font-style: italic; }
+/* 1.2: the defining expression, kept apart from the statement it stands in */
+.def-tag.category { color: var(--text); }
+.def-lead { color: var(--muted); font-size: .92em; font-style: italic; }
+.def-definiens .def-lead { margin-right: 2px; }
+.def-items { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.def-items li { overflow-wrap: anywhere; }
+.def-items-close { display: block; margin-top: 4px; }
+.def-statement { color: var(--muted); font-size: 13px !important; }
+.def-mark { padding: 0 2px; border-radius: 3px; background: var(--info-bg); color: var(--text); box-shadow: inset 0 -1px 0 var(--info-line); }
+.def-reading { margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.def-reading > span { font-weight: 600; }
+.def-catnote { display: block; color: var(--muted); font-size: 12.5px; }
+.def-designations { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.def-designation { font-weight: 600; overflow-wrap: anywhere; }
+.defs-setaside { margin-top: 4px; }
+
+/* an expanded card */
+.def-body { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; border-top: 1px solid var(--border); }
+.def-body .origtext { margin: 0; font-size: 14px; }
+.def-text-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.def-text-head .detail-label { margin: 6px 0 0; }
+.def-text-head .srctext-copy { margin: 4px 0 0; }
+.def-body .detail-label { margin: 6px 0 4px; }
+.def-flags, .def-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.def-flags li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); }
+.def-flags li .icon { margin-top: 2px; }
+.def-flags li.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+.def-flags li.note { color: var(--muted); background: var(--hover); }
+.def-flags li.info { color: var(--muted); }
+.def-facts { font-size: 13px; }
+.def-facts dd { min-width: 0; overflow-wrap: anywhere; }
+.def-basis { display: block; color: var(--muted); font-size: 12.5px; }
+.def-basis.note { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.def-sourceline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.def-rows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.def-rows li > q { overflow-wrap: anywhere; }
+.def-rowkind { min-width: 64px; color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.def-rownote { color: var(--muted); font-size: 12.5px; }
+.def-notetext { color: var(--muted); }
+/* context from the surrounding text: collapsible groups, kept apart from the definition */
+.def-context { display: flex; flex-direction: column; gap: 6px; }
+.def-context > .defs-hint { margin: 0; }
+.def-ctx { border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); }
+.def-ctx > summary { display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.def-ctx > summary:hover { color: var(--accent-hover); }
+.def-ctx-count { padding: 0 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.def-ctx > .defs-hint { margin: 0; padding: 0 10px 6px; }
+.def-ctx > .def-rows { padding: 0 10px 10px; }
+.def-ctx-row { padding-top: 6px; border-top: 1px dashed var(--border); }
+.def-ctx-row:first-child { padding-top: 0; border-top: 0; }
+.def-cert { padding: 0 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.def-cert.explicit { color: var(--accent-hover); border-color: var(--info-line); background: var(--info-bg); }
+.def-cert.structural { color: var(--text); }
+.def-cert.lexical { border-style: dashed; }
+.def-symbol { font-size: 12.5px; }
+.def-body .techref { margin-top: 0; }
+.def-body .techref .kv { padding: 0 12px 10px; }
+.defs-imports ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.defs-imports li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.defs-imports li > span { color: var(--muted); }
+
+/* Classification colours, the hues of the PDF highlights (styles.css, .tone-*). Explicit is the app's teal, notes are
+   blue-grey and yellow is kept for missing or incomplete extraction. */
+.defs .blue { --tone: 56, 189, 248; }                   /* embedded */
+.defs .purple, .def-cert.candidate { --tone: 187, 164, 247; } /* designations and open interpretation */
+.defs :is(.def-tag.blue, .def-tag.purple, .def-flags li.purple, .def-cert.candidate) { color: rgb(var(--tone)); border-color: rgba(var(--tone), .35); background: rgba(var(--tone), .1); }
+
+/* the JSON viewer takes the room the panel has, as in the rule views */
+.defs-json .jsonv-scroll { max-height: min(70vh, 720px); }
+
+@media (max-width: 640px) {
+  .defs { padding-inline: 12px; }
+  .defs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .defs-tools { position: static; margin-inline: -12px; padding-inline: 12px; }
+  .defs-tools .rex-search { flex-basis: 100%; }
+  .def-facts { grid-template-columns: 1fr; gap: 2px; }
+  .def-facts dd { margin-bottom: 6px; }
+}

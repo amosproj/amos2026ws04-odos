@@ -114,8 +114,16 @@ def _run_structured(profiles: list[LegalProfile], out_dir: Path, summary: dict, 
     profile, model = found[0]
     profile.write_reports(model, raw, out_dir)
     summary |= _legal_json(model, out_dir)
+    summary |= _definitions(out_dir)
     summary |= profile.summary(model, raw)
     return PipelineResult(outcome=Outcome.COMPLETED, summary=summary, message=profile.completed_message)
+
+
+def _definitions(out_dir: Path) -> dict:
+    """definitions.json from the document.json just written; a failure is recorded there and never fails the document."""
+    from odos.definitions.artifacts import write_definitions
+
+    return write_definitions(out_dir)
 
 
 def _legal_json(model, out_dir: Path) -> dict:

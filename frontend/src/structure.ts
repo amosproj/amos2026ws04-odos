@@ -211,11 +211,14 @@ export const firstPage = (e: DocElement | null | undefined): number | null => e?
 
 /** The flag the parser sets on an element that received the rest of its text from the next page. */
 export const PAGE_BREAK_MERGED = "page_break_continuation_merged_confirmed";
+/** ... and on one whose text block Docling split into two boxes on the same page. */
+export const BLOCK_SPLIT_MERGED = "block_split_on_page_merged_confirmed";
 
-/** The element's complete own text as it reads: the pieces of a text that a page break cut are one running text
- *  (the model keeps them one per line, one per source item). Other line breaks, e.g. of a heading and its title, stay. */
+/** The element's complete own text as it reads: the pieces of a text that a page break (or a split box) cut are one
+ *  running text (the model keeps them one per line, one per source item). Other line breaks, e.g. of a heading and
+ *  its title, stay. */
 export function fullText(e: DocElement): string {
-  if (!e.hygiene_flags?.includes(PAGE_BREAK_MERGED)) return e.original_text;
+  if (!e.hygiene_flags?.some((f) => f === PAGE_BREAK_MERGED || f === BLOCK_SPLIT_MERGED)) return e.original_text;
   return e.original_text.split("\n").map((piece) => piece.trim()).filter(Boolean).join(" ");
 }
 

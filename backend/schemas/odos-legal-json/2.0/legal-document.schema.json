@@ -199,6 +199,20 @@
         "page": {
           "title": "Page",
           "type": "integer"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "where the mark is printed in the element's `text`, which leaves it out (PDF evidence settles the place); absent: the mark, if printed in the text, is part of it",
+          "title": "Offset"
         }
       },
       "required": [

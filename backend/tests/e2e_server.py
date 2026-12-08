@@ -76,16 +76,42 @@ LINES = [("section_header", "§ 1 Anwendungsbereich"), ("text", SCOPE_TEXT),
          ("section_header", "§ 2 Glimmrad"), ("text", WIDTH_TEXT), ("text", POCKET_TEXT)]
 
 
+# a second invented law, for the definitions view: its definitions stand on the second page
+DEFINITIONS_TITLE = "Erfundenes Nebelharfengesetz"
+DEFINITIONS_PAGES = (
+    [("section_header", "§ 1 Anwendungsbereich"), ("text", "(1) Dieses erfundene Gesetz gilt für Nebelharfen.")],
+    [("section_header", "§ 2 Begriffsbestimmungen"), ("text", "(1) Im Sinne dieses Gesetzes ist"),
+     ("list_item", "1. „Nebelharfe“ ein Instrument mit drei Saiten, ausgenommen Instrumente aus Glas;"),
+     ("list_item", "2. „Summkapsel“ ein Resonanzkörper nach DIN 99071."),
+     ("section_header", "§ 3 Aufsicht"), ("text", "(1) Die für die Prüfung zuständige Stelle (Prüfstelle) überwacht die Instrumente."),
+     ("text", "(2) Im Sinne dieses Absatzes ist Nebelharfe auch ein Instrument, das bei Nebel klingt."),
+     ("text", "(3) Glocken gelten nicht als Nebelharfen.")],
+)
+
+
 def synthetic_docling(pdf: Path, out_dir: Path) -> dict:
-    from docling_synthetic import build, item
+    from docling_synthetic import HEIGHT, build, item
 
     from odos.artifact_names import DOCLING_RAW
 
-    items = [item(label, text, 1) for label, text in LINES]
-    for n, entry in enumerate(items):  # one below the other, so that each passage can be highlighted on its own
-        entry["t"], entry["b"] = 760.0 - 40 * n, 744.0 - 40 * n
-    build(out_dir / DOCLING_RAW, 1, items, footers="page_footer")
-    return {"pages": 1, "docling_items": len(items), "docling_status": "success", "docling_warnings": [], "extraction_reused": False}
+    definitions = DEFINITIONS_TITLE.encode() in Path(pdf).read_bytes()
+    pages = DEFINITIONS_PAGES if definitions else (LINES,)
+    items = []
+    for page, lines in enumerate(pages, 1):
+        baseline = HEIGHT - 100  # where standard_pdf sets the page's first line
+        for n, (label, text) in enumerate(lines):
+            marker = None
+            if label == "list_item":  # the printed number is the item's marker, as Docling reports it
+                marker, text = text.split(" ", 1)
+            entry = item(label, text, page, marker=marker, enumerated=True if marker else None)
+            entry["t"], entry["b"] = 760.0 - 40 * n, 744.0 - 40 * n  # one below the other, so that each passage can be highlighted on its own
+            if definitions:  # exactly around the printed line of the PDF (write_pdf), for the highlights of the definitions view
+                size = 14 if label == "section_header" else 10
+                entry["t"], entry["b"] = baseline + size, baseline - 3.0
+                baseline -= size + (22 if label == "section_header" else 18)
+            items.append(entry)
+    build(out_dir / DOCLING_RAW, len(pages), items, footers="page_footer")
+    return {"pages": len(pages), "docling_items": len(items), "docling_status": "success", "docling_warnings": [], "extraction_reused": False}
 
 
 def model_answer(target: str) -> dict:
@@ -130,12 +156,13 @@ class FakeModel:
         return BedrockResponse(json.dumps(body, ensure_ascii=False), "end_turn", 900, 400, 5, "fake-model")
 
 
-def write_pdf(path: Path) -> None:
-    """The PDF the browser uploads: the invented law, so that the viewer shows the text the structure was read from."""
+def write_pdf(path: Path, definitions: bool = False) -> None:
+    """The PDF the browser uploads: an invented law, so that the viewer shows the text the structure was read from."""
     from technical_standard_pdf import standard_pdf
 
-    page = [("h1" if label == "section_header" else "text", text) for label, text in LINES]
-    buffer = io.BytesIO(standard_pdf("Erfundenes Quirlophongesetz", (page,)))
+    title, law = (DEFINITIONS_TITLE, DEFINITIONS_PAGES) if definitions else ("Erfundenes Quirlophongesetz", (LINES,))
+    pages = tuple([("h1" if label == "section_header" else "text", text) for label, text in lines] for lines in law)
+    buffer = io.BytesIO(standard_pdf(title, pages))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(buffer.getvalue())
 
@@ -158,7 +185,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--write-pdf":
-        write_pdf(Path(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] in ("--write-pdf", "--write-definitions-pdf"):
+        write_pdf(Path(sys.argv[2]), definitions=sys.argv[1] == "--write-definitions-pdf")
     else:
         main()

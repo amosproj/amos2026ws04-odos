@@ -181,6 +181,7 @@ def test_prose_is_not_a_note_or_example(line):
 def test_notes_examples_captions_lists():
     assert R.NOTE_RX.match("ANMERKUNG 2 Text").group(2) == "2"
     assert R.NOTE_RX.match("NOTE 1 to entry: text").group(3) == "text"
+    assert R.NOTE_MIXED_RX.match("Anmerkung 1 zum Begriff: Ein Summer ist kein Wecker.").group(3) == "Ein Summer ist kein Wecker."
     assert R.EXAMPLE_RX.match("BEISPIEL 1 Deckel").group(2) == "1"
     m = R.TABLE_CAPTION_RX.match("Tabelle B.1 (fortgesetzt)")
     assert (m.group(2), m.group(3), m.group(4)) == ("B.1", None, "fortgesetzt")

@@ -291,6 +291,10 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
                 continue
             if _numbered_line(b, item, text):
                 continue
+            if continuation.starts_lowercase(text):  # no heading starts in lowercase: running text Docling took for one
+                flags = [*item.hygiene_flags, "running_text_labelled_as_heading_by_docling"]
+                _add_text(b, item.model_copy(update={"label": "text", "hygiene_flags": flags}), T.TEXT, [], b.list_open)
+                continue
             b.warn("UNRECOGNIZED_HEADING", f"Section header matches no structural rule: {text[:70]!r}", item=item)  # fmt: skip
             b.add(item, T.UNRECOGNIZED, container, "body", local=b.seq_local(container, "unrec"),  # fmt: skip
                   reasons=["unrecognized_section_header"])
@@ -337,6 +341,8 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
                 _open_numbered(b, item, T.DOPPELBUCHSTABE, m.group(1), marker, item.text, [])
             elif (m := rules.nummer_text.match(text)) and any(e.type in (T.PARAGRAPH, T.ANLAGE) for e in b.stack):
                 _open_numbered(b, item, T.NUMMER, m.group(1), text[: m.start(2)].strip(), m.group(2), ["numbered_item_marker_only_in_text_of_list_item"])  # fmt: skip
+            elif _numbered_line(b, item, text):  # "aa) …" in the text of a list item that Docling did not enumerate
+                continue
             else:
                 b.warn("LIST_ITEM_WITHOUT_RECOGNIZED_MARKER", f"List item with marker {marker!r} kept unnumbered: {text[:60]!r}", item=item)  # fmt: skip
                 reasons_li: list[str] = ["list_item_without_recognized_marker"]
@@ -402,12 +408,27 @@ def _numbered_line(b: _Builder, item: SourceItem, text: str) -> bool:
                        confirmed_flags=[f"numbered_item_{how}_confirmed"] if mislabel else [])
         b.list_open = True
         return True
-    if (m := rules.buchstabe_text.match(text)) and (any(e.type == T.NUMMER for e in b.stack) or b.in_annex() is not None):
+    # a lettered item continues an open lettered list exactly ("b)" after "a)", "aa)" in "a)", "bb)" after "aa)"), or
+    # it is the "a)" that the segmentation cut out of a merged source item as the first of a run of list items
+    lit, dbl = (next((e for e in reversed(b.stack) if e.type == t), None) for t in (T.BUCHSTABE, T.DOPPELBUCHSTABE))
+    if (m := rules.buchstabe_text.match(text)) and (any(e.type == T.NUMMER for e in b.stack) or b.in_annex() is not None
+                                                   or (lit is not None and _next_letter(lit.number, m.group(1)))
+                                                   or (m.group(1) == "a" and "segment_kind_point" in item.hygiene_flags)):
         _open_numbered(b, item, T.BUCHSTABE, m.group(1), text[: m.start(2)].strip(), m.group(2), [],
                        confirmed_flags=[f"lettered_item_{how}_confirmed"] if mislabel else [])
         b.list_open = True
         return True
+    if (m := rules.doppelbuchstabe_text.match(text)) and lit is not None and \
+            (m.group(1) == "aa" if dbl is None else _next_letter((dbl.number or "")[:1], m.group("l"))):
+        _open_numbered(b, item, T.DOPPELBUCHSTABE, m.group(1), text[: m.start("content")].strip(), m.group("content"), [],
+                       confirmed_flags=[f"lettered_item_{how}_confirmed"] if mislabel else [])
+        b.list_open = True
+        return True
     return False
+
+
+def _next_letter(previous: str | None, letter: str) -> bool:
+    return bool(previous) and len(previous) == 1 and ord(letter) == ord(previous) + 1  # type: ignore[arg-type]
 
 
 def _open_heading(b: _Builder, item, hm: HeadingMatch, absorbed: SourceItem | None, reasons: list[str]) -> None:
@@ -674,7 +695,7 @@ def _add_text(b: _Builder, item, type_: T, reasons: list[str], after_list: bool)
         if verdict.merge:
             hyphen = continuation.ends_with_hyphen(host)
             b.extend(host, item)
-            host.hygiene_flags.append(continuation.FLAG)
+            host.hygiene_flags.append(verdict.flag)
             if hyphen:
                 host.hygiene_flags.append(continuation.HYPHEN_FLAG)
             for note in notes:  # the page-foot notes stay separate elements, between the text and its continuation

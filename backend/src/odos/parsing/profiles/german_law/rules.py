@@ -27,10 +27,12 @@ class LegalStructureRules:
             ElementType.UNTERABSCHNITT: re.compile(rf"^Unterabschnitt\s+{NUM}\b\s*(.*)$", re.S),
             ElementType.ABSCHNITT: re.compile(rf"^Abschnitt\s+{NUM}\b\s*(.*)$", re.S),
             ElementType.PARAGRAPH: re.compile(rf"^§\s*{NUM}\b\s*(.*)$", re.S),
-            # "Anlage 2 ...", "Anhang 3 ...", or an unnumbered annex with a title: "Anhang Anforderungen und Maßnahmen ...",
-            # "Anlage (zu § 3)", "Anhang zu § 5". Without a number the title must start like one (a capital, "(", "zu").
+            # "Anlage 2 ...", "Anhang 3 ...", "Anhang A Gruppenprüfung" (a single capital before a title), or an unnumbered
+            # annex with a title: "Anhang Anforderungen und Maßnahmen ...", "Anlage (zu § 3)", "Anhang zu § 5". Without a
+            # number the title must start like one (a capital, "(", "zu").
             ElementType.ANLAGE: re.compile(
-                r"^(?:Anlage|Anhang|ANLAGE|ANHANG)(?:\s+(\d+[a-z]?|[IVX]+)\b\s*|(?:\s+(?=[A-ZÄÖÜ(„\"]|zu[mr]?\b)|\s*$))(.*)$", re.S),
+                r"^(?:Anlage|Anhang|ANLAGE|ANHANG)(?:\s+(\d+[a-z]?|[IVX]+|[A-Z](?=\s+(?:[A-ZÄÖÜ(„\"]|zu[mr]?\b)|\s*$))\b\s*|"
+                r"(?:\s+(?=[A-ZÄÖÜ(„\"]|zu[mr]?\b)|\s*$))(.*)$", re.S),
         }
     )
     # hierarchy depth: a node closes every open node of equal or deeper level
@@ -60,6 +62,7 @@ class LegalStructureRules:
         r"^(?P<ord>" + "|".join(sorted(ORDINAL_STEMS, key=len, reverse=True))
         + r")(?:er|es|e|en)\s+(?P<kind>Teil|Kapitel|Unterabschnitt|Abschnitt)\b\s*(?P<title>.*)$", re.S)  # fmt: skip
     buchstabe_text: re.Pattern = re.compile(r"^([a-z])\)\s+(\S.*)$", re.S)
+    doppelbuchstabe_text: re.Pattern = re.compile(r"^((?P<l>[a-z])(?P=l))\)\s+(?P<content>\S.*)$", re.S)
     # a heading line that lost its "§" in the source: "23 Zertifizierung"
     numeric_heading: re.Pattern = re.compile(r"^(\d+[a-z]?)\s+([A-ZÄÖÜ]\S.*)$", re.S)
     # a numbered heading inside an annex: "1 Allgemeine Anforderungen", "2.3 Fluchtwege", "4.1. Sanitärräume". A single
