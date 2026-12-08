@@ -1,0 +1,281 @@
+{
+  "schemaVersion": "3.0",
+  "document": {
+    "id": "eanlg-2061",
+    "title": "Erfundenes Anlagenbetriebsgesetz (EAnlG), fiktiv",
+    "version": "2061",
+    "language": "de"
+  },
+  "entities": {
+    "anlage": {
+      "label": "Anlage",
+      "src": "doc/teil-1/par-2/abs-1"
+    },
+    "betreiber": {
+      "label": "Betreiber"
+    }
+  },
+  "facts": {
+    "anlage.feuerungswaermeleistung": {
+      "label": "Feuerungswärmeleistung",
+      "type": "quantity",
+      "unit": "MW",
+      "src": "doc/teil-1/par-3/abs-1"
+    },
+    "anlage.bauart": {
+      "label": "Bauart",
+      "type": "enum",
+      "values": [
+        "ortsfest",
+        "Zelt",
+        "fliegender Bau"
+      ],
+      "src": "doc/teil-1/par-3/abs-2"
+    },
+    "anlage.grenzabstand": {
+      "label": "Abstand zur Grundstücksgrenze",
+      "type": "quantity",
+      "unit": "m",
+      "src": "doc/teil-2/par-7/abs-1"
+    },
+    "anlage.brandwand": {
+      "label": "grenzseitige Wand als Brandwand ausgeführt",
+      "type": "boolean",
+      "src": "doc/teil-2/par-7/abs-2"
+    },
+    "anlage.lagert_brennbare_fluessigkeiten": {
+      "label": "lagert brennbare Flüssigkeiten",
+      "type": "boolean",
+      "src": "doc/teil-2/par-7/abs-3"
+    },
+    "anlage.stoerung_eingetreten": {
+      "label": "meldepflichtige Störung eingetreten",
+      "type": "boolean",
+      "src": "doc/teil-2/par-5/abs-2"
+    }
+  },
+  "scopes": [
+    {
+      "id": "scope-eanlg",
+      "governs": "document",
+      "subject": "anlage",
+      "text": "Das Gesetz gilt für Anlagen ab 1 MW Feuerungswärmeleistung; es gilt nicht für Zelte und fliegende Bauten.",
+      "when": {
+        "op": ">=",
+        "args": [
+          {
+            "fact": "anlage.feuerungswaermeleistung"
+          },
+          {
+            "value": 1,
+            "unit": "MW"
+          }
+        ]
+      },
+      "unless": [
+        {
+          "op": "in",
+          "args": [
+            {
+              "fact": "anlage.bauart"
+            },
+            [
+              "Zelt",
+              "fliegender Bau"
+            ]
+          ],
+          "src": "doc/teil-1/par-3/abs-2"
+        }
+      ],
+      "src": [
+        "doc/teil-1/par-3/abs-1",
+        "doc/teil-1/par-3/abs-2"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "r-5-1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "anlage",
+      "actor": "betreiber",
+      "text": "Der Betreiber muss jedes Prüfprotokoll zehn Jahre nach seiner Erstellung aufbewahren.",
+      "require": {
+        "action": "Prüfprotokoll aufbewahren",
+        "id": "pruefprotokoll_aufbewahren",
+        "by": "Betreiber",
+        "for": "P10Y",
+        "from": "Erstellung des Prüfprotokolls"
+      },
+      "src": [
+        "doc/teil-2/par-5/abs-1"
+      ]
+    },
+    {
+      "id": "r-5-2",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "anlage",
+      "actor": "betreiber",
+      "text": "Tritt eine Störung ein, muss der Betreiber sie der zuständigen Behörde innerhalb von zwei Wochen anzeigen.",
+      "when": {
+        "fact": "anlage.stoerung_eingetreten"
+      },
+      "require": {
+        "action": "Störung anzeigen",
+        "id": "stoerung_anzeigen",
+        "by": "Betreiber",
+        "to": "zuständige Behörde",
+        "within": "P2W",
+        "from": "Eintritt der Störung"
+      },
+      "src": [
+        "doc/teil-2/par-5/abs-2"
+      ]
+    },
+    {
+      "id": "r-6",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "anlage",
+      "text": "Die Inbetriebnahme bedarf der Genehmigung der zuständigen Behörde.",
+      "require": {
+        "evidence": "Genehmigung der Inbetriebnahme",
+        "id": "genehmigung_inbetriebnahme",
+        "by": "zuständige Behörde",
+        "states": [
+          "Aktenzeichen",
+          "Datum"
+        ]
+      },
+      "src": [
+        "doc/teil-2/par-6"
+      ]
+    },
+    {
+      "id": "r-7",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "anlage",
+      "text": "Die Anlage muss mindestens 3 m von der Grundstücksgrenze entfernt sein; mit Brandwand genügen 1,5 m, außer bei Lagerung brennbarer Flüssigkeiten.",
+      "require": {
+        "op": ">=",
+        "args": [
+          {
+            "fact": "anlage.grenzabstand"
+          },
+          {
+            "value": 3,
+            "unit": "m"
+          }
+        ]
+      },
+      "exceptions": [
+        {
+          "when": {
+            "fact": "anlage.brandwand"
+          },
+          "effect": "alternative",
+          "require": {
+            "op": ">=",
+            "args": [
+              {
+                "fact": "anlage.grenzabstand"
+              },
+              {
+                "value": 1.5,
+                "unit": "m"
+              }
+            ]
+          },
+          "text": "Abweichend von Absatz 1 genügen 1,5 m, wenn die grenzseitige Wand als Brandwand ausgeführt ist.",
+          "src": "doc/teil-2/par-7/abs-2",
+          "exceptions": [
+            {
+              "when": {
+                "fact": "anlage.lagert_brennbare_fluessigkeiten"
+              },
+              "text": "Absatz 2 gilt nicht für Anlagen, in denen brennbare Flüssigkeiten gelagert werden.",
+              "src": "doc/teil-2/par-7/abs-3"
+            }
+          ]
+        }
+      ],
+      "src": [
+        "doc/teil-2/par-7/abs-1",
+        "doc/teil-2/par-7/abs-2",
+        "doc/teil-2/par-7/abs-3"
+      ]
+    },
+    {
+      "id": "d-9",
+      "type": "derogation",
+      "subject": "anlage",
+      "text": "Die zuständige Behörde kann im Einzelfall Abweichungen von § 7 zulassen.",
+      "target": {
+        "element": "doc/teil-2/par-7/abs-1"
+      },
+      "when": {
+        "evidence": "Zulassung einer Abweichung von § 7",
+        "id": "zulassung_abweichung_7",
+        "by": "zuständige Behörde"
+      },
+      "effect": "not_applicable",
+      "src": [
+        "doc/teil-2/par-9"
+      ]
+    },
+    {
+      "id": "r-8",
+      "type": "requirement",
+      "modality": "must_not",
+      "subject": "anlage",
+      "text": "Der Betrieb der Anlage darf die öffentliche Sicherheit nicht gefährden.",
+      "require": {
+        "judgement": "Gefährdet der Betrieb der Anlage die öffentliche Sicherheit?"
+      },
+      "src": [
+        "doc/teil-2/par-8"
+      ]
+    },
+    {
+      "id": "r-10",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "anlage",
+      "actor": "betreiber",
+      "text": "Der Betreiber muss die Anlage spätestens drei Jahre nach der letzten Prüfung durch einen Sachverständigen prüfen lassen.",
+      "require": {
+        "action": "wiederkehrende Prüfung durch Sachverständigen",
+        "id": "wiederkehrende_pruefung_durch_sachversta",
+        "by": "Sachverständiger",
+        "within": "P3Y",
+        "from": "letzte Prüfung"
+      },
+      "src": [
+        "doc/teil-2/par-10/abs-1"
+      ]
+    },
+    {
+      "id": "r-10-2",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "anlage",
+      "text": "Das Nähere zur Prüftiefe regelt eine Rechtsverordnung.",
+      "require": {
+        "unresolved": "Prüftiefe nach Rechtsverordnung",
+        "reason": "Die Verordnung ist nicht Teil des Dokuments."
+      },
+      "references": [
+        {
+          "citation": "Rechtsverordnung nach § 10 Abs. 2 EAnlG",
+          "relationship": "depends_on"
+        }
+      ],
+      "src": [
+        "doc/teil-2/par-10/abs-2"
+      ]
+    }
+  ]
+}

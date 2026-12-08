@@ -1,0 +1,317 @@
+{
+  "schemaVersion": "3.0",
+  "document": {
+    "id": "din-99123-2062-03",
+    "title": "Fiktive Norm DIN 99123:2062-03 Leitungsanlagen in Prüfständen",
+    "version": "2062-03",
+    "language": "de"
+  },
+  "entities": {
+    "circuit": {
+      "label": "Stromkreis",
+      "src": "doc/c-3/c-3_1"
+    },
+    "cable": {
+      "label": "Kabel",
+      "src": "doc/c-3/c-3_2"
+    }
+  },
+  "facts": {
+    "circuit.conductor_material": {
+      "label": "Leiterwerkstoff",
+      "type": "enum",
+      "values": [
+        "Cu",
+        "Al"
+      ],
+      "src": "doc/c-4/c-4_1"
+    },
+    "circuit.rated_current": {
+      "label": "Bemessungsstrom",
+      "symbol": "I_n",
+      "type": "quantity",
+      "unit": "A",
+      "src": "doc/c-4/c-4_1"
+    },
+    "circuit.cross_section": {
+      "label": "Leiterquerschnitt",
+      "symbol": "S",
+      "type": "quantity",
+      "unit": "mm2",
+      "src": "doc/c-4/c-4_1"
+    },
+    "circuit.loop_impedance": {
+      "label": "Schleifenimpedanz",
+      "symbol": "Z_s",
+      "type": "quantity",
+      "unit": "ohm",
+      "src": "doc/c-4/c-4_2"
+    },
+    "circuit.nominal_voltage": {
+      "label": "Nennspannung gegen Erde",
+      "symbol": "U_0",
+      "type": "quantity",
+      "unit": "V",
+      "src": "doc/c-4/c-4_2"
+    },
+    "circuit.trip_current": {
+      "label": "Abschaltstrom",
+      "symbol": "I_a",
+      "type": "quantity",
+      "unit": "A",
+      "src": "doc/c-4/c-4_2"
+    },
+    "circuit.insulation_resistance": {
+      "label": "Isolationswiderstand",
+      "symbol": "R_iso",
+      "type": "quantity",
+      "unit": "Mohm",
+      "src": "doc/c-5/c-5_3"
+    },
+    "cable.laying_depth": {
+      "label": "Verlegetiefe",
+      "type": "quantity",
+      "unit": "m",
+      "src": "doc/c-7/c-7_1"
+    }
+  },
+  "rules": [
+    {
+      "id": "r-4.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "circuit",
+      "text": "Der Leiterquerschnitt muss mindestens dem Wert nach Tabelle 1 für Werkstoff und Bemessungsstrom entsprechen.",
+      "require": {
+        "op": ">=",
+        "args": [
+          {
+            "fact": "circuit.cross_section"
+          },
+          {
+            "cases": [
+              {
+                "when": {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "==",
+                      "args": [
+                        {
+                          "fact": "circuit.conductor_material"
+                        },
+                        "Cu"
+                      ]
+                    },
+                    {
+                      "op": "<=",
+                      "args": [
+                        {
+                          "fact": "circuit.rated_current"
+                        },
+                        {
+                          "value": 16,
+                          "unit": "A"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "then": {
+                  "value": 1.5,
+                  "unit": "mm2"
+                }
+              },
+              {
+                "when": {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "==",
+                      "args": [
+                        {
+                          "fact": "circuit.conductor_material"
+                        },
+                        "Cu"
+                      ]
+                    },
+                    {
+                      "op": "between",
+                      "bounds": "(]",
+                      "args": [
+                        {
+                          "value": 16,
+                          "unit": "A"
+                        },
+                        {
+                          "fact": "circuit.rated_current"
+                        },
+                        {
+                          "value": 25,
+                          "unit": "A"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "then": {
+                  "value": 2.5,
+                  "unit": "mm2"
+                }
+              },
+              {
+                "when": {
+                  "op": "==",
+                  "args": [
+                    {
+                      "fact": "circuit.conductor_material"
+                    },
+                    "Al"
+                  ]
+                },
+                "then": {
+                  "value": 16,
+                  "unit": "mm2"
+                }
+              }
+            ],
+            "src": "doc/c-4/c-4_1/tab-1"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-4/c-4_1",
+        "doc/c-4/c-4_1/tab-1"
+      ],
+      "review": {
+        "status": "draft",
+        "ambiguities": [
+          "Tabelle 1 nennt für Cu über 25 A keinen Wert: Bemessungsströme über 25 A ergeben UNKNOWN."
+        ]
+      }
+    },
+    {
+      "id": "r-4.2",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "circuit",
+      "text": "Für die automatische Abschaltung muss Z_s ≤ U_0 / I_a gelten (Gleichung 1).",
+      "require": {
+        "op": "<=",
+        "args": [
+          {
+            "fact": "circuit.loop_impedance"
+          },
+          {
+            "op": "/",
+            "args": [
+              {
+                "fact": "circuit.nominal_voltage"
+              },
+              {
+                "fact": "circuit.trip_current"
+              }
+            ],
+            "src": "doc/c-4/c-4_2/f-1"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-4/c-4_2",
+        "doc/c-4/c-4_2/f-1"
+      ]
+    },
+    {
+      "id": "r-5.3",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "circuit",
+      "text": "Der Isolationswiderstand muss mindestens 1 MΩ betragen.",
+      "require": {
+        "op": ">=",
+        "args": [
+          {
+            "fact": "circuit.insulation_resistance"
+          },
+          {
+            "value": 1,
+            "unit": "Mohm"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-5/c-5_3"
+      ]
+    },
+    {
+      "id": "r-6.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "circuit",
+      "text": "Die Erstprüfung ist mit Messwerten, Datum und prüfender Elektrofachkraft zu dokumentieren.",
+      "require": {
+        "evidence": "Protokoll der Erstprüfung",
+        "id": "protokoll_erstpruefung",
+        "by": "Elektrofachkraft",
+        "states": [
+          "Messwerte",
+          "Datum",
+          "prüfende Elektrofachkraft"
+        ]
+      },
+      "src": [
+        "doc/c-6/c-6_1"
+      ]
+    },
+    {
+      "id": "r-7.1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "cable",
+      "text": "Erdkabel müssen mindestens 0,6 m tief verlegt werden.",
+      "require": {
+        "op": ">=",
+        "args": [
+          {
+            "fact": "cable.laying_depth"
+          },
+          {
+            "value": 0.6,
+            "unit": "m"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-7/c-7_1"
+      ]
+    },
+    {
+      "id": "r-7.4",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "cable",
+      "text": "Messleitungen im Prüffeld dürfen höchstens 0,4 m tief liegen.",
+      "require": {
+        "op": "<=",
+        "args": [
+          {
+            "fact": "cable.laying_depth"
+          },
+          {
+            "value": 0.4,
+            "unit": "m"
+          }
+        ]
+      },
+      "src": [
+        "doc/c-7/c-7_4"
+      ],
+      "review": {
+        "status": "draft",
+        "notes": [
+          "Bewusst eingebauter Konflikt mit 7.1: Bedingung „Messleitung im Prüffeld“ fehlt (Gegenbeispiel für die Konfliktprüfung)."
+        ]
+      }
+    }
+  ]
+}

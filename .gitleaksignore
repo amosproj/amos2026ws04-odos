@@ -1,0 +1,5 @@
+# Verified false positives of the secret scan (gitleaks fingerprints: commit:file:rule:line). Only an entry that has been
+# checked to hold no secret belongs here. A real secret is revoked and reported, never listed.
+
+# .env.example: `AWS_BEARER_TOKEN_BEDROCK=` is empty; the rule read the next line's variable as its value.
+f2336c7727ed21ec9027a9b9cb2550d5bcdea617:.env.example:generic-api-key:13

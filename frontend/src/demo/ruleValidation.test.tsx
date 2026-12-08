@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The three-panel Rule Validation page: the centre adapts to what each Rule JSON 2.0 record holds (and shows nothing it does not
-// hold), the left panel filters by the records' own types and structure, and the right panel keeps one PDF viewer for all rules
-// and shows the selected record as stored. The backend is faked; nothing here is an extraction result.
+// The three-panel Rule Validation page: the left panel filters by the rules' own types and structure, the centre shows one Rule
+// JSON 3.0 rule with its decision (its rendering is tested in rule3Card.test.tsx), and the right panel keeps one PDF viewer for all
+// rules and shows the selected rule as stored. The backend is faked; nothing here is an extraction result.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act } from "react";
@@ -26,63 +26,35 @@ vi.mock("../components/PdfViewer", async () => {
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// ── fixtures: Rule JSON 2.0 records of different shapes (test-only) ───────────────────────────────────────────────────
-const base = (id: string, type: string, summary: string, elementId: string, page: number, extra: Record<string, unknown>) => ({
-  schemaVersion: "2.0", id,
-  source: { documentId: "beispielgesetz", documentTitle: "Beispielgesetz", language: "de", citation: `§ 1 ${id}`, elements: [{ elementId, role: "primary", pdfPages: [page] }] },
-  classification: { type, normativeCategory: "substantive", summary },
-  review: { status: "draft" },
-  ...extra,
+// ── fixtures: Rule JSON 3.0 rules of different shapes (test-only, fictional) ─────────────────────────────────────────────
+const base = (id: string, title: string, elementId: string, extra: Record<string, unknown>) => ({
+  id, type: "requirement", modality: "must", title, text: title, src: [{ element: elementId }], review: { status: "draft", origin: "llm" }, ...extra,
 });
-/** A definition: a term and its text, nothing else. */
+const ge = (fact: string, value: unknown) => ({ op: ">=", args: [{ fact }, value] });
+/** A definition: a term and what it means, nothing else. */
 const DEFINITION_TEXT = "Ein Raum, der zum nicht nur vorübergehenden Aufenthalt von Personen bestimmt ist.";
-const DEF = base("aufenthaltsraum", "definition", "Begriff Aufenthaltsraum.", ABS1, 3, {
-  definition: { term: "Aufenthaltsraum", text: DEFINITION_TEXT },
+const DEF = base("aufenthaltsraum", "Begriff Aufenthaltsraum.", ABS1, {
+  type: "definition", modality: undefined, text: DEFINITION_TEXT, defines: "raum.aufenthaltsraum", means: { fact: "raum.dauerhaft_genutzt" },
 });
-/** A minimal obligation: one yes/no requirement; no applicability, no exceptions, no numbers. */
-const SIMPLE = base("brandabschnitt", "obligation", "Brandabschnitte sind zu begrenzen.", ABS2, 4, {
-  requirements: [{ kind: "boolean", fact: "brandabschnitt_begrenzt", value: true }],
-});
-/** A long, complex rule: conditions, two numeric requirements (one without a unit) and two exceptions. */
-const COMPLEX = base("raumhoehe", "obligation", "Aufenthaltsräume müssen eine lichte Höhe von mindestens 2,40 m haben.", ABS1, 3, {
-  applicability: {
-    targets: [{ entity: "Aufenthaltsraum" }],
-    conditions: { kind: "all", conditions: [
-      { kind: "comparison", fact: "gebaeude.geschosse", operator: ">", value: 2, valueType: "integer" },
-      { kind: "comparison", fact: "raum.dauerhaft_genutzt", operator: "==", value: true, valueType: "boolean" },
-    ] },
-  },
-  requirements: [
-    { kind: "numeric", fact: "room_height", operator: ">=", value: 2.4, unit: "m" },
-    { kind: "numeric", fact: "anzahl_fenster", operator: ">=", value: 1 },
-  ],
+/** A minimal obligation: one yes/no requirement; no conditions, no exceptions, no numbers. */
+const SIMPLE = base("brandabschnitt", "Brandabschnitte sind zu begrenzen.", ABS2, { require: { fact: "brandabschnitt.begrenzt" } });
+/** A complex rule: two conditions, two numeric requirements (one without a unit) and two exceptions. */
+const COMPLEX = base("raumhoehe", "Aufenthaltsräume müssen eine lichte Höhe von mindestens 2,40 m haben.", ABS1, {
+  subject: "raum",
+  when: { op: "and", args: [{ op: ">", args: [{ fact: "gebaeude.geschosse" }, 2] }, { fact: "raum.dauerhaft_genutzt" }] },
+  require: { op: "and", args: [ge("raum.hoehe", { value: 2.4, unit: "m" }), ge("raum.anzahl_fenster", 1)] },
   exceptions: [
-    { kind: "exception", effect: "modifies_rule", description: "Geringere Höhe bei höchstens zwei Geschossen.",
-      condition: { kind: "comparison", fact: "gebaeude.geschosse", operator: "<=", value: 2, valueType: "integer" },
-      requirements: [{ kind: "numeric", fact: "room_height", operator: ">=", value: 2.3, unit: "m" }] },
-    { kind: "exemption", effect: "disapplies_rule", description: "Gilt nicht für Dachgeschosse." },
+    { when: { op: "<=", args: [{ fact: "gebaeude.geschosse" }, 2] }, effect: "replace", require: ge("raum.hoehe", { value: 2.3, unit: "m" }), text: "Geringere Höhe bei höchstens zwei Geschossen." },
+    { when: { fact: "raum.dachgeschoss" }, effect: "not_applicable", text: "Gilt nicht für Dachgeschosse." },
   ],
 });
-/** Formula rules: one the reader can state, one with an expression the schema does not define. */
-const FORMULA = base("abstandsflaeche", "obligation", "Tiefe der Abstandsfläche.", ABS2, 4, {
-  requirements: [{ kind: "formula", fact: "setback_area_depth", operator: "==", unit: "m", description: "0,4 H, mindestens 3 m",
-    expression: { kind: "operation", operator: "max", operands: [
-      { kind: "operation", operator: "multiply", operands: [{ kind: "literal", value: 0.4 }, { kind: "fact", name: "measure_h", unit: "m" }] },
-      { kind: "literal", value: 3, unit: "m" }] } }],
-  exceptions: [{ kind: "alternative", effect: "adds_alternative", description: "In Gewerbegebieten genügt weniger.",
-    requirements: [{ kind: "numeric", fact: "setback_area_depth", operator: ">=", value: 1.5, unit: "m" }] }],
-});
-const UNSTATABLE = base("unlesbar", "obligation", "Formel mit unbekannter Operation.", ABS1, 3, {
-  requirements: [{ kind: "formula", fact: "x", operator: "==", unit: "m",
-    expression: { kind: "operation", operator: "power", operands: [{ kind: "fact", name: "a" }, { kind: "literal", value: 2 }] } }],
-});
-/** A very large record: thousands of JSON lines and one extremely long line. */
-const HUGE = base("riesig", "obligation", "Sehr große Regel.", ABS2, 4, {
-  requirements: Array.from({ length: 400 }, (_, i) => ({ kind: "numeric", fact: `parameter_${i}`, operator: ">=", value: i, unit: "m" })),
-  review: { status: "draft", notes: ["Z".repeat(4000)] },
+/** A very large rule: thousands of JSON lines and one extremely long line. */
+const HUGE = base("riesig", "Sehr große Regel.", ABS2, {
+  require: { op: "and", args: Array.from({ length: 400 }, (_, i) => ge(`parameter_${i}`, { value: i, unit: "m" })) },
+  review: { status: "draft", origin: "llm", notes: ["Z".repeat(4000)] },
 });
 const FILE = rulesFile([DEF, SIMPLE, COMPLEX]);
-const MATH_FILE = rulesFile([FORMULA, UNSTATABLE, HUGE]);
+const LARGE_FILE = rulesFile([HUGE]);
 let file: ReturnType<typeof rulesFile> = FILE; // what the fake backend serves and the page opens with
 const EXTRACTION = String(generation.generatedAt);
 const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code, headers: { "Content-Type": "application/json" } });
@@ -121,77 +93,25 @@ const open = async (nav?: { current: RulesNav | null }, pdfUrl = "blob:odos-test
   await flush();
   await flush();
 };
-const close = () => { act(() => root.unmount()); host.remove(); };
+const close = () => { if (!root) return; act(() => root.unmount()); host.remove(); };
 const q = <T extends Element = HTMLElement>(sel: string) => document.body.querySelector<T>(sel);
 const qa = <T extends Element = HTMLElement>(sel: string, within: ParentNode = document.body) => [...within.querySelectorAll<T>(sel)];
 const click = async (el: Element | null | undefined) => { if (!el) throw new Error("nothing to click"); await act(async () => { (el as HTMLElement).click(); }); await flush(); };
 const key = async (target: Element, k: string) => { await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await flush(); };
 const navRow = (label: string) => qa<HTMLButtonElement>(".rv-nav-row").find((b) => b.querySelector(".rv-nav-label")?.textContent === label);
 const countOf = (label: string) => Number(navRow(label)?.querySelector(".rv-count")?.textContent);
-const sections = () => qa(".rv-sec .rv-sec-label").map((s) => s.textContent);
 const ruleId = () => q(".rv-id")?.textContent;
 const goTo = async (id: string) => { for (let i = 0; i < 5 && ruleId() !== id; i++) await click(q('button[aria-label="Next rule"]')); expect(ruleId()).toBe(id); };
 
 beforeEach(() => { file = FILE; vi.useFakeTimers(); window.localStorage.clear(); window.scrollTo = () => {}; pdf.mounts = 0; pdf.last = null; });
 afterEach(() => { close(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-describe("adaptive rule rendering", () => {
-  it("shows a definition as its term and its text, and nothing a definition does not have", async () => {
-    install();
-    await open();
-    expect(ruleId()).toBe("aufenthaltsraum");
-    expect(q(".rex-kind")?.textContent).toBe("Definition");
-    expect(q(".rv-term")?.textContent).toBe("Aufenthaltsraum");
-    expect(q(".rv-def-text")?.textContent).toBe(DEFINITION_TEXT);
-    expect(sections()).toEqual(["Definition"]);
-    expect(q(".rv-tiles")).toBeNull(); // no operator, value or unit is invented
-  });
-
-  it("shows only the parts a minimal record states: no empty conditions, exceptions or threshold cards", async () => {
-    install();
-    await open();
-    await goTo("brandabschnitt");
-    expect(sections()).toEqual(["Main rule"]);
-    expect(q(".rex-suggest")?.textContent).toContain("brandabschnitt begrenzt: yes");
-    expect(q(".rv-tiles")).toBeNull();
-    expect(q(".rex-suggest")?.textContent).not.toMatch(/Conditions|Exception|Parameter|Operator|Unit/);
-    expect(q(".rex-gap")).toBeNull(); // the record is completely shown
-  });
-
-  it("organises a long, complex rule into collapsible sections, with thresholds as stored and exceptions apart", async () => {
-    install();
-    await open();
-    await goTo("raumhoehe");
-    expect(sections()).toEqual(["Main rule", "Applies to", "Conditions", "Exceptions"]);
-    // all / any of the record is said in words; nothing is joined by an AND or OR the record does not state
-    expect(qa(".rv-sec-sub").map((s) => s.textContent)).toEqual(["Requirements (all must be met)", "Applies when all of these are true"]);
-    expect(q(".rv-sec.cond")?.textContent).toContain("gebaeude geschosse is more than 2");
-    expect(q(".rv-sec.cond")?.textContent).toContain("raum dauerhaft genutzt: yes");
-    expect(qa(".rv-limit .rv-params dd").map((d) => d.textContent)).toEqual([
-      "room_height · in m",
-      "anzahl_fenster", // the record states no unit: none is shown
-      "room_height · in m", // the exception's own requirement
-    ]);
-    const exceptions = qa(".rv-exc");
-    expect(exceptions).toHaveLength(2);
-    expect(exceptions[0].querySelector(".rv-exc-tag")?.textContent).toBe("Exception");
-    expect(exceptions[0].textContent).toContain("Geringere Höhe bei höchstens zwei Geschossen.");
-    expect(exceptions[0].textContent).toContain("gebaeude geschosse is at most 2");
-    expect(exceptions[1].querySelector(".rv-exc-tag")?.textContent).toBe("Exemption");
-    expect(exceptions[1].textContent).toContain("Gilt nicht für Dachgeschosse.");
-    expect(exceptions[1].querySelector(".rv-tiles")).toBeNull();
-    // sections fold and unfold
-    const cond = q<HTMLDetailsElement>(".rv-sec.cond")!;
-    expect(cond.open).toBe(true);
-    await click(cond.querySelector("summary"));
-    expect(cond.open).toBe(false);
-  });
-
-  it("derives the left panel's types and facets from the records only", () => {
+describe("types and facets", () => {
+  it("derives the left panel's types and facets from the rules only", () => {
     const items = [DEF, SIMPLE, COMPLEX].map((r) => toRuleItem(r));
     expect(typeCounts(items)).toEqual([{ type: "definition", count: 1 }, { type: "obligation", count: 2 }]);
     // a recommendation is its own type, listed after the binding ones, never counted as an obligation
-    const advice = toRuleItem({ ...SIMPLE, id: "advice", classification: { ...SIMPLE.classification, type: "recommendation" } });
+    const advice = toRuleItem({ ...SIMPLE, id: "advice", modality: "should" });
     expect(typeCounts([advice, ...items])).toEqual([{ type: "definition", count: 1 }, { type: "obligation", count: 2 }, { type: "recommendation", count: 1 }]);
     expect(ruleFacets(DEF)).toEqual({ exceptions: false, conditions: false, thresholds: false });
     expect(ruleFacets(SIMPLE)).toEqual({ exceptions: false, conditions: false, thresholds: false });
@@ -200,12 +120,12 @@ describe("adaptive rule rendering", () => {
 });
 
 describe("structural validity of the Rule JSON", () => {
-  const BAD = { valid: false, issues: ["classification/type: 'informational' is not one of ['definition', 'obligation']"] };
+  const BAD = { valid: false, issues: ["means: 'means' is a required property"] };
   it("names the problem, keeps Accept off, and still allows Edit and Reject", async () => {
     install({ [DEF.id]: { validity: BAD } });
     await open();
     await goTo(DEF.id);
-    expect(q(".rv-invalid")?.textContent).toContain("classification/type");
+    expect(q(".rv-invalid")?.textContent).toContain("'means' is a required property");
     expect(q(".rv-invalid")?.textContent).toContain("cannot be accepted yet");
     const buttons = qa<HTMLButtonElement>(".rex-choice");
     expect(buttons.map((b) => [b.querySelector(".rex-choice-main")?.textContent, b.disabled])).toEqual([["Accept", true], ["Edit", false], ["Reject", false]]);
@@ -227,7 +147,7 @@ describe("structural validity of the Rule JSON", () => {
   it("says when the export is blocked by an accepted rule that is not valid, and what to do", async () => {
     install({ [DEF.id]: { state: "accepted", validity: BAD }, [SIMPLE.id]: { state: "accepted" } });
     await open();
-    expect(q(".rv-exportnote.blocked")?.textContent).toContain("Export blocked: 1 accepted rule is not valid Rule JSON 2.0");
+    expect(q(".rv-exportnote.blocked")?.textContent).toContain("Export blocked: 1 accepted rule is not valid Rule JSON 3.0 within the rule set");
     await click(q(".rv-exportnote .link"));
     expect(ruleId()).toBe(DEF.id);
     expect(q(".rv-title-row .rex-state")?.textContent).toBe("Accepted"); // the decision is untouched
@@ -299,7 +219,7 @@ describe("left panel: rule navigation", () => {
 
   it("keeps an accepted rule accepted when it was edited: Edited is an attribute, not a state", async () => {
     install({ brandabschnitt: { state: "accepted", edited: true, reviewer: "Alex", at: "2026-11-21T10:00:00+00:00", lastEventId: 2,
-      effectiveRule: { ...SIMPLE, requirements: [{ kind: "boolean", fact: "brandabschnitt_begrenzt", value: false }] } } });
+      effectiveRule: { ...SIMPLE, require: { op: "not", args: [{ fact: "brandabschnitt.begrenzt" }] } } } });
     await open();
     expect(countOf("Accepted")).toBe(1);
     expect(countOf("Edited")).toBe(1);
@@ -310,7 +230,8 @@ describe("left panel: rule navigation", () => {
     expect(q(".rv-title-row .rex-tag.edited")?.textContent).toBe("Edited");
     expect(q(".rex-decided")?.textContent).toContain("Accepted by Alex");
     expect(q(".rex-decided")?.textContent).toContain("edited");
-    expect(q(".rex-suggest")?.textContent).toContain("brandabschnitt begrenzt: no"); // the edited record is the one in force
+    await click(q("#rv-tab-json"));
+    expect(JSON.parse(q(".jsonv-code")!.textContent!).require.op).toBe("not"); // the edited rule is the one in force
   });
 });
 
@@ -384,99 +305,21 @@ describe("state preservation", () => {
   });
 });
 
-describe("simplified rule view", () => {
-  it("has no original wording and no history or details panel; the main rule comes first", async () => {
-    install();
-    await open();
-    await goTo("raumhoehe");
-    expect(q(".rv-origtext, .rex-quote, .rex-advanced, .rex-adv-toggle, .rex-audit")).toBeNull();
-    const first = q(".rex-card")!.firstElementChild!;
-    expect(first.className).toContain("rex-suggest");
-    expect([...first.children].find((c) => c.tagName !== "H3")?.className).toContain("rv-sec");
-    expect(q(".rex-summary-text")).toBeNull(); // the structured rule states the rule; the model's summary is not repeated
-  });
-
-  it("shows the model's summary only where the structured rule cannot state the rule alone", async () => {
-    file = MATH_FILE; install();
-    await open();
-    await goTo("unlesbar"); // a part cannot be put into words
-    expect(q(".rv-summary-line")?.textContent).toContain(UNSTATABLE.classification.summary);
-  });
-
+describe("source navigation", () => {
   it("keeps the source navigation and names the cited passage", async () => {
     install();
     await open();
     expect(q(".rv-goto")?.getAttribute("aria-label")).toBe("Go to source");
     expect(q(".rex-view-btn")?.getAttribute("aria-label")).toBe("View in document");
-    expect(q(".rv-title .rex-cite")?.textContent).toBe("§ 1 aufenthaltsraum");
+    expect(q(".rv-title")?.textContent).toBe("Begriff Aufenthaltsraum.");
     expect(q(".rv-goto")?.getAttribute("title")).toContain("Absatz (1)");
     expect(q(".rex-source")).toBeNull(); // no separate Source card
   });
 });
 
-describe("mathematical presentation", () => {
-  it("writes a formula rule as a formula card with its parameters, and keeps the plain-language line", async () => {
-    file = MATH_FILE; install();
-    await open();
-    expect(ruleId()).toBe("abstandsflaeche");
-    const card = q(".rv-sec.main .rv-formula")!;
-    expect(card.querySelector(".rv-eq")?.textContent).toBe("setback area depth=max(0.4 × h, 3\u00a0m)[m]");
-    expect(card.querySelector(".rv-m-fact.sym")?.getAttribute("title")).toBe("measure_h"); // a short symbol only where the identifier ends in one; the exact id stays
-    expect(card.querySelector(".rv-m-rel")?.textContent).toBe("="); // == on a formula states a calculated value
-    expect([...card.querySelectorAll(".rv-params > div")].map((d) => d.textContent)).toEqual(["setback area depthsetback_area_depth · in m · determined by this formula", "hmeasure_h · in m"]);
-    expect(q(".rv-sec.main")?.textContent).toContain("setback area depth equals the larger of 0.4 × measure h and 3 m (in m)");
-    expect(card.getAttribute("aria-label")).toContain("setback_area_depth equals max(0.4 × measure_h, 3\u00a0m)");
-  });
-
-  it("keeps the exception's own limit apart from the primary formula and names the kind of exception", async () => {
-    file = MATH_FILE; install();
-    await open();
-    const exc = q(".rv-sec.exc")!;
-    expect(exc.querySelector(".rv-exc-tag")?.textContent).toBe("Alternative");
-    expect(exc.querySelector(".rv-limit .rv-eq")?.textContent).toBe("setback area depth≥1.5\u00a0m");
-    expect(exc.querySelector(".rv-formula")).toBeNull();
-    expect(q(".rv-sec.main .rv-limit")).toBeNull(); // the exception's bound is not shown as the main rule's
-  });
-
-  it("shows a bound with its stored operator symbol, and no unit tile when the record has no unit", async () => {
-    install();
-    await open();
-    await goTo("raumhoehe");
-    const bounds = qa(".rv-limit .rv-eq").map((e) => e.textContent);
-    expect(bounds).toEqual(["room height≥2.4\u00a0m", "anzahl fenster≥1", "room height≥2.3\u00a0m"]);
-  });
-
-  it("falls back to the text line when the expression cannot be stated, and says nothing mathematical", async () => {
-    file = MATH_FILE; install();
-    await open();
-    await goTo("unlesbar");
-    expect(q(".rv-formula")).toBeNull();
-    expect(q(".rv-eq")).toBeNull();
-    expect(q(".rv-sec.main")?.textContent).toContain("x equals"); // the accurate text representation
-    expect(q(".rex-gap")?.textContent).toContain("cannot be shown in plain language"); // and the page says the reading is incomplete
-  });
-
-  it("shows no formula or limit for a rule that has no numbers", async () => {
-    install();
-    await open();
-    await goTo("brandabschnitt");
-    expect(q(".rv-eq")).toBeNull();
-    expect(q(".rv-formula, .rv-limit")).toBeNull();
-  });
-
-  it("colours by meaning: definitions purple, main rule teal, conditions and exceptions amber", async () => {
-    install();
-    await open();
-    expect(q(".rv-sec.def")).not.toBeNull();
-    expect(q(".rex-kind.def")?.textContent).toBe("Definition");
-    await goTo("raumhoehe");
-    expect(qa(".rv-sec").map((s) => s.className.replace(/\s*rv-sec\s*/, "").trim())).toEqual(["main", "plain", "cond", "exc"]);
-  });
-});
-
 describe("Rule JSON tab with large records", () => {
   it("renders every line of a very large record, including the last, in its own scroll area", async () => {
-    file = MATH_FILE; install();
+    file = LARGE_FILE; install();
     await open();
     await goTo("riesig");
     await click(q("#rv-tab-json"));
@@ -500,14 +343,14 @@ describe("Rule JSON tab with large records", () => {
   });
 
   it("keeps the edited / extracted toggle above the viewer", async () => {
-    install({ brandabschnitt: { state: "pending", edited: true, lastEventId: 1, effectiveRule: { ...SIMPLE, requirements: [{ kind: "boolean", fact: "brandabschnitt_begrenzt", value: false }] } } });
+    install({ brandabschnitt: { state: "pending", edited: true, lastEventId: 1, effectiveRule: { ...SIMPLE, require: { op: "not", args: [{ fact: "brandabschnitt.begrenzt" }] } } } });
     await open();
     await goTo("brandabschnitt");
     await click(q("#rv-tab-json"));
     const toggle = q(".rv-json .rex-jsonview")!;
     expect(toggle.compareDocumentPosition(q(".rv-json .jsonv")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(JSON.parse(q(".jsonv-code")!.textContent!).requirements[0].value).toBe(false);
+    expect(JSON.parse(q(".jsonv-code")!.textContent!).require.op).toBe("not");
     await click(qa("button", toggle).find((b) => b.textContent === "Extracted (original)"));
-    expect(JSON.parse(q(".jsonv-code")!.textContent!).requirements[0].value).toBe(true);
+    expect(JSON.parse(q(".jsonv-code")!.textContent!).require).toEqual({ fact: "brandabschnitt.begrenzt" });
   });
 });

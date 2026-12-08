@@ -95,7 +95,7 @@ Run the automated tests first. Backend, from `backend` (the PostgreSQL tests and
 .\.venv\Scripts\python.exe -m pytest tests
 ```
 
-Frontend, from `frontend`: `npm run typecheck` and `npm test`.
+Frontend, from `frontend`: `npm run typecheck` and `npm test`. [ci.md](ci.md) lists everything CI checks, including the type check of the backend (`python scripts/typecheck.py`), the coverage thresholds and the browser tests (`npm run test:e2e`).
 
 The tests do not cover every document or UI path. Also verify changes by building the frontend and processing both an MBO and German-language EU example:
 

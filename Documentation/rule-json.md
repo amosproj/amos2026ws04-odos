@@ -1,10 +1,12 @@
 # ODOS Rule JSON
 
-Rule JSON is a source-traceable representation of an interpreted requirement or definition from a legal or technical normative document. There is one schema, [rule.schema.json](../backend/schemas/rule-json/rule.schema.json), written in JSON Schema Draft 2020-12. Every record declares `"schemaVersion": "2.0"`. Any Rule Interpreter validates against this file; nothing in it is simulation-specific.
+> **Historical: Rule JSON 2.0 is retired.** ODOS reads and writes only Rule JSON 3.0, described in [rule-json-3.md](rule-json-3.md). This page documents the 2.0 design, whose schema is kept unchanged at [backend/schemas/rule-json/2.0/rule.schema.json](../backend/schemas/rule-json/2.0/rule.schema.json) for jobs extracted before 3.0 and for the documents that refer to it (the 3.0 proposal, the RUML assessment). A job whose `rules.json` is Rule JSON 2.0 shows that its rules must be extracted again; its file and review history are kept ([rule-json-3.md §6](rule-json-3.md#6-historical-rule-json-20-jobs)).
+
+Rule JSON is a source-traceable representation of an interpreted requirement or definition from a legal or technical normative document. Rule JSON 2.0 was one schema, written in JSON Schema Draft 2020-12, in which every record declares `"schemaVersion": "2.0"`.
 
 **Language policy:** Human-readable Rule JSON content follows the original document language by default. Schema keys and enum values remain language-neutral technical identifiers.
 
-The schema is document-neutral. Legal JSON 2.0 preserves source structure and text; Rule JSON records an interpretation and points back to exact Legal JSON element IDs. Rule JSON does not replace or amend Legal JSON. The schema does not extract rules: no Rule JSON is shipped as application data. The LLM extractor ([bedrock-rule-extraction.md](bedrock-rule-extraction.md)) stores a job's `rules.json` artifact, which the **LLM Rule Extraction & Review** page and the Artifacts viewer display; both show an empty state until one exists. They show records with `schemaVersion` `2.0` and map them to the selected element through `source.elements[].elementId`.
+The schema is document-neutral. Legal JSON 2.0 preserves source structure and text; Rule JSON records an interpretation and points back to exact Legal JSON element IDs. Rule JSON does not replace or amend Legal JSON.
 
 ## Objective
 
@@ -324,30 +326,7 @@ The schema is document-neutral:
 
 ## Schema History and Migration
 
-The schema was consolidated from two versioned schemas. The Rule JSON 1.0 schema (`backend/schemas/rule-json/1.0/`), its tests and its fixture were removed, and the hardened 2.0 schema moved from `backend/schemas/rule-json/2.0/` to `backend/schemas/rule-json/rule.schema.json`. Records still declare `schemaVersion` `2.0`; a record with `schemaVersion` `1.0` is rejected, and the Artifacts viewer no longer shows records in the 1.0 shape. A coverage review of the 1.0 schema against the full MBO and EU Legal JSON trees is kept in the git history of this file; it has not been repeated for the current schema.
-
-### Migrating a Rule JSON 1.0 record
-
-There is no automatic migration. A 1.0 record converts without semantic loss, but a converted formula must state its relation and a temporal requirement must use the canonical anchor shape of its relation:
-
-| 1.0 | Current | Migration |
-|---|---|---|
-| `schemaVersion: "1.0"` | `schemaVersion: "2.0"` | change the value |
-| `documentReference` + `source[]` | `source` with `documentId`, `documentTitle`, `documentVersion`, `citation`, `language` and `elements[]` | merge document and element data into one `source` object |
-| `source[].sentenceNumber` | `source.elements[].sentenceId` | use the Legal JSON sentence ID |
-| `source[].role: "primary_normative_text"` | `source.elements[].role: "primary"` | rename the value |
-| `type`, `summary` | `classification.type`, `classification.summary` | wrap in `classification` |
-| `applicability` (predicate), `actors[]`, `scopeExclusions[]` | `applicability.conditions`, `applicability.actors[]`, `applicability.scopeExclusions[]` | move inside `applicability` |
-| `actors[].reference` | `applicability.actors[].definedIn` | rename |
-| `status`, `reviewNotes[]` | `review.status`, `review.notes[]` | wrap in `review` |
-| `property` (everywhere) | `fact` | rename |
-| `ProvisionReference` | `CrossReference` | same fields |
-| operators `eq`, `ne`, `gt`, `gte`, `lt`, `lte` | `==`, `!=`, `>`, `>=`, `<`, `<=` | replace the symbol (`in`, `not_in`, `contains` unchanged) |
-| optional comparison `valueType` | required `valueType` | add the type of `value` |
-| text operators `equals`, `one_of`, `contains` | `==`, `in`, `contains` | rename the operator |
-| formula `expression` string | structured arithmetic tree with `operator` and `unit` | rewrite the expression; state the relation |
-| temporal relation `by` | `no_later_than` | rename; use the relation table |
-| permission with a `duty_holder` | permission with a `beneficiary` | change the role, or split the rule |
+The schema was consolidated from two versioned schemas. The Rule JSON 1.0 schema (`backend/schemas/rule-json/1.0/`), its tests and its fixture were removed, and the hardened 2.0 schema moved from `backend/schemas/rule-json/2.0/` to `backend/schemas/rule-json/rule.schema.json`. With Rule JSON 3.0 the schemas are versioned again, like Legal JSON: the unchanged 2.0 schema is `backend/schemas/rule-json/2.0/rule.schema.json` (its `$id` now names that path) and the 3.0 rule-set schema is `backend/schemas/rule-json/3.0/rule.schema.json` (see [rule-json-3.md](rule-json-3.md)). Records still declare `schemaVersion` `2.0`; a record with `schemaVersion` `1.0` is rejected, and the Artifacts viewer no longer shows records in the 1.0 shape. A coverage review of the 1.0 schema against the full MBO and EU Legal JSON trees is kept in the git history of this file; it has not been repeated for the current schema.
 
 ### Hardening of the 2.0 schema
 
@@ -394,27 +373,17 @@ The extraction runs deterministic checks after the schema ([bedrock-rule-extract
 
 ## Running Tests
 
-From `backend/`:
+From `backend/`, the schema tests check that the retained schema is valid and that the historical examples still match it:
 
 ```bash
-python3 -m pytest tests/test_rule_json_schema.py --noconftest -v
+python3 -m pytest tests/test_rule_json_schema.py -v
 ```
-
-To also check the example element IDs, `pdfPages` and sentence IDs against the Legal JSON of a processed MBO and EU job (otherwise these checks are skipped):
-
-```bash
-ODOS_MBO_LEGAL_JSON_PATH=/path/to/mbo/document.json ODOS_EU_LEGAL_JSON_PATH=/path/to/eu/document.json \
-  python3 -m pytest tests/test_rule_json_schema.py --noconftest -v
-```
-
-## Future Rule Interpreter
-
-The schema itself does no extraction. A first LLM extractor on Amazon Bedrock exists ([bedrock-rule-extraction.md](bedrock-rule-extraction.md)): it sends Legal JSON to the model, rewrites the provenance from the Legal JSON and stores validated `draft` records as `rules.json`. An interpreter can receive the relevant Legal JSON source nodes, this schema or a constrained structured-output equivalent, and extraction instructions to preserve modality, actors, conditions, exceptions, references and unresolved meaning. It should cite only IDs from the supplied document, treat recitals as context unless supported by operative provisions, and emit `draft` records for human review.
 
 ## Files
 
 | File | Description |
 |---|---|
-| [backend/schemas/rule-json/rule.schema.json](../backend/schemas/rule-json/rule.schema.json) | The Rule JSON schema (Draft 2020-12, `schemaVersion` `2.0`) |
-| [backend/tests/test_rule_json_schema.py](../backend/tests/test_rule_json_schema.py) | Schema tests, example validation and the opt-in Legal JSON reference check |
-| [dev-fixtures/rule-json-examples/](../dev-fixtures/rule-json-examples/README.md) | Simulated, labeled EU and MBO Rule JSON examples (also used by the schema tests) |
+| [backend/schemas/rule-json/2.0/rule.schema.json](../backend/schemas/rule-json/2.0/rule.schema.json) | The historical Rule JSON 2.0 schema (Draft 2020-12, `schemaVersion` `2.0`), not read by ODOS |
+| [backend/schemas/rule-json/3.0/rule.schema.json](../backend/schemas/rule-json/3.0/rule.schema.json) | The Rule JSON 3.0 rule-set schema (see [rule-json-3.md](rule-json-3.md)) |
+| [backend/tests/test_rule_json_schema.py](../backend/tests/test_rule_json_schema.py) | The versioned schemas and the historical examples |
+| [dev-fixtures/rule-json-examples/](../dev-fixtures/rule-json-examples/README.md) | Simulated, labeled EU and MBO Rule JSON 2.0 examples (historical) |

@@ -9,7 +9,9 @@ import pytest
 
 from odos.llm.bedrock import BedrockConfig
 from odos.llm.document_extraction import defined_terms, plan_chunks, prepare_chunk, scope_provisions
-from odos.llm.rule_extraction import _context, _walk, estimate_tokens, finalize_rule, scope_document
+from odos.llm.rule_extraction import _walk, estimate_tokens, scope_document
+from odos.rule_json import prompt
+from odos.rule_json.extraction import finalize
 from odos.llm_input.artifacts import build_inputs
 
 
@@ -73,26 +75,29 @@ def test_context_items_carry_only_structure_and_keep_source_ids_so_a_record_can_
     scope = body["context"]["applicability"][0]["document"]
     assert set(scope) <= {"structure", "sentences", "footnotes"}
     assert "doc/teil-1/par-1/abs-2" in {n["id"] for n in _walk(scope["structure"])}
-    rule = {"schemaVersion": "2.0", "id": "r", "classification": {"type": "obligation", "summary": "Abstand."},
-            "source": {"documentId": "x", "elements": [{"elementId": "doc/teil-2/par-5/abs-1", "role": "primary"},
-                                                       {"elementId": "doc/teil-1/par-1", "role": "context"}]},
-            "requirements": [{"kind": "numeric", "fact": "distance_to_path", "operator": ">=", "value": 3, "unit": "m"}],
-            "review": {"status": "draft"}}
-    accepted, reasons = finalize_rule(rule, _context(GERMAN, request.document), set(), "test")
-    assert reasons == [] and [e["role"] for e in accepted["source"]["elements"]] == ["primary", "context"]
+    rule = {"id": "r", "type": "requirement", "modality": "must", "subject": "building", "text": "Abstand.",
+            "src": ["doc/teil-2/par-5/abs-1", {"element": "doc/teil-1/par-1", "role": "context"}],
+            "require": {"op": ">=", "args": [{"fact": "building.distance_to_path"}, {"value": 3, "unit": "m"}]}}
+    targets = {n["id"] for n in _walk(body["target"]["structure"])}
+    part, rejected, notes = finalize({}, [rule], "doc/teil-2/par-5", 0, targets)
+    assert rejected == [] and notes["contextOnlyRules"] == [] and part.rules[0]["src"] == rule["src"]
 
 
-def test_framing_context_shares_the_budget_with_references_and_is_reported_when_omitted(monkeypatch):
+def test_framing_context_comes_before_references_and_what_does_not_fit_is_reported(monkeypatch):
     legal = copy.deepcopy(GERMAN)
     legal["structure"][1]["children"][0]["children"][0]["text"] += " § 6 gilt entsprechend."
     reference = scope_document(build_inputs(legal)[1], ["doc/teil-2/par-6"])
     monkeypatch.setattr("odos.llm.document_extraction.CONTEXT_TOKEN_BUDGET", estimate_tokens(json.dumps(reference, ensure_ascii=False)))
     body, findings, _ = chunk_body(legal, "doc/teil-2/par-5")
-    assert ids(body["context"]["referencedProvisions"]) == ["doc/teil-2/par-6"]  # a direct reference comes first
-    assert "applicability" not in body["context"] and "definitions" not in body["context"]
+    # what decides how the target is read (its scope, its terms) takes the budget first; what does not fit is reported
+    assert [(d["term"], d["elementId"]) for d in body["context"]["definitions"]] == [("Pavillons", "doc/teil-1/par-2/abs-1")]
+    assert "applicability" not in body["context"]
     omitted = [f for f in findings if f["status"] == "omitted"]
-    assert [(f["context"], f["elementId"]) for f in omitted] == [("applicability", "doc/teil-1/par-1"), ("definition", "doc/teil-1/par-2/abs-1")]
+    assert [(f["context"], f["elementId"]) for f in omitted] == [("applicability", "doc/teil-1/par-1")]
     assert all("token budget" in f["reason"] for f in omitted)
+    # the cited provision gets what is left: its outline, reported as such
+    assert ids(body["context"]["referencedProvisions"]) == ["doc/teil-2/par-6"]
+    assert next(f for f in findings if f.get("citation") == "§ 6")["status"] == "outline"
 
 
 EU = {
@@ -117,8 +122,11 @@ EU = {
 
 def test_eu_articles_annexes_scope_and_definitions_reach_the_chunk_and_another_act_stays_unresolved():
     body, findings, _ = chunk_body(EU, "doc/chp-2")
-    assert ids(body["context"]["referencedProvisions"]) == ["doc/annex-2", "doc/chp-1/art-2/para-1"]
+    assert ids(body["context"]["referencedProvisions"]) == ["doc/annex-2"]
     assert ids(body["context"]["applicability"]) == ["doc/chp-1/art-2"]  # its exclusion in paragraph 2 is not yet supplied
+    # the cited paragraph is inside the applicability article already given: reported, not given twice
+    cited = next(f for f in findings if f.get("citation") == "Artikel 2 Absatz 1")
+    assert cited["status"] == "included" and cited["elementId"] == "doc/chp-1/art-2/para-1"
     assert [(d["term"], d["elementId"]) for d in body["context"]["definitions"]] == [("Messgerät", "doc/chp-1/art-3/pt-1")]
     external = [f for f in findings if f.get("citation", "").startswith("Artikel 5")]
     assert external and external[0]["status"] == "unresolved" and "External" in external[0]["reason"]
@@ -156,8 +164,9 @@ def test_a_standard_receives_its_scope_clause_and_the_definition_element_of_a_us
 @pytest.mark.parametrize("legal", [GERMAN, EU, standard()], ids=["german", "eu", "standard"])
 def test_the_system_prompt_explains_global_and_local_applicability(legal):
     chunk = plan_chunks(legal)[1][-1]
-    request, _ = prepare_chunk(legal, chunk, BedrockConfig())
-    assert "do not copy document-wide conditions or exclusions into each record" in request.system
+    system = prompt.system_prompt(legal)
+    request, _ = prepare_chunk(legal, chunk, BedrockConfig(), system)
+    assert "Rules do not repeat their scope" in system and "`applicability` (stated elsewhere" in system
     assert request.fits
 
 
@@ -206,7 +215,10 @@ def test_german_citations_spelled_out_resolve_the_absatz_and_another_statute_sta
     legal["structure"][1]["children"][1]["children"][0]["text"] += (" § 1 Absatz 2 gilt entsprechend; "
                                                                     "§ 2 Absatz 1 der Strafprozessordnung bleibt unberührt.")
     body, findings, _ = chunk_body(legal, "doc/teil-2/par-6")
-    assert ids(body["context"]["referencedProvisions"]) == ["doc/teil-1/par-1/abs-2"]
+    # § 1 is the applicability provision, given in full: the cited Absatz resolves into it and is not given twice
+    cited = next(f for f in findings if f.get("citation") == "§ 1 Absatz 2")
+    assert cited["status"] == "included" and cited["elementId"] == "doc/teil-1/par-1/abs-2"
+    assert "doc/teil-1/par-1/abs-2" not in ids(body["context"].get("referencedProvisions", []))
     external = next(f for f in findings if f.get("citation") == "§ 2 Absatz 1")
     assert external["status"] == "unresolved" and "External" in external["reason"]
 
@@ -244,5 +256,4 @@ def test_a_standard_supplies_a_disapplication_found_through_its_resolved_cross_r
 
 @pytest.mark.parametrize("legal", [GERMAN, EU, standard()], ids=["german", "eu", "standard"])
 def test_the_system_prompt_explains_incoming_exceptions(legal):
-    request, _ = prepare_chunk(legal, plan_chunks(legal)[1][0], BedrockConfig())
-    assert "`context.incomingExceptions`" in request.system and "it is no rule of the target by itself" in request.system
+    assert "`incomingExceptions` (provisions elsewhere that derogate from the target" in prompt.system_prompt(legal)

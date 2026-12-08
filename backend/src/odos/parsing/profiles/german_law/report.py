@@ -42,7 +42,8 @@ def build_report(model: DocumentModel, docling_json: Path) -> ValidationReport:
 
     counts = Counter(e.type.value for e in model.elements)
     body = [e for e in model.elements if e.region == "body"]
-    structural = {T.TEIL, T.KAPITEL, T.ABSCHNITT, T.UNTERABSCHNITT, T.PARAGRAPH, T.ABSATZ, T.NUMMER, T.BUCHSTABE, T.DOPPELBUCHSTABE}  # fmt: skip
+    structural = {T.TEIL, T.KAPITEL, T.ABSCHNITT, T.UNTERABSCHNITT, T.PARAGRAPH, T.ABSATZ, T.NUMMER, T.BUCHSTABE, T.DOPPELBUCHSTABE,
+                  T.ANLAGE, T.ANNEX_HEADING}  # fmt: skip
 
     traced = [e for e in [*model.elements, *model.furniture] if e.source_refs]
     with_prov = [e for e in traced if e.provenance and e.pages]

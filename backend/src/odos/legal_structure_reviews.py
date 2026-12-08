@@ -75,6 +75,9 @@ def working_document(directory, legal=None, state=None):
         result["sentences"] = [s for s in result["sentences"]
                                if not any(r.get("elementId") in changed for r in s.get("ranges", []))
                                and (s.get("marker") or {}).get("elementId") not in changed]
+    for reference in (r for f in result.get("footnotes", []) for r in f.get("references", [])):
+        if reference.get("elementId") in changed:
+            reference.pop("offset", None)
     return result
 
 

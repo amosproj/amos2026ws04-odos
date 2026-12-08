@@ -17,6 +17,7 @@ from odos.api import app
 from odos.artifact_names import RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockRequestError, BedrockResponse, BedrockThrottledError, BedrockUnavailableError
 from odos.pipeline import Outcome
+from odos.rule_json import verification
 
 LEGAL = {
     "schemaVersion": "2.0", "id": "demo-bo", "title": "Demo-Bauordnung", "documentType": "de_legislation", "language": "de",
@@ -26,21 +27,26 @@ LEGAL = {
     "sentences": [{"id": "doc/par-6/abs-1/satz-1", "ranges": [{"elementId": "doc/par-6/abs-1", "start": 0, "end": 38}]},
                   {"id": "doc/par-6/abs-2/satz-1", "ranges": [{"elementId": "doc/par-6/abs-2", "start": 0, "end": 22}]}],
 }
-RULE = {"schemaVersion": "2.0", "id": "par-6-abs-1",
-        "source": {"elements": [{"elementId": "doc/par-6/abs-1", "sentenceId": "doc/par-6/abs-1/satz-1", "role": "primary"}]},
-        "classification": {"type": "obligation", "summary": "Gebäude halten mindestens 3 m Abstand."},
-        "requirements": [{"kind": "numeric", "fact": "distance_to_boundary", "operator": ">=", "value": 3, "unit": "m"}],
-        "review": {"status": "draft"}}
-UNUSABLE = {"schemaVersion": "2.0", "id": "bad", "source": {"elements": [{"elementId": "doc/elsewhere"}]},
-            "classification": {"type": "obligation", "summary": "x"}, "requirements": [], "review": {"status": "draft"}}
+RULE = {"id": "par-6-abs-1", "type": "requirement", "modality": "must", "subject": "building",
+        "text": "Gebäude halten mindestens 3 m Abstand.", "src": [{"element": "doc/par-6/abs-1", "sentence": "doc/par-6/abs-1/satz-1"}],
+        "require": {"op": ">=", "args": [{"fact": "building.distance_to_boundary"}, {"value": 3, "unit": "m"}]}}
+UNUSABLE = {"id": "bad", "type": "requirement", "src": ["doc/par-6/abs-1"]}  # no modality, subject or logic: not valid 3.0
+
+
+def declarations(element: str) -> dict:
+    return {"entities": {"building": {"label": "Gebäude", "src": element}},
+            "facts": {"building.distance_to_boundary": {"label": "Abstand", "type": "quantity", "unit": "m", "src": element}}}
 
 
 def answer(*rules, text=None):
-    return BedrockResponse(text if text is not None else json.dumps({"rules": list(rules)}), "end_turn", 900, 400, 5, "m")
+    first = rules[0]["src"][0] if rules and isinstance(rules[0].get("src"), list) else "doc/par-6/abs-1"
+    body = {**declarations(first if isinstance(first, str) else first["element"]), "rules": list(rules)}
+    return BedrockResponse(text if text is not None else json.dumps(body, ensure_ascii=False), "end_turn", 900, 400, 5, "m")
 
 
 class FakeBedrock:
-    """Answers in order. `gate` holds the answer back until the test releases it (the request must not wait for it)."""
+    """Answers in order; a source check (budget three) finds nothing. `gate` holds the answer back until the test
+    releases it (the request must not wait for it)."""
 
     def __init__(self, *answers, gate: threading.Event | None = None):
         self.config, self.answers, self.gate, self.calls = BedrockConfig(), list(answers), gate, 0
@@ -49,8 +55,8 @@ class FakeBedrock:
         self.calls += 1
         if self.gate is not None:
             assert self.gate.wait(5), "the test never released the model answer"
-        if "REVISION MODE:" in system:
-            return answer(text='{"replacements": [], "additions": []}')
+        if user.startswith(verification.HEADER):
+            return answer(text='{"findings": []}')
         item = self.answers.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -63,12 +69,10 @@ def api(monkeypatch):
     monkeypatch.delenv("ODOS_DATABASE_ENABLED", raising=False)
     monkeypatch.delenv("ODOS_STORAGE_DIR", raising=False)
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-key-not-real")
-    def pending_reviews(document_id, directory):
-        identity, rules = odos.api.rv.load_rules(directory)
-        return {"extractionId": identity, "rules": {key: odos.api.rv._entry(rule, None) for key, rule in rules.items()}}
-    # This fixture deliberately has no database. Review carry-over has dedicated
-    # repository-mocked and integration tests in test_extraction_controls.py.
-    monkeypatch.setattr(odos.api.rv, "review_state", pending_reviews)
+    # This fixture deliberately has no database: no rule has a review decision yet. Carried decisions are tested in
+    # rule_json_v3/test_v3_jobs.py and test_v3_review.py.
+    monkeypatch.setattr(odos.api.rv.repo, "latest_events", lambda document_id, extraction_id: {})
+    monkeypatch.setattr(odos.api.rv.repo, "earlier_event_count", lambda document_id, extraction_id: 0)
     with patch("odos.api.run_pipeline", side_effect=fake_pipeline(legal=LEGAL)):
         with TestClient(app) as client:
             job = wait_for(client, upload(client).json()["id"])
@@ -100,7 +104,7 @@ def start(client, job_id, body=None):
 def test_extraction_returns_at_once_runs_in_the_background_and_saves_the_rules_artifact(api, monkeypatch):
     client, job_id = api
     gate = threading.Event()
-    fake = use(monkeypatch, FakeBedrock(answer(RULE, UNUSABLE), gate=gate))
+    fake = use(monkeypatch, FakeBedrock(answer(RULE, UNUSABLE), answer(RULE), gate=gate))
     response = start(client, job_id, {"maxModelCalls": 3})
     assert response.status_code == 202
     queued = response.json()
@@ -109,23 +113,21 @@ def test_extraction_returns_at_once_runs_in_the_background_and_saves_the_rules_a
     assert client.get(f"/api/jobs/{job_id}").json()["ruleExtraction"]["status"] in ("queued", "running")
     gate.set()  # the model answers only after the request has returned
     done = wait_for_extraction(client, job_id)
-    assert fake.calls == 3
+    assert fake.calls == 3  # extraction, source check and the correction of the invalid record
     assert done["status"] == "completed" and done["rulesFile"] == RULE_JSON and done["errorCode"] is None
-    assert done["counts"] == {"proposed": 2, "accepted": 1, "retained": 2, "invalid": 1,
-                              "rejected": 0, "repaired": 0, "flagged": 0}
+    assert done["ruleJsonVersion"] == "3.0" and done["promptVersion"] == "15"
+    assert (done["counts"]["proposed"], done["counts"]["retained"], done["counts"]["rejected"]) == (2, 1, 1)
     assert done["coverage"]["sentences"] == 2 and done["coverage"]["sentencesCited"] == 1
     assert done["coverage"]["uncitedSentenceIds"] == ["doc/par-6/abs-2/satz-1"]
-    assert done["coverage"]["coveredByExceptionTextIds"] == []
-    assert done["modelOutput"] == {"requests": 3, "parse": "workflow", "partial": False, "diagnostics": 0}
-    assert done["review"]["status"] == "draft" and done["review"]["rulesWithIssues"] == 1
-    assert done["startedAt"] and done["finishedAt"] and done["promptVersion"] == "8"
+    assert done["modelOutput"] == {"requests": 3, "parse": "workflow", "partial": False}
+    assert done["review"]["status"] == "draft" and done["review"]["rulesRejected"] == 1
+    assert done["startedAt"] and done["finishedAt"]
     rules = client.get(f"/api/jobs/{job_id}/files/{RULE_JSON}").json()
-    assert [r["id"] for r in rules["rules"]] == ["demo-bo-par-6-abs-1", "demo-bo-bad"]
-    assert rules["rules"][0]["source"]["documentId"] == "demo-bo" and rules["rules"][0]["review"]["status"] == "draft"
-    assert rules["_generation"]["rulesRejected"] == []
+    assert rules["schemaVersion"] == "3.0" and [r["id"] for r in rules["rules"]] == ["par-6-abs-1"]
+    assert rules["rules"][0]["review"] == {"status": "draft", "origin": "llm"}
+    assert [r["id"] for r in rules["_generation"]["rulesRejected"]] == ["bad"]
     report = client.get(f"/api/jobs/{job_id}/files/{done['reportFile']}").json()
     assert report["runId"] == rules["_generation"]["runId"]
-    assert report["chunks"][0]["report"]["rounds"][0]["candidatesAfter"][1] == UNUSABLE
     assert client.get(f"/api/jobs/{job_id}").json()["ruleExtraction"] == done
 
 
@@ -208,21 +210,20 @@ def test_a_failure_without_a_response_reports_the_client_side_cause(api, monkeyp
     assert (failed["errorCode"], failed["errorDetail"]["cause"]) == ("bedrock_unavailable", "ConnectionClosedError")
 
 
-def test_malformed_answers_are_preserved_after_the_three_call_budget(api, monkeypatch):
+def test_unreadable_answers_are_preserved_and_repaired_at_most_once(api, monkeypatch):
     client, job_id = api
-    fake = use(monkeypatch, FakeBedrock(answer(text='{"rules": [{"id": "x" "y"}]}'),
-                                       answer(text="still not JSON {"), answer(text="not JSON")))
+    fake = use(monkeypatch, FakeBedrock(answer(text='{"rules": [{"id": "x" "y"}]}'), answer(text="still not JSON {")))
     start(client, job_id, {"maxModelCalls": 3})
     failed = wait_for_extraction(client, job_id)
-    assert fake.calls == 3
+    assert fake.calls == 2  # the answer and one repair request; without a rule there is nothing for a source check
     # the job ran, but no answer could be read: the extraction is incomplete, not merely "with issues"
     assert failed["status"] == "completed" and failed["workflow"]["outcome"] == "incomplete"
     assert failed["workflow"]["failedChunks"] == 1 and "incomplete" in failed["message"]
     assert failed["modelOutput"]["partial"] is True
     report = client.get(f"/api/jobs/{job_id}/files/{failed['reportFile']}").json()
     rounds = report["chunks"][0]["report"]["rounds"]
-    assert len(rounds) == 3 and all(r["rawResponse"] for r in rounds)
-    assert client.get(f"/api/jobs/{job_id}/files/{rx.DIAGNOSTICS_DIR}").status_code == 404  # never served
+    assert len(rounds) == 2 and all(r["rawResponse"] for r in rounds)
+    assert client.get(f"/api/jobs/{job_id}/files/extraction-runs").status_code == 404  # never served
     assert client.get(f"/api/jobs/{job_id}/files/{RULE_JSON}").json()["rules"] == []
 
 
@@ -231,7 +232,8 @@ def test_a_malformed_first_answer_and_a_valid_correction_complete(api, monkeypat
     use(monkeypatch, FakeBedrock(answer(text="Here: {not json"), answer(RULE)))
     start(client, job_id, {"maxModelCalls": 3})
     done = wait_for_extraction(client, job_id)
-    assert done["status"] == "completed" and done["modelOutput"] == {"requests": 2, "parse": "workflow", "partial": False, "diagnostics": 0}
+    # the answer, its repair and the source check of the repaired rule
+    assert done["status"] == "completed" and done["modelOutput"] == {"requests": 3, "parse": "workflow", "partial": False}
 
 
 # ── request validation (nothing is queued or paid for) ────────────────────────────────────────────────────────────────
@@ -268,12 +270,6 @@ def test_a_text_too_large_for_the_context_window_is_refused(api, monkeypatch):
     client, job_id = api
     monkeypatch.setenv("ODOS_BEDROCK_CONTEXT_TOKENS", "1000")
     assert start(client, job_id).status_code == 413
-
-
-def test_a_retry_setting_above_one_is_a_configuration_error(api, monkeypatch):
-    client, job_id = api
-    monkeypatch.setenv("ODOS_BEDROCK_OUTPUT_RETRIES", "5")
-    assert start(client, job_id).status_code == 503
 
 
 def test_an_unsupported_job_has_no_legal_json_to_extract_from(monkeypatch):
@@ -328,7 +324,7 @@ def test_with_the_database_the_extraction_survives_a_restart_and_a_cut_off_run_i
     rx.save(tmp_path / other_id, running)  # as if the server stopped during the model call
     with TestClient(app) as client:
         assert client.get(f"/api/jobs/{job_id}/rule-extraction").json() == done
-        assert client.get(f"/api/jobs/{job_id}/files/{RULE_JSON}").json()["rules"][0]["id"] == "demo-bo-par-6-abs-1"
+        assert client.get(f"/api/jobs/{job_id}/files/{RULE_JSON}").json()["rules"][0]["id"] == "par-6-abs-1"
         cut_off = client.get(f"/api/jobs/{other_id}").json()["ruleExtraction"]
         assert (cut_off["status"], cut_off["errorCode"]) == ("failed", "interrupted")
         assert client.delete(f"/api/jobs/{other_id}").status_code == 204

@@ -385,7 +385,7 @@ describe("tabs and artifacts", () => {
 
   it("switches between the legal structure and the artifacts", async () => {
     await mount();
-    expect([...host.querySelectorAll('[role="tab"]')].map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["Legal structure", "true"], ["Artifacts", "false"]]);
+    expect([...host.querySelectorAll('[role="tab"]')].map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["Legal structure", "true"], ["Definitions", "false"], ["Artifacts", "false"]]);
     await click(tab("Artifacts"));
     expect(tab("Artifacts").getAttribute("aria-selected")).toBe("true");
     expect(q(".structure")).toBeNull();

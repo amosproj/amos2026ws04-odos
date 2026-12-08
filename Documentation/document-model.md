@@ -34,6 +34,8 @@ Number-based IDs are useful within a document, but are not global document-revis
 | Footnotes | `anchor_id`, `anchor_ids`, `footnote_refs` |
 | Diagnostics | `uncertain`, `uncertainty_reasons`, `hygiene_flags` |
 
+A `footnote_refs` entry has `offset` when its reference mark was taken out of the element's `content_text` (proven and located, see [parsing.md](parsing.md)): the position where the mark stood. `original_text` keeps the mark.
+
 `original_text` can contain evidence-based restorations from the PDF text layer. It is not necessarily byte-identical to Docling's extracted text. Differences and repair decisions are retained; `docling_raw.json` remains unchanged.
 
 Coordinates are PDF points with a bottom-left origin. Display conversion is implemented in `frontend/src/structure.ts`.

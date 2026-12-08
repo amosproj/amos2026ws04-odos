@@ -256,6 +256,19 @@ def test_the_legend_below_a_formula_gives_its_variables(tmp_path):
     assert sum(R.FORMULA_LEGEND in e.hygiene_flags for e in m.elements) == 4  # the intro and three lines, kept as text
 
 
+def test_a_legend_written_with_a_space_instead_of_an_equals_sign_gives_its_variables(tmp_path):
+    # "L0 Anfangsschallpegel, in Dezibel": only symbols the formula uses are read (exponents count as separators)
+    m = checked(formula_doc(660, formula="L = L0 · e⁻ᴰᵗ + k²", legend=("Dabei ist", "L0 Anfangslaternenhelligkeit, in Lux", "k Konstante der Gilde",
+                                                                     "Zwischentext ohne Symbol.")), tmp_path)
+    assert [(v.symbol, v.description) for v in only(m, T.FORMULA).variables] == [
+        ("L0", "Anfangslaternenhelligkeit, in Lux"), ("k", "Konstante der Gilde")]
+
+
+def test_a_spaced_line_whose_first_word_is_not_a_formula_symbol_is_no_legend(tmp_path):
+    m = checked(formula_doc(660, legend=("Dabei ist", "v = Laufgeschwindigkeit", "Die Zeit wird gemessen.")), tmp_path)
+    assert [v.symbol for v in only(m, T.FORMULA).variables] == ["v"]
+
+
 def test_a_legend_ends_at_a_symbol_the_formula_does_not_use(tmp_path):
     m = checked(formula_doc(660, legend=("v = Laufgeschwindigkeit", "k = Konstante der Gilde")), tmp_path)
     assert [v.symbol for v in only(m, T.FORMULA).variables] == ["v"]
@@ -266,6 +279,29 @@ def test_an_image_formula_is_reported_and_keeps_only_symbol_like_legend_lines(tm
     f = only(m, T.FORMULA)
     assert [(v.symbol, v.in_expression) for v in f.variables] == [("v", None)]
     assert [w.category for w in m.warnings if w.code == "TS_IMAGE_ONLY_CONTENT"] == ["unsupported_content"]
+
+
+def test_a_formula_read_after_the_legend_printed_below_it_still_gets_its_variables(tmp_path):
+    # only the equation number of an image formula was read, and the layout model put it after the text below it
+    d = Doc(1, header="DIN 9900073:2093-04").h("DIN 9900073:2093-04", 1).h("1 Laternenlauf", 1)
+    d.x("Die Laufzeit folgt aus", 1, top=700)
+    for k, line in enumerate(("v = Laufgeschwindigkeit", "s = Weg der Laterne")):
+        d.x(line, 1, top=600 - 20 * k)
+    d.x("Ein gewöhnlicher Absatz folgt.", 1, top=480)
+    d.x("(3)", 1, top=660, label="formula", left=500.0, right=520.0)
+    m = checked(d, tmp_path)
+    f = only(m, T.FORMULA)
+    assert [(v.symbol, v.description, v.in_expression) for v in f.variables] == [
+        ("v", "Laufgeschwindigkeit", None), ("s", "Weg der Laterne", None)]
+    assert (f.number, f.marker, f.content_text) == ("3", "(3)", "")  # the number is the marker, not the formula's text
+
+
+def test_lines_above_a_formula_read_late_are_no_legend(tmp_path):
+    d = Doc(1, header="DIN 9900073:2093-04").h("DIN 9900073:2093-04", 1).h("1 Laternenlauf", 1)
+    d.x("v = Laufgeschwindigkeit", 1, top=700)  # printed above the formula
+    d.x("Ein gewöhnlicher Absatz folgt.", 1, top=480)
+    d.x("(3)", 1, top=660, label="formula", left=500.0, right=520.0)
+    assert only(checked(d, tmp_path), T.FORMULA).variables == []
 
 
 # ---- cross-references -------------------------------------------------------------------------------------------------------
@@ -410,20 +446,21 @@ def test_a_chunk_receives_the_resolved_targets_of_its_own_references_once(tmp_pa
 def test_a_rule_may_cite_the_supplied_target_of_a_reference_as_context(tmp_path):
     from technical_standard_synthetic import FakeModel, rule
 
-    from odos.llm.document_extraction import extract_document
+    from odos.rule_json.extraction import extract_document
 
     lj = legal(checked(reference_doc(), tmp_path), tmp_path)
     source = next(r for r in lj["crossReferences"] if r["status"] == "resolved")
     cited = rule("buoys", source["sourceElementId"], 3)
-    cited["source"]["elements"].append({"elementId": source["targetElementId"], "role": "context"})
+    cited["src"].append({"element": source["targetElementId"], "role": "context"})
     model = FakeModel(cited)
     result = extract_document(lj, client=model, max_workers=1)
     (system, target) = next((s, t) for s, t in model.prompts if t.get("crossReferences"))
-    assert "`crossReferences` lists the internal references" in system and source in target["crossReferences"]
-    assert [r["id"].rsplit("-", 1)[-1] for r in result.rules] == ["buoys"]
+    assert "`referencedProvisions`" in system and source in target["crossReferences"]
+    assert [r["id"] for r in result.rules] == ["buoys"]
     integration = result.report["integration"]
-    assert integration["sourceAndReferenceIssues"] == [] and integration["contextOnlyRules"] == []
-    assert {f["citation"] for f in integration["unresolvedContext"]} == {"Tabelle 1", "Anhang Z", "Tabelle 7"}
+    assert integration["contextOnlyRules"] == []
+    unresolved = {f["citation"] for c in result.report["chunks"] for f in c.get("contextFindings", []) if f["status"] == "unresolved"}
+    assert unresolved == {"Tabelle 1", "Anhang Z", "Tabelle 7"}
 
 
 # ---- exceptions and other documents ------------------------------------------------------------------------------------------

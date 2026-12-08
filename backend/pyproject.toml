@@ -41,4 +41,21 @@ select = ["F", "E9"]
 testpaths = ["tests"]
 pythonpath = ["tests"]  # tests/private/ imports conftest and golden_outputs like the tests next to it
 addopts = "-rs"  # always show why a test was skipped (missing fixtures are reported, never silent)
-markers = ["slow: runs the real Docling conversion on a PDF"]
+markers = [
+    "slow: runs the real Docling conversion on a PDF",
+    "postgres: needs the odos_test PostgreSQL database (set automatically for tests that use the `db` fixture)",
+]
+
+# Static type checking: run through scripts/typecheck.py, which tolerates the findings recorded in mypy-baseline.txt and
+# fails on new ones (Documentation/ci.md).
+[tool.mypy]
+python_version = "3.12"
+platform = "linux"  # the same result on every developer machine and in CI
+files = ["src/odos", "scripts"]
+plugins = ["pydantic.mypy"]
+warn_unused_configs = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*", "jsonschema.*"]  # no type information shipped; stubs are not part of the lockfile
+ignore_missing_imports = true

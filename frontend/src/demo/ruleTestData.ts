@@ -1,6 +1,6 @@
-// TEST-ONLY fixtures for the Rule Extraction tests: records in the shape of Rule JSON 2.0 (backend/schemas/rule-json/rule.schema.json)
-// and of the backend's `rules.json` / RuleExtraction status. Never imported by the application: the page shows only what the
-// backend returns, and these values must not be mistaken for an extraction result.
+// TEST-ONLY fixtures for the Rule Extraction tests: a Rule JSON 3.0 rule set (backend/schemas/rule-json/3.0/rule.schema.json) as
+// the backend's `rules.json`, and RuleExtraction statuses. Never imported by the application: the page shows only what the
+// backend returns, and these values must not be mistaken for an extraction result. The law and every value are fictional.
 import { box, el, modelOf } from "../testing";
 import type { DemoResult } from "./fixtures";
 import type { RuleExtractionStatus } from "./live";
@@ -17,33 +17,43 @@ export const model = modelOf([
 
 export const legal = { title: "Beispielgesetz", frontMatter: [], tableOfContents: [], structure: [{ id: "doc/par-1", children: [] }] };
 
+/** A requirement of the rule set: its title and sentence are `summary`, its source the first sentence of `elementId`. */
 export const rule = (id: string, summary: string, elementId: string, review: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
-  schemaVersion: "2.0",
-  id,
-  source: { documentId: "beispielgesetz", documentTitle: "Beispielgesetz", language: "de", citation: `§ 1 ${id}`, elements: [{ elementId, sentenceId: `${elementId}/satz-1`, role: "primary", pdfPages: [3] }] },
-  classification: { type: "obligation", normativeCategory: "substantive", summary },
-  requirements: [{ kind: "numeric", fact: "tuer.lichte_breite", operator: ">=", value: 0.9, unit: "m" }],
-  review: { status: "draft", machineCheckable: true, checkMethods: ["ids"], notes: ["Model: eu.anthropic.claude-sonnet-4-6 (Amazon Bedrock, eu-central-1)"], ...review },
+  id, type: "requirement", modality: "must", subject: "tuer", title: summary, text: summary,
+  require: { op: ">=", args: [{ fact: "tuer.lichte_breite" }, { value: 0.9, unit: "m" }] },
+  src: [{ element: elementId, sentence: `${elementId}/satz-1` }],
+  review: { status: "draft", origin: "llm", ...review },
   ...extra,
 });
 
-export const NESTED = { kind: "all", conditions: [{ kind: "comparison", fact: "gebaeude.hoehe", operator: ">", value: 7, valueType: "number", unit: "m" }] };
+/** A condition: buildings higher than 7 m. */
+export const NESTED = { op: ">", args: [{ fact: "gebaeude.hoehe" }, { value: 7, unit: "m" }] };
 
 export const RULE_DOOR = rule("tuer-breite", "Türen müssen eine lichte Breite von mindestens 0,90 m haben.", ABS1,
-  { ambiguities: ["ODOS check: unit of 'tuer.lichte_breite' is not stated in the source text", "Der Begriff 'Tür' ist nicht definiert."] },
-  { applicability: { targets: [{ entity: "Tür" }], conditions: NESTED } });
+  { ambiguities: [{ about: "term", text: "Der Begriff 'Tür' ist nicht definiert." }] }, { when: NESTED });
 export const RULE_FIRE = rule("brandabschnitt", "Brandabschnitte sind zu begrenzen.", ABS2);
 export const RULE_FOREIGN = rule("fremd", "Regel mit Quelle außerhalb des Dokuments.", "doc/unknown/abs-9", { status: "reviewed" });
 
 export const generation = {
-  provider: "aws-bedrock", modelId: "eu.anthropic.claude-sonnet-4-6", generatedAt: "2026-11-18T19:19:20+00:00", promptVersion: "3",
+  provider: "aws-bedrock", modelId: "eu.anthropic.claude-sonnet-4-6", generatedAt: "2026-11-18T19:19:20+00:00", ruleJsonVersion: "3.0", promptVersion: "15",
   counts: { proposed: 4, accepted: 3, rejected: 1, repaired: 0, flagged: 1 },
   coverage: { sentences: 10, sentencesCited: 8, elements: 5, elementsCited: 5, uncitedSentences: [], uncitedElements: [], citedOnlyByRejected: [] },
-  rulesRejected: [{ index: 3, id: "abgelehnt-1", reasons: ["applicability/conditions: unknown operator"] }],
+  rulesRejected: [{ index: 3, id: "abgelehnt-1", reasons: ["rules/3/when: unknown operator"] }],
 };
 
-export const rulesFile = (rules: unknown[], gen: Record<string, unknown> = generation) => ({ _generation: gen, rules });
+/** The rule set of `rules` as `rules.json` stores it: declarations, rules and `_generation`. */
+export const rulesFile = (rules: unknown[], gen: Record<string, unknown> = generation) => ({
+  schemaVersion: "3.0",
+  document: { id: "beispielgesetz", title: "Beispielgesetz", language: "de", type: "german_law" },
+  entities: { tuer: { label: "Tür" }, gebaeude: { label: "Gebäude" } },
+  facts: { "tuer.lichte_breite": { label: "Lichte Breite", type: "quantity", unit: "m" }, "gebaeude.hoehe": { label: "Höhe", type: "quantity", unit: "m" } },
+  rules,
+  _generation: gen,
+});
 export const STORED = rulesFile([RULE_DOOR, RULE_FIRE, RULE_FOREIGN]);
+
+/** A stored Rule JSON 2.0 result from before 3.0 (a bare list of records): ODOS no longer reads it. */
+export const LEGACY_RULES_FILE = [{ schemaVersion: "2.0", id: "tuer-breite", source: { elements: [{ elementId: ABS1 }] }, classification: { type: "obligation", summary: "Türen" } }];
 
 export const status = (s: RuleExtractionStatus["status"], extra: Partial<RuleExtractionStatus> = {}): RuleExtractionStatus => ({
   status: s, scope: "document", requestedAt: "2026-11-20T10:00:00+00:00", ...extra,

@@ -257,11 +257,14 @@ set -a; source ../.env; set +a
 - The tests always use the database named by `ODOS_TEST_DATABASE` (default `odos_test`), even when `.env` exported `POSTGRES_DB=odos`. A name that does not end in `_test` is refused, and the server-side database name is checked again before the `documents` table is emptied. The regular `odos` database is never touched.
 - Each database test starts and ends with an empty `documents` table in `odos_test`; job files go to pytest's temporary folders.
 - The pipeline is replaced by a fake, so the tests take about a second and do not run Docling.
-- Without exported credentials or without a reachable server, the database tests are reported as skipped (`-rs` shows why); the tests without PostgreSQL still run.
+- Without exported credentials or without a reachable server, the database tests are reported as skipped (`-rs` shows why); the tests without PostgreSQL still run. With `ODOS_REQUIRE_DATABASE=1` (as in CI, see [ci.md](ci.md)) this is a failure instead.
+- The database tests carry the marker `postgres`: `pytest -m "postgres and not slow"` runs only them.
 
 | File | Covers |
 |---|---|
 | `tests/test_database_api.py` | Safety guard, connection, create/read, JSONB round trip, status updates, constraints, SQL parameters, listing, deletion, interrupted jobs, API restart, unsupported and failed documents, missing files, storage failure |
+| `tests/test_postgres_migrations.py` | The SQL files of `backend/db` on a fresh and on an existing database, applying them twice, upgrade to the `cancelled` status |
+| `tests/test_rule_json_contract.py` | Rule JSON 3.0 review state as the API returns it, against `contracts/` (other tests of the file need no database) |
 | `tests/test_api_without_database.py` | In-memory mode without any database call, upload validation, configuration errors, database outage on upload, delete and startup |
 | `tests/test_page_rendering.py` | Docling renders non-embedded PDF fonts as real glyphs (needs a substitute font such as fonts-liberation; see DOCKER.md) |
 | `tests/test_reference_documents.py` | Real pipeline on the MBO and EU 2023/1230 (slow, minutes; skipped without the partner PDFs, see `backend/data/input/SOURCE.md`) |

@@ -18,12 +18,17 @@ by fixed rules, then by the document itself:
   joined elsewhere and never hyphenated -> Docling's join stands (a word division);
 * no or conflicting evidence: the printed hyphen is kept and the repair is ``unresolved`` (for human review).
 
+Symbol-font letters. For text set in a symbol font Docling returns the font's character code ("z") where the PDF's
+text layer has the printed Greek letter ("ζ"). The printed letter is restored when the text layer shows it at exactly
+that position of an otherwise identical item; a Latin letter is never turned into a Greek one without that evidence.
+
 Every decision, including "Docling was right", is recorded as a ``TextRepair`` with its evidence.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 
 from odos.normalization.docling_reader import SourceItem
@@ -36,6 +41,11 @@ TYPOGRAPHY = {'"': "„“”‟″", "'": "‘’‚‛′", "-": "–—‑‒
 LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st"}  # expanded by Docling, kept so
 WORD_END = re.compile(r"[A-Za-zÄÖÜäöüß]+$")
 WORD_START = re.compile(r"^[A-Za-zÄÖÜäöüß]+")
+
+
+def _font_symbol(docling: str, printed: str) -> bool:
+    """Docling's character is a symbol font's code for the Greek letter the PDF prints."""
+    return docling.isascii() and docling.isalpha() and unicodedata.name(printed, "").startswith("GREEK ")
 
 
 def _pdf_text(boxes: list[str]) -> tuple[str, list[int]]:
@@ -54,6 +64,7 @@ def align(docling: str, pdf: str) -> list[tuple] | None:
     """Events that turn `docling` into `pdf`, or None if they differ in any other way. Whitespace is ignored.
 
     ("typo", i, j, char)    docling[i] is Docling's ASCII form of the printed `char` (pdf index j)
+    ("symbol", i, j, char)  docling[i] is a symbol font's code for the printed Greek letter `char`
     ("hyphen", i, j, kept)  the PDF prints a line-end hyphen (pdf index j) before docling[i]; kept = Docling kept it
     """
     i = j = 0
@@ -88,6 +99,11 @@ def align(docling: str, pdf: str) -> list[tuple] | None:
             return events
         if i < nd and j < np_ and docling[i] in TYPOGRAPHY and pdf[j] in TYPOGRAPHY[docling[i]]:
             events.append(("typo", i, j, pdf[j]))
+            i += 1
+            j += 1
+            continue
+        if i < nd and j < np_ and _font_symbol(docling[i], pdf[j]):
+            events.append(("symbol", i, j, pdf[j]))
             i += 1
             j += 1
             continue
@@ -151,9 +167,10 @@ def restore(docling: str, boxes: list[str], ref: str, pages: list[int], lex: Lex
         i = ev[1]
         out.append(docling[pos:i])
         at = sum(len(x) for x in out)
-        if ev[0] == "typo":
+        if ev[0] in ("typo", "symbol"):
             out.append(ev[3])
-            repairs.append(TextRepair(ref=ref, kind="typography", status="verified", rule="typographic_character_from_pdf",
+            rule = "typographic_character_from_pdf" if ev[0] == "typo" else "symbol_font_letter_from_pdf"
+            repairs.append(TextRepair(ref=ref, kind="typography", status="verified", rule=rule,
                                       start=at, end=at + 1, docling=docling[i], restored=ev[3], page=page_at(ev[2]),
                                       evidence=f"{extractor}: the PDF prints {ev[3]!r}"))  # fmt: skip
             pos = i + 1
@@ -250,7 +267,7 @@ def source_fidelity(model: DocumentModel, evidence) -> dict:
             continue
         joins = [ev for ev in events if ev[0] == "hyphen" and not ev[3]]
         decided = sum(1 for e in els for r in e.text_repairs if r.ref == ref and r.rule == "joined_form_elsewhere_in_document")
-        if any(ev[0] == "typo" for ev in events) or len(joins) > decided:
+        if any(ev[0] in ("typo", "symbol") for ev in events) or len(joins) > decided:
             unexplained.append({"ref": ref, "elements": [e.id for e in els], "text": text[:80], "pdf": "".join(boxes)[:80]})
         elif joins:
             counts["identical_except_recorded_word_divisions"] += 1
