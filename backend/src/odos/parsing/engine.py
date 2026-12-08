@@ -55,6 +55,10 @@ class ParseState:
 
 def read_source(s: ParseState) -> None:
     s.info, s.items = read_docling_json(s.path, include_nested=s.profile.read_nested_items)
+    if s.profile.mode == "german_law":
+        from odos.parsing.profiles.german_law.dguv import include_contact_text
+
+        s.items = include_contact_text(s.path, s.items)
     s.page_sizes = read_page_sizes(s.path)
 
 
