@@ -12,5 +12,17 @@ export default defineConfig({
   server: { proxy },
   preview: { proxy },
   build: { chunkSizeWarningLimit: 800 }, // one bundle: the app plus pdf.js (the pdf.js worker is a separate file)
-  test: { environment: "node", include: ["src/**/*.test.{ts,tsx}"] },
+  test: {
+    environment: "node",
+    include: ["src/**/*.test.{ts,tsx}"],
+    // `npm run test:coverage` (CI). All application sources count, also files no test imports; the thresholds are floors a
+    // few points under the measured values (Documentation/ci.md).
+    coverage: {
+      include: ["src/**/*.{ts,tsx,mjs}"],
+      exclude: ["src/**/*.test.{ts,tsx}", "src/**/*TestData.ts", "src/testing.ts", "src/**/*.d.ts"],
+      reporter: ["text", "json-summary", "lcov"],
+      reportOnFailure: true,
+      thresholds: { lines: 85, statements: 82, functions: 80, branches: 74 },
+    },
+  },
 });

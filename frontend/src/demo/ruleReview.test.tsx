@@ -42,12 +42,16 @@ interface Fake {
   unreachable: boolean;
 }
 let fake: Fake;
+const ISSUE = "unit of 'tuer.lichte_breite' is not stated in the source text";
 
 function install(over: Partial<Fake> = {}) {
   fake = { enabled: true, entries: {}, events: [], earlier: 0, calls: [], bodies: [], fail: null, nextId: 1, file: STORED, extraction: EXTRACTION,
            reviewsGate: null, historyGate: {}, exportFail: null, unreachable: false, ...over };
   for (const rule of STORED.rules as Array<{ id: string }>) {
-    fake.entries[rule.id] ??= { ruleSha256: sha(rule), state: "pending", edited: false, verification: "unverified", lastEventId: 0, reviewer: null, reason: null, at: null, effectiveRule: null };
+    // the backend's checks flag the door rule: a potential issue the review state reports with the rule
+    const findings = rule.id === "tuer-breite" ? [{ category: "potential_issue" as const, code: "unit_unstated", message: ISSUE, path: "/require" }] : [];
+    fake.entries[rule.id] ??= { ruleSha256: sha(rule), state: "pending", edited: false, verification: "unverified", lastEventId: 0, reviewer: null, reason: null, at: null, effectiveRule: null,
+                                schemaVersion: "3.0", findings };
   }
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -86,7 +90,7 @@ function install(over: Partial<Fake> = {}) {
       const rules = fake.entries;
       const counts = { pending: 0, accepted: 0, rejected: 0, edited: 0 };
       for (const e of Object.values(rules)) { counts[e.state]++; counts.edited += e.edited ? 1 : 0; }
-      return json({ extractionId: fake.extraction, criteriaVersion: 1, counts, rules, earlierExtractionEvents: fake.earlier });
+      return json({ extractionId: fake.extraction, criteriaVersion: 1, counts, rules, schemaVersion: "3.0", earlierExtractionEvents: fake.earlier });
     }
     return json({ detail: "unexpected request" }, 500);
   }));
@@ -175,12 +179,12 @@ describe("with review storage", () => {
   it("explicitly saves and accepts edited values in one request", async () => {
     await mount({}, { name: "Dana" });
     await click(choice(ADJUST));
-    const width = qa<HTMLLabelElement>(".rex-fields .rex-field").find(l => l.querySelector("span")?.textContent === "Requirement: tuer lichte breite (m)")!.querySelector("input")!;
+    const width = qa<HTMLLabelElement>(".rex-fields .rex-field").find(l => l.querySelector("span")?.textContent === "Requirement: Lichte Breite (m)")!.querySelector("input")!;
     await fill(width, "1.0");
     await click(button("Save and accept"));
     expect(fake.bodies).toHaveLength(1);
     expect(fake.bodies[0].action).toBe("accept");
-    expect((fake.bodies[0].editedRule as typeof RULE_DOOR).requirements[0].value).toBe(1);
+    expect((fake.bodies[0].editedRule as typeof RULE_DOOR).require.args[1]).toEqual({ value: 1, unit: "m" });
     expect(fake.entries[RULE_DOOR.id].state).toBe("accepted");
     expect(fake.entries[RULE_DOOR.id].edited).toBe(true);
   });
@@ -210,10 +214,10 @@ describe("with review storage", () => {
 
   it("accepts a rule with the exact identifiers the backend gave, then moves on to the next open rule", async () => {
     await mount({}, { name: "Dana Prüfer" });
-    expect(current()).toBe(RULE_DOOR.classification.summary);
+    expect(current()).toBe(RULE_DOOR.title);
     await click(choice(YES));
     expect(fake.bodies).toEqual([{ ruleId: "tuer-breite", extractionId: EXTRACTION, expectedRuleSha256: sha(RULE_DOOR), expectedLastEventId: 0, action: "accept", reviewer: "Dana Prüfer" }]);
-    expect(current()).toBe(RULE_FIRE.classification.summary);
+    expect(current()).toBe(RULE_FIRE.title);
     expect(pager()).toBe("2 of 3"); // all rules stay in the sequence
     expect(statusCount("Accepted")).toBe(1);
     expect(statusCount("Pending")).toBe(2);
@@ -231,7 +235,7 @@ describe("with review storage", () => {
     await stayOnRule();
     expect(nav.current?.advance).toBe(false);
     await click(choice(YES));
-    expect(current()).toBe(RULE_DOOR.classification.summary);
+    expect(current()).toBe(RULE_DOOR.title);
     expect(decided()).toContain("Accepted by Dana");
   });
 
@@ -267,20 +271,20 @@ describe("with review storage", () => {
     await mount({}, { name: "Dana" });
     await click(choice(ADJUST));
     const labels = qa(".rex-fields .rex-field > span").map((s) => s.textContent);
-    expect(labels).toContain("Requirement: tuer lichte breite (m)");
-    expect(labels).toContain("Applies when: gebaeude hoehe (m)");
-    const width = qa<HTMLLabelElement>(".rex-fields .rex-field").find((l) => l.querySelector("span")?.textContent === "Requirement: tuer lichte breite (m)")!.querySelector("input")!;
+    expect(labels).toContain("Requirement: Lichte Breite (m)");
+    expect(labels).toContain("Applies when: Höhe (m)");
+    const width = qa<HTMLLabelElement>(".rex-fields .rex-field").find((l) => l.querySelector("span")?.textContent === "Requirement: Lichte Breite (m)")!.querySelector("input")!;
     expect(width.value).toBe("0.9");
     await fill(width, "1,0"); // a decimal comma is read as a number
     await click(button("Save edit"));
     const sent = fake.bodies[0].editedRule as typeof RULE_DOOR;
     expect(fake.bodies[0].action).toBe("edit");
-    expect(sent).toEqual({ ...RULE_DOOR, requirements: [{ ...RULE_DOOR.requirements[0], value: 1 }] });
-    expect(typeof sent.requirements[0].value).toBe("number");
-    expect(RULE_DOOR.requirements[0].value).toBe(0.9); // the extracted record is not touched
-    expect(current()).toBe(RULE_DOOR.classification.summary); // an adjustment is not a decision: the rule stays
+    expect(sent).toEqual({ ...RULE_DOOR, require: { op: ">=", args: [{ fact: "tuer.lichte_breite" }, { value: 1, unit: "m" }] } });
+    expect(RULE_DOOR.require.args[1]).toEqual({ value: 0.9, unit: "m" }); // the extracted record is not touched
+    expect(current()).toBe(RULE_DOOR.title); // an adjustment is not a decision: the rule stays
     expect(decided()).toContain("Edited · not reviewed yet");
-    expect(q(".rex-suggest")?.textContent).toContain("tuer lichte breite is at least 1 m");
+    expect(q(".r3")?.textContent).toContain("Lichte Breite"); // the rule in force is shown
+    expect(q(".r3")?.textContent).not.toContain("0.9");
     await click(q("#rv-tab-json")); // the edited record (in force) and the extracted one, side by side in the Rule JSON tab
     expect(JSON.parse(q(".jsonv-code")!.textContent!)).toEqual(sent);
     expect(q('.rex-jsonview button[aria-pressed="true"]')?.textContent).toBe("Edited (in force)");
@@ -293,7 +297,7 @@ describe("with review storage", () => {
     await click(choice(ADJUST));
     await click(button("Save edit"));
     expect(alert()).toBe("Nothing was changed.");
-    const width = qa<HTMLLabelElement>(".rex-fields .rex-field").find((l) => l.querySelector("span")?.textContent === "Requirement: tuer lichte breite (m)")!.querySelector("input")!;
+    const width = qa<HTMLLabelElement>(".rex-fields .rex-field").find((l) => l.querySelector("span")?.textContent === "Requirement: Lichte Breite (m)")!.querySelector("input")!;
     await fill(width, "breit");
     await click(button("Save edit"));
     expect(alert()).toContain("enter a number");
@@ -313,19 +317,19 @@ describe("with review storage", () => {
     await click(button("Save edit"));
     expect(alert()).toContain("must be a JSON object");
     expect(posts()).toEqual([]);
-    const edited = { ...RULE_DOOR, classification: { ...RULE_DOOR.classification, summary: "Türen: mindestens 1,00 m." } };
+    const edited = { ...RULE_DOOR, title: "Türen: mindestens 1,00 m." };
     await fill(editor, JSON.stringify(edited));
     await click(button("Save edit"));
     expect(fake.bodies[0]).toMatchObject({ action: "edit", editedRule: edited });
     expect(current()).toBe("Türen: mindestens 1,00 m.");
-    expect(q(".rex-edited-note")?.textContent).toContain("Edited by a reviewer");
+    expect(q(".rex-tag.edited")?.textContent).toBe("Edited");
   });
 
   it("shows the backend's validation message for an invalid edit and keeps the editor open", async () => {
     await mount({}, { name: "Dana" });
     await click(choice(ADJUST));
     await click(button("Advanced editor"));
-    fake.fail = { status: 422, detail: "The edited rule is not valid Rule JSON 2.0: classification: 'classification' is a required property" };
+    fake.fail = { status: 422, detail: "The edited rule is not valid Rule JSON 3.0: text: 'text' is a required property" };
     await click(button("Save edit"));
     expect(alert()).toContain("is a required property");
     expect(q(".rex-editor")).not.toBeNull();
@@ -351,7 +355,7 @@ describe("with review storage", () => {
     await click(choice(YES));
     expect(alert()).toContain("Someone else changed this rule's review");
     expect(fake.calls.filter((c) => c.startsWith("GET") && c.endsWith("/rule-reviews")).length).toBe(before + 1);
-    expect(current()).toBe(RULE_DOOR.classification.summary);
+    expect(current()).toBe(RULE_DOOR.title);
     expect(decided()).toContain("Rejected by Alex"); // the other reviewer's decision is now shown
   });
 
@@ -378,7 +382,7 @@ describe("with review storage", () => {
 
   it("keeps the potential issue apart from the human decision", async () => {
     await mount({}, { name: "Dana" });
-    expect(q(".rex-issue-btn")?.textContent).toContain("flagged by automatic checks");
+    expect(q(".r3")?.textContent).toContain(ISSUE);
     await click(choice(YES)); // accepting a flagged rule does not clear its notice
     await openOverview();
     expect(rowStates()).toEqual(["Accepted", "Pending", "Pending"]);
@@ -420,7 +424,7 @@ describe("extraction identity", () => {
     expect(q(".rex-stale")).toBeNull();
     expect(statusCount("Accepted")).toBe(2); // Alex's decisions on the new extraction, now on the new rules
     await openOverview();
-    await click(rows().find((r) => r.textContent?.includes(RULE_FIRE.classification.summary)));
+    await click(rows().find((r) => r.textContent?.includes(RULE_FIRE.title)));
     await click(choice(YES)); // a decision made now carries the new identity
     expect(fake.bodies[1]).toMatchObject({ extractionId: NEWER, ruleId: "brandabschnitt" });
     expect(posts()).toHaveLength(2);
@@ -443,7 +447,7 @@ describe("extraction identity", () => {
   });
 
   it("rules without an extraction identifier cannot be reviewed", async () => {
-    await mount({ file: { rules: STORED.rules } }); // no _generation.generatedAt
+    await mount({ file: { ...STORED, _generation: {} } }); // no _generation.generatedAt
     expect(allOff()).toBe(true);
     expect(q(".rex-card")?.textContent).toContain("carry no extraction identifier");
     expect(button("Reload results")).toBeUndefined(); // reloading would not help
@@ -587,10 +591,10 @@ describe("navigation", () => {
   it("walks the rules one at a time with Previous and Next, potential issues first, and stops at both ends", async () => {
     await mount({ enabled: false });
     expect(pager()).toBe("1 of 3");
-    expect(current()).toBe(RULE_DOOR.classification.summary); // the flagged rule first
+    expect(current()).toBe(RULE_DOOR.title); // the flagged rule first
     expect(q<HTMLButtonElement>('button[aria-label="Previous rule"]')!.disabled).toBe(true);
     await next();
-    expect(current()).toBe(RULE_FIRE.classification.summary);
+    expect(current()).toBe(RULE_FIRE.title);
     await next();
     expect(pager()).toBe("3 of 3");
     expect(q<HTMLButtonElement>('button[aria-label="Next rule"]')!.disabled).toBe(true);
@@ -610,7 +614,7 @@ describe("navigation", () => {
 
   it("opens on the first rule that still waits for a decision", async () => {
     await mount({ entries: { ...stateOf(), "tuer-breite": { ...stateOf("accepted", 1)["tuer-breite"] } } });
-    expect(current()).toBe(RULE_FIRE.classification.summary);
+    expect(current()).toBe(RULE_FIRE.title);
     expect(pager()).toBe("2 of 3");
   });
 
@@ -619,7 +623,7 @@ describe("navigation", () => {
     expect(q(".rex-list")).toBeNull();
     await openOverview();
     expect(q('[role="dialog"]')?.getAttribute("aria-modal")).toBe("true");
-    expect(rows().map((r) => r.querySelector(".rex-rule-title")?.textContent)).toEqual([RULE_DOOR, RULE_FIRE, RULE_FOREIGN].map((x) => x.classification.summary));
+    expect(rows().map((r) => r.querySelector(".rex-rule-title")?.textContent)).toEqual([RULE_DOOR, RULE_FIRE, RULE_FOREIGN].map((x) => x.title));
     await click(rows()[2]);
     expect(q('[role="dialog"]')).toBeNull();
     expect(pager()).toBe("3 of 3");
@@ -647,7 +651,7 @@ describe("navigation", () => {
     close(); // "View in document" leaves the page ...
     const callsBefore = fake.calls.length;
     await open(nav); // ... and "Continue to Rule Extraction" opens it again
-    expect(current()).toBe(RULE_FIRE.classification.summary);
+    expect(current()).toBe(RULE_FIRE.title);
     expect(pager()).toBe("1 of 1 · “brand”");
     const again = fake.calls.slice(callsBefore);
     expect(again.filter((c) => c.startsWith("POST"))).toEqual([]); // nothing was started
@@ -658,7 +662,7 @@ describe("navigation", () => {
     const nav: { current: RulesNav | null } = { current: { jobId: "other", filter: "flagged", search: "x", selectedId: "fremd", pageScroll: 5 } };
     await mount({}, { name: "Dana", nav });
     expect(pager()).toBe("1 of 3");
-    expect(current()).toBe(RULE_DOOR.classification.summary);
+    expect(current()).toBe(RULE_DOOR.title);
     expect(nav.current?.jobId).toBe("j1");
   });
 

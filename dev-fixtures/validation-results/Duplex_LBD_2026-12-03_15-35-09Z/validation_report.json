@@ -1,0 +1,87 @@
+{
+  "schemaVersion": "1.0",
+  "source": "evaluator",
+  "twinName": "Duplex_LBD.ttl",
+  "ruleSourceName": "mbo_2026-11-24_16-41-41-908546Z.rules.json",
+  "summary": {
+    "totalRules": 3,
+    "pass": 1,
+    "fail": 0,
+    "needs_data": 2,
+    "not_applicable": 0,
+    "cacheHits": 0,
+    "llmGenerated": 1
+  },
+  "findings": [
+    {
+      "id": "finding-mbo-par-37-abs-5-window-width-pass",
+      "ruleId": "mbo-par-37-abs-5-window-width",
+      "title": "Fenster, die als Rettungswege dienen, müssen im Lichten mindestens 0,90 m breit sein.",
+      "citation": "§ 37 Abs. 5",
+      "status": "pass",
+      "explanation": "All 24 matched Digital Twin entities satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "clear_width >= 0.9 m",
+      "provenance": {
+        "pdfPages": [
+          31
+        ],
+        "elementIds": [
+          "doc/teil-3/par-37/abs-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-c0f01abf8d2e",
+        "cacheStatus": "miss",
+        "targetCount": 24
+      }
+    },
+    {
+      "id": "finding-mbo-par-6-abs-1-satz-2-review",
+      "ruleId": "mbo-par-6-abs-1-satz-2",
+      "title": "Satz 1 gilt entsprechend für andere Anlagen, von denen Wirkungen wie von Gebäuden ausgehen, gegenüber Gebäuden und Grundstücksgrenzen.",
+      "citation": "§ 6 Abs. 1 Satz 2",
+      "status": "needs_data",
+      "explanation": "Rule mbo-par-6-abs-1-satz-2 requires checking whether 'other installations with building-like effects' (Anlagen) maintain required setback areas (Abstandsflächen) toward buildings and plot boundaries. The Digital Twin Pattern Cards expose only bot:Building, bot:Storey, bot:Site, and their contained IFC building elements (walls, roofs, windows, etc.). There is no class, predicate, or data path in the Twin that represents: (1) a generic 'Anlage' (installation/structure) entity distinct from a building, (2) a 'setback_area_kept_clear' boolean or any computed setback distance, (3) plot/parcel boundary geometry (Grundstücksgrenze), (4) structure type classification (antenna_with_mast, etc.), (5) location classification (outer_area / Außenbereich), (6) mast width or total height of non-building structures, or (7) neighbouring plot location. The Twin is a standard IFC-to-LBD conversion of a single residential building and contains no site boundary, no non-building installation entities, and no setback compliance attributes. Without any of these required classes or predicates, the rule cannot be evaluated against this Digital Twin.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9,
+          10
+        ],
+        "elementIds": [
+          "doc/teil-2/par-6/abs-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": "miss",
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-mbo-par-3-satz-1-llm-qualitative_review",
+      "ruleId": "mbo-par-3-satz-1",
+      "title": "Anlagen sind so anzuordnen, zu errichten, zu ändern und instand zu halten, dass die öffentliche Sicherheit und Ordnung, insbesondere Leben, Gesundheit und die natürlichen Lebensgrundlagen, nicht gefährdet werden; dabei sind die Grundanforderungen an Bauwerke gemäß Anhang I der Verordnung (EU) Nr. 305/2011 zu berücksichtigen.",
+      "citation": "§ 3 Satz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          9
+        ],
+        "elementIds": [
+          "doc/teil-1/par-3/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    }
+  ]
+}

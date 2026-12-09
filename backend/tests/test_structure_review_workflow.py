@@ -27,10 +27,23 @@ def legal():
 
 
 def candidate():
-    return {"schemaVersion": "2.0", "id": "distance", "source": {"documentId": "mbo", "elements": [{"elementId": "par-6/abs-1", "pdfPages": [10]}]},
-            "classification": {"type": "obligation", "summary": "Abstand mindestens 4 m."},
-            "requirements": [{"kind": "numeric", "fact": "clearance", "operator": ">=", "value": 4, "unit": "m"}],
-            "review": {"status": "draft"}}
+    return {"id": "distance", "type": "requirement", "modality": "must", "subject": "building", "src": ["par-6/abs-1"],
+            "text": "Abstand mindestens 4 m.",
+            "require": {"op": ">=", "args": [{"fact": "building.clearance"}, {"value": 4, "unit": "m"}]}}
+
+
+DECLARATIONS = {"entities": {"building": {"label": "Gebäude", "src": "par-6/abs-1"}},
+                "facts": {"building.clearance": {"label": "Abstand", "type": "quantity", "unit": "m", "src": "par-6/abs-1"}}}
+
+
+def ruleset(*rules, **generation):
+    """A stored Rule JSON 3.0 rule set."""
+    out = {"schemaVersion": "3.0", "document": {"id": "mbo"}, **copy.deepcopy(DECLARATIONS), "rules": list(rules)}
+    return {**out, "_generation": generation} if generation else out
+
+
+def value(rule):
+    return rule["require"]["args"][1]["value"]
 
 
 class SourceReviewTests(unittest.TestCase):
@@ -112,7 +125,7 @@ class SourceReviewTests(unittest.TestCase):
             source.StructureDecision(elementId="x", action="accept", reviewer=" ", expectedRevision=0, sourceSha256="a" * 64)
 
     def test_source_edit_preserves_saved_rules_and_accepted_target_protection(self):
-        old = {"_generation": {"generatedAt": "previous"}, "rules": [candidate()]}
+        old = ruleset(candidate(), generatedAt="previous")
         raw = json.dumps(old).encode()
         (self.path / RULE_JSON).write_bytes(raw)
         self.decide("edit", text="Abstand mindestens 4 m.")
@@ -133,13 +146,13 @@ class SourceReviewTests(unittest.TestCase):
         review_before = (self.path / source.STATE_FILE).read_bytes()
         calls = []
         proposed = candidate()
-        proposed["classification"]["summary"] = "Abstand mindestens 3 m."
-        proposed["requirements"][0]["value"] = 3
+        proposed["text"] = "Abstand mindestens 3 m."
+        proposed["require"]["args"][1]["value"] = 3
         class Model:
             config = BedrockConfig()
             def converse(self, system, user, **kwargs):
                 calls.append(user)
-                return BedrockResponse(json.dumps({"rules": [proposed]}), "end_turn", 100, 50, 1, self.config.model_id)
+                return BedrockResponse(json.dumps({**DECLARATIONS, "rules": [proposed]}), "end_turn", 100, 50, 1, self.config.model_id)
         request = jobs.RuleExtractionRequest(articleIds=["par-6"])
         request._context = jobs.plan_request(jobs.load_legal_json(self.path), request, self.path)
         state = jobs.RuleExtraction.queued(request)
@@ -154,7 +167,7 @@ class SourceReviewTests(unittest.TestCase):
         jobs.save_rules(result, self.path)
         saved = json.loads((self.path / RULE_JSON).read_text())
         self.assertEqual(len(saved["rules"]), 1)
-        self.assertEqual(saved["rules"][0]["requirements"][0]["value"], 3)
+        self.assertEqual(value(saved["rules"][0]), 3)
         self.assertEqual((self.path / source.STATE_FILE).read_bytes(), review_before)
         self.assertEqual(source.working_document(self.path)["structure"][0]["children"][0]["text"], "Abstand mindestens 4 m.")
         self.assertEqual((self.path / LEGAL_JSON).read_bytes(), self.original)
@@ -163,8 +176,8 @@ class SourceReviewTests(unittest.TestCase):
 class SaveAndAcceptTests(unittest.TestCase):
     def test_one_validated_event_saves_the_edited_content_as_accepted(self):
         original = candidate(); edited = copy.deepcopy(original)
-        edited["requirements"][0]["value"] = 5
-        stored = {"_generation": {"generatedAt": "test-run"}, "rules": [original]}
+        edited["require"]["args"][1]["value"] = 5
+        stored = ruleset(original, generatedAt="test-run")
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp); raw = json.dumps(stored).encode(); (path / RULE_JSON).write_bytes(raw)
             request = review.ReviewRequest(ruleId=original["id"], extractionId="test-run", expectedRuleSha256=review.canonical_sha256(original), expectedLastEventId=0,
@@ -172,19 +185,19 @@ class SaveAndAcceptTests(unittest.TestCase):
             events = []
             def append(*args):
                 events.append(args)
-                return {"id": 1, "decision": args[6], "edited_rule": args[-1], "reviewer": args[7], "reason": args[8], "created_at": __import__('datetime').datetime.now(__import__('datetime').timezone.utc)}
+                return {"id": 1, "decision": args[6], "edited_rule": args[-1], "reviewer": args[7], "reason": args[8], "rule_sha256": args[3], "created_at": __import__('datetime').datetime.now(__import__('datetime').timezone.utc)}
             with patch.object(review, "effective_events", return_value={}), patch.object(review.repo, "append_event", side_effect=append):
                 entry = review.record_review("job", path, request)
             self.assertEqual(len(events), 1)
             self.assertEqual(events[0][5:7], ("accept", "accepted"))
             self.assertEqual(entry["state"], "accepted")
-            self.assertEqual(entry["effectiveRule"]["requirements"][0]["value"], 5)
+            self.assertEqual(value(entry["effectiveRule"]), 5)
             self.assertEqual((path / RULE_JSON).read_bytes(), raw)
 
     def test_invalid_save_and_accept_never_writes_an_event(self):
         original = candidate(); wrong = copy.deepcopy(original); wrong["id"] = "changed"
         with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp); (path / RULE_JSON).write_text(json.dumps({"_generation": {"generatedAt": "run"}, "rules": [original]}))
+            path = Path(temp); (path / RULE_JSON).write_text(json.dumps(ruleset(original, generatedAt="run")))
             request = review.ReviewRequest(ruleId=original["id"], extractionId="run", expectedRuleSha256=review.canonical_sha256(original), expectedLastEventId=0,
                                          action="accept", reviewer="Reviewer", editedRule=wrong)
             with patch.object(review, "effective_events", return_value={}), patch.object(review.repo, "append_event") as append:
@@ -241,10 +254,11 @@ class SourceReviewApiTests(unittest.TestCase):
 
     def test_api_source_edit_preserves_existing_rule_review_and_approved_export(self):
         original = candidate()
-        raw = json.dumps({"rules": [original]}).encode()
+        raw = json.dumps(ruleset(original)).encode()
         (self.directory / RULE_JSON).write_bytes(raw)
         event = {"id": 1, "decision": "accepted", "edited_rule": None, "reviewer": "Reviewer", "reason": None,
-                 "created_at": datetime(2026, 12, 1, tzinfo=timezone.utc), "rule_sha256": review.canonical_sha256(original)}
+                 "created_at": datetime(2026, 12, 1, tzinfo=timezone.utc),
+                 "rule_sha256": review._RuleSet(ruleset(original), {}, legal()).hashes["distance"]}  # bound to its dependencies
         # Stub only database repository calls, keeping real review/export/schema logic.
         with patch.object(review, "require_storage"), patch.object(review.repo, "latest_events", return_value={"distance": event}), \
              patch.object(review.repo, "earlier_event_count", return_value=0):
@@ -262,7 +276,7 @@ class SourceReviewApiTests(unittest.TestCase):
         self.assertEqual(after.json()["counts"]["accepted"], 1)
         self.assertEqual(export_after.json()["rules"], export_before.json()["rules"])
         self.assertEqual(export_after.json()["rules"][0]["review"]["status"], "approved")
-        self.assertEqual(export_after.json()["rules"][0]["requirements"][0]["value"], 4)
+        self.assertEqual(value(export_after.json()["rules"][0]), 4)
         self.assertEqual(source.working_document(self.directory)["structure"][0]["children"][0]["text"], "Abstand mindestens 5 m.")
         self.assertEqual((self.directory / RULE_JSON).read_bytes(), raw)
 

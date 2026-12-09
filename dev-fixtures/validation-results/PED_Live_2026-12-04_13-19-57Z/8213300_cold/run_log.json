@@ -1,0 +1,611 @@
+{
+  "generatedAt": "2026-12-04T13:20:12+00:00",
+  "twinName": "PED-Reflex-8213300.ttl",
+  "tripleCount": 18,
+  "patternCardCount": 3,
+  "summary": {
+    "totalRules": 83,
+    "pass": 0,
+    "fail": 0,
+    "needs_data": 35,
+    "not_applicable": 48,
+    "cacheHits": 0,
+    "llmGenerated": 0
+  },
+  "rules": [
+    {
+      "ruleId": "doc-94f3aa9c2651-art-1-para-1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "checkable": false,
+      "generated": false,
+      "attempts": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "error": "Hybrid RAG Scout found 0 candidate Pattern Cards in this Twin for the rule.",
+      "attemptLogs": []
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-1-para-2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-1",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-2",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-3",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-4",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-5",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-6",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-7",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-8",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-9",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-10",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-11",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-12",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-13",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-14",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-15",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-16",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-17",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-18",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-19",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-20",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-21",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-22",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-23",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-24",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-25",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-26",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-27",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-28",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-29",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-30",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-31",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-2-def-32",
+      "triage": "skip",
+      "reason": "Definitional clause indexed for context lookup (0 validation tokens)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-3-para-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-3-para-2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-3-para-3-s1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-3-para-3-s2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-4-para-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-4-para-2-s1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-4-para-3-s1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-4-para-3-s3",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "checkable": false,
+      "generated": false,
+      "attempts": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "error": "Hybrid RAG Scout found 0 candidate Pattern Cards in this Twin for the rule.",
+      "attemptLogs": []
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-5-para-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-5-para-2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-5-para-3",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s3",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 2014,
+      "outputTokens": 387,
+      "explanation": "The Digital Twin evidence contains only retailer/marketplace product listing data (brand name 'Reflex', product name, GTIN, SKU, price, availability URL from obadis.com). It does not contain any of the three facts required by Artikel 6 Absatz 6 Satz 1: (1) whether the manufacturer's name/trademark and postal address are physically indicated on the equipment, its packaging, or accompanying documents; (2) whether that address includes a central contact point; and (3) whether the contact details are written in an easily understandable language. The evidence provides no manufacturer address, no reference to labelling on the physical device or its packaging, and no accompanying documentation content. All three required boolean facts are unverifiable from the available data."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-7",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-8-s1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-8-s2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-9-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-7-para-1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-7-para-2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-2-s4",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-2-s5",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1891,
+      "outputTokens": 469,
+      "explanation": "The rule requires verification of two facts: (1) that the importer's name/trademark and postal address are indicated on the equipment, packaging, or accompanying documents, and (2) that the contact details are in an easily understandable language. The Digital Twin evidence contains only product/brand data for a Reflex expansion vessel (schema1:Product and schema:Brand entities), including brand name ('Reflex'), product name, GTIN, SKU, price, and a retailer URL. Critically missing are: (a) any identification of an 'Einführer' (importer) distinct from the manufacturer — there is no importer entity, importer name, trademark, or postal address recorded anywhere in the twin; (b) no labelling data, packaging data, or accompanying document data that would confirm importer contact details are physically present on the product or its documentation; (c) no language metadata for any contact details. It cannot be determined from the available evidence whether an importer exists for this product (it may be manufactured within the EU, in which case the rule does not apply), nor whether any importer contact details are present and in an understandable language."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-4",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-5",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-6",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-7-s1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-7-s2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-8",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-9",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-txt1-s2",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 1522,
+      "outputTokens": 424,
+      "explanation": "The rule's applicability condition requires that the distributor ('Händler') has reason to believe the pressure equipment does not conform to the essential safety requirements of Annex I (distributor.has_reason_to_believe_non_conformity_with_essential_safety_requirements == true). The Digital Twin evidence contains only commercial product listing data for a Reflex N expansion vessel (200 L, 6 bar) — brand name, price, availability, GTIN, SKU, and a product URL. None of the following facts necessary to evaluate this rule are present: (1) whether the actor in the supply chain is classified as a 'Händler' (distributor, as opposed to manufacturer or importer); (2) whether the distributor has reason to believe or actually believes the product is non-conformant with Annex I essential safety requirements; (3) whether the product has been placed on the market before conformity was established; (4) any conformity assessment records, CE marking status, Declaration of Conformity, or non-conformity findings. Without these facts, neither the applicability condition nor the requirement can be assessed."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-txt1-s3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-txt2-s4",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-3",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-4-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-4-s2",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-5-s1",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-5-s3",
+      "triage": "skip",
+      "reason": "Non-substantive (procedural) clause skipped."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-10",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    }
+  ]
+}

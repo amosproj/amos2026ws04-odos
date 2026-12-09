@@ -1,0 +1,38 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ped:  <https://example.org/odos/ped-test#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+#################################################################
+# Shape: Artikel 6 Absatz 4 Satz 1
+# Rule ID: doc-94f3aa9c2651-art-6-para-4-s1
+# Obligation: Manufacturers must ensure ongoing conformity with
+# the PED Directive through appropriate procedures at all times.
+#################################################################
+
+ped:ManufacturerOngoingConformityShape
+    a sh:NodeShape ;
+    sh:targetClass ped:Manufacturer ;
+    sh:name "Artikel 6 Abs. 4 S. 1 – Laufende Konformitätssicherung durch geeignete Verfahren" ;
+
+    # Constraint 1: The flag 'productionConformityProcedureInUse' must be present and true.
+    sh:property [
+        sh:path     ped:productionConformityProcedureInUse ;
+        sh:name     "Konformitätsverfahren aktiv" ;
+        sh:description "Gibt an, ob ein geeignetes Verfahren zur laufenden Konformitätssicherung im Einsatz ist." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:message  "[doc-94f3aa9c2651-art-6-para-4-s1] Artikel 6 Absatz 4 Satz 1: Der Hersteller muss ein geeignetes Verfahren zur laufenden Konformitätssicherung einsetzen (ped:productionConformityProcedureInUse muss 'true' sein)." ;
+    ] ;
+
+    # Constraint 2: A non-empty description of the production control procedure must exist.
+    sh:property [
+        sh:path      ped:productionControlProcedure ;
+        sh:name      "Beschreibung des Produktionskontrollverfahrens" ;
+        sh:description "Textuelle Beschreibung des eingesetzten Verfahrens zur Konformitätssicherung gemäß Artikel 6 Absatz 4." ;
+        sh:minCount  1 ;
+        sh:datatype  xsd:string ;
+        sh:minLength 1 ;
+        sh:message   "[doc-94f3aa9c2651-art-6-para-4-s1] Artikel 6 Absatz 4 Satz 1: Der Hersteller muss das eingesetzte Konformitätsverfahren dokumentieren (ped:productionControlProcedure muss vorhanden und nicht leer sein)." ;
+    ] .

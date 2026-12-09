@@ -61,6 +61,10 @@ backend/coverage.xml
 backend/coverage-slow.xml
 backend/coverage/
 backend/htmlcov/
+# frontend coverage and browser-test output
+frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
 
 # secrets and local tool configuration
 .env

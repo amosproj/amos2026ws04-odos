@@ -1,0 +1,66 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix bot: <https://w3id.org/bot#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix lbd: <https://linkedbuildingdata.org/LBD#> .
+@prefix omg: <https://w3id.org/omg#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/shapes/mbo-par-37-abs-5-window-width>
+    a sh:NodeShape ;
+    sh:target [
+        a sh:SPARQLTarget ;
+        sh:prefixes [
+            sh:declare [
+                sh:prefix "bot" ;
+                sh:namespace "https://w3id.org/bot#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "owl" ;
+                sh:namespace "http://www.w3.org/2002/07/owl#"^^xsd:anyURI
+            ]
+        ] ;
+        sh:select """
+            SELECT ?this WHERE {
+                ?this a bot:Element ;
+                      owl:sameAs ?sameAs .
+                FILTER (CONTAINS(STR(?sameAs), "IfcWindow"))
+            }
+        """
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "§ 37 Abs. 5 (mbo-par-37-abs-5-window-width): Rettungswegfenster (IfcWindow) müssen im Lichten mindestens 0,90 m breit sein. Die ermittelte Bounding-Box-Breite (x-max − x-min) des zugehörigen Öffnungselements beträgt weniger als 0,90 m." ;
+        sh:prefixes [
+            sh:declare [
+                sh:prefix "bot" ;
+                sh:namespace "https://w3id.org/bot#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "owl" ;
+                sh:namespace "http://www.w3.org/2002/07/owl#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "lbd" ;
+                sh:namespace "https://linkedbuildingdata.org/LBD#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "omg" ;
+                sh:namespace "https://w3id.org/omg#"^^xsd:anyURI
+            ] ,
+            [
+                sh:prefix "xsd" ;
+                sh:namespace "http://www.w3.org/2001/XMLSchema#"^^xsd:anyURI
+            ]
+        ] ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this lbd:containsInBoundingBox ?subElem .
+                ?subElem omg:hasGeometry ?geom .
+                ?geom lbd:hasBoundingBox ?bb .
+                ?bb lbd:x-max ?xMax ;
+                    lbd:x-min ?xMin .
+                BIND (xsd:double(?xMax) - xsd:double(?xMin) AS ?value)
+                FILTER (?value < 0.9e0)
+            }
+        """
+    ] .

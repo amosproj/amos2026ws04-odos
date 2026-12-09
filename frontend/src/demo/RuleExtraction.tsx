@@ -5,25 +5,28 @@ import { useReviewCompletion } from "./WorkflowProgress";
 import { WorkflowNav, stepsWithoutRules } from "./WorkflowNav";
 import type { DemoResult } from "./fixtures";
 import {
-  ExtractionWaitError, HttpError, UnreachableError, downloadApprovedRules, extractionActive, getRuleExtraction, loadRules, previewRuleExtraction, startRuleExtraction, stopRuleExtraction, watchRuleExtraction,
+  ExtractionWaitError, HttpError, UnreachableError, downloadApprovedRules, entryOf, extractionActive, getRuleExtraction, loadRules, previewRuleExtraction, startRuleExtraction, stopRuleExtraction, watchRuleExtraction,
   type RuleExtractionStatus, type RuleExtractionPreview,
 } from "./live";
 import type { DocElement } from "../types";
 import type { RuleReviewEntry } from "./live";
 import { useReviewActions } from "./ReviewControls";
 import { RuleQueue } from "./RuleQueue";
-import { Dialog, MoreMenu, ReviewMain, ReviewSidebar, STATUS_LABEL, ValidationFooter, ValidationHeader, reviewProgress } from "./RuleReview";
+import { ExtractionStatusPanel } from "./ExtractionStatus";
+import { Dialog, MoreMenu, ReviewMain, ReviewSidebar, STATUS_LABEL, ScopeWarning, ValidationFooter, ValidationHeader, reviewProgress } from "./RuleReview";
 import { RuleContextPanel, type ContextTab } from "./RuleContext";
 import { planHighlights, type SourceHighlight } from "./sourceMap";
-import { ComponentNavContext, exceptionElements, matchComponent, type ComponentNav, type ComponentSource } from "./componentSource";
 import type { HighlightGroup } from "../components/PdfViewer";
 import { markOf } from "./reviewMarks";
 import {
-  applyReview, generatedAt, isPending, isReviewed, matchesCategory, matchesFilter, matchesSearch, overviewOf, provisionOf, queueOrder, toRuleResults,
+  applyReview, exceptionSources3, generatedAt, isPending, isReviewed, matchesCategory, matchesFilter, matchesSearch, overviewOf, provisionOf, queueOrder, toRuleResults,
   type QueueOrder, type ReviewFilter, type RuleCategory, type RuleItem, type RuleResults,
 } from "./ruleResults";
 import { useReviewerName, useRuleReviews, type ReviewApi } from "./useRuleReviews";
 import "./rule-extraction.css";
+
+/** A job whose rules.json is Rule JSON 2.0 (extracted before 3.0): shown instead of its rules. Nothing is deleted or migrated. */
+export const LEGACY_RULES = "The rules of this job were extracted as Rule JSON 2.0, which ODOS no longer reads. Extract the rules again to review them in Rule JSON 3.0. The earlier result file and its review decisions are kept on the server as they are; they are not carried over to the new extraction.";
 
 /** What a failure means for the user and whether trying again can help. Keyed by the backend's stable error code; the
  *  technical reason stays in the server log and the job's status, never on screen. */
@@ -285,7 +288,13 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
               </StatusPanel>
             );
           })()}
-          {stage.kind === "results" && results && view === "review" && (
+          {stage.kind === "results" && results?.legacy && view === "review" && !previewOpen && (
+            <StatusPanel tone="warn" title="These rules need a new extraction" message={LEGACY_RULES}>
+              {live && <button type="button" className="btn primary" onClick={() => setPreviewOpen(true)}><Icon name="refresh" size={16} />Extract the rules again</button>}
+              <button type="button" className="btn" onClick={onBack}><Icon name="back" size={16} />Back to Document</button>
+            </StatusPanel>
+          )}
+          {stage.kind === "results" && results && !results.legacy && view === "review" && (
             <ResultsPanel result={result} results={results} notice={stage.notice} confirmRestart={confirmRestart} canRestart={!!live}
                           onAskRestart={() => setConfirmRestart(true)} onCancelRestart={() => setConfirmRestart(false)} onRestart={() => { setConfirmRestart(false); setPreviewOpen(true); }} onShowInPdf={onShowInPdf}
                           onReloadRules={reloadRules} nav={nav} pdfUrl={pdfUrl} onBack={onBack} onContinueToValidation={onContinueToValidation}
@@ -296,6 +305,13 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
     </main>
   );
 }
+
+/** What the preview calls a selectable provision; a § section is the default. */
+const PROVISION_LABEL: Record<string, string> = {
+  article: "Article", clause: "Clause", annex: "Annex", standard_annex: "Annex", heading: "Annex section",
+  // the own text of a divided annex or annex section (an introduction, the Absätze before a sub-heading)
+  text: "Annex text", subsection: "Annex text", number: "Annex text", letter: "Annex text", table: "Annex table",
+};
 
 // ── before and during an extraction ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -329,7 +345,7 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
   const query = search.trim().toLocaleLowerCase();
   const visible = available.filter(article => `${article.number} ${article.title}`.toLocaleLowerCase().includes(query));
   const label = (article: { type: string; number: string; title: string }) =>
-    `${article.type === "article" ? "Article" : "§"} ${article.number}${article.title ? ` — ${article.title}` : ""}`;
+    `${[PROVISION_LABEL[article.type] ?? "§", article.number].filter(Boolean).join(" ")}${article.title ? ` — ${article.title}` : ""}`;
   return (
     <section className="rex-panel rex-start rex-preview" aria-label="Extraction preview">
       <h2>Extraction preview</h2>
@@ -338,11 +354,11 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
       <select id="rex-scope" value={mode} onChange={event => {
         invalidate(); setMode(event.target.value as "selected" | "whole");
       }}>
-        <option value="selected">Choose articles / § provisions</option>
+        <option value="selected">Choose articles / § provisions / annexes</option>
         <option value="whole">Whole document</option>
       </select>
       {mode === "selected" && <fieldset className="rex-article-picker">
-        <legend>Choose articles / § provisions</legend>
+        <legend>Choose articles / § provisions / annexes</legend>
         <label htmlFor="rex-article-search">Find by number or title</label>
         <input id="rex-article-search" type="search" value={search} onChange={event => setSearch(event.target.value)} />
         <div className="rex-actions">
@@ -363,7 +379,7 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
                    }} />
             <span>{label(article)}{!article.eligible && <small>Already accepted or manually edited; kept from previous results.</small>}</span>
           </label>)}
-          {preview && !available.length && <p>No article or § provisions are available. Use Whole document for other document structures.</p>}
+          {preview && !available.length && <p>No articles, § provisions or annexes are available. Use Whole document for other document structures.</p>}
           {!!available.length && !visible.length && <p>No articles match your search.</p>}
         </div>
         <p className="rex-note">Only checked provisions are extraction targets. Separate requests are used when needed. Direct references may be included as context. Choose up to 100, or use Whole document.</p>
@@ -373,29 +389,31 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
       <select id="rex-call-limit" value={calls} onChange={event => {
         invalidate(); setCalls(Number(event.target.value) as 1 | 3);
       }}>
-        <option value={1}>1 call - no corrections</option>
-        <option value={3}>3 calls - up to 2 corrections</option>
+        <option value={1}>1 call - checks without a model</option>
+        <option value={3}>Up to 3 calls - source check and one correction</option>
       </select>
       {!preview && !error && <p role="status">Preparing preview…</p>}
       {error && <p className="alert error" role="alert">{error}</p>}
       {ready && <>
         <dl className="rex-facts">
           <div><dt>Model</dt><dd>{preview.modelId}</dd></div>
+          {preview.promptVersion && <div><dt>Prompt version</dt><dd>{preview.promptVersion}</dd></div>}
           <div><dt>Estimated initial input tokens</dt><dd>{format(preview.estimatedInitialInputTokens)}</dd></div>
           <div><dt>Previous rules kept</dt><dd>{format(preview.preservedRules ?? 0)}</dd></div>
           <div><dt>Protected targets skipped</dt><dd>{format(preview.protectedChunksSkipped ?? 0)}</dd></div>
           <div><dt>Output token ceiling for this run</dt><dd>{format(preview.maximumOutputTokens)}</dd></div>
         </dl>
         {!!preview.sampleArticles?.length && <div aria-label="Selected extraction articles">
-          <h3>Selected articles / § provisions</h3>
+          <h3>Selected articles / § provisions / annexes</h3>
           <ul>{preview.sampleArticles.map(article => <li key={article.id}>{label(article)}</li>)}</ul>
           <p className="rex-note">Starting extraction uses these same checked provisions.</p>
         </div>}
         <p className="rex-note">{preview.estimateNote}</p>
         {preview.blockedChunks > 0 && <p className="alert warn" role="status">Some selected text exceeds the model input limit and cannot be extracted in this run.</p>}
-        <p className="rex-note">Starting extraction incurs Bedrock usage charges. Previous rules and manual edits are kept; new candidates require human review.</p>
+        {preview.replacedRules && <p className="alert warn" role="status">The saved {preview.replacedRules.rules} rules were extracted as Rule JSON {preview.replacedRules.ruleJsonVersion}, which ODOS no longer reads. This run replaces them: a copy of their file is kept on the server, and their review decisions stay in the history of the earlier extraction without being carried over.</p>}
+        <p className="rex-note">Starting extraction incurs Bedrock usage charges. {preview.replacedRules ? "" : "Previous rules and manual edits are kept; "}{preview.replacedRules ? "New" : "new"} candidates require human review.</p>
       </>}
-      {mode === "selected" && !selected.length && <p role="status">Check at least one article or § provision to start.</p>}
+      {mode === "selected" && !selected.length && <p role="status">Check at least one article, § provision or annex to start.</p>}
       {ready && !preview.canStart && (mode === "whole" || selected.length > 0) && <p role="status">This selection cannot be processed. Check protected provisions or choose a different scope.</p>}
       <div className="rex-actions">
         <button className="btn primary" type="button" disabled={!ready || !preview.canStart}
@@ -536,7 +554,7 @@ function RestartConfirm({ onConfirm, onCancel }: { onConfirm: () => void; onCanc
   return (
     <div className="alert warn rex-confirm" role="alertdialog" aria-labelledby="rex-confirm-title" aria-describedby="rex-confirm-text">
       <strong id="rex-confirm-title">Start a new extraction?</strong>
-      <p id="rex-confirm-text">This is a paid request for the selected remaining scope. Existing rules, accepted decisions and manual edits are kept. Protected provisions are skipped and novel candidates are added as drafts. The previous results stay in place until this revision is saved.</p>
+      <p id="rex-confirm-text">This leads to a paid request. First, a free preview shows the size of the run and what happens to the saved rules; nothing is paid until you start it there. The previous results stay in place until this revision is saved.</p>
       <div className="rex-actions">
         <button type="button" className="btn primary" onClick={onConfirm}>Start new extraction</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
@@ -568,19 +586,25 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
   // on, so its new state and any message about it do not vanish with it when a filter is on
   const [pinned, setPinned] = useState<string | null>(null);
   const select = useCallback((id: string) => { setPinned(null); setSelectedId(id); }, []);
+  /** Opens a rule the current one names (3.0): kept on screen even when the filters would hide it. */
+  const openRule = useCallback((id: string) => { setSearch(""); setPinned(id); setSelectedId(id); setOverview(false); }, []);
   const [exportState, setExportState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   // the review state is bound to the extraction of the rules on screen (`_generation.generatedAt`), never to rule IDs alone
   const { api, reload, setEntry } = useRuleReviews(jobId, results.generation?.generatedAt ?? null);
   const [reviewer, setReviewer] = useReviewerName();
   // the extracted records stay as they are; the reviewers' decisions (when the backend keeps them) are applied on top
-  const view = useMemo<RuleResults>(() => (api.kind === "ready" ? { ...results, items: results.items.map((r) => applyReview(r, api.data.rules[r.id])) } : results), [results, api]);
+  // 3.0: the rule set's scopes are reviewed in the same queue as its rules (first), through the same review events
+  const view = useMemo<RuleResults>(() => {
+    const items = [...results.scopes, ...results.items];
+    return { ...results, items: api.kind === "ready" ? items.map((r) => applyReview(r, entryOf(api.data, r.id))) : items };
+  }, [results, api]);
   const ov = useMemo(() => overviewOf(view), [view]);
   useReviewCompletion(jobId ?? result.filename ?? "preview", api.kind === "ready" ? view.items.length > 0 && api.data.counts.pending === 0 : undefined);
   const elements = useMemo(() => new Map(result.model.elements.map((e) => [e.id, e])), [result.model]);
   const provisionById = useMemo(() => new Map(view.items.map((r) => [r.id, provisionOf(r, elements)])), [view.items, elements]);
 
   const reviewedCount = view.items.filter(isReviewed).length;
-  const filters: ReviewFilter[] = api.kind === "ready" ? ["all", "pending", "accepted", "rejected", "edited", "flagged", "invalid"]
+  const filters: ReviewFilter[] = api.kind === "ready" ? ["all", "pending", "accepted", "rejected", "edited", "flagged", "assess", "clear", "invalid"]
     : reviewedCount ? ["all", "pending", "flagged", "reviewed"] : ["all", "pending", "flagged"];
   const activeFilter = filters.includes(filter) ? filter : "all"; // a filter that is not offered now (e.g. a saved "Accepted") does not hide everything
   // the order in which Previous / Next walk the rules: all rules (or those of the filter chosen in the overview)
@@ -653,28 +677,13 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey]);
   const mark = selected ? markOf(selected) : null;
-  // a part of the rule (requirement, exception, definition …) whose wording verifiably matches one cited passage
-  const [focused, setFocused] = useState<ComponentSource | null>(null);
-  useEffect(() => setFocused(null), [selectedKey]);
-  const excIds = useMemo(() => (selected ? exceptionElements(selected, result.model) : new Set<string>()), [selected, result.model]);
-  const componentNav = useMemo<ComponentNav>(() => {
-    const cache = new Map<string, ComponentSource | null>();
-    return {
-      resolve: (text) => {
-        if (!selected || !text) return null;
-        if (!cache.has(text)) cache.set(text, matchComponent(text, selected, result.model));
-        return cache.get(text) ?? null;
-      },
-      go: (src) => { setTab("pdf"); if (src.page) setPage(src.page); setFocused(src); },
-      focused,
-    };
-  }, [selected, result.model, focused]);
+  const excIds = useMemo(() => (selected ? exceptionSources3(selected.effective) : new Set<string>()), [selected]);
   const groups = useMemo<HighlightGroup[]>(() => plan.filter((h) => h.element && h.boxes.length).map((h) => ({
-    boxes: h.boxes, tone: h.role === "primary" && excIds.has(h.elementId) ? "exception" : h.tone, focus: focused?.elementId === h.elementId, approximate: h.approximate || h.precision === "fallback", status: h.role === "context" || h.role === "cross_reference" ? undefined : mark?.state,
+    boxes: h.boxes, tone: h.role === "primary" && excIds.has(h.elementId) ? "exception" : h.tone, approximate: h.approximate || h.precision === "fallback", status: h.role === "context" || h.role === "cross_reference" ? undefined : mark?.state,
     edited: !!mark?.edited && h.role === "primary",
     title: `${h.label}${h.sentenceLabel ? ` · ${h.sentenceLabel}` : ""}: ${h.precision === "element" ? "exactly the cited text" : "whole element (the cited sentence's position is not in the document data)"}`,
-  })), [plan, mark?.state, mark?.edited, excIds, focused]);
-  const goToSource = useCallback((elementId: string) => { setTab("pdf"); setFocused(null); showSource(elementId); }, [showSource]);
+  })), [plan, mark?.state, mark?.edited, excIds]);
+  const goToSource = useCallback((elementId: string) => { setTab("pdf"); showSource(elementId); }, [showSource]);
   useEffect(() => {
     if (!nav || !jobId) return;
     const onScroll = () => { if (nav.current?.jobId === jobId) nav.current.pageScroll = window.scrollY; };
@@ -712,11 +721,14 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
       {exportState.error && <div className="alert error" role="alert">The approved rules were not downloaded: {exportState.error}{ov.invalid > 0 && <> <button type="button" className="btn small" onClick={() => { setPinned(null); setFilter("invalid"); }}>Show the invalid rules</button></>}</div>}
       {api.kind === "stale" && !api.unidentified && <StaleBanner onReload={onReloadRules} />}
       {notice && <div className="alert warn" role="status"><Icon name="info" size={14} />{notice}</div>}
-      {results.skipped > 0 && <div className="alert warn" role="status"><Icon name="info" size={14} />{results.skipped} record{results.skipped === 1 ? " in the result file is" : "s in the result file are"} not valid Rule JSON 2.0 and cannot be shown.</div>}
+      <ExtractionStatusPanel generation={results.generation} rejected={results.autoRejected}
+                             setIssues={api.kind === "ready" ? api.data.setIssues ?? [] : []} />
+      <ScopeWarning api={api} onReview={() => { setFilter("all"); setSearch(""); onCategory("type:scope"); setOverview(false); }} />
+      {results.skipped > 0 && <div className="alert warn" role="status"><Icon name="info" size={14} />{results.skipped} {results.skipped === 1 ? "entry of the rule set is not a Rule JSON 3.0 rule" : "entries of the rule set are not Rule JSON 3.0 rules"} and cannot be shown.</div>}
 
       {ov.total === 0 ? (
         <div className="rex-empty-detail rex-noresults" role="status">
-          <Icon name="info" size={20} /><span>The extraction completed but produced no rules for this document.</span>
+          <Icon name="info" size={20} /><span>{results.generation?.status && !results.generation.status.complete ? "No rules were kept: the extraction is incomplete (see above)." : "The extraction completed but produced no rules for this document."}</span>
         </div>
       ) : (
         <div className="rex-layout rv-layout">
@@ -733,17 +745,15 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
                            </MoreMenu>
                          )} />
           {selected ? (
-            <ComponentNavContext.Provider value={componentNav}>
             <RuleView key={selected.id} rule={selected} position={position} count={sequence.length} scope={scope} onPrevious={() => move(-1)} onNext={() => move(1)}
                       elements={elements} numPages={numPages} onShowInPdf={onShowInPdf} onGoToSource={goToSource} jobId={jobId} api={api} reviewer={reviewer} onReviewer={setReviewer} advance={advance} onAdvance={api.kind === "ready" ? setAdvance : undefined}
-                      onEntry={setEntry} onReload={reload} onDecided={onDecided} onConflict={setPinned} highlights={plan} />
-            </ComponentNavContext.Provider>
+                      onEntry={setEntry} onReload={reload} onDecided={onDecided} onConflict={setPinned} highlights={plan} onSelectRule={openRule} />
           ) : (
             <div className="rex-main rex-empty-detail" role="status">
               <Icon name="info" size={20} /><span>No rules match the chosen filter. <button type="button" className="btn small" onClick={() => { setFilter("all"); setCategory("all"); setSearch(""); }}>Show all rules</button></span>
             </div>
           )}
-          <RuleContextPanel tab={tab} onTab={setTab} pdfUrl={pdfUrl} page={page} onPage={setPage} groups={groups} plan={plan} mark={mark} rule={selected} exceptionIds={excIds} focused={focused} />
+          <RuleContextPanel tab={tab} onTab={setTab} pdfUrl={pdfUrl} page={page} onPage={setPage} groups={groups} plan={plan} mark={mark} rule={selected} exceptionIds={excIds} />
         </div>
       )}
       <ValidationFooter decided={progress.decided} total={progress.total} percent={progress.percent} onBack={onBack} onContinue={onContinueToValidation} />
@@ -763,7 +773,7 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
 function RuleView({ rule, jobId, api, reviewer, onEntry, onReload, onDecided, onConflict, ...card }: {
   rule: RuleItem; position: number; count: number; scope: string | null; onPrevious: () => void; onNext: () => void;
   elements: Map<string, DocElement>; numPages: number; onShowInPdf?: (elementId: string) => void; onGoToSource?: (elementId: string) => void;
-  highlights: SourceHighlight[];
+  highlights: SourceHighlight[]; onSelectRule?: (id: string) => void;
   jobId: string | undefined; api: ReviewApi; reviewer: string; onReviewer: (name: string) => void; advance?: boolean; onAdvance?: (on: boolean) => void;
   onEntry: (ruleId: string, entry: RuleReviewEntry) => void; onReload: () => Promise<void>; onDecided: (ruleId: string) => void; onConflict: (ruleId: string) => void;
 }) {

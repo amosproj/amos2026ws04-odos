@@ -50,7 +50,7 @@ An EU `section` denotes an Abschnitt, not a German paragraph sign. Interpret cat
 
 The `sentences` collection identifies logical sentences using ordered ranges into node text, rather than duplicating text. Offsets are Unicode code points, start inclusive and end exclusive. In JavaScript, ordinary string indices use UTF-16 code units; convert deliberately when applying these ranges.
 
-Footnotes preserve their content and source-supported element anchors. Logical TOC entries can link to confirmed body nodes. The full technical evidence, uncertain cases and PDF coordinates remain in the internal model.
+Footnotes preserve their content and source-supported element anchors. A reference mark that is proven and located is not part of the element's `text`; its footnote reference then has `offset`, the code-point position in that `text` where the mark stood. A reference without `offset` has its mark still in the text (a heading, or a place that could not be settled). Logical TOC entries can link to confirmed body nodes. The full technical evidence, uncertain cases and PDF coordinates remain in the internal model.
 
 ## Validation
 

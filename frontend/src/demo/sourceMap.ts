@@ -1,4 +1,4 @@
-// Where in the document a rule comes from, as precisely as the document data proves. A rule's `source.elements[]` name an element
+// Where in the document a rule comes from, as precisely as the document data proves. A rule's sources (`src`) name an element
 // and optionally a sentence; the document model holds the sentences as character ranges over element texts. Before a sentence is
 // used its mapping is verified: the sentence exists, belongs to the element, every range lies inside the text it names and that
 // text is the one the range was computed on (SHA-256). What the data does NOT hold is where a single sentence sits on the page:
@@ -12,23 +12,23 @@ import type { RuleItem } from "./ruleResults";
 import { validPages } from "./ruleResults";
 
 /** What a highlight means: the rule's classification (for the primary source) or the source's role. Never a review status. */
-export type Tone = "definition" | "obligation" | "permission" | "prohibition" | "conditional" | "procedural" | "context" | "exception" | "condition";
+export type Tone = "definition" | "obligation" | "permission" | "prohibition" | "recommendation" | "context" | "exception" | "condition";
 
 export const TONE_LABEL: Record<Tone, string> = {
-  definition: "Definition", obligation: "Obligation", permission: "Permission", prohibition: "Prohibition", conditional: "Conditional requirement",
-  procedural: "Procedural requirement", context: "Related context", exception: "Exception / alternative", condition: "Condition",
+  definition: "Definition", obligation: "Obligation", permission: "Permission", prohibition: "Prohibition", recommendation: "Recommendation",
+  context: "Related context", exception: "Exception / alternative", condition: "Condition",
 };
 
 const TYPE_TONE: Record<string, Tone> = {
-  definition: "definition", obligation: "obligation", permission: "permission", prohibition: "prohibition",
-  conditional_requirement: "conditional", procedural_requirement: "procedural",
+  definition: "definition", obligation: "obligation", permission: "permission", prohibition: "prohibition", recommendation: "recommendation",
+  derogation: "exception", // a derogation changes another requirement
 };
 
-/** The tone of one source of a rule: a definition source is a definition whatever the rule is; a context or cross-reference source
- *  is background; the primary source carries the rule's own classification (obligation when the record states none). */
+/** The tone of one source of a rule: a definition source is a definition whatever the rule is; a context or reference source is
+ *  background; the primary source carries the rule's own type (obligation when it has none). */
 export function toneOf(ruleType: string | null, role: string | undefined): Tone {
   if (role === "definition") return "definition";
-  if (role === "context" || role === "cross_reference") return "context";
+  if (role === "context" || role === "reference") return "context";
   return TYPE_TONE[ruleType ?? ""] ?? "obligation";
 }
 
@@ -100,7 +100,7 @@ export interface SourceHighlight {
   boxes: Provenance[];
   /** The boxes cover a whole Docling item that holds more than this element. */
   approximate: boolean;
-  /** Pages of the passage: the rule's own page numbers when valid, else the element's. */
+  /** Pages of the passage: those of its element. */
   pages: number[];
   /** First of them. */
   page: number | null;
@@ -127,8 +127,7 @@ export function planHighlights(rule: RuleItem, model: DocumentModel): SourceHigh
     const role = (refs.find((r) => (r.role ?? "primary") === "primary") ?? refs[0]).role ?? "primary";
     const tone = toneOf(rule.type, role);
     const e = ix.elements.get(elementId) ?? null;
-    const own = validPages(refs.flatMap((r) => r.pdfPages), model.source.num_pages);
-    const pages = own.length ? own : validPages(e?.pages ?? [], model.source.num_pages);
+    const pages = validPages(e?.pages ?? [], model.source.num_pages);
     const base = { elementId, element: e, role, tone, pages, page: pages[0] ?? null, label: labelOf(e) };
     if (!e) return { ...base, precision: "missing", reason: "The passage is not part of the opened document", sentences: [], boxes: [], approximate: false, sentenceLabel: "" };
     const geometry = highlightsOf(e);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { HttpError, getRuleHistory, postRuleReview, type RuleHistoryEvent, type RuleReviewEntry, type ReviewAction } from "./live";
+import { HttpError, entryOf, getRuleHistory, postRuleReview, type RuleHistoryEvent, type RuleReviewEntry, type ReviewAction } from "./live";
 import { applyFields, editableFields, parseField, pathKey, type EditField, type Path } from "./ruleEdit";
 import { invalidIssues, type RuleItem } from "./ruleResults";
 import type { ReviewApi } from "./useRuleReviews";
@@ -9,7 +9,8 @@ export const REVIEW_UNAVAILABLE = "Review decisions cannot be saved right now.";
 export const REVIEW_STALE = "The rules on this page are not the current extraction of this job: another extraction has replaced them since they were loaded. Review actions are disabled until the current results are loaded.";
 export const REVIEW_UNIDENTIFIED = "These rules carry no extraction identifier (_generation.generatedAt), so a decision cannot be tied to them. Review actions are disabled; run a new extraction to review rules.";
 export const REVIEW_NO_BACKEND = "Review decisions need the ODOS backend, which did not process this document.";
-export const NOT_ACCEPTABLE = "This rule is not valid Rule JSON 2.0, so it cannot be accepted. Edit it so that it is valid, or reject it.";
+/** A rule must be valid Rule JSON 3.0 and consistent with its rule set before it can be accepted. */
+export const NOT_ACCEPTABLE = "This rule is not valid Rule JSON 3.0 within its rule set, so it cannot be accepted. Edit it so that it is valid, or reject it.";
 export const NAME_MISSING = "Enter your name next to “Reviewing as” first.";
 
 const ACTION_LABEL: Record<ReviewAction, string> = { accept: "Accepted", reject: "Rejected", edit: "Edited", reset: "Edit reset" };
@@ -17,7 +18,7 @@ export const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(
 /** An extraction ID is the generation time of its rules.json: shown as a date when it reads as one. */
 const extractionLabel = (id: string) => (Number.isNaN(Date.parse(id)) ? id : new Date(id).toLocaleString());
 
-type Form = null | "reject" | "edit";
+type Form = null | "reject" | "edit" | "accept";
 export type EditMode = "simple" | "json";
 
 interface Options {
@@ -37,11 +38,12 @@ interface Options {
  *  Accept, Reject (with a reason) and Adjust (validated by the backend) append events to the audit trail. Nothing is applied before
  *  the backend has answered, and the extracted record is never modified: an edit is stored beside it. */
 export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload, onDecided, onConflict }: Options) {
-  const entry = api.kind === "ready" ? api.data.rules[rule.id] ?? null : null;
+  const entry = api.kind === "ready" ? entryOf(api.data, rule.id) ?? null : null;
   const extractionId = api.kind === "ready" ? api.data.extractionId : null;
   const [form, setForm] = useState<Form>(null);
   const [rejectReason, setRejectReason] = useState(""); // separate from the edit's reason: one form's text never leaks into the other
   const [editReason, setEditReason] = useState("");
+  const [acceptReason, setAcceptReason] = useState(""); // 3.0 scopes: accepting one with unresolved exclusions needs a reason
   const [draft, setDraft] = useState("");
   const [editMode, setEditMode] = useState<EditMode>("simple");
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -49,14 +51,14 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false); // set synchronously: a second click must not send a second event
   const name = reviewer.trim();
-  const fields = useMemo(() => editableFields(rule.effective), [rule.effective]);
-  /** Why the rule is not valid Rule JSON 2.0 (null when it is): such a rule can be edited into shape or rejected, never newly accepted. */
+  const fields = useMemo(() => editableFields(rule.effective, rule.context), [rule.effective, rule.context]);
+  /** Why the rule is not valid Rule JSON 3.0 within its rule set (null when it is): such a rule can be edited into shape or rejected, never newly accepted. */
   const issues = invalidIssues(rule);
 
   // another rule, or other rules (a new extraction, a changed record): a clean form, so a draft written for one record is never sent for another
   const ruleHash = entry?.ruleSha256 ?? null;
-  useEffect(() => { setForm(null); setRejectReason(""); setEditReason(""); setError(null); }, [rule.id]);
-  useEffect(() => { setForm(null); setRejectReason(""); setEditReason(""); }, [extractionId, ruleHash]); // the reason a conflict was reported stays visible
+  useEffect(() => { setForm(null); setRejectReason(""); setEditReason(""); setAcceptReason(""); setError(null); }, [rule.id]);
+  useEffect(() => { setForm(null); setRejectReason(""); setEditReason(""); setAcceptReason(""); }, [extractionId, ruleHash]); // the reason a conflict was reported stays visible
 
   const send = async (action: ReviewAction, extra: { reason?: string; editedRule?: Record<string, unknown> } = {}) => {
     if (!entry || !extractionId || sending.current) return;
@@ -72,6 +74,7 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
       setForm(null);
       setRejectReason("");
       setEditReason("");
+      setAcceptReason("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       if (e instanceof HttpError && e.status === 409) { onConflict?.(rule.id); await onReload(); } // the rules or this rule's review changed: show the current state
@@ -81,9 +84,14 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
     }
   };
 
-  /** Opens the editor: the simple form when the record has values it can change, else the JSON editor. */
-  const openEdit = (mode: EditMode = fields.length && !issues ? "simple" : "json") => { // a rule that is not valid usually needs the structure changed, not a value
-    setDraft(JSON.stringify(rule.effective, null, 2));
+  /** Opens the editor: the simple form when the record has values it can change, else the JSON editor. `from`: a correction
+   *  suggestion to start from (in the JSON editor), with what the system owns (id, type, sources, review) kept from the record. */
+  const openEdit = (mode: EditMode = fields.length && !issues ? "simple" : "json", from?: Record<string, unknown>) => { // a rule that is not valid usually needs the structure changed, not a value
+    const own = rule.effective;
+    const start = from ? { ...from, id: own.id, ...(own.type !== undefined ? { type: own.type } : {}), ...(own.src !== undefined ? { src: own.src } : {}),
+                           ...(own.review !== undefined ? { review: own.review } : {}) } : own;
+    if (from) mode = "json";
+    setDraft(JSON.stringify(start, null, 2));
     setValues(Object.fromEntries(fields.map((f) => [pathKey(f.path), f.kind === "boolean" ? (f.value as boolean) : String(f.value)])));
     setEditMode(mode);
     setError(null);
@@ -112,14 +120,37 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
 
   const setValue = (f: EditField, v: string | boolean) => setValues((cur) => ({ ...cur, [pathKey(f.path)]: v }));
 
-  return { api, rule, jobId, entry, issues, extractionId, form, setForm, rejectReason, setRejectReason, editReason, setEditReason, draft, setDraft,
+  /** 3.0 scope: exclusions whose content is not expressed as logic; accepting the scope then needs the reviewer's reason. */
+  const unresolvedExclusions = entry?.kind === "scope" ? entry.unresolvedExclusions ?? [] : [];
+  /** 3.0 scope: everything a check cannot decide about it (as the backend counts it): accepting it needs a reason. */
+  const scopeUncertainty = entry?.kind === "scope" ? scopeUncertaintyOf(entry) : [];
+
+  return { api, rule, jobId, entry, issues, extractionId, form, setForm, rejectReason, setRejectReason, acceptReason, setAcceptReason, unresolvedExclusions, scopeUncertainty, editReason, setEditReason, draft, setDraft,
            editMode, setEditMode, fields, values, setValue, busy, error, setError, send, openEdit, saveEdit };
 }
 
 export type ReviewState = ReturnType<typeof useReviewActions>;
 
+const OPEN_FINDING = new Set(["human_review", "potential_issue", "source_mismatch"]);
+
+/** What a check cannot decide about a scope: unresolved exclusions or conditions and open findings. The backend refuses to
+ *  accept such a scope without a reason, so uncertainty is never approved as if it were compliance. */
+export function scopeUncertaintyOf(entry: RuleReviewEntry): string[] {
+  const out: string[] = [];
+  const unresolved = entry.unresolvedExclusions ?? [];
+  if (unresolved.length) out.push(`exclusion${unresolved.length === 1 ? "" : "s"} ${unresolved.join(", ")} not expressed as logic`);
+  if (entry.unresolvedCondition) out.push("its applicability condition partly not expressed as logic");
+  const codes = [...new Set((entry.findings ?? []).filter((f) => OPEN_FINDING.has(f.category)).map((f) => f.code))].sort();
+  if (codes.length) out.push(`open finding${codes.length === 1 ? "" : "s"}: ${codes.join(", ")}`);
+  return out;
+}
+
 /** One line about the rule's current decision; null while nothing is known. */
 export function reviewStateLine(entry: RuleReviewEntry | null): string | null {
+  // Rule JSON 3.0: a decision made on content that changed since (the rule, or what it depends on) is not in force
+  if (entry?.stale && entry.staleDecision && entry.staleDecision !== "pending") {
+    return `Was ${entry.staleDecision} by ${entry.reviewer ?? "a reviewer"}${entry.at ? ` · ${when(entry.at)}` : ""} · the rule or what it depends on changed since: please review again`;
+  }
   if (!entry || entry.state === "pending") return entry?.edited ? "Edited · not reviewed yet" : null;
   const base = `${entry.state === "accepted" ? "Accepted" : "Rejected"} by ${entry.reviewer} · ${when(entry.at)}`;
   return entry.edited ? `${base} · edited` : base;

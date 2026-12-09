@@ -1,0 +1,44 @@
+{
+  "id": "mbo-multiple-walls",
+  "nodes": [
+    {
+      "id": "building-1",
+      "type": "Building",
+      "properties": {
+        "zone": "general",
+        "residential": false,
+        "building_class": 3,
+        "storeys": 4,
+        "statutory_override": false
+      }
+    },
+    {
+      "id": "wall-1",
+      "type": "ExteriorWall",
+      "properties": {
+        "actual_setback_m": 4.2,
+        "measure_h_m": 10
+      }
+    },
+    {
+      "id": "wall-2",
+      "type": "ExteriorWall",
+      "properties": {
+        "actual_setback_m": 3.8,
+        "measure_h_m": 10
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "building-1",
+      "target": "wall-1",
+      "type": "hasExteriorWall"
+    },
+    {
+      "source": "building-1",
+      "target": "wall-2",
+      "type": "hasExteriorWall"
+    }
+  ]
+}

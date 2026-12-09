@@ -1,0 +1,34 @@
+{
+  "generatedAt": "2026-12-04T14:01:32+00:00",
+  "twinName": "PED-Huldra-marking-half-fail.ttl",
+  "tripleCount": 54,
+  "patternCardCount": 2,
+  "summary": {
+    "totalRules": 2,
+    "pass": 0,
+    "fail": 2,
+    "needs_data": 1,
+    "not_applicable": 0,
+    "cacheHits": 1,
+    "llmGenerated": 0
+  },
+  "rules": [
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "triage": "shacl_candidate",
+      "cacheStatus": "near_match",
+      "overlapRatio": 0.6,
+      "shapeId": "shape-e1329043322f"
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "exact_hit",
+      "shapeId": "shape-fbd2580dd877",
+      "verdicts": [
+        "fail",
+        "fail"
+      ]
+    }
+  ]
+}

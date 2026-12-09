@@ -1,0 +1,62 @@
+{
+  "generatedAt": "2026-12-03T15:35:34+00:00",
+  "twinName": "Duplex_LBD.ttl",
+  "tripleCount": 17387,
+  "patternCardCount": 26,
+  "summary": {
+    "totalRules": 3,
+    "pass": 1,
+    "fail": 0,
+    "needs_data": 2,
+    "not_applicable": 0,
+    "cacheHits": 0,
+    "llmGenerated": 1
+  },
+  "rules": [
+    {
+      "ruleId": "mbo-par-37-abs-5-window-width",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-c0f01abf8d2e",
+      "attempts": 1,
+      "inputTokens": 11982,
+      "outputTokens": 1863,
+      "reasoning": "IfcWindow instances are represented as bot:Element nodes identified via owl:sameAs to inst:IfcWindow_* IRIs. Each window has a lbd:containsInBoundingBox link to a sub-element (the IfcOpeningElement), which in turn has omg:hasGeometry / lbd:hasBoundingBox with lbd:x-max, lbd:x-min, lbd:y-max, lbd:y-min (xsd:double, metres). The clear width of the window opening can be approximated from the bounding box of the associated IfcOpeningElement. The IfcWindow node links via lbd:containsInBoundingBox to the opening element, and the opening element's geometry bounding box provides x-extent and y-extent. The horizontal clear width is the maximum of (x-max - x-min) and (y-max - y-min) of the opening's bounding box — we take the larger horizontal dimension as the clear width. The rule requires clear_width >= 0.90 m. Units are metres (xsd:double, unitToMetres=1.0). We target bot:Element nodes whose owl:sameAs IRI contains 'IfcWindow' and check via SHACL-SPARQL that the associated opening bounding box yields a horizontal span >= 0.90 m.",
+      "unitCheck": "Bounding box coordinates are in metres (xsd:double; ns2:lengthUnit='metre', ns2:unitToMetres=1.0). Rule threshold 0.9 m is directly comparable as xsd:double 0.9e0. No unit conversion needed.",
+      "targetCount": 24,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "mbo-par-6-abs-1-satz-2",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "checkable": false,
+      "generated": false,
+      "attempts": 1,
+      "inputTokens": 11754,
+      "outputTokens": 597,
+      "error": "Rule mbo-par-6-abs-1-satz-2 requires checking whether 'other installations with building-like effects' (Anlagen) maintain required setback areas (Abstandsflächen) toward buildings and plot boundaries. The Digital Twin Pattern Cards expose only bot:Building, bot:Storey, bot:Site, and their contained IFC building elements (walls, roofs, windows, etc.). There is no class, predicate, or data path in the Twin that represents: (1) a generic 'Anlage' (installation/structure) entity distinct from a building, (2) a 'setback_area_kept_clear' boolean or any computed setback distance, (3) plot/parcel boundary geometry (Grundstücksgrenze), (4) structure type classification (antenna_with_mast, etc.), (5) location classification (outer_area / Außenbereich), (6) mast width or total height of non-building structures, or (7) neighbouring plot location. The Twin is a standard IFC-to-LBD conversion of a single residential building and contains no site boundary, no non-building installation entities, and no setback compliance attributes. Without any of these required classes or predicates, the rule cannot be evaluated against this Digital Twin.",
+      "attemptLogs": [
+        {
+          "attempt": 1,
+          "stage": "not_checkable",
+          "reasoning": "Rule mbo-par-6-abs-1-satz-2 requires checking whether 'other installations with building-like effects' (Anlagen) maintain required setback areas (Abstandsflächen) toward buildings and plot boundaries. The Digital Twin Pattern Cards expose only bot:Building, bot:Storey, bot:Site, and their contained IFC building elements (walls, roofs, windows, etc.). There is no class, predicate, or data path in the Twin that represents: (1) a generic 'Anlage' (installation/structure) entity distinct from a building, (2) a 'setback_area_kept_clear' boolean or any computed setback distance, (3) plot/parcel boundary geometry (Grundstücksgrenze), (4) structure type classification (antenna_with_mast, etc.), (5) location classification (outer_area / Außenbereich), (6) mast width or total height of non-building structures, or (7) neighbouring plot location. The Twin is a standard IFC-to-LBD conversion of a single residential building and contains no site boundary, no non-building installation entities, and no setback compliance attributes. Without any of these required classes or predicates, the rule cannot be evaluated against this Digital Twin."
+        }
+      ]
+    },
+    {
+      "ruleId": "mbo-par-3-satz-1",
+      "triage": "qualitative_review",
+      "route": "llm_evaluator",
+      "verdict": "insufficient_evidence",
+      "confidence": "high",
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "explanation": "No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review)."
+    }
+  ]
+}

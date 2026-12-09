@@ -1,0 +1,40 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ped:  <https://example.org/odos/ped-test#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+#################################################################
+# Shape: Artikel 6 Absatz 3
+# Manufacturers must keep technical documentation and the EU
+# declaration of conformity available to national authorities
+# for at least 10 years after placing the equipment on the market.
+#################################################################
+
+ped:ManufacturerRetentionShape
+    a sh:NodeShape ;
+    sh:targetClass ped:Manufacturer ;
+    sh:name "Artikel 6 Absatz 3 – Aufbewahrungspflicht Hersteller" ;
+    sh:description "Hersteller müssen die technischen Unterlagen und die EU-Konformitätserklärung mindestens 10 Jahre nach dem Inverkehrbringen für die zuständigen nationalen Behörden bereithalten (Artikel 6 Absatz 3)." ;
+
+    # Requirement 1: The technical file and declaration MUST be flagged as available to authorities.
+    sh:property [
+        sh:path ped:technicalFileAndDeclarationAvailableToAuthorities ;
+        sh:name "Technische Unterlagen und Erklärung verfügbar" ;
+        sh:description "Das Attribut ped:technicalFileAndDeclarationAvailableToAuthorities muss vorhanden und 'true' sein." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-3] Artikel 6 Absatz 3: Der Hersteller muss die technischen Unterlagen und die EU-Konformitätserklärung für die zuständigen nationalen Behörden bereithalten (ped:technicalFileAndDeclarationAvailableToAuthorities muss 'true' sein)." ;
+    ] ;
+
+    # Requirement 2: The declared retention period MUST be at least 10 years.
+    sh:property [
+        sh:path ped:technicalFileAndDeclarationRetentionYears ;
+        sh:name "Aufbewahrungsdauer mindestens 10 Jahre" ;
+        sh:description "Das Attribut ped:technicalFileAndDeclarationRetentionYears muss vorhanden und >= 10 sein." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 10 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-3] Artikel 6 Absatz 3: Der Hersteller muss die technischen Unterlagen und die EU-Konformitätserklärung mindestens 10 Jahre lang aufbewahren (ped:technicalFileAndDeclarationRetentionYears muss >= 10 sein)." ;
+    ] .

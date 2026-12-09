@@ -76,6 +76,7 @@ docker compose run --rm --no-deps `
   -e ODOS_RULE_EXTRACTION_REPORT_DIR= `
   -v ./backend/tests:/app/backend/tests:ro `
   -v ./backend/db:/app/backend/db:ro `
+  -v ./contracts:/app/contracts:ro `
   -v ./dev-fixtures:/app/dev-fixtures:ro `
   backend python -m pytest -v -m "not slow" tests
 ```
@@ -85,6 +86,7 @@ docker compose run --rm --no-deps `
 ```powershell
 docker compose run --rm --no-deps `
   -v ./backend:/app/backend:ro `
+  -v ./contracts:/app/contracts:ro `
   -v ./compose.yaml:/app/compose.yaml:ro `
   -v ./LICENSE:/app/LICENSE:ro `
   frontend npm test -- --testTimeout=20000 --maxWorkers=2

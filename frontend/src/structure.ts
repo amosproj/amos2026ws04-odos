@@ -1,4 +1,4 @@
-import type { DocElement, DocumentModel, Provenance, TocEntry } from "./types";
+import type { CrossReference, DocElement, DocumentModel, Provenance, TableData, TocEntry } from "./types";
 
 // Document structure display: tree, labels, search filter and the PDF highlight geometry of elements.
 
@@ -51,9 +51,28 @@ export const TYPE_LABELS: Record<string, string> = {
   conclusions: "Conclusions",
   final_formula: "Final formula",
   signature: "Signature",
+  // technical standards
+  standard_title: "Title",
+  foreword: "Foreword",
+  introduction: "Introduction",
+  clause: "Clause",
+  definition: "Term",
+  note: "Note",
+  example: "Example",
+  figure: "Figure",
+  formula: "Formula",
+  bibliography: "Bibliography",
+  bibliographic_entry: "Bibliography entry",
+  list_item: "List item",
+  dash_item: "List item",
+  index: "Index",
+  standard_annex: "Annex",
 };
 
 const CONTAINER_TYPES = new Set(["document", "teil", "kapitel", "abschnitt", "unterabschnitt", "chapter", "section", "front_matter", "preamble", "toc"]);
+
+/** Types whose printed marker is the whole reference ("Artikel 7", "§ 6", "Anhang B", "ANMERKUNG 1"). */
+const SELF_NAMED = new Set(["article", "paragraph", "standard_annex", "note", "example", "figure"]);
 
 /** The legal reference of an element as a reader cites it: the element and the provisions that contain it, e.g. "Artikel 7 · Paragraph (2)"
  *  or "§ 6 · Absatz (3) · Nummer 1.". Only the document's own markers and type names are used; chapters and parts are left out. */
@@ -66,7 +85,7 @@ export function legalReference(e: DocElement, byId: Map<string, DocElement>): st
     const label = TYPE_LABELS[x.type] ?? x.type;
     const marker = x.marker?.trim();
     if (!marker) return label;
-    return marker.toLowerCase().startsWith(label.toLowerCase()) || x.type === "article" || x.type === "paragraph" ? marker : `${label} ${marker}`;
+    return marker.toLowerCase().startsWith(label.toLowerCase()) || SELF_NAMED.has(x.type) ? marker : `${label} ${marker}`;
   };
   return chain.length ? chain.map(part).join(" · ") : (TYPE_LABELS[e.type] ?? e.type);
 }
@@ -192,10 +211,37 @@ export const firstPage = (e: DocElement | null | undefined): number | null => e?
 
 /** The flag the parser sets on an element that received the rest of its text from the next page. */
 export const PAGE_BREAK_MERGED = "page_break_continuation_merged_confirmed";
+/** ... and on one whose text block Docling split into two boxes on the same page. */
+export const BLOCK_SPLIT_MERGED = "block_split_on_page_merged_confirmed";
 
-/** The element's complete own text as it reads: the pieces of a text that a page break cut are one running text
- *  (the model keeps them one per line, one per source item). Other line breaks, e.g. of a heading and its title, stay. */
+/** The element's complete own text as it reads: the pieces of a text that a page break (or a split box) cut are one
+ *  running text (the model keeps them one per line, one per source item). Other line breaks, e.g. of a heading and
+ *  its title, stay. */
 export function fullText(e: DocElement): string {
-  if (!e.hygiene_flags?.includes(PAGE_BREAK_MERGED)) return e.original_text;
+  if (!e.hygiene_flags?.some((f) => f === PAGE_BREAK_MERGED || f === BLOCK_SPLIT_MERGED)) return e.original_text;
   return e.original_text.split("\n").map((piece) => piece.trim()).filter(Boolean).join(" ");
+}
+
+export interface TableCell { text: string; rowSpan: number; colSpan: number }
+
+/** The table as printed: a merged cell appears once with its spans, the grid positions it covers are left out. */
+export function tableLayout(t: TableData): TableCell[][] {
+  const spans = new Map((t.spans ?? []).map((s) => [`${s.row}:${s.col}`, s]));
+  const covered = new Set<string>();
+  for (const s of spans.values()) {
+    for (let r = s.row; r < s.row + s.row_span; r++) {
+      for (let c = s.col; c < s.col + s.col_span; c++) if (r !== s.row || c !== s.col) covered.add(`${r}:${c}`);
+    }
+  }
+  return t.rows.map((row, r) => row.flatMap((text, c) => {
+    if (covered.has(`${r}:${c}`)) return [];
+    const s = spans.get(`${r}:${c}`);
+    return [{ text, rowSpan: s?.row_span ?? 1, colSpan: s?.col_span ?? 1 }];
+  }));
+}
+
+/** The references printed in an element and the resolved references that point to it. */
+export function referencesOf(refs: CrossReference[] | undefined, id: string): { outgoing: CrossReference[]; incoming: CrossReference[] } {
+  const all = refs ?? [];
+  return { outgoing: all.filter((r) => r.source_element_id === id), incoming: all.filter((r) => r.status === "resolved" && r.target_id === id) };
 }

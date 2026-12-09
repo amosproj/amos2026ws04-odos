@@ -1,7 +1,7 @@
 // The right panel of Rule Validation: the document context of the selected rule, as two tabs. "PDF Preview" is the existing PDF
 // viewer with the rule's source passage highlighted (element-level highlighting, as in Document Review); it stays mounted while
-// rules change or the other tab is open, so the document is loaded once. "Rule JSON" is the selected rule's Rule JSON 2.0
-// record exactly as stored (an instance, not the schema), with the extracted version beside an edited one.
+// rules change or the other tab is open, so the document is loaded once. "Rule JSON" is the selected rule of the Rule JSON 3.0
+// rule set exactly as stored (an instance, not the schema), with the extracted version beside an edited one.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon, type IconName } from "../components/Icon";
 import { JsonViewer } from "../components/JsonViewer";
@@ -9,7 +9,6 @@ import { PdfViewer, type HighlightGroup } from "../components/PdfViewer";
 import { STATE_LABEL, type ReviewMark } from "./reviewMarks";
 import { TONE_LABEL, type SourceHighlight, type Tone } from "./sourceMap";
 import type { RuleItem } from "./ruleResults";
-import type { ComponentSource } from "./componentSource";
 
 export type ContextTab = "pdf" | "json";
 const TABS: Array<{ id: ContextTab; label: string; icon: IconName }> = [
@@ -31,11 +30,9 @@ interface Props {
   rule: RuleItem | null;
   /** Cited elements whose whole text is one of the rule's exceptions (coloured as exceptions). */
   exceptionIds?: Set<string>;
-  /** The part of the rule the reviewer navigated to. */
-  focused?: ComponentSource | null;
 }
 
-export function RuleContextPanel({ tab, onTab, pdfUrl, page, onPage, groups, plan, mark, rule, exceptionIds, focused }: Props) {
+export function RuleContextPanel({ tab, onTab, pdfUrl, page, onPage, groups, plan, mark, rule, exceptionIds }: Props) {
   const tabRefs = useRef<Record<ContextTab, HTMLButtonElement | null>>({ pdf: null, json: null });
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
@@ -62,7 +59,7 @@ export function RuleContextPanel({ tab, onTab, pdfUrl, page, onPage, groups, pla
           {pdfUrl ? (
             <>
               <PdfViewer url={pdfUrl} page={page} onPageChange={onPage} highlights={[]} groups={groups} />
-              <HighlightLegend plan={plan} mark={mark} exceptionIds={exceptionIds} focused={focused ?? null} />
+              <HighlightLegend plan={plan} mark={mark} exceptionIds={exceptionIds} />
             </>
           ) : (
             <p className="rv-empty"><Icon name="info" size={16} />The original PDF is not available on this page. “View in document” opens the passage in Document Review.</p>
@@ -83,7 +80,7 @@ function RuleJson({ rule }: { rule: RuleItem }) {
   useEffect(() => setVersion("effective"), [rule.id]);
   return (
     <div className="rv-json-body">
-      <p className="rex-muted rex-small">The Rule JSON 2.0 record of this rule exactly as stored: an instance of the schema, not the schema itself.</p>
+      <p className="rex-muted rex-small">This rule of the Rule JSON 3.0 rule set exactly as stored. The facts, entities and scopes it names are declared once in the rule set; their identifiers appear only here.</p>
       {rule.edited && (
         <div className="rex-jsonview" role="group" aria-label="Which version of the rule to show">
           <button type="button" className="btn small" aria-pressed={version === "effective"} onClick={() => setVersion("effective")}>Edited (in force)</button>
@@ -96,7 +93,7 @@ function RuleJson({ rule }: { rule: RuleItem }) {
 }
 
 /** What the highlights on the page are: their meaning (fill), how precisely each is drawn, and the rule's review state (outline). */
-function HighlightLegend({ plan, mark, exceptionIds, focused }: { plan: SourceHighlight[]; mark: ReviewMark | null; exceptionIds?: Set<string>; focused: ComponentSource | null }) {
+function HighlightLegend({ plan, mark, exceptionIds }: { plan: SourceHighlight[]; mark: ReviewMark | null; exceptionIds?: Set<string> }) {
   const shown = plan.filter((h) => h.element);
   if (shown.length === 0) return <p className="rv-pdf-note">This rule names no passage of the opened document, so nothing is highlighted.</p>;
   const tones = [...new Set(shown.map((h) => (h.role === "primary" && exceptionIds?.has(h.elementId) ? "exception" : h.tone)))] as Tone[];
@@ -111,10 +108,6 @@ function HighlightLegend({ plan, mark, exceptionIds, focused }: { plan: SourceHi
         {mark?.edited && <li className="rv-legend-edited"><span className="rv-editline" aria-hidden="true" />Edited (underline)</li>}
       </ul>
       {related > 0 && <p className="rv-legend-precision">{direct} direct source{direct === 1 ? "" : "s"} (solid) · {related} related passage{related === 1 ? "" : "s"} the rule cites as context (dashed, fainter).</p>}
-      {focused && (
-        <p className="rv-legend-precision rv-legend-focus"><span className="rv-focusdot" aria-hidden="true" />Selected: {focused.citation} —{" "}
-          {focused.precision === "exact" ? "exactly this passage." : "its whole element is ringed; the sentence's position on the page is not in the document data."}</p>
-      )}
       <p className="rv-legend-precision">
         {fallback.length === 0
           ? "Highlighted: exactly the cited text."

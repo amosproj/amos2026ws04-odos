@@ -1,0 +1,92 @@
+{
+ "schemaVersion": "2.0",
+ "id": "synthetic-contract",
+ "title": "Fiktive Vertragsspezifikation",
+ "documentType": "de_legislation",
+ "language": "de",
+ "structure": [
+  {
+   "id": "doc/par-1",
+   "type": "section",
+   "pages": [
+    1
+   ],
+   "children": [
+    {
+     "id": "doc/par-1/abs-1",
+     "type": "subsection",
+     "pages": [
+      1
+     ],
+     "text": "Eine Modelltreppe ist eine Treppe mit festen Stufen."
+    },
+    {
+     "id": "doc/par-1/abs-2",
+     "type": "subsection",
+     "pages": [
+      1
+     ],
+     "text": "Modelltreppen müssen eine lichte Breite von mindestens 900 mm haben."
+    },
+    {
+     "id": "doc/par-1/abs-3",
+     "type": "subsection",
+     "pages": [
+      1
+     ],
+     "text": "Für Nebentreppen genügt eine lichte Breite von 700 mm."
+    },
+    {
+     "id": "doc/par-1/abs-4",
+     "type": "subsection",
+     "pages": [
+      1
+     ],
+     "text": "Dieser Abschnitt gilt nur für Innentreppen."
+    }
+   ]
+  }
+ ],
+ "sentences": [
+  {
+   "id": "doc/par-1/abs-1/satz-1",
+   "ranges": [
+    {
+     "elementId": "doc/par-1/abs-1",
+     "start": 0,
+     "end": 52
+    }
+   ]
+  },
+  {
+   "id": "doc/par-1/abs-2/satz-1",
+   "ranges": [
+    {
+     "elementId": "doc/par-1/abs-2",
+     "start": 0,
+     "end": 68
+    }
+   ]
+  },
+  {
+   "id": "doc/par-1/abs-3/satz-1",
+   "ranges": [
+    {
+     "elementId": "doc/par-1/abs-3",
+     "start": 0,
+     "end": 54
+    }
+   ]
+  },
+  {
+   "id": "doc/par-1/abs-4/satz-1",
+   "ranges": [
+    {
+     "elementId": "doc/par-1/abs-4",
+     "start": 0,
+     "end": 43
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,160 @@
+{
+ "schemaVersion": "1.0",
+ "id": "odos-test-gartenhaus-001",
+ "title": "Fiktive Verordnung über Gartenhäuser (Testdokument)",
+ "shortTitle": "Fiktive GHV",
+ "documentType": "regulation",
+ "legalSystem": "test",
+ "language": "de",
+ "version": "2026-12",
+ "subject": "Erfundenes Testdokument; es entspricht keiner realen Vorschrift.",
+ "identifiers": {},
+ "pageCount": 1,
+ "frontMatter": [],
+ "tableOfContents": [],
+ "footnotes": [],
+ "tableOfContentsEntries": [],
+ "structure": [
+  {
+   "id": "doc/art-1",
+   "type": "article",
+   "number": "1",
+   "title": "Anwendungsbereich",
+   "children": [
+    {
+     "id": "doc/art-1/para-1",
+     "type": "paragraph",
+     "number": "1",
+     "marker": "(1)",
+     "text": "Diese Verordnung gilt für Gartenhäuser mit einer Grundfläche von mehr als 10 m²."
+    },
+    {
+     "id": "doc/art-1/para-2",
+     "type": "paragraph",
+     "number": "2",
+     "marker": "(2)",
+     "text": "Diese Verordnung gilt nicht für:",
+     "children": [
+      {
+       "id": "doc/art-1/para-2/pt-a",
+       "type": "point",
+       "number": "a",
+       "marker": "a)",
+       "text": "Gewächshäuser;"
+      },
+      {
+       "id": "doc/art-1/para-2/pt-b",
+       "type": "point",
+       "number": "b",
+       "marker": "b)",
+       "text": "Gartenhäuser auf Campingplätzen;"
+      },
+      {
+       "id": "doc/art-1/para-2/pt-c",
+       "type": "point",
+       "number": "c",
+       "marker": "c)",
+       "text": "Gartenhäuser für die Tierhaltung."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "doc/art-2",
+   "type": "article",
+   "number": "2",
+   "title": "Dach",
+   "children": [
+    {
+     "id": "doc/art-2/para-1",
+     "type": "paragraph",
+     "number": "1",
+     "marker": "(1)",
+     "text": "Gartenhäuser mit einer Grundfläche von mehr als 20 m² müssen eine Dachneigung von mindestens 15 Grad haben."
+    },
+    {
+     "id": "doc/art-2/para-2",
+     "type": "paragraph",
+     "number": "2",
+     "marker": "(2)",
+     "text": "Ein Dach ohne Regenrinne genügt dieser Anforderung nicht."
+    },
+    {
+     "id": "doc/art-2/para-3",
+     "type": "paragraph",
+     "number": "3",
+     "marker": "(3)",
+     "text": "Abweichend von Absatz 1 genügt bei einem begrünten Dach eine Dachneigung von mindestens 5 Grad."
+    }
+   ]
+  },
+  {
+   "id": "doc/art-3",
+   "type": "article",
+   "number": "3",
+   "title": "Abstand",
+   "children": [
+    {
+     "id": "doc/art-3/para-1",
+     "type": "paragraph",
+     "number": "1",
+     "marker": "(1)",
+     "text": "Gartenhäuser müssen einen Abstand von mindestens 3 m zur Grundstücksgrenze einhalten."
+    },
+    {
+     "id": "doc/art-3/para-2",
+     "type": "paragraph",
+     "number": "2",
+     "marker": "(2)",
+     "text": "Bei der Bemessung des Abstands bleiben Dachüberstände bis 0,5 m außer Betracht."
+    }
+   ]
+  },
+  {
+   "id": "doc/art-4",
+   "type": "article",
+   "number": "4",
+   "title": "Ausstattung",
+   "children": [
+    {
+     "id": "doc/art-4/para-1",
+     "type": "paragraph",
+     "number": "1",
+     "marker": "(1)",
+     "text": "Jedes Gartenhaus muss",
+     "children": [
+      {
+       "id": "doc/art-4/para-1/pt-a",
+       "type": "point",
+       "number": "a",
+       "marker": "a)",
+       "text": "eine Tür mit einer lichten Breite von mindestens 0,8 m,"
+      },
+      {
+       "id": "doc/art-4/para-1/pt-b",
+       "type": "point",
+       "number": "b",
+       "marker": "b)",
+       "text": "ein Fenster und"
+      },
+      {
+       "id": "doc/art-4/para-1/pt-c",
+       "type": "point",
+       "number": "c",
+       "marker": "c)",
+       "text": "einen Rauchmelder haben."
+      }
+     ]
+    },
+    {
+     "id": "doc/art-4/para-2",
+     "type": "paragraph",
+     "number": "2",
+     "marker": "(2)",
+     "text": "Den Gartenhäusern ist eine Aufbauanleitung beizufügen."
+    }
+   ]
+  }
+ ]
+}

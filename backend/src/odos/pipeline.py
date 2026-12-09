@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
@@ -19,10 +20,13 @@ from odos.parsing.engine import parse
 from odos.parsing.profiles import PROFILES, LegalProfile, get
 from odos.normalization.reading_order import write_evidence
 
+log = logging.getLogger("odos.pipeline")
+
 
 class ProcessingMode(StrEnum):
     GERMAN_LAW = "german_law"  # Docling + German legal structure parser
     EU_LEGISLATION = "eu_legislation"  # Docling + EU legal structure parser
+    TECHNICAL_STANDARD = "technical_standard"  # Docling + technical-standard parser (DIN, EN, ISO, IEC, VDE)
 
 
 class Outcome(StrEnum):
@@ -30,10 +34,11 @@ class Outcome(StrEnum):
     UNSUPPORTED = "unsupported"  # processed, but no structure/Legal JSON is offered
 
 
-UNRECOGNIZED = ("The document type could not be recognized: neither German legislation (sections '§ <number> <title>') "
-                "nor EU legislation (articles 'Artikel <n>') was found. ODOS does not produce a legal structure or Legal JSON for it.")  # fmt: skip
-AMBIGUOUS = ("The document type is ambiguous: both German and EU legislation structures were found. "
-             "ODOS does not produce a legal structure or Legal JSON for it.")  # fmt: skip
+UNRECOGNIZED = ("The document type could not be recognized: neither German legislation (sections '§ <number> <title>'), "
+                "EU legislation (articles 'Artikel <n>') nor a technical standard (numbered clauses like '1 Scope') "
+                "was found. ODOS does not produce a legal structure or Legal JSON for it.")  # fmt: skip
+AMBIGUOUS = ("The document type is ambiguous: more than one profile (German, EU or technical standard) recognised "
+             "a structure. ODOS does not produce a legal structure or Legal JSON for it.")  # fmt: skip
 
 
 def _sha256(path: Path) -> str:
@@ -87,7 +92,20 @@ def _run_structured(profiles: list[LegalProfile], out_dir: Path, summary: dict, 
     document's own structure decides: exactly one profile must find its structure, else the document is refused."""
     progress("normalizing")
     raw = out_dir / DOCLING_RAW
-    found = [(p, m) for p in profiles if p.has_structure(m := parse(raw, p))]
+    found, failure = [], None
+    for p in profiles:
+        try:
+            model = parse(raw, p)
+            if p.has_structure(model):
+                found.append((p, model))
+        except Exception as error:
+            # on auto-detection a fault of the technical-standard parser must not cost a law its result
+            if len(profiles) == 1 or p.mode != ProcessingMode.TECHNICAL_STANDARD:
+                raise
+            log.exception("the %s parser failed on this document", p.mode)
+            failure = error
+    if failure and not found:
+        raise failure
     if len(found) != 1:
         if len(profiles) == 1:
             return PipelineResult(outcome=Outcome.UNSUPPORTED, summary=summary | profiles[0].unsupported_summary,
@@ -96,8 +114,16 @@ def _run_structured(profiles: list[LegalProfile], out_dir: Path, summary: dict, 
     profile, model = found[0]
     profile.write_reports(model, raw, out_dir)
     summary |= _legal_json(model, out_dir)
+    summary |= _definitions(out_dir)
     summary |= profile.summary(model, raw)
     return PipelineResult(outcome=Outcome.COMPLETED, summary=summary, message=profile.completed_message)
+
+
+def _definitions(out_dir: Path) -> dict:
+    """definitions.json from the document.json just written; a failure is recorded there and never fails the document."""
+    from odos.definitions.artifacts import write_definitions
+
+    return write_definitions(out_dir)
 
 
 def _legal_json(model, out_dir: Path) -> dict:

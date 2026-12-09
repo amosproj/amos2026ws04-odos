@@ -19,6 +19,10 @@ The stages run in this fixed order; each one only reads what the stages before i
 7. ``segment_sentences``   ``sentences.segment`` (units and list types from the profile; printed Satz numbers
                            from the evidence share the mark classifier with stage 6).
 8. ``normalize_toc``       ``toc.normalize_toc`` (the profile's ``TocVocabulary``); needs the final body to link to.
+9. ``resolve_references``  the profile's internal cross-references (``LegalProfile.resolve_references``; None: none
+                           are modelled), on the final tree.
+10. ``report_unsupported`` ``unsupported.report_image_only_pages``: pages the PDF prints as images only (scans), which
+                           ODOS does not read, are reported instead of silently missing.
 
 Validation (content accounting, sequence and structure reports) is not a parsing stage: it reads the finished
 model and is written by ``LegalProfile.write_reports``.
@@ -50,7 +54,11 @@ class ParseState:
 
 
 def read_source(s: ParseState) -> None:
-    s.info, s.items = read_docling_json(s.path)
+    s.info, s.items = read_docling_json(s.path, include_nested=s.profile.read_nested_items)
+    if s.profile.mode == "german_law":
+        from odos.parsing.profiles.german_law.dguv import include_contact_text
+
+        s.items = include_contact_text(s.path, s.items)
     s.page_sizes = read_page_sizes(s.path)
 
 
@@ -93,6 +101,17 @@ def normalize_toc(s: ParseState) -> None:
     normalize(s.model, s.evidence)
 
 
+def resolve_references(s: ParseState) -> None:
+    if s.profile.resolve_references is not None:
+        s.profile.resolve_references(s.model)
+
+
+def report_unsupported(s: ParseState) -> None:
+    from odos.parsing.unsupported import report_image_only_pages
+
+    report_image_only_pages(s.model, s.items, s.evidence)
+
+
 STAGES: tuple[tuple[str, Callable[[ParseState], None]], ...] = (
     ("read_source", read_source),
     ("load_evidence", load_evidence),
@@ -102,6 +121,8 @@ STAGES: tuple[tuple[str, Callable[[ParseState], None]], ...] = (
     ("resolve_footnotes", resolve_footnotes),
     ("segment_sentences", segment_sentences),
     ("normalize_toc", normalize_toc),
+    ("resolve_references", resolve_references),
+    ("report_unsupported", report_unsupported),
 )
 
 

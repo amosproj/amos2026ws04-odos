@@ -4,6 +4,12 @@ name: CI
 permissions:
   contents: read
 
+# Tests never call the paid Bedrock API: no AWS credential is handed to any job, the backend tests and the browser-test
+# server block botocore's network send (backend/tests/aws_guard.py), and every model answer is faked.
+env:
+  AWS_BEARER_TOKEN_BEDROCK: ''
+  AWS_EC2_METADATA_DISABLED: 'true'
+
 on:
   push:
     branches: [main, develop]
@@ -19,6 +25,7 @@ concurrency:
 
 jobs:
   frontend:
+    # includes the frontend half of the Rule JSON 3.0 contract (contracts/) and the SBOM and license-notice checks
     name: Frontend (typecheck · test · build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -39,8 +46,19 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
-      - name: Test
-        run: npm test
+      - name: Test with coverage thresholds
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-frontend
+          path: |
+            frontend/coverage/lcov.info
+            frontend/coverage/coverage-summary.json
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Build
         run: npm run build
@@ -59,15 +77,16 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: backend/requirements.lock
+          # its own cache key: a job that installs only ruff must not save the cache of the jobs that install everything
+          cache-dependency-path: backend/requirements-ci.txt
 
-      - name: Install ruff
-        run: pip install ruff
+      - name: Install ruff (pinned in requirements-ci.txt)
+        run: grep '^ruff==' requirements-ci.txt | xargs pip install
 
       - name: Run ruff (F + E9)
         # Phase 1: pyflakes (undefined names, unused imports) and syntax errors only.
         # Zero violations expected — if any appear they represent real bugs, not style.
-        run: ruff check src/ tests/
+        run: ruff check src/ tests/ scripts/
 
   backend:
     name: Backend (pytest, no slow tests)
@@ -93,35 +112,42 @@ jobs:
       run:
         working-directory: backend
 
+    env:
+      POSTGRES_USER: odos_ci
+      POSTGRES_PASSWORD: odos_ci
+      POSTGRES_DB: odos_test
+      POSTGRES_HOST: 127.0.0.1
+
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: backend/requirements.lock
+      - uses: ./.github/actions/setup-backend
+        id: setup
 
-      - name: Install dependencies
+      - name: Static type check (mypy, no new findings)
         run: |
-          pip install -r requirements.lock
-          pip install --no-deps -e '.[dev]'
+          pip install -r requirements-ci.txt
+          python scripts/typecheck.py
 
-      - name: Run tests
-        # Exclude slow tests (require real PDF files and full Docling conversion).
-        # Database tests run against the postgres service container above;
-        # they are skipped automatically when POSTGRES_USER/PASSWORD are absent.
+      # The tests that use the database, on their own and strict: ODOS_REQUIRE_DATABASE=1 turns an unreachable or
+      # misconfigured server into a failure instead of skips. Includes the SQL files of backend/db (fresh and upgraded
+      # database) and the backend half of the Rule JSON 3.0 review contract.
+      - name: PostgreSQL integration tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pytest -m "postgres and not slow" --cov=src/odos --cov-report=
+        env:
+          ODOS_REQUIRE_DATABASE: '1'
+
+      # Every other test (slow ones need real PDF files and Docling, see nightly.yml). Coverage is appended to that of
+      # the database tests, and the threshold applies to the sum.
+      - name: Remaining tests and coverage threshold
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          pytest -m "not slow" \
-            --cov=src/odos \
-            --cov-fail-under=70 \
+          pytest -m "not slow and not postgres" \
+            --cov=src/odos --cov-append \
+            --cov-fail-under=80 \
             --cov-report=xml:coverage.xml \
             --cov-report=term-missing
-        env:
-          POSTGRES_USER: odos_ci
-          POSTGRES_PASSWORD: odos_ci
-          POSTGRES_DB: odos_test
-          POSTGRES_HOST: 127.0.0.1
 
       - name: Upload coverage report
         if: always()
@@ -130,6 +156,92 @@ jobs:
           name: coverage-report
           path: backend/coverage.xml
           retention-days: 30
+
+  e2e:
+    name: Browser End-to-End (Playwright, offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: odos_ci
+          POSTGRES_PASSWORD: odos_ci
+          POSTGRES_DB: odos_test
+        options: >-
+          --health-cmd "pg_isready -U odos_ci -d odos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5433:5432
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-backend
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Type-check the browser tests
+        run: npm run typecheck:e2e
+
+      - name: Cache the Playwright browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: Install the Playwright browser and its system libraries
+        run: npx playwright install --with-deps chromium
+
+      # the real API, parser and database; the Docling conversion and the model are faked (backend/tests/e2e_server.py)
+      - name: Run the browser tests
+        run: npm run test:e2e
+        env:
+          POSTGRES_USER: odos_ci
+          POSTGRES_PASSWORD: odos_ci
+          POSTGRES_DB: odos_test
+          POSTGRES_HOST: 127.0.0.1
+
+      - name: Upload traces and report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the whole history of the checked-out commit
+
+      # The gitleaks image (MIT), pinned by digest; the gitleaks GitHub Action needs a license key for organisations.
+      # Verified false positives are listed in .gitleaksignore.
+      - name: Scan the history for secrets
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --log-opts="--full-history HEAD" --redact --no-banner --verbose
 
   docker-build:
     name: Docker Build
@@ -266,28 +378,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check SBOM present
-        id: sbom_check
-        run: |
-          if [ -f sbom.spdx.json ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-            echo "sbom.spdx.json found — will validate."
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            # TEMPORARY SKIP: sbom.spdx.json lives in feature/mid-project-sbom and
-            # has not yet been merged to develop.  Once that merge happens, remove
-            # this skip entirely so a missing SBOM becomes a hard CI failure.
-            #
-            # Lockfile completeness (packages in requirements.lock / package-lock.json
-            # all represented in the SBOM) is NOT checked here — only SPDX structural
-            # validity is.  Add a lockfile-completeness check as a separate step once
-            # the SBOM is on the main branch and regeneration is part of the release flow.
-            echo "No sbom.spdx.json in this branch; validation skipped (TEMPORARY)."
-            echo "Remove the skip condition once feature/mid-project-sbom is merged."
-          fi
-
+      # Structure only. That the SBOM lists exactly what the lockfiles, Dockerfiles and compose file name is checked by
+      # frontend/src/legal/sbom.consistency.test.ts in the frontend job.
       - name: Validate SBOM structure (SPDX 2.3)
-        if: steps.sbom_check.outputs.present == 'true'
         run: |
           python3 - <<'EOF'
           import json, sys

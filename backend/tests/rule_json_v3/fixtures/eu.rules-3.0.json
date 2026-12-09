@@ -1,0 +1,224 @@
+{
+  "schemaVersion": "3.0",
+  "document": {
+    "id": "eu-2063-999",
+    "title": "Fictional Regulation (EU) 2063/999 on connected garden devices",
+    "version": "2063",
+    "language": "en"
+  },
+  "entities": {
+    "product": {
+      "label": "Connected garden device",
+      "src": "doc/chp-1/art-3/para-1"
+    },
+    "manufacturer": {
+      "label": "Manufacturer",
+      "src": "doc/chp-1/art-3/para-4"
+    }
+  },
+  "facts": {
+    "product.placed_on_union_market": {
+      "label": "placed on the Union market",
+      "type": "boolean",
+      "src": "doc/chp-1/art-2/para-1"
+    },
+    "product.military_use_only": {
+      "label": "exclusively for military purposes",
+      "type": "boolean",
+      "src": "doc/chp-1/art-2/para-2"
+    },
+    "product.professional_users_only": {
+      "label": "intended for professional users only",
+      "type": "boolean",
+      "src": "doc/chp-2/art-6/para-2"
+    },
+    "product.network_standby": {
+      "label": "networked standby available",
+      "type": "boolean",
+      "src": "doc/chp-2/art-8/para-2"
+    },
+    "product.standby_power": {
+      "label": "power in standby mode",
+      "symbol": "P_sb",
+      "type": "quantity",
+      "unit": "W",
+      "src": "doc/chp-2/art-8/para-1"
+    },
+    "product.risk_identified": {
+      "label": "manufacturer considers that the product presents a risk",
+      "type": "boolean",
+      "src": "doc/chp-2/art-7"
+    }
+  },
+  "scopes": [
+    {
+      "id": "scope-art2",
+      "governs": "document",
+      "subject": "product",
+      "text": "This Regulation applies to products placed on the Union market, except products exclusively for military purposes.",
+      "when": {
+        "fact": "product.placed_on_union_market"
+      },
+      "unless": [
+        {
+          "fact": "product.military_use_only",
+          "src": "doc/chp-1/art-2/para-2"
+        }
+      ],
+      "src": [
+        "doc/chp-1/art-2/para-1",
+        "doc/chp-1/art-2/para-2"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "r-art5-1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "product",
+      "actor": "manufacturer",
+      "text": "Before placing the product on the market, the manufacturer shall carry out the conformity assessment procedure.",
+      "require": {
+        "action": "carry out the conformity assessment procedure",
+        "id": "carry_out_conformity_assessment_procedur",
+        "by": "manufacturer",
+        "before": "placing on the market"
+      },
+      "src": [
+        "doc/chp-2/art-5/para-1"
+      ]
+    },
+    {
+      "id": "r-art5-2",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "product",
+      "actor": "manufacturer",
+      "text": "The manufacturer shall draw up an EU declaration of conformity stating the product identification and the applicable legislation.",
+      "require": {
+        "evidence": "EU declaration of conformity",
+        "id": "eu_declaration_conformity",
+        "by": "manufacturer",
+        "states": [
+          "product identification",
+          "applicable Union legislation"
+        ]
+      },
+      "src": [
+        "doc/chp-2/art-5/para-2"
+      ]
+    },
+    {
+      "id": "r-art6-1",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "product",
+      "actor": "manufacturer",
+      "text": "Instructions shall be provided in paper form.",
+      "require": {
+        "evidence": "instructions in paper form",
+        "id": "instructions_paper_form"
+      },
+      "src": [
+        "doc/chp-2/art-6/para-1"
+      ]
+    },
+    {
+      "id": "d-art6-2",
+      "type": "derogation",
+      "subject": "product",
+      "text": "By way of derogation from paragraph 1, instructions may be provided in digital form only where the product is intended for professional users only.",
+      "target": {
+        "rule": "r-art6-1"
+      },
+      "when": {
+        "fact": "product.professional_users_only"
+      },
+      "effect": "alternative",
+      "require": {
+        "evidence": "instructions in digital form",
+        "id": "instructions_digital_form"
+      },
+      "src": [
+        "doc/chp-2/art-6/para-2"
+      ]
+    },
+    {
+      "id": "r-art7",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "product",
+      "actor": "manufacturer",
+      "text": "Where the manufacturer considers that the product presents a risk, it shall inform the market surveillance authorities without undue delay.",
+      "when": {
+        "fact": "product.risk_identified"
+      },
+      "require": {
+        "op": "and",
+        "args": [
+          {
+            "action": "inform the market surveillance authorities",
+            "id": "inform_market_surveillance_authorities",
+            "by": "manufacturer",
+            "to": "market surveillance authorities",
+            "from": "risk identified"
+          },
+          {
+            "judgement": "Was the information given without undue delay?"
+          }
+        ]
+      },
+      "src": [
+        "doc/chp-2/art-7"
+      ]
+    },
+    {
+      "id": "r-art8",
+      "type": "requirement",
+      "modality": "must",
+      "subject": "product",
+      "text": "Standby power shall not exceed 0.5 W, or 2.0 W where networked standby is available.",
+      "require": {
+        "op": "<=",
+        "args": [
+          {
+            "fact": "product.standby_power"
+          },
+          {
+            "cases": [
+              {
+                "when": {
+                  "fact": "product.network_standby"
+                },
+                "then": {
+                  "value": 2.0,
+                  "unit": "W"
+                }
+              },
+              {
+                "when": {
+                  "op": "not",
+                  "args": [
+                    {
+                      "fact": "product.network_standby"
+                    }
+                  ]
+                },
+                "then": {
+                  "value": 0.5,
+                  "unit": "W"
+                }
+              }
+            ],
+            "src": "doc/chp-2/art-8/para-2"
+          }
+        ]
+      },
+      "src": [
+        "doc/chp-2/art-8/para-1",
+        "doc/chp-2/art-8/para-2"
+      ]
+    }
+  ]
+}

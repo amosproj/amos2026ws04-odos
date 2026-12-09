@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rdf:RDF
+  xmlns:odos="https://example.org/odos/"
+  xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+>
+  <odos:DigitalTwin rdf:about="https://example.org/odos/mbo-missing-height">
+    <odos:hasBuilding>
+      <odos:Building rdf:about="https://example.org/odos/mbo-missing-height/building-1">
+        <odos:zone>general</odos:zone>
+        <odos:residential rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">false</odos:residential>
+        <odos:building_class rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">3</odos:building_class>
+        <odos:storeys rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">4</odos:storeys>
+        <odos:statutory_override rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">false</odos:statutory_override>
+        <odos:hasExteriorWall rdf:resource="https://example.org/odos/mbo-missing-height/wall-1"/>
+      </odos:Building>
+    </odos:hasBuilding>
+  </odos:DigitalTwin>
+  <odos:ExteriorWall rdf:about="https://example.org/odos/mbo-missing-height/wall-1">
+    <odos:actual_setback_m rdf:datatype="http://www.w3.org/2001/XMLSchema#double">4.5</odos:actual_setback_m>
+  </odos:ExteriorWall>
+</rdf:RDF>

@@ -1,0 +1,44 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ped:  <https://example.org/odos/ped-test#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+#
+# Shape 1 – Every ped:Manufacturer must have issued the EU Declaration
+# of Conformity (ped:euDeclarationOfConformityIssued = true).
+# Applicability: all Manufacturer nodes (conformity demonstration is a
+# prerequisite recorded on the same node via
+# ped:conformityDemonstratedByAssessment).
+#
+ped:ManufacturerEUDeclarationShape
+    a sh:NodeShape ;
+    sh:targetClass ped:Manufacturer ;
+    sh:name "Manufacturer EU Declaration of Conformity (Art. 6 Abs. 2 Unterabs. 2)" ;
+    sh:property [
+        sh:path ped:euDeclarationOfConformityIssued ;
+        sh:minCount 1 ;
+        sh:message "Rule doc-94f3aa9c2651-art-6-para-2-s2 (Artikel 6 Absatz 2 Unterabsatz 2): Property ped:euDeclarationOfConformityIssued is missing on this Manufacturer node." ;
+    ] ;
+    sh:property [
+        sh:path ped:euDeclarationOfConformityIssued ;
+        sh:hasValue true ;
+        sh:message "Rule doc-94f3aa9c2651-art-6-para-2-s2 (Artikel 6 Absatz 2 Unterabsatz 2): Manufacturer has demonstrated conformity but ped:euDeclarationOfConformityIssued is not true — EU Declaration of Conformity must be issued." ;
+    ] .
+
+#
+# Shape 2 – Every ped:EquipmentMarking must have the CE marking affixed
+# (ped:ceMarkingAffixed = true).
+#
+ped:CEMarkingAffixedShape
+    a sh:NodeShape ;
+    sh:targetClass ped:EquipmentMarking ;
+    sh:name "CE Marking Affixed on Equipment (Art. 6 Abs. 2 Unterabs. 2)" ;
+    sh:property [
+        sh:path ped:ceMarkingAffixed ;
+        sh:minCount 1 ;
+        sh:message "Rule doc-94f3aa9c2651-art-6-para-2-s2 (Artikel 6 Absatz 2 Unterabsatz 2): Property ped:ceMarkingAffixed is missing on this EquipmentMarking node." ;
+    ] ;
+    sh:property [
+        sh:path ped:ceMarkingAffixed ;
+        sh:hasValue true ;
+        sh:message "Rule doc-94f3aa9c2651-art-6-para-2-s2 (Artikel 6 Absatz 2 Unterabsatz 2): CE marking has NOT been affixed on this equipment marking node — ped:ceMarkingAffixed must be true." ;
+    ] .

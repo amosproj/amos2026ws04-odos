@@ -1,0 +1,2957 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ontolex: <http://www.w3.org/ns/lemon/ontolex#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix wikibase: <http://wikiba.se/ontology#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix schema: <http://schema.org/> .
+@prefix cc: <http://creativecommons.org/ns#> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix data: <https://www.wikidata.org/wiki/Special:EntityData/> .
+@prefix wds: <http://www.wikidata.org/entity/statement/> .
+@prefix wdref: <http://www.wikidata.org/reference/> .
+@prefix wdv: <http://www.wikidata.org/value/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix wdtn: <http://www.wikidata.org/prop/direct-normalized/> .
+@prefix p: <http://www.wikidata.org/prop/> .
+@prefix ps: <http://www.wikidata.org/prop/statement/> .
+@prefix psv: <http://www.wikidata.org/prop/statement/value/> .
+@prefix psn: <http://www.wikidata.org/prop/statement/value-normalized/> .
+@prefix pq: <http://www.wikidata.org/prop/qualifier/> .
+@prefix pqv: <http://www.wikidata.org/prop/qualifier/value/> .
+@prefix pqn: <http://www.wikidata.org/prop/qualifier/value-normalized/> .
+@prefix pr: <http://www.wikidata.org/prop/reference/> .
+@prefix prv: <http://www.wikidata.org/prop/reference/value/> .
+@prefix prn: <http://www.wikidata.org/prop/reference/value-normalized/> .
+@prefix wdno: <http://www.wikidata.org/prop/novalue/> .
+
+data:Q14058 a schema:Dataset ;
+	schema:about wd:Q14058 ;
+	cc:license <http://creativecommons.org/publicdomain/zero/1.0/> ;
+	schema:softwareVersion "1.0.0" ;
+	schema:version "2572052013"^^xsd:integer ;
+	schema:dateModified "2026-11-19T13:34:48Z"^^xsd:dateTime ;
+	wikibase:statements "40"^^xsd:integer ;
+	wikibase:sitelinks "19"^^xsd:integer ;
+	wikibase:identifiers "11"^^xsd:integer .
+
+wd:Q14058 a wikibase:Item .
+
+<https://als.wikipedia.org/wiki/Stuttgarter_Fernsehturm> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "gsw" ;
+	schema:isPartOf <https://als.wikipedia.org/> ;
+	schema:name "Stuttgarter Fernsehturm"@gsw .
+
+<https://als.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://cs.wikipedia.org/wiki/Fernsehturm_Stuttgart> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "cs" ;
+	schema:isPartOf <https://cs.wikipedia.org/> ;
+	schema:name "Fernsehturm Stuttgart"@cs .
+
+<https://cs.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://en.wikipedia.org/wiki/Fernsehturm_Stuttgart> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "en" ;
+	schema:isPartOf <https://en.wikipedia.org/> ;
+	schema:name "Fernsehturm Stuttgart"@en .
+
+<https://en.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://fr.wikipedia.org/wiki/Tour_de_t%C3%A9l%C3%A9vision_de_Stuttgart> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "fr" ;
+	schema:isPartOf <https://fr.wikipedia.org/> ;
+	schema:name "Tour de télévision de Stuttgart"@fr .
+
+<https://fr.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://id.wikipedia.org/wiki/Fernsehturm_Stuttgart> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "id" ;
+	schema:isPartOf <https://id.wikipedia.org/> ;
+	schema:name "Fernsehturm Stuttgart"@id .
+
+<https://id.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://is.wikipedia.org/wiki/Sj%C3%B3nvarpsturninn_%C3%AD_Stuttgart> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "is" ;
+	schema:isPartOf <https://is.wikipedia.org/> ;
+	schema:name "Sjónvarpsturninn í Stuttgart"@is .
+
+<https://is.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://it.wikipedia.org/wiki/Torre_della_televisione_di_Stoccarda> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "it" ;
+	schema:isPartOf <https://it.wikipedia.org/> ;
+	schema:name "Torre della televisione di Stoccarda"@it .
+
+<https://it.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://sv.wikipedia.org/wiki/Fernsehturm_Stuttgart> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "sv" ;
+	schema:isPartOf <https://sv.wikipedia.org/> ;
+	schema:name "Fernsehturm Stuttgart"@sv .
+
+<https://sv.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://be-tarask.wikipedia.org/wiki/%D0%A8%D1%82%D1%83%D1%82%D0%B3%D0%B0%D1%80%D1%86%D0%BA%D0%B0%D1%8F_%D1%82%D1%8D%D0%BB%D0%B5%D0%B2%D0%B5%D0%B6%D0%B0> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "be-tarask" ;
+	schema:isPartOf <https://be-tarask.wikipedia.org/> ;
+	schema:name "Штутгарцкая тэлевежа"@be-tarask .
+
+<https://be-tarask.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://pl.wikipedia.org/wiki/Wie%C5%BCa_telewizyjna_w_Stuttgarcie> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "pl" ;
+	schema:isPartOf <https://pl.wikipedia.org/> ;
+	schema:name "Wieża telewizyjna w Stuttgarcie"@pl .
+
+<https://pl.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://de.wikipedia.org/wiki/Stuttgarter_Fernsehturm> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "de" ;
+	schema:isPartOf <https://de.wikipedia.org/> ;
+	schema:name "Stuttgarter Fernsehturm"@de ;
+	wikibase:badge wd:Q17437796 .
+
+<https://de.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://ru.wikipedia.org/wiki/%D0%A8%D1%82%D1%83%D1%82%D0%B3%D0%B0%D1%80%D1%82%D1%81%D0%BA%D0%B0%D1%8F_%D1%82%D0%B5%D0%BB%D0%B5%D0%B1%D0%B0%D1%88%D0%BD%D1%8F> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "ru" ;
+	schema:isPartOf <https://ru.wikipedia.org/> ;
+	schema:name "Штутгартская телебашня"@ru .
+
+<https://ru.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://tr.wikipedia.org/wiki/Stuttgart_Televizyon_Kulesi> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "tr" ;
+	schema:isPartOf <https://tr.wikipedia.org/> ;
+	schema:name "Stuttgart Televizyon Kulesi"@tr .
+
+<https://tr.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://es.wikipedia.org/wiki/Torre_de_telecomunicaciones_de_Stuttgart> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "es" ;
+	schema:isPartOf <https://es.wikipedia.org/> ;
+	schema:name "Torre de telecomunicaciones de Stuttgart"@es .
+
+<https://es.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://commons.wikimedia.org/wiki/Category:Fernsehturm_Stuttgart> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "en" ;
+	schema:isPartOf <https://commons.wikimedia.org/> ;
+	schema:name "Category:Fernsehturm Stuttgart"@en .
+
+<https://commons.wikimedia.org/> wikibase:wikiGroup "commons" .
+
+<https://ar.wikipedia.org/wiki/%D8%A8%D8%B1%D8%AC_%D8%B4%D8%AA%D9%88%D8%AA%D8%BA%D8%A7%D8%B1%D8%AA_%D9%84%D9%84%D8%AA%D9%84%D9%81%D8%B2%D9%8A%D9%88%D9%86> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "ar" ;
+	schema:isPartOf <https://ar.wikipedia.org/> ;
+	schema:name "برج شتوتغارت للتلفزيون"@ar .
+
+<https://ar.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://pt.wikipedia.org/wiki/Torre_de_Stuttgart> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "pt" ;
+	schema:isPartOf <https://pt.wikipedia.org/> ;
+	schema:name "Torre de Stuttgart"@pt .
+
+<https://pt.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://az.wikipedia.org/wiki/%C5%9Etutqart_teleq%C3%BCll%C9%99si> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "az" ;
+	schema:isPartOf <https://az.wikipedia.org/> ;
+	schema:name "Ştutqart teleqülləsi"@az .
+
+<https://az.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+<https://fa.wikipedia.org/wiki/%D8%A8%D8%B1%D8%AC_%D9%85%D8%AE%D8%A7%D8%A8%D8%B1%D8%A7%D8%AA%DB%8C_%D8%A7%D8%B4%D8%AA%D9%88%D8%AA%DA%AF%D8%A7%D8%B1%D8%AA> a schema:Article ;
+	schema:about wd:Q14058 ;
+	schema:inLanguage "fa" ;
+	schema:isPartOf <https://fa.wikipedia.org/> ;
+	schema:name "برج مخابراتی اشتوتگارت"@fa .
+
+<https://fa.wikipedia.org/> wikibase:wikiGroup "wikipedia" .
+
+wd:Q14058 wdt:P88 wd:Q446987 ;
+	wdt:P18 <http://commons.wikimedia.org/wiki/Special:FilePath/Stuttgarter%20Fernsehturm6.jpg>,
+		<http://commons.wikimedia.org/wiki/Special:FilePath/Fernsehturm%20Stuttgart%20and%20Full%20Moon%20Summer%202013%2005.jpg>,
+		<http://commons.wikimedia.org/wiki/Special:FilePath/Stuttgarter%20Fernsehturm3.jpg> ;
+	wdt:P186 wd:Q184190 ;
+	wdt:P31 wd:Q11166728,
+		wd:Q1440300 ;
+	wdt:P131 wd:Q660862 ;
+	wdt:P373 "Fernsehturm Stuttgart" ;
+	wdt:P625 "Point(9.1901666666667 48.75575)"^^geo:wktLiteral ;
+	wdt:P17 wd:Q183 ;
+	wdt:P646 "/m/02s318" ;
+	wdt:P1566 "7281189" ;
+	wdtn:P1566 <https://sws.geonames.org/7281189/> ;
+	wdt:P1619 "1956-02-05T00:00:00Z"^^xsd:dateTime ;
+	wdt:P542 wd:Q98737 ;
+	wdt:P856 <https://www.fernsehturm-stuttgart.de/> ;
+	wdt:P669 wd:Q1678579 ;
+	wdt:P127 wd:Q446987 ;
+	wdt:P454 "20000071" ;
+	wdt:P1435 wd:Q55554332,
+		wd:Q1459900 ;
+	wdt:P1305 "9536" ;
+	wdt:P227 "1082797251" ;
+	wdtn:P227 <https://d-nb.info/gnd/1082797251> ;
+	wdt:P149 wd:Q245188 ;
+	wdt:P84 wd:Q71408 ;
+	wdt:P5383 "1110" ;
+	wdt:P571 "1956-02-05T00:00:00Z"^^xsd:dateTime ;
+	wdt:P2048 "+216.61"^^xsd:decimal ;
+	wdt:P1301 "+2"^^xsd:decimal ;
+	wdt:P214 "28145602342501360409" ;
+	wdtn:P214 <http://viaf.org/viaf/28145602342501360409> ;
+	wdt:P7561 wd:Q75128865 ;
+	wdt:P166 wd:Q1621035 ;
+	wdt:P2044 "+483"^^xsd:decimal ;
+	wdt:P2754 "1954-01-01T00:00:00Z"^^xsd:dateTime ;
+	wdt:P8933 wd:Q104234793 ;
+	wdt:P455 "109859" ;
+	wdt:P4171 "6728" ;
+	wdt:P1699 "2661" ;
+	wdt:P5008 wd:Q134412769 ;
+	wdt:P4839 "Entity[\"Building\", \"FernsehturmStuttgart::8f3jw\"]" ;
+	p:P88 wds:Q14058-c5b2152f-4e7c-2c14-d7e0-cbc09c808688 .
+
+wds:Q14058-c5b2152f-4e7c-2c14-d7e0-cbc09c808688 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P88 wd:Q446987 .
+
+wd:Q14058 p:P18 wds:Q14058-9a7b9c8f-40ee-5f06-6511-ddec27a413c6 .
+
+wds:Q14058-9a7b9c8f-40ee-5f06-6511-ddec27a413c6 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P18 <http://commons.wikimedia.org/wiki/Special:FilePath/Stuttgarter%20Fernsehturm6.jpg> .
+
+wd:Q14058 p:P18 wds:Q14058-a658e100-4a8c-88ed-baf6-8af9abe318c7 .
+
+wds:Q14058-a658e100-4a8c-88ed-baf6-8af9abe318c7 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P18 <http://commons.wikimedia.org/wiki/Special:FilePath/Fernsehturm%20Stuttgart%20and%20Full%20Moon%20Summer%202013%2005.jpg> .
+
+wd:Q14058 p:P18 wds:Q14058-ca209730-4f59-11cf-0f2b-2c11037b6312 .
+
+wds:Q14058-ca209730-4f59-11cf-0f2b-2c11037b6312 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P18 <http://commons.wikimedia.org/wiki/Special:FilePath/Stuttgarter%20Fernsehturm3.jpg> .
+
+wd:Q14058 p:P186 wds:Q14058-f66d0f8a-4587-be5b-c2fc-60b78e2d5f25 .
+
+wds:Q14058-f66d0f8a-4587-be5b-c2fc-60b78e2d5f25 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P186 wd:Q184190 .
+
+wd:Q14058 p:P31 wds:q14058-CA13E7E9-3AA0-43C8-B6DA-06BF43C28D4E .
+
+wds:q14058-CA13E7E9-3AA0-43C8-B6DA-06BF43C28D4E a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P31 wd:Q11166728 .
+
+wd:Q14058 p:P31 wds:Q14058-fd7f8327-43c2-dbc6-3e80-636de6516d26 .
+
+wds:Q14058-fd7f8327-43c2-dbc6-3e80-636de6516d26 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P31 wd:Q1440300 .
+
+wd:Q14058 p:P131 wds:Q14058-b73c7fa9-48e7-33a5-05ed-43579fcfcd71 .
+
+wds:Q14058-b73c7fa9-48e7-33a5-05ed-43579fcfcd71 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P131 wd:Q660862 ;
+	prov:wasDerivedFrom wdref:640159921a372573395193a1fe4935fc39645fab .
+
+wd:Q14058 p:P373 wds:q14058-A2835E64-C1CE-46B2-852D-E2E922518EB3 .
+
+wds:q14058-A2835E64-C1CE-46B2-852D-E2E922518EB3 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P373 "Fernsehturm Stuttgart" ;
+	prov:wasDerivedFrom wdref:9a24f7c0208b05d6be97077d855671d1dfdbc0dd .
+
+wd:Q14058 p:P625 wds:q14058-4216812B-3725-4D31-B457-9089083AA919 .
+
+wds:q14058-4216812B-3725-4D31-B457-9089083AA919 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P625 "Point(9.1901666666667 48.75575)"^^geo:wktLiteral ;
+	psv:P625 wdv:45a1748b61f1d92c1880c3d706afea63 ;
+	prov:wasDerivedFrom wdref:fa278ebfc458360e5aed63d5058cca83c46134f1 .
+
+wd:Q14058 p:P17 wds:q14058-1D9DC272-456A-4869-BDC9-BFAC6A0FF480 .
+
+wds:q14058-1D9DC272-456A-4869-BDC9-BFAC6A0FF480 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P17 wd:Q183 ;
+	prov:wasDerivedFrom wdref:bf2de1ecdd9f1e29589dae68b577d20b6208fbeb .
+
+wd:Q14058 p:P646 wds:Q14058-43A5BF03-149A-4136-B820-98C63D3F6E37 .
+
+wds:Q14058-43A5BF03-149A-4136-B820-98C63D3F6E37 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P646 "/m/02s318" ;
+	prov:wasDerivedFrom wdref:2b00cb481cddcac7623114367489b5c194901c4a .
+
+wd:Q14058 p:P1566 wds:Q14058-2E61FD78-361A-4195-BB91-4138B4CB337A .
+
+wds:Q14058-2E61FD78-361A-4195-BB91-4138B4CB337A a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P1566 "7281189" ;
+	psn:P1566 <https://sws.geonames.org/7281189/> ;
+	prov:wasDerivedFrom wdref:88694a0f4d1486770c269f7db16a1982f74da69d .
+
+wd:Q14058 p:P1619 wds:Q14058-fee03f04-420e-c5ba-8982-e2e16e2d8059 .
+
+wds:Q14058-fee03f04-420e-c5ba-8982-e2e16e2d8059 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P1619 "1956-02-05T00:00:00Z"^^xsd:dateTime ;
+	psv:P1619 wdv:0acb1d9a0759629bb0969fab73208866 .
+
+wd:Q14058 p:P542 wds:Q14058-26e4e8f5-4098-39a5-04e1-902174826e0d .
+
+wds:Q14058-26e4e8f5-4098-39a5-04e1-902174826e0d a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P542 wd:Q98737 .
+
+wd:Q14058 p:P856 wds:Q14058-79f4da20-4ded-10fd-a45b-2df8c341b8df .
+
+wds:Q14058-79f4da20-4ded-10fd-a45b-2df8c341b8df a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P856 <https://www.fernsehturm-stuttgart.de/> ;
+	pq:P407 wd:Q188,
+		wd:Q1860 ;
+	prov:wasDerivedFrom wdref:d5847b9b6032aa8b13dae3c2dfd9ed5d114d21b3 .
+
+wd:Q14058 p:P669 wds:Q14058-dc37b4f7-4255-f62a-f9b5-5c538da6b83c .
+
+wds:Q14058-dc37b4f7-4255-f62a-f9b5-5c538da6b83c a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P669 wd:Q1678579 ;
+	pq:P670 "120" .
+
+wd:Q14058 p:P127 wds:Q14058-63442317-6F4E-4E8A-9307-91F567CDA6AC .
+
+wds:Q14058-63442317-6F4E-4E8A-9307-91F567CDA6AC a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P127 wd:Q446987 ;
+	prov:wasDerivedFrom wdref:fa278ebfc458360e5aed63d5058cca83c46134f1 .
+
+wd:Q14058 p:P454 wds:Q14058-9FC4AD16-2EC1-439C-BAC1-AB6BC83654FB .
+
+wds:Q14058-9FC4AD16-2EC1-439C-BAC1-AB6BC83654FB a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P454 "20000071" ;
+	prov:wasDerivedFrom wdref:c972ecb2b7c63d9914de756c45df90adc6b339c1 .
+
+wd:Q14058 p:P1435 wds:Q14058-54A49CD2-F30D-4271-9254-1916E7029576 .
+
+wds:Q14058-54A49CD2-F30D-4271-9254-1916E7029576 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P1435 wd:Q55554332 ;
+	prov:wasDerivedFrom wdref:fc5a795e03beac12af3f1556328a0a4b0df52f8e .
+
+wd:Q14058 p:P1435 wds:Q14058-EFF6E3EB-C083-439E-A8EF-A3785E7DC26C .
+
+wds:Q14058-EFF6E3EB-C083-439E-A8EF-A3785E7DC26C a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P1435 wd:Q1459900 .
+
+wd:Q14058 p:P1305 wds:Q14058-FBB876EF-ADC7-42E3-96EE-823FB2483920 .
+
+wds:Q14058-FBB876EF-ADC7-42E3-96EE-823FB2483920 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P1305 "9536" ;
+	prov:wasDerivedFrom wdref:cfc3fc925ddc31f71c67244753346f9fca7ab7d7 .
+
+wd:Q14058 p:P227 wds:Q14058-F22F89B2-F9AF-4D47-97FE-89FDD769A979 .
+
+wds:Q14058-F22F89B2-F9AF-4D47-97FE-89FDD769A979 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P227 "1082797251" ;
+	psn:P227 <https://d-nb.info/gnd/1082797251> ;
+	prov:wasDerivedFrom wdref:9a24f7c0208b05d6be97077d855671d1dfdbc0dd .
+
+wd:Q14058 p:P149 wds:Q14058-BD8CBF09-17AA-43E8-B993-D00626E5C286 .
+
+wds:Q14058-BD8CBF09-17AA-43E8-B993-D00626E5C286 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P149 wd:Q245188 ;
+	prov:wasDerivedFrom wdref:fa278ebfc458360e5aed63d5058cca83c46134f1 .
+
+wd:Q14058 p:P84 wds:Q14058-219A81D8-862D-4EF9-AD02-03676D6F62D1 .
+
+wds:Q14058-219A81D8-862D-4EF9-AD02-03676D6F62D1 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P84 wd:Q71408 ;
+	prov:wasDerivedFrom wdref:d5847b9b6032aa8b13dae3c2dfd9ed5d114d21b3 .
+
+wd:Q14058 p:P5383 wds:Q14058-746DDAF4-B6CB-4E4E-BEEB-D4E927C42B21 .
+
+wds:Q14058-746DDAF4-B6CB-4E4E-BEEB-D4E927C42B21 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P5383 "1110" ;
+	prov:wasDerivedFrom wdref:fc5c0700e4ea82f652ee81db5553c3a44446a105 .
+
+wd:Q14058 p:P571 wds:Q14058-0B575246-6F69-4B43-BDB3-D9413188C469 .
+
+wds:Q14058-0B575246-6F69-4B43-BDB3-D9413188C469 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P571 "1956-02-05T00:00:00Z"^^xsd:dateTime ;
+	psv:P571 wdv:0acb1d9a0759629bb0969fab73208866 ;
+	prov:wasDerivedFrom wdref:15e8db05a59d8b56b80dbb7178b871aef949f4d0 .
+
+wd:Q14058 p:P2048 wds:Q14058-f38449a6-4a85-0362-5bc8-daf618b68791 .
+
+wds:Q14058-f38449a6-4a85-0362-5bc8-daf618b68791 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P2048 "+216.61"^^xsd:decimal ;
+	psv:P2048 wdv:02f0ed0a49220f071eb3c1b7b4dca79b ;
+	psn:P2048 wdv:02f0ed0a49220f071eb3c1b7b4dca79b .
+
+wd:Q14058 p:P1301 wds:Q14058-c7cb95f5-476f-f91e-7b5c-764578c67620 .
+
+wds:Q14058-c7cb95f5-476f-f91e-7b5c-764578c67620 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P1301 "+2"^^xsd:decimal ;
+	psv:P1301 wdv:45430454bd0f3bc0d9093c52b6acfc2b .
+
+wd:Q14058 p:P214 wds:Q14058-87619127-51DA-4100-B222-9F230F4D5947 .
+
+wds:Q14058-87619127-51DA-4100-B222-9F230F4D5947 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P214 "28145602342501360409" ;
+	psn:P214 <http://viaf.org/viaf/28145602342501360409> ;
+	prov:wasDerivedFrom wdref:57c3cab56f1f9fb388ab8ea87baa2d3258e4df5e .
+
+wd:Q14058 p:P7561 wds:Q14058-B1033959-B63C-47AC-AB77-A609AC51E23A .
+
+wds:Q14058-B1033959-B63C-47AC-AB77-A609AC51E23A a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P7561 wd:Q75128865 .
+
+wd:Q14058 p:P166 wds:Q14058-a5176cff-471b-f9e0-a2c1-335daba1d829 .
+
+wds:Q14058-a5176cff-471b-f9e0-a2c1-335daba1d829 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P166 wd:Q1621035 ;
+	pq:P585 "2009-01-01T00:00:00Z"^^xsd:dateTime ;
+	pqv:P585 wdv:fc1d2395f6a4679c97b3b7f23f202c19 .
+
+wd:Q14058 p:P2044 wds:Q14058-BAFA7764-93EB-40CB-8463-CAD91019FC7D .
+
+wds:Q14058-BAFA7764-93EB-40CB-8463-CAD91019FC7D a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P2044 "+483"^^xsd:decimal ;
+	psv:P2044 wdv:690d3abdc2d210b5a40cf5323645f842 ;
+	psn:P2044 wdv:690d3abdc2d210b5a40cf5323645f842 ;
+	prov:wasDerivedFrom wdref:dacdd5880fe0a24183e21175cf6257fac8b1d827 .
+
+wd:Q14058 p:P2754 wds:Q14058-E31DE31C-1034-45E1-BCAC-CCF5480FC5CD .
+
+wds:Q14058-E31DE31C-1034-45E1-BCAC-CCF5480FC5CD a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P2754 "1954-01-01T00:00:00Z"^^xsd:dateTime ;
+	psv:P2754 wdv:9adc78d0b1f8e9bff61cdffaddf4e606 ;
+	prov:wasDerivedFrom wdref:1b88b9f0ce41a29081de84cd4ff7c56304a384c5 .
+
+wd:Q14058 p:P8933 wds:Q14058-872de294-a5b8-4de3-bb60-ce3dd1e019d4 .
+
+wds:Q14058-872de294-a5b8-4de3-bb60-ce3dd1e019d4 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P8933 wd:Q104234793 .
+
+wd:Q14058 p:P455 wds:Q14058-8e22ea74-4764-6c18-cb63-3dbc00b14b90 .
+
+wds:Q14058-8e22ea74-4764-6c18-cb63-3dbc00b14b90 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P455 "109859" .
+
+wd:Q14058 p:P4171 wds:Q14058-17621565-19E6-40C9-9F3C-19B2DFFB4E0C .
+
+wds:Q14058-17621565-19E6-40C9-9F3C-19B2DFFB4E0C a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P4171 "6728" .
+
+wd:Q14058 p:P1699 wds:Q14058-8A03588F-DE57-40A6-B09D-45E8FA9AFB5D .
+
+wds:Q14058-8A03588F-DE57-40A6-B09D-45E8FA9AFB5D a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P1699 "2661" ;
+	prov:wasDerivedFrom wdref:77701ab94b5d7c977b67de286dbf9c6ac5c41dbe .
+
+wd:Q14058 p:P5008 wds:Q14058-9C6D7884-9EF5-4154-AD7E-EC06BF7C4A11 .
+
+wds:Q14058-9C6D7884-9EF5-4154-AD7E-EC06BF7C4A11 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P5008 wd:Q134412769 .
+
+wd:Q14058 p:P4839 wds:Q14058-43CAE734-9963-4243-B453-3EE9E6AC4CD6 .
+
+wds:Q14058-43CAE734-9963-4243-B453-3EE9E6AC4CD6 a wikibase:Statement,
+		wikibase:BestRank ;
+	wikibase:rank wikibase:NormalRank ;
+	ps:P4839 "Entity[\"Building\", \"FernsehturmStuttgart::8f3jw\"]" .
+
+wd:Q14058 rdfs:label "Stuttgarter Fernsehturm"@de ;
+	skos:prefLabel "Stuttgarter Fernsehturm"@de ;
+	schema:name "Stuttgarter Fernsehturm"@de ;
+	rdfs:label "tour de télévision de Stuttgart"@fr ;
+	skos:prefLabel "tour de télévision de Stuttgart"@fr ;
+	schema:name "tour de télévision de Stuttgart"@fr ;
+	rdfs:label "Fernsehturm Stuttgart"@en ;
+	skos:prefLabel "Fernsehturm Stuttgart"@en ;
+	schema:name "Fernsehturm Stuttgart"@en ;
+	rdfs:label "Stuegerter Fernsehdurm"@gsw ;
+	skos:prefLabel "Stuegerter Fernsehdurm"@gsw ;
+	schema:name "Stuegerter Fernsehdurm"@gsw ;
+	rdfs:label "Fernsehturm Stuttgart"@cs ;
+	skos:prefLabel "Fernsehturm Stuttgart"@cs ;
+	schema:name "Fernsehturm Stuttgart"@cs ;
+	rdfs:label "Fernsehturm Stuttgart"@en-ca ;
+	skos:prefLabel "Fernsehturm Stuttgart"@en-ca ;
+	schema:name "Fernsehturm Stuttgart"@en-ca ;
+	rdfs:label "Fernsehturm Stuttgart"@en-gb ;
+	skos:prefLabel "Fernsehturm Stuttgart"@en-gb ;
+	schema:name "Fernsehturm Stuttgart"@en-gb ;
+	rdfs:label "Fernsehturm de Stuttgart"@es ;
+	skos:prefLabel "Fernsehturm de Stuttgart"@es ;
+	schema:name "Fernsehturm de Stuttgart"@es ;
+	rdfs:label "Fernsehturm Stuttgart"@id ;
+	skos:prefLabel "Fernsehturm Stuttgart"@id ;
+	schema:name "Fernsehturm Stuttgart"@id ;
+	rdfs:label "Sjónvarpsturninn í Stuttgart"@is ;
+	skos:prefLabel "Sjónvarpsturninn í Stuttgart"@is ;
+	schema:name "Sjónvarpsturninn í Stuttgart"@is ;
+	rdfs:label "torre della televisione di Stoccarda"@it ;
+	skos:prefLabel "torre della televisione di Stoccarda"@it ;
+	schema:name "torre della televisione di Stoccarda"@it ;
+	rdfs:label "Штутгартская телебашня"@ru ;
+	skos:prefLabel "Штутгартская телебашня"@ru ;
+	schema:name "Штутгартская телебашня"@ru ;
+	rdfs:label "Fernsehturm Stuttgart"@sv ;
+	skos:prefLabel "Fernsehturm Stuttgart"@sv ;
+	schema:name "Fernsehturm Stuttgart"@sv ;
+	rdfs:label "Stuttgarter Fernsehturm"@de-ch ;
+	skos:prefLabel "Stuttgarter Fernsehturm"@de-ch ;
+	schema:name "Stuttgarter Fernsehturm"@de-ch ;
+	rdfs:label "Штутгарцкая тэлевежа"@be-tarask ;
+	skos:prefLabel "Штутгарцкая тэлевежа"@be-tarask ;
+	schema:name "Штутгарцкая тэлевежа"@be-tarask ;
+	rdfs:label "Wieża telewizyjna w Stuttgarcie"@pl ;
+	skos:prefLabel "Wieża telewizyjna w Stuttgarcie"@pl ;
+	schema:name "Wieża telewizyjna w Stuttgarcie"@pl ;
+	rdfs:label "Fernsehturm Stuttgart"@nl ;
+	skos:prefLabel "Fernsehturm Stuttgart"@nl ;
+	schema:name "Fernsehturm Stuttgart"@nl ;
+	rdfs:label "斯圖加特電視塔"@zh ;
+	skos:prefLabel "斯圖加特電視塔"@zh ;
+	schema:name "斯圖加特電視塔"@zh ;
+	rdfs:label "Stuttgart Televizyon Kulesi"@tr ;
+	skos:prefLabel "Stuttgart Televizyon Kulesi"@tr ;
+	schema:name "Stuttgart Televizyon Kulesi"@tr ;
+	rdfs:label "シュトゥットガルトテレビ塔"@ja ;
+	skos:prefLabel "シュトゥットガルトテレビ塔"@ja ;
+	schema:name "シュトゥットガルトテレビ塔"@ja ;
+	rdfs:label "斯图加特电视塔"@zh-cn ;
+	skos:prefLabel "斯图加特电视塔"@zh-cn ;
+	schema:name "斯图加特电视塔"@zh-cn ;
+	rdfs:label "برج شتوتغارت للتلفزيون"@ar ;
+	skos:prefLabel "برج شتوتغارت للتلفزيون"@ar ;
+	schema:name "برج شتوتغارت للتلفزيون"@ar ;
+	rdfs:label "斯图加特电视塔"@zh-hans ;
+	skos:prefLabel "斯图加特电视塔"@zh-hans ;
+	schema:name "斯图加特电视塔"@zh-hans ;
+	rdfs:label "Torre de Stuttgart"@pt ;
+	skos:prefLabel "Torre de Stuttgart"@pt ;
+	schema:name "Torre de Stuttgart"@pt ;
+	rdfs:label "מגדל הטלוויזיה בשטוטגרט"@he ;
+	skos:prefLabel "מגדל הטלוויזיה בשטוטגרט"@he ;
+	schema:name "מגדל הטלוויזיה בשטוטגרט"@he ;
+	rdfs:label "Stuttgartski televizijski stolp"@sl ;
+	skos:prefLabel "Stuttgartski televizijski stolp"@sl ;
+	schema:name "Stuttgartski televizijski stolp"@sl ;
+	rdfs:label "Ştutqart teleqülləsi"@az ;
+	skos:prefLabel "Ştutqart teleqülləsi"@az ;
+	schema:name "Ştutqart teleqülləsi"@az ;
+	schema:description "Fernseh- und Aussichtsturm in Stuttgart"@de,
+		"primera torre de televisión del mundo construida de hormigón"@es,
+		"TV tower"@en,
+		"torre televisiva tedesca"@it,
+		"tour de télévision allemand, la première tour de télévision de son type dans le monde"@fr,
+		"телебашня в Баден-Вюртемберге, Германия"@ru,
+		"communicatietoren in Stuttgart, Duitsland"@nl,
+		"první věž na světě postavená z betonu v roce 1956"@cs,
+		"televizijski stolp in znamenitost v Stuttgartu"@sl ;
+	skos:altLabel "司徒加特電視塔"@zh,
+		"斯图加特电视塔"@zh,
+		"Stuttgarter Fernsehturm"@sl .
+
+wd:Q446987 a wikibase:Item ;
+	rdfs:label "Süddeutscher Rundfunk"@en ;
+	skos:prefLabel "Süddeutscher Rundfunk"@en ;
+	schema:name "Süddeutscher Rundfunk"@en ;
+	rdfs:label "Süddeutscher Rundfunk"@mul ;
+	skos:prefLabel "Süddeutscher Rundfunk"@mul ;
+	schema:name "Süddeutscher Rundfunk"@mul ;
+	schema:description "former public TV and radio broadcaster in southern Germany"@en .
+
+wd:P88 a wikibase:Property ;
+	rdfs:label "commissioned by"@en ;
+	skos:prefLabel "commissioned by"@en ;
+	schema:name "commissioned by"@en ;
+	schema:description "person or organization that commissioned this work"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P88 ;
+	wikibase:claim p:P88 ;
+	wikibase:statementProperty ps:P88 ;
+	wikibase:statementValue psv:P88 ;
+	wikibase:qualifier pq:P88 ;
+	wikibase:qualifierValue pqv:P88 ;
+	wikibase:reference pr:P88 ;
+	wikibase:referenceValue prv:P88 ;
+	wikibase:novalue wdno:P88 .
+
+p:P88 a owl:ObjectProperty .
+
+psv:P88 a owl:ObjectProperty .
+
+pqv:P88 a owl:ObjectProperty .
+
+prv:P88 a owl:ObjectProperty .
+
+wdt:P88 a owl:ObjectProperty .
+
+ps:P88 a owl:ObjectProperty .
+
+pq:P88 a owl:ObjectProperty .
+
+pr:P88 a owl:ObjectProperty .
+
+wdno:P88 a owl:Class ;
+	owl:complementOf _:d19727e3a42eea68c0122d4329e6d4e0 .
+
+_:d19727e3a42eea68c0122d4329e6d4e0 a owl:Restriction ;
+	owl:onProperty wdt:P88 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P18 a wikibase:Property ;
+	rdfs:label "image"@en ;
+	skos:prefLabel "image"@en ;
+	schema:name "image"@en ;
+	schema:description "image of relevant illustration of the subject; if available, also use more specific properties (sample: coat of arms image, locator map, flag image, signature image, logo image, collage image)"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#CommonsMedia> ;
+	wikibase:directClaim wdt:P18 ;
+	wikibase:claim p:P18 ;
+	wikibase:statementProperty ps:P18 ;
+	wikibase:statementValue psv:P18 ;
+	wikibase:qualifier pq:P18 ;
+	wikibase:qualifierValue pqv:P18 ;
+	wikibase:reference pr:P18 ;
+	wikibase:referenceValue prv:P18 ;
+	wikibase:novalue wdno:P18 .
+
+p:P18 a owl:ObjectProperty .
+
+psv:P18 a owl:ObjectProperty .
+
+pqv:P18 a owl:ObjectProperty .
+
+prv:P18 a owl:ObjectProperty .
+
+wdt:P18 a owl:ObjectProperty .
+
+ps:P18 a owl:ObjectProperty .
+
+pq:P18 a owl:ObjectProperty .
+
+pr:P18 a owl:ObjectProperty .
+
+wdno:P18 a owl:Class ;
+	owl:complementOf _:90353c5ec33a5dc569985590a17a3551 .
+
+_:90353c5ec33a5dc569985590a17a3551 a owl:Restriction ;
+	owl:onProperty wdt:P18 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q184190 a wikibase:Item ;
+	rdfs:label "reinforced concrete"@en ;
+	skos:prefLabel "reinforced concrete"@en ;
+	schema:name "reinforced concrete"@en ;
+	schema:description "composite building material"@en .
+
+wd:P186 a wikibase:Property ;
+	rdfs:label "made from material"@en ;
+	skos:prefLabel "made from material"@en ;
+	schema:name "made from material"@en ;
+	schema:description "material the subject or the object is made of or derived from (do not confuse with P10672 which is used for processes)"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P186 ;
+	wikibase:claim p:P186 ;
+	wikibase:statementProperty ps:P186 ;
+	wikibase:statementValue psv:P186 ;
+	wikibase:qualifier pq:P186 ;
+	wikibase:qualifierValue pqv:P186 ;
+	wikibase:reference pr:P186 ;
+	wikibase:referenceValue prv:P186 ;
+	wikibase:novalue wdno:P186 .
+
+p:P186 a owl:ObjectProperty .
+
+psv:P186 a owl:ObjectProperty .
+
+pqv:P186 a owl:ObjectProperty .
+
+prv:P186 a owl:ObjectProperty .
+
+wdt:P186 a owl:ObjectProperty .
+
+ps:P186 a owl:ObjectProperty .
+
+pq:P186 a owl:ObjectProperty .
+
+pr:P186 a owl:ObjectProperty .
+
+wdno:P186 a owl:Class ;
+	owl:complementOf _:5b4814b34f39cbeb8f47994d89688b8b .
+
+_:5b4814b34f39cbeb8f47994d89688b8b a owl:Restriction ;
+	owl:onProperty wdt:P186 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q11166728 a wikibase:Item ;
+	rdfs:label "television tower"@en ;
+	skos:prefLabel "television tower"@en ;
+	schema:name "television tower"@en ;
+	schema:description "television transmission tower"@en .
+
+wd:P31 a wikibase:Property ;
+	rdfs:label "instance of"@en ;
+	skos:prefLabel "instance of"@en ;
+	schema:name "instance of"@en ;
+	schema:description "type to which this subject corresponds/belongs. Different from P279 (subclass of); for example: K2 is an instance of mountain; volcano is a subclass of mountain"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P31 ;
+	wikibase:claim p:P31 ;
+	wikibase:statementProperty ps:P31 ;
+	wikibase:statementValue psv:P31 ;
+	wikibase:qualifier pq:P31 ;
+	wikibase:qualifierValue pqv:P31 ;
+	wikibase:reference pr:P31 ;
+	wikibase:referenceValue prv:P31 ;
+	wikibase:novalue wdno:P31 .
+
+p:P31 a owl:ObjectProperty .
+
+psv:P31 a owl:ObjectProperty .
+
+pqv:P31 a owl:ObjectProperty .
+
+prv:P31 a owl:ObjectProperty .
+
+wdt:P31 a owl:ObjectProperty .
+
+ps:P31 a owl:ObjectProperty .
+
+pq:P31 a owl:ObjectProperty .
+
+pr:P31 a owl:ObjectProperty .
+
+wdno:P31 a owl:Class ;
+	owl:complementOf _:0b8bd71b926a65ca3fa72e5d9103e4d6 .
+
+_:0b8bd71b926a65ca3fa72e5d9103e4d6 a owl:Restriction ;
+	owl:onProperty wdt:P31 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q1440300 a wikibase:Item ;
+	rdfs:label "observation tower"@en ;
+	skos:prefLabel "observation tower"@en ;
+	schema:name "observation tower"@en ;
+	schema:description "tall structure equipped with an observation deck or platform for viewing the surrounding landscape"@en .
+
+wd:Q660862 a wikibase:Item ;
+	rdfs:label "Degerloch"@en ;
+	skos:prefLabel "Degerloch"@en ;
+	schema:name "Degerloch"@en ;
+	rdfs:label "Degerloch"@mul ;
+	skos:prefLabel "Degerloch"@mul ;
+	schema:name "Degerloch"@mul ;
+	schema:description "district of Stuttgart, Germany"@en .
+
+wd:P131 a wikibase:Property ;
+	rdfs:label "located in the administrative territorial entity"@en ;
+	skos:prefLabel "located in the administrative territorial entity"@en ;
+	schema:name "located in the administrative territorial entity"@en ;
+	schema:description "the item is located on the territory of the following administrative entity. Use P276 for specifying locations that are non-administrative places and for items about events. Use P1382 if the item falls only partially into the administrative entity"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P131 ;
+	wikibase:claim p:P131 ;
+	wikibase:statementProperty ps:P131 ;
+	wikibase:statementValue psv:P131 ;
+	wikibase:qualifier pq:P131 ;
+	wikibase:qualifierValue pqv:P131 ;
+	wikibase:reference pr:P131 ;
+	wikibase:referenceValue prv:P131 ;
+	wikibase:novalue wdno:P131 .
+
+p:P131 a owl:ObjectProperty .
+
+psv:P131 a owl:ObjectProperty .
+
+pqv:P131 a owl:ObjectProperty .
+
+prv:P131 a owl:ObjectProperty .
+
+wdt:P131 a owl:ObjectProperty .
+
+ps:P131 a owl:ObjectProperty .
+
+pq:P131 a owl:ObjectProperty .
+
+pr:P131 a owl:ObjectProperty .
+
+wdno:P131 a owl:Class ;
+	owl:complementOf _:1d2a8f0c3b3451be4d4228f97153e08d .
+
+_:1d2a8f0c3b3451be4d4228f97153e08d a owl:Restriction ;
+	owl:onProperty wdt:P131 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P373 a wikibase:Property ;
+	rdfs:label "Commons category"@en ;
+	skos:prefLabel "Commons category"@en ;
+	schema:name "Commons category"@en ;
+	schema:description "name of the Wikimedia Commons category containing files related to this item (without the prefix \"Category:\")"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#String> ;
+	wikibase:directClaim wdt:P373 ;
+	wikibase:claim p:P373 ;
+	wikibase:statementProperty ps:P373 ;
+	wikibase:statementValue psv:P373 ;
+	wikibase:qualifier pq:P373 ;
+	wikibase:qualifierValue pqv:P373 ;
+	wikibase:reference pr:P373 ;
+	wikibase:referenceValue prv:P373 ;
+	wikibase:novalue wdno:P373 .
+
+p:P373 a owl:ObjectProperty .
+
+psv:P373 a owl:ObjectProperty .
+
+pqv:P373 a owl:ObjectProperty .
+
+prv:P373 a owl:ObjectProperty .
+
+wdt:P373 a owl:DatatypeProperty .
+
+ps:P373 a owl:DatatypeProperty .
+
+pq:P373 a owl:DatatypeProperty .
+
+pr:P373 a owl:DatatypeProperty .
+
+wdno:P373 a owl:Class ;
+	owl:complementOf _:3de19c92e209926f02f215095eb4fd12 .
+
+_:3de19c92e209926f02f215095eb4fd12 a owl:Restriction ;
+	owl:onProperty wdt:P373 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P625 a wikibase:Property ;
+	rdfs:label "coordinate location"@en ;
+	skos:prefLabel "coordinate location"@en ;
+	schema:name "coordinate location"@en ;
+	schema:description "geocoordinates of the subject. For Earth, please note that only the WGS84 geodetic datum is currently supported"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#GlobeCoordinate> ;
+	wikibase:directClaim wdt:P625 ;
+	wikibase:claim p:P625 ;
+	wikibase:statementProperty ps:P625 ;
+	wikibase:statementValue psv:P625 ;
+	wikibase:qualifier pq:P625 ;
+	wikibase:qualifierValue pqv:P625 ;
+	wikibase:reference pr:P625 ;
+	wikibase:referenceValue prv:P625 ;
+	wikibase:novalue wdno:P625 .
+
+p:P625 a owl:ObjectProperty .
+
+psv:P625 a owl:ObjectProperty .
+
+pqv:P625 a owl:ObjectProperty .
+
+prv:P625 a owl:ObjectProperty .
+
+wdt:P625 a owl:DatatypeProperty .
+
+ps:P625 a owl:DatatypeProperty .
+
+pq:P625 a owl:DatatypeProperty .
+
+pr:P625 a owl:DatatypeProperty .
+
+wdno:P625 a owl:Class ;
+	owl:complementOf _:098a7705e988116e3a454eda03aef6ad .
+
+_:098a7705e988116e3a454eda03aef6ad a owl:Restriction ;
+	owl:onProperty wdt:P625 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q183 a wikibase:Item ;
+	rdfs:label "Germany"@en ;
+	skos:prefLabel "Germany"@en ;
+	schema:name "Germany"@en ;
+	schema:description "country in Central Europe"@en .
+
+wd:P17 a wikibase:Property ;
+	rdfs:label "country"@en ;
+	skos:prefLabel "country"@en ;
+	schema:name "country"@en ;
+	schema:description "sovereign state that this subject item is in (not to be used for human beings)"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P17 ;
+	wikibase:claim p:P17 ;
+	wikibase:statementProperty ps:P17 ;
+	wikibase:statementValue psv:P17 ;
+	wikibase:qualifier pq:P17 ;
+	wikibase:qualifierValue pqv:P17 ;
+	wikibase:reference pr:P17 ;
+	wikibase:referenceValue prv:P17 ;
+	wikibase:novalue wdno:P17 .
+
+p:P17 a owl:ObjectProperty .
+
+psv:P17 a owl:ObjectProperty .
+
+pqv:P17 a owl:ObjectProperty .
+
+prv:P17 a owl:ObjectProperty .
+
+wdt:P17 a owl:ObjectProperty .
+
+ps:P17 a owl:ObjectProperty .
+
+pq:P17 a owl:ObjectProperty .
+
+pr:P17 a owl:ObjectProperty .
+
+wdno:P17 a owl:Class ;
+	owl:complementOf _:67baa1dbbc8d4f6b0b3d4a74a3ee0290 .
+
+_:67baa1dbbc8d4f6b0b3d4a74a3ee0290 a owl:Restriction ;
+	owl:onProperty wdt:P17 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P646 a wikibase:Property ;
+	rdfs:label "Freebase ID"@en ;
+	skos:prefLabel "Freebase ID"@en ;
+	schema:name "Freebase ID"@en ;
+	schema:description "Machine Identifier (MID) for a topic in the former Freebase knowledge graph; new Freebase MIDs are no longer issued, but existing /m/ identifiers remain in use, including by Google Knowledge Graph"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P646 ;
+	wikibase:claim p:P646 ;
+	wikibase:statementProperty ps:P646 ;
+	wikibase:statementValue psv:P646 ;
+	wikibase:qualifier pq:P646 ;
+	wikibase:qualifierValue pqv:P646 ;
+	wikibase:reference pr:P646 ;
+	wikibase:referenceValue prv:P646 ;
+	wikibase:novalue wdno:P646 ;
+	wikibase:directClaimNormalized wdtn:P646 ;
+	wikibase:statementValueNormalized psn:P646 ;
+	wikibase:qualifierValueNormalized pqn:P646 ;
+	wikibase:referenceValueNormalized prn:P646 .
+
+p:P646 a owl:ObjectProperty .
+
+psv:P646 a owl:ObjectProperty .
+
+pqv:P646 a owl:ObjectProperty .
+
+prv:P646 a owl:ObjectProperty .
+
+wdt:P646 a owl:DatatypeProperty .
+
+ps:P646 a owl:DatatypeProperty .
+
+pq:P646 a owl:DatatypeProperty .
+
+pr:P646 a owl:DatatypeProperty .
+
+psn:P646 a owl:ObjectProperty .
+
+pqn:P646 a owl:ObjectProperty .
+
+prn:P646 a owl:ObjectProperty .
+
+wdtn:P646 a owl:ObjectProperty .
+
+wdno:P646 a owl:Class ;
+	owl:complementOf _:38db277a4b10d59fd38a3fd995cbe570 .
+
+_:38db277a4b10d59fd38a3fd995cbe570 a owl:Restriction ;
+	owl:onProperty wdt:P646 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P1566 a wikibase:Property ;
+	rdfs:label "GeoNames ID"@en ;
+	skos:prefLabel "GeoNames ID"@en ;
+	schema:name "GeoNames ID"@en ;
+	rdfs:label "GeoNames ID"@mul ;
+	skos:prefLabel "GeoNames ID"@mul ;
+	schema:name "GeoNames ID"@mul ;
+	schema:description "identifier in the GeoNames geographical database"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P1566 ;
+	wikibase:claim p:P1566 ;
+	wikibase:statementProperty ps:P1566 ;
+	wikibase:statementValue psv:P1566 ;
+	wikibase:qualifier pq:P1566 ;
+	wikibase:qualifierValue pqv:P1566 ;
+	wikibase:reference pr:P1566 ;
+	wikibase:referenceValue prv:P1566 ;
+	wikibase:novalue wdno:P1566 ;
+	wikibase:directClaimNormalized wdtn:P1566 ;
+	wikibase:statementValueNormalized psn:P1566 ;
+	wikibase:qualifierValueNormalized pqn:P1566 ;
+	wikibase:referenceValueNormalized prn:P1566 .
+
+p:P1566 a owl:ObjectProperty .
+
+psv:P1566 a owl:ObjectProperty .
+
+pqv:P1566 a owl:ObjectProperty .
+
+prv:P1566 a owl:ObjectProperty .
+
+wdt:P1566 a owl:DatatypeProperty .
+
+ps:P1566 a owl:DatatypeProperty .
+
+pq:P1566 a owl:DatatypeProperty .
+
+pr:P1566 a owl:DatatypeProperty .
+
+psn:P1566 a owl:ObjectProperty .
+
+pqn:P1566 a owl:ObjectProperty .
+
+prn:P1566 a owl:ObjectProperty .
+
+wdtn:P1566 a owl:ObjectProperty .
+
+wdno:P1566 a owl:Class ;
+	owl:complementOf _:2f7a788ba78f01ba77a72e3b57a82c7e .
+
+_:2f7a788ba78f01ba77a72e3b57a82c7e a owl:Restriction ;
+	owl:onProperty wdt:P1566 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P1619 a wikibase:Property ;
+	rdfs:label "date of official opening"@en ;
+	skos:prefLabel "date of official opening"@en ;
+	schema:name "date of official opening"@en ;
+	schema:description "date or point in time a place, organization, or event officially opened"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Time> ;
+	wikibase:directClaim wdt:P1619 ;
+	wikibase:claim p:P1619 ;
+	wikibase:statementProperty ps:P1619 ;
+	wikibase:statementValue psv:P1619 ;
+	wikibase:qualifier pq:P1619 ;
+	wikibase:qualifierValue pqv:P1619 ;
+	wikibase:reference pr:P1619 ;
+	wikibase:referenceValue prv:P1619 ;
+	wikibase:novalue wdno:P1619 .
+
+p:P1619 a owl:ObjectProperty .
+
+psv:P1619 a owl:ObjectProperty .
+
+pqv:P1619 a owl:ObjectProperty .
+
+prv:P1619 a owl:ObjectProperty .
+
+wdt:P1619 a owl:DatatypeProperty .
+
+ps:P1619 a owl:DatatypeProperty .
+
+pq:P1619 a owl:DatatypeProperty .
+
+pr:P1619 a owl:DatatypeProperty .
+
+wdno:P1619 a owl:Class ;
+	owl:complementOf _:0bfed78b6f4eeea34dee90a7470469f5 .
+
+_:0bfed78b6f4eeea34dee90a7470469f5 a owl:Restriction ;
+	owl:onProperty wdt:P1619 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q98737 a wikibase:Item ;
+	rdfs:label "Fritz Eberhard"@en ;
+	skos:prefLabel "Fritz Eberhard"@en ;
+	schema:name "Fritz Eberhard"@en ;
+	rdfs:label "Fritz Eberhard"@mul ;
+	skos:prefLabel "Fritz Eberhard"@mul ;
+	schema:name "Fritz Eberhard"@mul ;
+	schema:description "German journalist and politician (1896-1982)"@en .
+
+wd:P542 a wikibase:Property ;
+	rdfs:label "officially opened by"@en ;
+	skos:prefLabel "officially opened by"@en ;
+	schema:name "officially opened by"@en ;
+	schema:description "person that officially opened the event or place"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P542 ;
+	wikibase:claim p:P542 ;
+	wikibase:statementProperty ps:P542 ;
+	wikibase:statementValue psv:P542 ;
+	wikibase:qualifier pq:P542 ;
+	wikibase:qualifierValue pqv:P542 ;
+	wikibase:reference pr:P542 ;
+	wikibase:referenceValue prv:P542 ;
+	wikibase:novalue wdno:P542 .
+
+p:P542 a owl:ObjectProperty .
+
+psv:P542 a owl:ObjectProperty .
+
+pqv:P542 a owl:ObjectProperty .
+
+prv:P542 a owl:ObjectProperty .
+
+wdt:P542 a owl:ObjectProperty .
+
+ps:P542 a owl:ObjectProperty .
+
+pq:P542 a owl:ObjectProperty .
+
+pr:P542 a owl:ObjectProperty .
+
+wdno:P542 a owl:Class ;
+	owl:complementOf _:0bf64ab9808d4d54dd90e883144d0972 .
+
+_:0bf64ab9808d4d54dd90e883144d0972 a owl:Restriction ;
+	owl:onProperty wdt:P542 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P856 a wikibase:Property ;
+	rdfs:label "official website"@en ;
+	skos:prefLabel "official website"@en ;
+	schema:name "official website"@en ;
+	schema:description "URL of the official page of an item (current or former). Usage: If a listed URL no longer points to the official website, do not remove it, but see the \"Hijacked or dead websites\" section of the Talk page"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Url> ;
+	wikibase:directClaim wdt:P856 ;
+	wikibase:claim p:P856 ;
+	wikibase:statementProperty ps:P856 ;
+	wikibase:statementValue psv:P856 ;
+	wikibase:qualifier pq:P856 ;
+	wikibase:qualifierValue pqv:P856 ;
+	wikibase:reference pr:P856 ;
+	wikibase:referenceValue prv:P856 ;
+	wikibase:novalue wdno:P856 .
+
+p:P856 a owl:ObjectProperty .
+
+psv:P856 a owl:ObjectProperty .
+
+pqv:P856 a owl:ObjectProperty .
+
+prv:P856 a owl:ObjectProperty .
+
+wdt:P856 a owl:ObjectProperty .
+
+ps:P856 a owl:ObjectProperty .
+
+pq:P856 a owl:ObjectProperty .
+
+pr:P856 a owl:ObjectProperty .
+
+wdno:P856 a owl:Class ;
+	owl:complementOf _:1d357f887a7e27ff82787607ac757e2c .
+
+_:1d357f887a7e27ff82787607ac757e2c a owl:Restriction ;
+	owl:onProperty wdt:P856 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q1678579 a wikibase:Item ;
+	rdfs:label "Jahnstraße"@en ;
+	skos:prefLabel "Jahnstraße"@en ;
+	schema:name "Jahnstraße"@en ;
+	schema:description "street in Stuttgart, Germany"@en .
+
+wd:P669 a wikibase:Property ;
+	rdfs:label "located on street"@en ;
+	skos:prefLabel "located on street"@en ;
+	schema:name "located on street"@en ;
+	schema:description "street, road, square, or trail, where the item is located. To add the number, use Property:P670 \"house number\" as qualifier. Use property P6375 \"street address\", if there is no item for the street"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P669 ;
+	wikibase:claim p:P669 ;
+	wikibase:statementProperty ps:P669 ;
+	wikibase:statementValue psv:P669 ;
+	wikibase:qualifier pq:P669 ;
+	wikibase:qualifierValue pqv:P669 ;
+	wikibase:reference pr:P669 ;
+	wikibase:referenceValue prv:P669 ;
+	wikibase:novalue wdno:P669 .
+
+p:P669 a owl:ObjectProperty .
+
+psv:P669 a owl:ObjectProperty .
+
+pqv:P669 a owl:ObjectProperty .
+
+prv:P669 a owl:ObjectProperty .
+
+wdt:P669 a owl:ObjectProperty .
+
+ps:P669 a owl:ObjectProperty .
+
+pq:P669 a owl:ObjectProperty .
+
+pr:P669 a owl:ObjectProperty .
+
+wdno:P669 a owl:Class ;
+	owl:complementOf _:67eed9a21329e9d199d03962e28114ab .
+
+_:67eed9a21329e9d199d03962e28114ab a owl:Restriction ;
+	owl:onProperty wdt:P669 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P127 a wikibase:Property ;
+	rdfs:label "owned by"@en ;
+	skos:prefLabel "owned by"@en ;
+	schema:name "owned by"@en ;
+	schema:description "owner of the subject"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P127 ;
+	wikibase:claim p:P127 ;
+	wikibase:statementProperty ps:P127 ;
+	wikibase:statementValue psv:P127 ;
+	wikibase:qualifier pq:P127 ;
+	wikibase:qualifierValue pqv:P127 ;
+	wikibase:reference pr:P127 ;
+	wikibase:referenceValue prv:P127 ;
+	wikibase:novalue wdno:P127 .
+
+p:P127 a owl:ObjectProperty .
+
+psv:P127 a owl:ObjectProperty .
+
+pqv:P127 a owl:ObjectProperty .
+
+prv:P127 a owl:ObjectProperty .
+
+wdt:P127 a owl:ObjectProperty .
+
+ps:P127 a owl:ObjectProperty .
+
+pq:P127 a owl:ObjectProperty .
+
+pr:P127 a owl:ObjectProperty .
+
+wdno:P127 a owl:Class ;
+	owl:complementOf _:167a39b2e7d9c6f90bbbb63f738d18e5 .
+
+_:167a39b2e7d9c6f90bbbb63f738d18e5 a owl:Restriction ;
+	owl:onProperty wdt:P127 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P454 a wikibase:Property ;
+	rdfs:label "Structurae structure ID"@en ;
+	skos:prefLabel "Structurae structure ID"@en ;
+	schema:name "Structurae structure ID"@en ;
+	schema:description "identifier for a building in the Structurae database"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P454 ;
+	wikibase:claim p:P454 ;
+	wikibase:statementProperty ps:P454 ;
+	wikibase:statementValue psv:P454 ;
+	wikibase:qualifier pq:P454 ;
+	wikibase:qualifierValue pqv:P454 ;
+	wikibase:reference pr:P454 ;
+	wikibase:referenceValue prv:P454 ;
+	wikibase:novalue wdno:P454 ;
+	wikibase:directClaimNormalized wdtn:P454 ;
+	wikibase:statementValueNormalized psn:P454 ;
+	wikibase:qualifierValueNormalized pqn:P454 ;
+	wikibase:referenceValueNormalized prn:P454 .
+
+p:P454 a owl:ObjectProperty .
+
+psv:P454 a owl:ObjectProperty .
+
+pqv:P454 a owl:ObjectProperty .
+
+prv:P454 a owl:ObjectProperty .
+
+wdt:P454 a owl:DatatypeProperty .
+
+ps:P454 a owl:DatatypeProperty .
+
+pq:P454 a owl:DatatypeProperty .
+
+pr:P454 a owl:DatatypeProperty .
+
+psn:P454 a owl:ObjectProperty .
+
+pqn:P454 a owl:ObjectProperty .
+
+prn:P454 a owl:ObjectProperty .
+
+wdtn:P454 a owl:ObjectProperty .
+
+wdno:P454 a owl:Class ;
+	owl:complementOf _:6b1abd0dea833079439d5d042027ab4b .
+
+_:6b1abd0dea833079439d5d042027ab4b a owl:Restriction ;
+	owl:onProperty wdt:P454 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q55554332 a wikibase:Item ;
+	rdfs:label "cultural heritage monument of special significance in Baden-Württemberg"@en ;
+	skos:prefLabel "cultural heritage monument of special significance in Baden-Württemberg"@en ;
+	schema:name "cultural heritage monument of special significance in Baden-Württemberg"@en ;
+	schema:description "cultural heritage monument designation according to § 12 Denkmalschutzgesetz (Baden-Württemberg law)"@en .
+
+wd:P1435 a wikibase:Property ;
+	rdfs:label "heritage designation"@en ;
+	skos:prefLabel "heritage designation"@en ;
+	schema:name "heritage designation"@en ;
+	schema:description "heritage designation of a cultural or natural site"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P1435 ;
+	wikibase:claim p:P1435 ;
+	wikibase:statementProperty ps:P1435 ;
+	wikibase:statementValue psv:P1435 ;
+	wikibase:qualifier pq:P1435 ;
+	wikibase:qualifierValue pqv:P1435 ;
+	wikibase:reference pr:P1435 ;
+	wikibase:referenceValue prv:P1435 ;
+	wikibase:novalue wdno:P1435 .
+
+p:P1435 a owl:ObjectProperty .
+
+psv:P1435 a owl:ObjectProperty .
+
+pqv:P1435 a owl:ObjectProperty .
+
+prv:P1435 a owl:ObjectProperty .
+
+wdt:P1435 a owl:ObjectProperty .
+
+ps:P1435 a owl:ObjectProperty .
+
+pq:P1435 a owl:ObjectProperty .
+
+pr:P1435 a owl:ObjectProperty .
+
+wdno:P1435 a owl:Class ;
+	owl:complementOf _:7726c7130bf9061bc4c5d14efa209631 .
+
+_:7726c7130bf9061bc4c5d14efa209631 a owl:Restriction ;
+	owl:onProperty wdt:P1435 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q1459900 a wikibase:Item ;
+	rdfs:label "Tentative World Heritage Site"@en ;
+	skos:prefLabel "Tentative World Heritage Site"@en ;
+	schema:name "Tentative World Heritage Site"@en ;
+	schema:description "Wikimedia list article"@en .
+
+wd:P1305 a wikibase:Property ;
+	rdfs:label "CTBUH Skyscraper Center building ID"@en ;
+	skos:prefLabel "CTBUH Skyscraper Center building ID"@en ;
+	schema:name "CTBUH Skyscraper Center building ID"@en ;
+	schema:description "identifier for a building as used on the CTBUH's www.skyscrapercenter.com"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P1305 ;
+	wikibase:claim p:P1305 ;
+	wikibase:statementProperty ps:P1305 ;
+	wikibase:statementValue psv:P1305 ;
+	wikibase:qualifier pq:P1305 ;
+	wikibase:qualifierValue pqv:P1305 ;
+	wikibase:reference pr:P1305 ;
+	wikibase:referenceValue prv:P1305 ;
+	wikibase:novalue wdno:P1305 ;
+	wikibase:directClaimNormalized wdtn:P1305 ;
+	wikibase:statementValueNormalized psn:P1305 ;
+	wikibase:qualifierValueNormalized pqn:P1305 ;
+	wikibase:referenceValueNormalized prn:P1305 .
+
+p:P1305 a owl:ObjectProperty .
+
+psv:P1305 a owl:ObjectProperty .
+
+pqv:P1305 a owl:ObjectProperty .
+
+prv:P1305 a owl:ObjectProperty .
+
+wdt:P1305 a owl:DatatypeProperty .
+
+ps:P1305 a owl:DatatypeProperty .
+
+pq:P1305 a owl:DatatypeProperty .
+
+pr:P1305 a owl:DatatypeProperty .
+
+psn:P1305 a owl:ObjectProperty .
+
+pqn:P1305 a owl:ObjectProperty .
+
+prn:P1305 a owl:ObjectProperty .
+
+wdtn:P1305 a owl:ObjectProperty .
+
+wdno:P1305 a owl:Class ;
+	owl:complementOf _:499f980205f767d8a7d2259c752f8bfd .
+
+_:499f980205f767d8a7d2259c752f8bfd a owl:Restriction ;
+	owl:onProperty wdt:P1305 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P227 a wikibase:Property ;
+	rdfs:label "GND ID"@en ;
+	skos:prefLabel "GND ID"@en ;
+	schema:name "GND ID"@en ;
+	rdfs:label "GND"@mul ;
+	skos:prefLabel "GND"@mul ;
+	schema:name "GND"@mul ;
+	schema:description "identifier from the Gemeinsame Normdatei authority file of names, subjects, and organizations"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P227 ;
+	wikibase:claim p:P227 ;
+	wikibase:statementProperty ps:P227 ;
+	wikibase:statementValue psv:P227 ;
+	wikibase:qualifier pq:P227 ;
+	wikibase:qualifierValue pqv:P227 ;
+	wikibase:reference pr:P227 ;
+	wikibase:referenceValue prv:P227 ;
+	wikibase:novalue wdno:P227 ;
+	wikibase:directClaimNormalized wdtn:P227 ;
+	wikibase:statementValueNormalized psn:P227 ;
+	wikibase:qualifierValueNormalized pqn:P227 ;
+	wikibase:referenceValueNormalized prn:P227 .
+
+p:P227 a owl:ObjectProperty .
+
+psv:P227 a owl:ObjectProperty .
+
+pqv:P227 a owl:ObjectProperty .
+
+prv:P227 a owl:ObjectProperty .
+
+wdt:P227 a owl:DatatypeProperty .
+
+ps:P227 a owl:DatatypeProperty .
+
+pq:P227 a owl:DatatypeProperty .
+
+pr:P227 a owl:DatatypeProperty .
+
+psn:P227 a owl:ObjectProperty .
+
+pqn:P227 a owl:ObjectProperty .
+
+prn:P227 a owl:ObjectProperty .
+
+wdtn:P227 a owl:ObjectProperty .
+
+wdno:P227 a owl:Class ;
+	owl:complementOf _:286c7ee15bc3c86b8eb6b23547b34d68 .
+
+_:286c7ee15bc3c86b8eb6b23547b34d68 a owl:Restriction ;
+	owl:onProperty wdt:P227 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q245188 a wikibase:Item ;
+	rdfs:label "modern architecture"@en ;
+	skos:prefLabel "modern architecture"@en ;
+	schema:name "modern architecture"@en ;
+	schema:description "type of architecture"@en .
+
+wd:P149 a wikibase:Property ;
+	rdfs:label "architectural style"@en ;
+	skos:prefLabel "architectural style"@en ;
+	schema:name "architectural style"@en ;
+	schema:description "architectural style of a structure"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P149 ;
+	wikibase:claim p:P149 ;
+	wikibase:statementProperty ps:P149 ;
+	wikibase:statementValue psv:P149 ;
+	wikibase:qualifier pq:P149 ;
+	wikibase:qualifierValue pqv:P149 ;
+	wikibase:reference pr:P149 ;
+	wikibase:referenceValue prv:P149 ;
+	wikibase:novalue wdno:P149 .
+
+p:P149 a owl:ObjectProperty .
+
+psv:P149 a owl:ObjectProperty .
+
+pqv:P149 a owl:ObjectProperty .
+
+prv:P149 a owl:ObjectProperty .
+
+wdt:P149 a owl:ObjectProperty .
+
+ps:P149 a owl:ObjectProperty .
+
+pq:P149 a owl:ObjectProperty .
+
+pr:P149 a owl:ObjectProperty .
+
+wdno:P149 a owl:Class ;
+	owl:complementOf _:96bbc849a9227a3cc19c30b078b5a8db .
+
+_:96bbc849a9227a3cc19c30b078b5a8db a owl:Restriction ;
+	owl:onProperty wdt:P149 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q71408 a wikibase:Item ;
+	rdfs:label "Fritz Leonhardt"@en ;
+	skos:prefLabel "Fritz Leonhardt"@en ;
+	schema:name "Fritz Leonhardt"@en ;
+	rdfs:label "Fritz Leonhardt"@mul ;
+	skos:prefLabel "Fritz Leonhardt"@mul ;
+	schema:name "Fritz Leonhardt"@mul ;
+	schema:description "German engineer (1909–1999)"@en .
+
+wd:P84 a wikibase:Property ;
+	rdfs:label "architect"@en ;
+	skos:prefLabel "architect"@en ;
+	schema:name "architect"@en ;
+	schema:description "person or architectural firm responsible for designing this building"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P84 ;
+	wikibase:claim p:P84 ;
+	wikibase:statementProperty ps:P84 ;
+	wikibase:statementValue psv:P84 ;
+	wikibase:qualifier pq:P84 ;
+	wikibase:qualifierValue pqv:P84 ;
+	wikibase:reference pr:P84 ;
+	wikibase:referenceValue prv:P84 ;
+	wikibase:novalue wdno:P84 .
+
+p:P84 a owl:ObjectProperty .
+
+psv:P84 a owl:ObjectProperty .
+
+pqv:P84 a owl:ObjectProperty .
+
+prv:P84 a owl:ObjectProperty .
+
+wdt:P84 a owl:ObjectProperty .
+
+ps:P84 a owl:ObjectProperty .
+
+pq:P84 a owl:ObjectProperty .
+
+pr:P84 a owl:ObjectProperty .
+
+wdno:P84 a owl:Class ;
+	owl:complementOf _:29b6cb5effe078a0ac793761f975743d .
+
+_:29b6cb5effe078a0ac793761f975743d a owl:Restriction ;
+	owl:onProperty wdt:P84 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P5383 a wikibase:Property ;
+	rdfs:label "archINFORM project ID"@en ;
+	skos:prefLabel "archINFORM project ID"@en ;
+	schema:name "archINFORM project ID"@en ;
+	schema:description "identifier for a project on the archINFORM website"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P5383 ;
+	wikibase:claim p:P5383 ;
+	wikibase:statementProperty ps:P5383 ;
+	wikibase:statementValue psv:P5383 ;
+	wikibase:qualifier pq:P5383 ;
+	wikibase:qualifierValue pqv:P5383 ;
+	wikibase:reference pr:P5383 ;
+	wikibase:referenceValue prv:P5383 ;
+	wikibase:novalue wdno:P5383 ;
+	wikibase:directClaimNormalized wdtn:P5383 ;
+	wikibase:statementValueNormalized psn:P5383 ;
+	wikibase:qualifierValueNormalized pqn:P5383 ;
+	wikibase:referenceValueNormalized prn:P5383 .
+
+p:P5383 a owl:ObjectProperty .
+
+psv:P5383 a owl:ObjectProperty .
+
+pqv:P5383 a owl:ObjectProperty .
+
+prv:P5383 a owl:ObjectProperty .
+
+wdt:P5383 a owl:DatatypeProperty .
+
+ps:P5383 a owl:DatatypeProperty .
+
+pq:P5383 a owl:DatatypeProperty .
+
+pr:P5383 a owl:DatatypeProperty .
+
+psn:P5383 a owl:ObjectProperty .
+
+pqn:P5383 a owl:ObjectProperty .
+
+prn:P5383 a owl:ObjectProperty .
+
+wdtn:P5383 a owl:ObjectProperty .
+
+wdno:P5383 a owl:Class ;
+	owl:complementOf _:e2f84672b5a8f18d5e5ca3d3557855ff .
+
+_:e2f84672b5a8f18d5e5ca3d3557855ff a owl:Restriction ;
+	owl:onProperty wdt:P5383 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P571 a wikibase:Property ;
+	rdfs:label "inception"@en ;
+	skos:prefLabel "inception"@en ;
+	schema:name "inception"@en ;
+	schema:description "time when an entity begins to exist; for date of official opening use P1619"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Time> ;
+	wikibase:directClaim wdt:P571 ;
+	wikibase:claim p:P571 ;
+	wikibase:statementProperty ps:P571 ;
+	wikibase:statementValue psv:P571 ;
+	wikibase:qualifier pq:P571 ;
+	wikibase:qualifierValue pqv:P571 ;
+	wikibase:reference pr:P571 ;
+	wikibase:referenceValue prv:P571 ;
+	wikibase:novalue wdno:P571 .
+
+p:P571 a owl:ObjectProperty .
+
+psv:P571 a owl:ObjectProperty .
+
+pqv:P571 a owl:ObjectProperty .
+
+prv:P571 a owl:ObjectProperty .
+
+wdt:P571 a owl:DatatypeProperty .
+
+ps:P571 a owl:DatatypeProperty .
+
+pq:P571 a owl:DatatypeProperty .
+
+pr:P571 a owl:DatatypeProperty .
+
+wdno:P571 a owl:Class ;
+	owl:complementOf _:ed4d9507645e2210d8e4ed14d3266267 .
+
+_:ed4d9507645e2210d8e4ed14d3266267 a owl:Restriction ;
+	owl:onProperty wdt:P571 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P2048 a wikibase:Property ;
+	rdfs:label "height"@en ;
+	skos:prefLabel "height"@en ;
+	schema:name "height"@en ;
+	schema:description "vertical length of an entity"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Quantity> ;
+	wikibase:directClaim wdt:P2048 ;
+	wikibase:claim p:P2048 ;
+	wikibase:statementProperty ps:P2048 ;
+	wikibase:statementValue psv:P2048 ;
+	wikibase:qualifier pq:P2048 ;
+	wikibase:qualifierValue pqv:P2048 ;
+	wikibase:reference pr:P2048 ;
+	wikibase:referenceValue prv:P2048 ;
+	wikibase:novalue wdno:P2048 ;
+	wikibase:directClaimNormalized wdtn:P2048 ;
+	wikibase:statementValueNormalized psn:P2048 ;
+	wikibase:qualifierValueNormalized pqn:P2048 ;
+	wikibase:referenceValueNormalized prn:P2048 .
+
+p:P2048 a owl:ObjectProperty .
+
+psv:P2048 a owl:ObjectProperty .
+
+pqv:P2048 a owl:ObjectProperty .
+
+prv:P2048 a owl:ObjectProperty .
+
+wdt:P2048 a owl:DatatypeProperty .
+
+ps:P2048 a owl:DatatypeProperty .
+
+pq:P2048 a owl:DatatypeProperty .
+
+pr:P2048 a owl:DatatypeProperty .
+
+psn:P2048 a owl:ObjectProperty .
+
+pqn:P2048 a owl:ObjectProperty .
+
+prn:P2048 a owl:ObjectProperty .
+
+wdtn:P2048 a owl:DatatypeProperty .
+
+wdno:P2048 a owl:Class ;
+	owl:complementOf _:8b9e3c496971ca7a35e1bb77aa490b02 .
+
+_:8b9e3c496971ca7a35e1bb77aa490b02 a owl:Restriction ;
+	owl:onProperty wdt:P2048 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P1301 a wikibase:Property ;
+	rdfs:label "number of elevators"@en ;
+	skos:prefLabel "number of elevators"@en ;
+	schema:name "number of elevators"@en ;
+	schema:description "number of elevators in a building"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Quantity> ;
+	wikibase:directClaim wdt:P1301 ;
+	wikibase:claim p:P1301 ;
+	wikibase:statementProperty ps:P1301 ;
+	wikibase:statementValue psv:P1301 ;
+	wikibase:qualifier pq:P1301 ;
+	wikibase:qualifierValue pqv:P1301 ;
+	wikibase:reference pr:P1301 ;
+	wikibase:referenceValue prv:P1301 ;
+	wikibase:novalue wdno:P1301 ;
+	wikibase:directClaimNormalized wdtn:P1301 ;
+	wikibase:statementValueNormalized psn:P1301 ;
+	wikibase:qualifierValueNormalized pqn:P1301 ;
+	wikibase:referenceValueNormalized prn:P1301 .
+
+p:P1301 a owl:ObjectProperty .
+
+psv:P1301 a owl:ObjectProperty .
+
+pqv:P1301 a owl:ObjectProperty .
+
+prv:P1301 a owl:ObjectProperty .
+
+wdt:P1301 a owl:DatatypeProperty .
+
+ps:P1301 a owl:DatatypeProperty .
+
+pq:P1301 a owl:DatatypeProperty .
+
+pr:P1301 a owl:DatatypeProperty .
+
+psn:P1301 a owl:ObjectProperty .
+
+pqn:P1301 a owl:ObjectProperty .
+
+prn:P1301 a owl:ObjectProperty .
+
+wdtn:P1301 a owl:DatatypeProperty .
+
+wdno:P1301 a owl:Class ;
+	owl:complementOf _:fe0ca20ccb11839e34dadc0865d7b582 .
+
+_:fe0ca20ccb11839e34dadc0865d7b582 a owl:Restriction ;
+	owl:onProperty wdt:P1301 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P214 a wikibase:Property ;
+	rdfs:label "VIAF cluster ID"@en ;
+	skos:prefLabel "VIAF cluster ID"@en ;
+	schema:name "VIAF cluster ID"@en ;
+	rdfs:label "VIAF ID"@mul ;
+	skos:prefLabel "VIAF ID"@mul ;
+	schema:name "VIAF ID"@mul ;
+	schema:description "identifier for the Virtual International Authority File database [format: up to 22 digits]; please note: VIAF is a cluster, the ID can include multiple items"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P214 ;
+	wikibase:claim p:P214 ;
+	wikibase:statementProperty ps:P214 ;
+	wikibase:statementValue psv:P214 ;
+	wikibase:qualifier pq:P214 ;
+	wikibase:qualifierValue pqv:P214 ;
+	wikibase:reference pr:P214 ;
+	wikibase:referenceValue prv:P214 ;
+	wikibase:novalue wdno:P214 ;
+	wikibase:directClaimNormalized wdtn:P214 ;
+	wikibase:statementValueNormalized psn:P214 ;
+	wikibase:qualifierValueNormalized pqn:P214 ;
+	wikibase:referenceValueNormalized prn:P214 .
+
+p:P214 a owl:ObjectProperty .
+
+psv:P214 a owl:ObjectProperty .
+
+pqv:P214 a owl:ObjectProperty .
+
+prv:P214 a owl:ObjectProperty .
+
+wdt:P214 a owl:DatatypeProperty .
+
+ps:P214 a owl:DatatypeProperty .
+
+pq:P214 a owl:DatatypeProperty .
+
+pr:P214 a owl:DatatypeProperty .
+
+psn:P214 a owl:ObjectProperty .
+
+pqn:P214 a owl:ObjectProperty .
+
+prn:P214 a owl:ObjectProperty .
+
+wdtn:P214 a owl:ObjectProperty .
+
+wdno:P214 a owl:Class ;
+	owl:complementOf _:29da2ca818bc08f93ddc0a2be66197e9 .
+
+_:29da2ca818bc08f93ddc0a2be66197e9 a owl:Restriction ;
+	owl:onProperty wdt:P214 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q75128865 a wikibase:Item ;
+	rdfs:label "Category:Interior of Fernsehturm Stuttgart"@en ;
+	skos:prefLabel "Category:Interior of Fernsehturm Stuttgart"@en ;
+	schema:name "Category:Interior of Fernsehturm Stuttgart"@en ;
+	schema:description "Wikimedia category"@en .
+
+wd:P7561 a wikibase:Property ;
+	rdfs:label "category for the interior of the item"@en ;
+	skos:prefLabel "category for the interior of the item"@en ;
+	schema:name "category for the interior of the item"@en ;
+	schema:description "Commons category for media files depicting interior views of this item (object, place)"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P7561 ;
+	wikibase:claim p:P7561 ;
+	wikibase:statementProperty ps:P7561 ;
+	wikibase:statementValue psv:P7561 ;
+	wikibase:qualifier pq:P7561 ;
+	wikibase:qualifierValue pqv:P7561 ;
+	wikibase:reference pr:P7561 ;
+	wikibase:referenceValue prv:P7561 ;
+	wikibase:novalue wdno:P7561 .
+
+p:P7561 a owl:ObjectProperty .
+
+psv:P7561 a owl:ObjectProperty .
+
+pqv:P7561 a owl:ObjectProperty .
+
+prv:P7561 a owl:ObjectProperty .
+
+wdt:P7561 a owl:ObjectProperty .
+
+ps:P7561 a owl:ObjectProperty .
+
+pq:P7561 a owl:ObjectProperty .
+
+pr:P7561 a owl:ObjectProperty .
+
+wdno:P7561 a owl:Class ;
+	owl:complementOf _:c552026734fee2303a6fa34aa5836059 .
+
+_:c552026734fee2303a6fa34aa5836059 a owl:Restriction ;
+	owl:onProperty wdt:P7561 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q1621035 a wikibase:Item ;
+	rdfs:label "Historic Landmark of Civil Engineering in Germany"@en ;
+	skos:prefLabel "Historic Landmark of Civil Engineering in Germany"@en ;
+	schema:name "Historic Landmark of Civil Engineering in Germany"@en ;
+	schema:description "award for architecture"@en .
+
+wd:P166 a wikibase:Property ;
+	rdfs:label "award received"@en ;
+	skos:prefLabel "award received"@en ;
+	schema:name "award received"@en ;
+	schema:description "award or recognition received by a person, organization or creative work"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P166 ;
+	wikibase:claim p:P166 ;
+	wikibase:statementProperty ps:P166 ;
+	wikibase:statementValue psv:P166 ;
+	wikibase:qualifier pq:P166 ;
+	wikibase:qualifierValue pqv:P166 ;
+	wikibase:reference pr:P166 ;
+	wikibase:referenceValue prv:P166 ;
+	wikibase:novalue wdno:P166 .
+
+p:P166 a owl:ObjectProperty .
+
+psv:P166 a owl:ObjectProperty .
+
+pqv:P166 a owl:ObjectProperty .
+
+prv:P166 a owl:ObjectProperty .
+
+wdt:P166 a owl:ObjectProperty .
+
+ps:P166 a owl:ObjectProperty .
+
+pq:P166 a owl:ObjectProperty .
+
+pr:P166 a owl:ObjectProperty .
+
+wdno:P166 a owl:Class ;
+	owl:complementOf _:7d9248d3103ddecb66c1e5cdef1c87b5 .
+
+_:7d9248d3103ddecb66c1e5cdef1c87b5 a owl:Restriction ;
+	owl:onProperty wdt:P166 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P2044 a wikibase:Property ;
+	rdfs:label "elevation above sea level"@en ;
+	skos:prefLabel "elevation above sea level"@en ;
+	schema:name "elevation above sea level"@en ;
+	schema:description "height of the item (geographical object) as measured relative to sea level"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Quantity> ;
+	wikibase:directClaim wdt:P2044 ;
+	wikibase:claim p:P2044 ;
+	wikibase:statementProperty ps:P2044 ;
+	wikibase:statementValue psv:P2044 ;
+	wikibase:qualifier pq:P2044 ;
+	wikibase:qualifierValue pqv:P2044 ;
+	wikibase:reference pr:P2044 ;
+	wikibase:referenceValue prv:P2044 ;
+	wikibase:novalue wdno:P2044 ;
+	wikibase:directClaimNormalized wdtn:P2044 ;
+	wikibase:statementValueNormalized psn:P2044 ;
+	wikibase:qualifierValueNormalized pqn:P2044 ;
+	wikibase:referenceValueNormalized prn:P2044 .
+
+p:P2044 a owl:ObjectProperty .
+
+psv:P2044 a owl:ObjectProperty .
+
+pqv:P2044 a owl:ObjectProperty .
+
+prv:P2044 a owl:ObjectProperty .
+
+wdt:P2044 a owl:DatatypeProperty .
+
+ps:P2044 a owl:DatatypeProperty .
+
+pq:P2044 a owl:DatatypeProperty .
+
+pr:P2044 a owl:DatatypeProperty .
+
+psn:P2044 a owl:ObjectProperty .
+
+pqn:P2044 a owl:ObjectProperty .
+
+prn:P2044 a owl:ObjectProperty .
+
+wdtn:P2044 a owl:DatatypeProperty .
+
+wdno:P2044 a owl:Class ;
+	owl:complementOf _:f47974cfb2a3e57f67fbe7e8ec2d7088 .
+
+_:f47974cfb2a3e57f67fbe7e8ec2d7088 a owl:Restriction ;
+	owl:onProperty wdt:P2044 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P2754 a wikibase:Property ;
+	rdfs:label "production date"@en ;
+	skos:prefLabel "production date"@en ;
+	schema:name "production date"@en ;
+	schema:description "period of active production of (creative) work; the only date stated should refer to end of production; production starts after pre-production (planning) and is followed by publication date (P577); in general cases, use inception (P571)"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Time> ;
+	wikibase:directClaim wdt:P2754 ;
+	wikibase:claim p:P2754 ;
+	wikibase:statementProperty ps:P2754 ;
+	wikibase:statementValue psv:P2754 ;
+	wikibase:qualifier pq:P2754 ;
+	wikibase:qualifierValue pqv:P2754 ;
+	wikibase:reference pr:P2754 ;
+	wikibase:referenceValue prv:P2754 ;
+	wikibase:novalue wdno:P2754 .
+
+p:P2754 a owl:ObjectProperty .
+
+psv:P2754 a owl:ObjectProperty .
+
+pqv:P2754 a owl:ObjectProperty .
+
+prv:P2754 a owl:ObjectProperty .
+
+wdt:P2754 a owl:DatatypeProperty .
+
+ps:P2754 a owl:DatatypeProperty .
+
+pq:P2754 a owl:DatatypeProperty .
+
+pr:P2754 a owl:DatatypeProperty .
+
+wdno:P2754 a owl:Class ;
+	owl:complementOf _:177fcec7f8d0a5f17517ce7fe13b6247 .
+
+_:177fcec7f8d0a5f17517ce7fe13b6247 a owl:Restriction ;
+	owl:onProperty wdt:P2754 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q104234793 a wikibase:Item ;
+	rdfs:label "Category:Views from Fernsehturm Stuttgart"@en ;
+	skos:prefLabel "Category:Views from Fernsehturm Stuttgart"@en ;
+	schema:name "Category:Views from Fernsehturm Stuttgart"@en ;
+	schema:description "Wikimedia category"@en .
+
+wd:P8933 a wikibase:Property ;
+	rdfs:label "category for the view from the item"@en ;
+	skos:prefLabel "category for the view from the item"@en ;
+	schema:name "category for the view from the item"@en ;
+	schema:description "category for the view from this item (object, place)"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P8933 ;
+	wikibase:claim p:P8933 ;
+	wikibase:statementProperty ps:P8933 ;
+	wikibase:statementValue psv:P8933 ;
+	wikibase:qualifier pq:P8933 ;
+	wikibase:qualifierValue pqv:P8933 ;
+	wikibase:reference pr:P8933 ;
+	wikibase:referenceValue prv:P8933 ;
+	wikibase:novalue wdno:P8933 .
+
+p:P8933 a owl:ObjectProperty .
+
+psv:P8933 a owl:ObjectProperty .
+
+pqv:P8933 a owl:ObjectProperty .
+
+prv:P8933 a owl:ObjectProperty .
+
+wdt:P8933 a owl:ObjectProperty .
+
+ps:P8933 a owl:ObjectProperty .
+
+pq:P8933 a owl:ObjectProperty .
+
+pr:P8933 a owl:ObjectProperty .
+
+wdno:P8933 a owl:Class ;
+	owl:complementOf _:26b2384fded9591a0ab178650501fb3e .
+
+_:26b2384fded9591a0ab178650501fb3e a owl:Restriction ;
+	owl:onProperty wdt:P8933 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P455 a wikibase:Property ;
+	rdfs:label "Emporis building ID"@en ;
+	skos:prefLabel "Emporis building ID"@en ;
+	schema:name "Emporis building ID"@en ;
+	schema:description "former identifier for a building in the defunct Emporis database (for building complexes, see P2270)"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P455 ;
+	wikibase:claim p:P455 ;
+	wikibase:statementProperty ps:P455 ;
+	wikibase:statementValue psv:P455 ;
+	wikibase:qualifier pq:P455 ;
+	wikibase:qualifierValue pqv:P455 ;
+	wikibase:reference pr:P455 ;
+	wikibase:referenceValue prv:P455 ;
+	wikibase:novalue wdno:P455 ;
+	wikibase:directClaimNormalized wdtn:P455 ;
+	wikibase:statementValueNormalized psn:P455 ;
+	wikibase:qualifierValueNormalized pqn:P455 ;
+	wikibase:referenceValueNormalized prn:P455 .
+
+p:P455 a owl:ObjectProperty .
+
+psv:P455 a owl:ObjectProperty .
+
+pqv:P455 a owl:ObjectProperty .
+
+prv:P455 a owl:ObjectProperty .
+
+wdt:P455 a owl:DatatypeProperty .
+
+ps:P455 a owl:DatatypeProperty .
+
+pq:P455 a owl:DatatypeProperty .
+
+pr:P455 a owl:DatatypeProperty .
+
+psn:P455 a owl:ObjectProperty .
+
+pqn:P455 a owl:ObjectProperty .
+
+prn:P455 a owl:ObjectProperty .
+
+wdtn:P455 a owl:ObjectProperty .
+
+wdno:P455 a owl:Class ;
+	owl:complementOf _:dfb961669183cb03ec36720c157bfa61 .
+
+_:dfb961669183cb03ec36720c157bfa61 a owl:Restriction ;
+	owl:onProperty wdt:P455 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P4171 a wikibase:Property ;
+	rdfs:label "World Heritage Tentative List ID"@en ;
+	skos:prefLabel "World Heritage Tentative List ID"@en ;
+	schema:name "World Heritage Tentative List ID"@en ;
+	schema:description "identifier for a site on the UNESCO World Heritage Tentative Lists"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P4171 ;
+	wikibase:claim p:P4171 ;
+	wikibase:statementProperty ps:P4171 ;
+	wikibase:statementValue psv:P4171 ;
+	wikibase:qualifier pq:P4171 ;
+	wikibase:qualifierValue pqv:P4171 ;
+	wikibase:reference pr:P4171 ;
+	wikibase:referenceValue prv:P4171 ;
+	wikibase:novalue wdno:P4171 ;
+	wikibase:directClaimNormalized wdtn:P4171 ;
+	wikibase:statementValueNormalized psn:P4171 ;
+	wikibase:qualifierValueNormalized pqn:P4171 ;
+	wikibase:referenceValueNormalized prn:P4171 .
+
+p:P4171 a owl:ObjectProperty .
+
+psv:P4171 a owl:ObjectProperty .
+
+pqv:P4171 a owl:ObjectProperty .
+
+prv:P4171 a owl:ObjectProperty .
+
+wdt:P4171 a owl:DatatypeProperty .
+
+ps:P4171 a owl:DatatypeProperty .
+
+pq:P4171 a owl:DatatypeProperty .
+
+pr:P4171 a owl:DatatypeProperty .
+
+psn:P4171 a owl:ObjectProperty .
+
+pqn:P4171 a owl:ObjectProperty .
+
+prn:P4171 a owl:ObjectProperty .
+
+wdtn:P4171 a owl:ObjectProperty .
+
+wdno:P4171 a owl:Class ;
+	owl:complementOf _:94a8aab8d4609c8e7a2d1f85a52b52ae .
+
+_:94a8aab8d4609c8e7a2d1f85a52b52ae a owl:Restriction ;
+	owl:onProperty wdt:P4171 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P1699 a wikibase:Property ;
+	rdfs:label "SkyscraperPage building ID"@en ;
+	skos:prefLabel "SkyscraperPage building ID"@en ;
+	schema:name "SkyscraperPage building ID"@en ;
+	schema:description "identifier for a building in the SkyscraperPage database"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P1699 ;
+	wikibase:claim p:P1699 ;
+	wikibase:statementProperty ps:P1699 ;
+	wikibase:statementValue psv:P1699 ;
+	wikibase:qualifier pq:P1699 ;
+	wikibase:qualifierValue pqv:P1699 ;
+	wikibase:reference pr:P1699 ;
+	wikibase:referenceValue prv:P1699 ;
+	wikibase:novalue wdno:P1699 ;
+	wikibase:directClaimNormalized wdtn:P1699 ;
+	wikibase:statementValueNormalized psn:P1699 ;
+	wikibase:qualifierValueNormalized pqn:P1699 ;
+	wikibase:referenceValueNormalized prn:P1699 .
+
+p:P1699 a owl:ObjectProperty .
+
+psv:P1699 a owl:ObjectProperty .
+
+pqv:P1699 a owl:ObjectProperty .
+
+prv:P1699 a owl:ObjectProperty .
+
+wdt:P1699 a owl:DatatypeProperty .
+
+ps:P1699 a owl:DatatypeProperty .
+
+pq:P1699 a owl:DatatypeProperty .
+
+pr:P1699 a owl:DatatypeProperty .
+
+psn:P1699 a owl:ObjectProperty .
+
+pqn:P1699 a owl:ObjectProperty .
+
+prn:P1699 a owl:ObjectProperty .
+
+wdtn:P1699 a owl:ObjectProperty .
+
+wdno:P1699 a owl:Class ;
+	owl:complementOf _:1d1667fcb1e33f9231329849ce8c17e0 .
+
+_:1d1667fcb1e33f9231329849ce8c17e0 a owl:Restriction ;
+	owl:onProperty wdt:P1699 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q134412769 a wikibase:Item ;
+	rdfs:label "WikiProject Architourist Guide"@en ;
+	skos:prefLabel "WikiProject Architourist Guide"@en ;
+	schema:name "WikiProject Architourist Guide"@en ;
+	schema:description "Wikidata WikiProject to highlight quality contemporary architecture across the world"@en .
+
+wd:P5008 a wikibase:Property ;
+	rdfs:label "on focus list of Wikimedia project"@en ;
+	skos:prefLabel "on focus list of Wikimedia project"@en ;
+	schema:name "on focus list of Wikimedia project"@en ;
+	schema:description "property to indicate that an item is of particular interest for a Wikimedia project. This property does not add notability. Items should not be created with this property if they are not notable for Wikidata. See also P6104, P972, P2354"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P5008 ;
+	wikibase:claim p:P5008 ;
+	wikibase:statementProperty ps:P5008 ;
+	wikibase:statementValue psv:P5008 ;
+	wikibase:qualifier pq:P5008 ;
+	wikibase:qualifierValue pqv:P5008 ;
+	wikibase:reference pr:P5008 ;
+	wikibase:referenceValue prv:P5008 ;
+	wikibase:novalue wdno:P5008 .
+
+p:P5008 a owl:ObjectProperty .
+
+psv:P5008 a owl:ObjectProperty .
+
+pqv:P5008 a owl:ObjectProperty .
+
+prv:P5008 a owl:ObjectProperty .
+
+wdt:P5008 a owl:ObjectProperty .
+
+ps:P5008 a owl:ObjectProperty .
+
+pq:P5008 a owl:ObjectProperty .
+
+pr:P5008 a owl:ObjectProperty .
+
+wdno:P5008 a owl:Class ;
+	owl:complementOf _:ccd0828df5e103c905abf7e82e607008 .
+
+_:ccd0828df5e103c905abf7e82e607008 a owl:Restriction ;
+	owl:onProperty wdt:P5008 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P4839 a wikibase:Property ;
+	rdfs:label "Wolfram Language entity code"@en ;
+	skos:prefLabel "Wolfram Language entity code"@en ;
+	schema:name "Wolfram Language entity code"@en ;
+	schema:description "input form for an entity in Wolfram Language"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#ExternalId> ;
+	wikibase:directClaim wdt:P4839 ;
+	wikibase:claim p:P4839 ;
+	wikibase:statementProperty ps:P4839 ;
+	wikibase:statementValue psv:P4839 ;
+	wikibase:qualifier pq:P4839 ;
+	wikibase:qualifierValue pqv:P4839 ;
+	wikibase:reference pr:P4839 ;
+	wikibase:referenceValue prv:P4839 ;
+	wikibase:novalue wdno:P4839 ;
+	wikibase:directClaimNormalized wdtn:P4839 ;
+	wikibase:statementValueNormalized psn:P4839 ;
+	wikibase:qualifierValueNormalized pqn:P4839 ;
+	wikibase:referenceValueNormalized prn:P4839 .
+
+p:P4839 a owl:ObjectProperty .
+
+psv:P4839 a owl:ObjectProperty .
+
+pqv:P4839 a owl:ObjectProperty .
+
+prv:P4839 a owl:ObjectProperty .
+
+wdt:P4839 a owl:DatatypeProperty .
+
+ps:P4839 a owl:DatatypeProperty .
+
+pq:P4839 a owl:DatatypeProperty .
+
+pr:P4839 a owl:DatatypeProperty .
+
+psn:P4839 a owl:ObjectProperty .
+
+pqn:P4839 a owl:ObjectProperty .
+
+prn:P4839 a owl:ObjectProperty .
+
+wdtn:P4839 a owl:ObjectProperty .
+
+wdno:P4839 a owl:Class ;
+	owl:complementOf _:156c94b47a61c30c4cbc9a089e97f3b9 .
+
+_:156c94b47a61c30c4cbc9a089e97f3b9 a owl:Restriction ;
+	owl:onProperty wdt:P4839 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q265049 a wikibase:Item ;
+	rdfs:label "archINFORM"@en ;
+	skos:prefLabel "archINFORM"@en ;
+	schema:name "archINFORM"@en ;
+	rdfs:label "archINFORM"@mul ;
+	skos:prefLabel "archINFORM"@mul ;
+	schema:name "archINFORM"@mul ;
+	schema:description "international architecture database"@en .
+
+wd:P248 a wikibase:Property ;
+	rdfs:label "stated in"@en ;
+	skos:prefLabel "stated in"@en ;
+	schema:name "stated in"@en ;
+	schema:description "to be used in the references field to refer to the information document or database in which a claim is made; for qualifiers use P805; for the type of document in which a claim is made use P3865"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P248 ;
+	wikibase:claim p:P248 ;
+	wikibase:statementProperty ps:P248 ;
+	wikibase:statementValue psv:P248 ;
+	wikibase:qualifier pq:P248 ;
+	wikibase:qualifierValue pqv:P248 ;
+	wikibase:reference pr:P248 ;
+	wikibase:referenceValue prv:P248 ;
+	wikibase:novalue wdno:P248 .
+
+p:P248 a owl:ObjectProperty .
+
+psv:P248 a owl:ObjectProperty .
+
+pqv:P248 a owl:ObjectProperty .
+
+prv:P248 a owl:ObjectProperty .
+
+wdt:P248 a owl:ObjectProperty .
+
+ps:P248 a owl:ObjectProperty .
+
+pq:P248 a owl:ObjectProperty .
+
+pr:P248 a owl:ObjectProperty .
+
+wdno:P248 a owl:Class ;
+	owl:complementOf _:a2b31078afaf5caae811f4ac846f5f35 .
+
+_:a2b31078afaf5caae811f4ac846f5f35 a owl:Restriction ;
+	owl:onProperty wdt:P248 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P813 a wikibase:Property ;
+	rdfs:label "retrieved"@en ;
+	skos:prefLabel "retrieved"@en ;
+	schema:name "retrieved"@en ;
+	schema:description "date or point in time that information was retrieved from a database or website (for use in online sources)"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Time> ;
+	wikibase:directClaim wdt:P813 ;
+	wikibase:claim p:P813 ;
+	wikibase:statementProperty ps:P813 ;
+	wikibase:statementValue psv:P813 ;
+	wikibase:qualifier pq:P813 ;
+	wikibase:qualifierValue pqv:P813 ;
+	wikibase:reference pr:P813 ;
+	wikibase:referenceValue prv:P813 ;
+	wikibase:novalue wdno:P813 .
+
+p:P813 a owl:ObjectProperty .
+
+psv:P813 a owl:ObjectProperty .
+
+pqv:P813 a owl:ObjectProperty .
+
+prv:P813 a owl:ObjectProperty .
+
+wdt:P813 a owl:DatatypeProperty .
+
+ps:P813 a owl:DatatypeProperty .
+
+pq:P813 a owl:DatatypeProperty .
+
+pr:P813 a owl:DatatypeProperty .
+
+wdno:P813 a owl:Class ;
+	owl:complementOf _:a84dea0fd38ed74f926ea4bdef778770 .
+
+_:a84dea0fd38ed74f926ea4bdef778770 a owl:Restriction ;
+	owl:onProperty wdt:P813 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q48183 a wikibase:Item ;
+	rdfs:label "German Wikipedia"@en ;
+	skos:prefLabel "German Wikipedia"@en ;
+	schema:name "German Wikipedia"@en ;
+	rdfs:label "de.wikipedia.org"@mul ;
+	skos:prefLabel "de.wikipedia.org"@mul ;
+	schema:name "de.wikipedia.org"@mul ;
+	schema:description "German-language edition of Wikipedia"@en .
+
+wd:P143 a wikibase:Property ;
+	rdfs:label "imported from Wikimedia project"@en ;
+	skos:prefLabel "imported from Wikimedia project"@en ;
+	schema:name "imported from Wikimedia project"@en ;
+	schema:description "source of this claim's value; used in references section by bots or humans importing data from Wikimedia projects"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P143 ;
+	wikibase:claim p:P143 ;
+	wikibase:statementProperty ps:P143 ;
+	wikibase:statementValue psv:P143 ;
+	wikibase:qualifier pq:P143 ;
+	wikibase:qualifierValue pqv:P143 ;
+	wikibase:reference pr:P143 ;
+	wikibase:referenceValue prv:P143 ;
+	wikibase:novalue wdno:P143 .
+
+p:P143 a owl:ObjectProperty .
+
+psv:P143 a owl:ObjectProperty .
+
+pqv:P143 a owl:ObjectProperty .
+
+prv:P143 a owl:ObjectProperty .
+
+wdt:P143 a owl:ObjectProperty .
+
+ps:P143 a owl:ObjectProperty .
+
+pq:P143 a owl:ObjectProperty .
+
+pr:P143 a owl:ObjectProperty .
+
+wdno:P143 a owl:Class ;
+	owl:complementOf _:66a2156e9cbfe8d655274b862fca1b59 .
+
+_:66a2156e9cbfe8d655274b862fca1b59 a owl:Restriction ;
+	owl:onProperty wdt:P143 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q328 a wikibase:Item ;
+	rdfs:label "English Wikipedia"@en ;
+	skos:prefLabel "English Wikipedia"@en ;
+	schema:name "English Wikipedia"@en ;
+	rdfs:label "en.wikipedia.org"@mul ;
+	skos:prefLabel "en.wikipedia.org"@mul ;
+	schema:name "en.wikipedia.org"@mul ;
+	schema:description "English-language edition of Wikipedia"@en .
+
+wd:Q15241312 a wikibase:Item ;
+	rdfs:label "Freebase Data Dumps"@en ;
+	skos:prefLabel "Freebase Data Dumps"@en ;
+	schema:name "Freebase Data Dumps"@en ;
+	schema:description "dumps of the public part of Google's Knowledge Graph"@en .
+
+wd:P577 a wikibase:Property ;
+	rdfs:label "publication date"@en ;
+	skos:prefLabel "publication date"@en ;
+	schema:name "publication date"@en ;
+	schema:description "date or point in time when a work or product was first published or released"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Time> ;
+	wikibase:directClaim wdt:P577 ;
+	wikibase:claim p:P577 ;
+	wikibase:statementProperty ps:P577 ;
+	wikibase:statementValue psv:P577 ;
+	wikibase:qualifier pq:P577 ;
+	wikibase:qualifierValue pqv:P577 ;
+	wikibase:reference pr:P577 ;
+	wikibase:referenceValue prv:P577 ;
+	wikibase:novalue wdno:P577 .
+
+p:P577 a owl:ObjectProperty .
+
+psv:P577 a owl:ObjectProperty .
+
+pqv:P577 a owl:ObjectProperty .
+
+prv:P577 a owl:ObjectProperty .
+
+wdt:P577 a owl:DatatypeProperty .
+
+ps:P577 a owl:DatatypeProperty .
+
+pq:P577 a owl:DatatypeProperty .
+
+pr:P577 a owl:DatatypeProperty .
+
+wdno:P577 a owl:Class ;
+	owl:complementOf _:eca5fcd2c546d0e0c20e05f61e0aa797 .
+
+_:eca5fcd2c546d0e0c20e05f61e0aa797 a owl:Restriction ;
+	owl:onProperty wdt:P577 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q830106 a wikibase:Item ;
+	rdfs:label "GeoNames"@en ;
+	skos:prefLabel "GeoNames"@en ;
+	schema:name "GeoNames"@en ;
+	rdfs:label "GeoNames"@mul ;
+	skos:prefLabel "GeoNames"@mul ;
+	schema:name "GeoNames"@mul ;
+	schema:description "geographical database available and accessible through various web services, operated by Unxos GmbH"@en .
+
+wd:Q188 a wikibase:Item ;
+	rdfs:label "German"@en ;
+	skos:prefLabel "German"@en ;
+	schema:name "German"@en ;
+	schema:description "West Germanic language"@en .
+
+wd:P407 a wikibase:Property ;
+	rdfs:label "language of work or name"@en ;
+	skos:prefLabel "language of work or name"@en ;
+	schema:name "language of work or name"@en ;
+	schema:description "language associated with this creative work (such as books, shows, songs, broadcasts or websites) or a name (for persons use \"native language\" (P103) and \"languages spoken, written or signed\" (P1412))"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P407 ;
+	wikibase:claim p:P407 ;
+	wikibase:statementProperty ps:P407 ;
+	wikibase:statementValue psv:P407 ;
+	wikibase:qualifier pq:P407 ;
+	wikibase:qualifierValue pqv:P407 ;
+	wikibase:reference pr:P407 ;
+	wikibase:referenceValue prv:P407 ;
+	wikibase:novalue wdno:P407 .
+
+p:P407 a owl:ObjectProperty .
+
+psv:P407 a owl:ObjectProperty .
+
+pqv:P407 a owl:ObjectProperty .
+
+prv:P407 a owl:ObjectProperty .
+
+wdt:P407 a owl:ObjectProperty .
+
+ps:P407 a owl:ObjectProperty .
+
+pq:P407 a owl:ObjectProperty .
+
+pr:P407 a owl:ObjectProperty .
+
+wdno:P407 a owl:Class ;
+	owl:complementOf _:7ecb658fb35d6b90057eeb2a2a932c62 .
+
+_:7ecb658fb35d6b90057eeb2a2a932c62 a owl:Restriction ;
+	owl:onProperty wdt:P407 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q1860 a wikibase:Item ;
+	rdfs:label "English"@en ;
+	skos:prefLabel "English"@en ;
+	schema:name "English"@en ;
+	schema:description "West Germanic language"@en .
+
+wd:Q11920 a wikibase:Item ;
+	rdfs:label "Italian Wikipedia"@en ;
+	skos:prefLabel "Italian Wikipedia"@en ;
+	schema:name "Italian Wikipedia"@en ;
+	rdfs:label "it.wikipedia.org"@mul ;
+	skos:prefLabel "it.wikipedia.org"@mul ;
+	schema:name "it.wikipedia.org"@mul ;
+	schema:description "Italian-language edition of Wikipedia"@en .
+
+wd:P670 a wikibase:Property ;
+	rdfs:label "house number"@en ;
+	skos:prefLabel "house number"@en ;
+	schema:name "house number"@en ;
+	schema:description "number in the street address. To be used as a qualifier of Property:P669 \"located on street\""@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#String> ;
+	wikibase:directClaim wdt:P670 ;
+	wikibase:claim p:P670 ;
+	wikibase:statementProperty ps:P670 ;
+	wikibase:statementValue psv:P670 ;
+	wikibase:qualifier pq:P670 ;
+	wikibase:qualifierValue pqv:P670 ;
+	wikibase:reference pr:P670 ;
+	wikibase:referenceValue prv:P670 ;
+	wikibase:novalue wdno:P670 .
+
+p:P670 a owl:ObjectProperty .
+
+psv:P670 a owl:ObjectProperty .
+
+pqv:P670 a owl:ObjectProperty .
+
+prv:P670 a owl:ObjectProperty .
+
+wdt:P670 a owl:DatatypeProperty .
+
+ps:P670 a owl:DatatypeProperty .
+
+pq:P670 a owl:DatatypeProperty .
+
+pr:P670 a owl:DatatypeProperty .
+
+wdno:P670 a owl:Class ;
+	owl:complementOf _:8c3245cac9ecd2101087aea226703bc5 .
+
+_:8c3245cac9ecd2101087aea226703bc5 a owl:Restriction ;
+	owl:onProperty wdt:P670 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P854 a wikibase:Property ;
+	rdfs:label "reference URL"@en ;
+	skos:prefLabel "reference URL"@en ;
+	schema:name "reference URL"@en ;
+	schema:description "should be used for Internet URLs as references. Use \"Wikimedia import URL\" (P4656) for imports from Wikimedia sites"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Url> ;
+	wikibase:directClaim wdt:P854 ;
+	wikibase:claim p:P854 ;
+	wikibase:statementProperty ps:P854 ;
+	wikibase:statementValue psv:P854 ;
+	wikibase:qualifier pq:P854 ;
+	wikibase:qualifierValue pqv:P854 ;
+	wikibase:reference pr:P854 ;
+	wikibase:referenceValue prv:P854 ;
+	wikibase:novalue wdno:P854 .
+
+p:P854 a owl:ObjectProperty .
+
+psv:P854 a owl:ObjectProperty .
+
+pqv:P854 a owl:ObjectProperty .
+
+prv:P854 a owl:ObjectProperty .
+
+wdt:P854 a owl:ObjectProperty .
+
+ps:P854 a owl:ObjectProperty .
+
+pq:P854 a owl:ObjectProperty .
+
+pr:P854 a owl:ObjectProperty .
+
+wdno:P854 a owl:Class ;
+	owl:complementOf _:7317e7e5a3edc1980ecfe7616bb5fa1d .
+
+_:7317e7e5a3edc1980ecfe7616bb5fa1d a owl:Restriction ;
+	owl:onProperty wdt:P854 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P4656 a wikibase:Property ;
+	rdfs:label "Wikimedia import URL"@en ;
+	skos:prefLabel "Wikimedia import URL"@en ;
+	schema:name "Wikimedia import URL"@en ;
+	schema:description "URL of source to indicate the page or revision of an import source from another Wikimedia project (except actual references, such as Wikisource source texts). Use instead of \"reference URL\" (P854). Permalinks are preferred."@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Url> ;
+	wikibase:directClaim wdt:P4656 ;
+	wikibase:claim p:P4656 ;
+	wikibase:statementProperty ps:P4656 ;
+	wikibase:statementValue psv:P4656 ;
+	wikibase:qualifier pq:P4656 ;
+	wikibase:qualifierValue pqv:P4656 ;
+	wikibase:reference pr:P4656 ;
+	wikibase:referenceValue prv:P4656 ;
+	wikibase:novalue wdno:P4656 .
+
+p:P4656 a owl:ObjectProperty .
+
+psv:P4656 a owl:ObjectProperty .
+
+pqv:P4656 a owl:ObjectProperty .
+
+prv:P4656 a owl:ObjectProperty .
+
+wdt:P4656 a owl:ObjectProperty .
+
+ps:P4656 a owl:ObjectProperty .
+
+pq:P4656 a owl:ObjectProperty .
+
+pr:P4656 a owl:ObjectProperty .
+
+wdno:P4656 a owl:Class ;
+	owl:complementOf _:d0914856b623ca1dd09b1f31c8eea5fe .
+
+_:d0914856b623ca1dd09b1f31c8eea5fe a owl:Restriction ;
+	owl:onProperty wdt:P4656 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:P585 a wikibase:Property ;
+	rdfs:label "point in time"@en ;
+	skos:prefLabel "point in time"@en ;
+	schema:name "point in time"@en ;
+	schema:description "date something took place, existed or a statement was true; for providing time use the \"refine date\" property (P4241)"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#Time> ;
+	wikibase:directClaim wdt:P585 ;
+	wikibase:claim p:P585 ;
+	wikibase:statementProperty ps:P585 ;
+	wikibase:statementValue psv:P585 ;
+	wikibase:qualifier pq:P585 ;
+	wikibase:qualifierValue pqv:P585 ;
+	wikibase:reference pr:P585 ;
+	wikibase:referenceValue prv:P585 ;
+	wikibase:novalue wdno:P585 .
+
+p:P585 a owl:ObjectProperty .
+
+psv:P585 a owl:ObjectProperty .
+
+pqv:P585 a owl:ObjectProperty .
+
+prv:P585 a owl:ObjectProperty .
+
+wdt:P585 a owl:DatatypeProperty .
+
+ps:P585 a owl:DatatypeProperty .
+
+pq:P585 a owl:DatatypeProperty .
+
+pr:P585 a owl:DatatypeProperty .
+
+wdno:P585 a owl:Class ;
+	owl:complementOf _:dd1c08307a09e1466ce90c482ad42ea9 .
+
+_:dd1c08307a09e1466ce90c482ad42ea9 a owl:Restriction ;
+	owl:onProperty wdt:P585 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q1551807 a wikibase:Item ;
+	rdfs:label "Polish Wikipedia"@en ;
+	skos:prefLabel "Polish Wikipedia"@en ;
+	schema:name "Polish Wikipedia"@en ;
+	rdfs:label "pl.wikipedia.org"@mul ;
+	skos:prefLabel "pl.wikipedia.org"@mul ;
+	schema:name "pl.wikipedia.org"@mul ;
+	schema:description "Polish-language edition of Wikipedia"@en .
+
+wd:Q191168 a wikibase:Item ;
+	rdfs:label "Czech Wikipedia"@en ;
+	skos:prefLabel "Czech Wikipedia"@en ;
+	schema:name "Czech Wikipedia"@en ;
+	rdfs:label "cs.wikipedia.org"@mul ;
+	skos:prefLabel "cs.wikipedia.org"@mul ;
+	schema:name "cs.wikipedia.org"@mul ;
+	schema:description "Czech-language edition of Wikipedia"@en .
+
+wd:Q134479201 a wikibase:Item ;
+	rdfs:label "inferred from close distance to Mix'n'match candidate"@en ;
+	skos:prefLabel "inferred from close distance to Mix'n'match candidate"@en ;
+	schema:name "inferred from close distance to Mix'n'match candidate"@en ;
+	schema:description "heuristic to be used as a source when inferring statements from a Mix'n'match catalog based on geocordinate proximity betwen the catalog entry and a Wikidata candidate."@en .
+
+wd:P887 a wikibase:Property ;
+	rdfs:label "based on heuristic"@en ;
+	skos:prefLabel "based on heuristic"@en ;
+	schema:name "based on heuristic"@en ;
+	schema:description "indicates that the property value is determined based on some heuristic (Q201413); to be used as source"@en ;
+	wikibase:propertyType <http://wikiba.se/ontology#WikibaseItem> ;
+	wikibase:directClaim wdt:P887 ;
+	wikibase:claim p:P887 ;
+	wikibase:statementProperty ps:P887 ;
+	wikibase:statementValue psv:P887 ;
+	wikibase:qualifier pq:P887 ;
+	wikibase:qualifierValue pqv:P887 ;
+	wikibase:reference pr:P887 ;
+	wikibase:referenceValue prv:P887 ;
+	wikibase:novalue wdno:P887 .
+
+p:P887 a owl:ObjectProperty .
+
+psv:P887 a owl:ObjectProperty .
+
+pqv:P887 a owl:ObjectProperty .
+
+prv:P887 a owl:ObjectProperty .
+
+wdt:P887 a owl:ObjectProperty .
+
+ps:P887 a owl:ObjectProperty .
+
+pq:P887 a owl:ObjectProperty .
+
+pr:P887 a owl:ObjectProperty .
+
+wdno:P887 a owl:Class ;
+	owl:complementOf _:e011110d3fc77cb743b2b08b63c4f19a .
+
+_:e011110d3fc77cb743b2b08b63c4f19a a owl:Restriction ;
+	owl:onProperty wdt:P887 ;
+	owl:someValuesFrom owl:Thing .
+
+wd:Q65277925 owl:sameAs wd:Q14058 .
+
+wdv:45a1748b61f1d92c1880c3d706afea63 a wikibase:GlobecoordinateValue ;
+	wikibase:geoLatitude "48.75575"^^xsd:double ;
+	wikibase:geoLongitude "9.1901666666667"^^xsd:double ;
+	wikibase:geoPrecision "2.7777777777778E-5"^^xsd:double ;
+	wikibase:geoGlobe <http://www.wikidata.org/entity/Q2> .
+
+wdv:02f0ed0a49220f071eb3c1b7b4dca79b a wikibase:QuantityValue ;
+	wikibase:quantityAmount "+216.61"^^xsd:decimal ;
+	wikibase:quantityUnit <http://www.wikidata.org/entity/Q11573> ;
+	wikibase:quantityNormalized wdv:02f0ed0a49220f071eb3c1b7b4dca79b .
+
+wdv:45430454bd0f3bc0d9093c52b6acfc2b a wikibase:QuantityValue ;
+	wikibase:quantityAmount "+2"^^xsd:decimal ;
+	wikibase:quantityUnit <http://www.wikidata.org/entity/Q199> .
+
+wdv:690d3abdc2d210b5a40cf5323645f842 a wikibase:QuantityValue ;
+	wikibase:quantityAmount "+483"^^xsd:decimal ;
+	wikibase:quantityUnit <http://www.wikidata.org/entity/Q11573> ;
+	wikibase:quantityNormalized wdv:690d3abdc2d210b5a40cf5323645f842 .
+
+wdv:65dd002db6c9670e426c9b4035619d51 a wikibase:TimeValue ;
+	wikibase:timeValue "2018-07-31T00:00:00Z"^^xsd:dateTime ;
+	wikibase:timePrecision "11"^^xsd:integer ;
+	wikibase:timeTimezone "0"^^xsd:integer ;
+	wikibase:timeCalendarModel <http://www.wikidata.org/entity/Q1985727> .
+
+wdv:1337e19c9170c739b2249ec7d5b5d5f6 a wikibase:TimeValue ;
+	wikibase:timeValue "2018-07-30T00:00:00Z"^^xsd:dateTime ;
+	wikibase:timePrecision "11"^^xsd:integer ;
+	wikibase:timeTimezone "0"^^xsd:integer ;
+	wikibase:timeCalendarModel <http://www.wikidata.org/entity/Q1985727> .
+
+wdv:f987783e1f9c9fa0cb0b774d330af52d a wikibase:TimeValue ;
+	wikibase:timeValue "2013-10-28T00:00:00Z"^^xsd:dateTime ;
+	wikibase:timePrecision "11"^^xsd:integer ;
+	wikibase:timeTimezone "0"^^xsd:integer ;
+	wikibase:timeCalendarModel <http://www.wikidata.org/entity/Q1985727> .
+
+wdv:0acb1d9a0759629bb0969fab73208866 a wikibase:TimeValue ;
+	wikibase:timeValue "1956-02-05T00:00:00Z"^^xsd:dateTime ;
+	wikibase:timePrecision "11"^^xsd:integer ;
+	wikibase:timeTimezone "0"^^xsd:integer ;
+	wikibase:timeCalendarModel <http://www.wikidata.org/entity/Q1985727> .
+
+wdv:326bddc523e41af08bea596929d94135 a wikibase:TimeValue ;
+	wikibase:timeValue "2024-01-24T00:00:00Z"^^xsd:dateTime ;
+	wikibase:timePrecision "11"^^xsd:integer ;
+	wikibase:timeTimezone "0"^^xsd:integer ;
+	wikibase:timeCalendarModel <http://www.wikidata.org/entity/Q1985727> .
+
+wdv:709189a8a5684bcd1eab81ae2335108b a wikibase:TimeValue ;
+	wikibase:timeValue "2024-11-02T00:00:00Z"^^xsd:dateTime ;
+	wikibase:timePrecision "11"^^xsd:integer ;
+	wikibase:timeTimezone "0"^^xsd:integer ;
+	wikibase:timeCalendarModel <http://www.wikidata.org/entity/Q1985727> .
+
+wdv:2eec5e137406c3560527efbc4a47d5f0 a wikibase:TimeValue ;
+	wikibase:timeValue "2018-07-02T00:00:00Z"^^xsd:dateTime ;
+	wikibase:timePrecision "11"^^xsd:integer ;
+	wikibase:timeTimezone "0"^^xsd:integer ;
+	wikibase:timeCalendarModel <http://www.wikidata.org/entity/Q1985727> .
+
+wdv:fc1d2395f6a4679c97b3b7f23f202c19 a wikibase:TimeValue ;
+	wikibase:timeValue "2009-01-01T00:00:00Z"^^xsd:dateTime ;
+	wikibase:timePrecision "9"^^xsd:integer ;
+	wikibase:timeTimezone "0"^^xsd:integer ;
+	wikibase:timeCalendarModel <http://www.wikidata.org/entity/Q1985727> .
+
+wdv:9adc78d0b1f8e9bff61cdffaddf4e606 a wikibase:TimeValue ;
+	wikibase:timeValue "1954-01-01T00:00:00Z"^^xsd:dateTime ;
+	wikibase:timePrecision "9"^^xsd:integer ;
+	wikibase:timeTimezone "0"^^xsd:integer ;
+	wikibase:timeCalendarModel <http://www.wikidata.org/entity/Q1985727> .
+
+wdref:640159921a372573395193a1fe4935fc39645fab a wikibase:Reference ;
+	pr:P5383 "1110" ;
+	pr:P248 wd:Q265049 ;
+	pr:P813 "2018-07-31T00:00:00Z"^^xsd:dateTime ;
+	prv:P813 wdv:65dd002db6c9670e426c9b4035619d51 .
+
+wdref:9a24f7c0208b05d6be97077d855671d1dfdbc0dd a wikibase:Reference ;
+	pr:P143 wd:Q48183 .
+
+wdref:fa278ebfc458360e5aed63d5058cca83c46134f1 a wikibase:Reference ;
+	pr:P143 wd:Q328 .
+
+wdref:bf2de1ecdd9f1e29589dae68b577d20b6208fbeb a wikibase:Reference ;
+	pr:P248 wd:Q265049 ;
+	pr:P813 "2018-07-30T00:00:00Z"^^xsd:dateTime ;
+	prv:P813 wdv:1337e19c9170c739b2249ec7d5b5d5f6 .
+
+wdref:2b00cb481cddcac7623114367489b5c194901c4a a wikibase:Reference ;
+	pr:P248 wd:Q15241312 ;
+	pr:P577 "2013-10-28T00:00:00Z"^^xsd:dateTime ;
+	prv:P577 wdv:f987783e1f9c9fa0cb0b774d330af52d .
+
+wdref:88694a0f4d1486770c269f7db16a1982f74da69d a wikibase:Reference ;
+	pr:P248 wd:Q830106 .
+
+wdref:d5847b9b6032aa8b13dae3c2dfd9ed5d114d21b3 a wikibase:Reference ;
+	pr:P143 wd:Q11920 .
+
+wdref:c972ecb2b7c63d9914de756c45df90adc6b339c1 a wikibase:Reference ;
+	pr:P5383 "1110" ;
+	pr:P248 wd:Q265049 ;
+	pr:P813 "2024-01-24T00:00:00Z"^^xsd:dateTime ;
+	prv:P813 wdv:326bddc523e41af08bea596929d94135 .
+
+wdref:fc5a795e03beac12af3f1556328a0a4b0df52f8e a wikibase:Reference ;
+	pr:P854 <https://ags-s.de/wp-content/uploads/2022/02/Liste_Denkmaeler_Stuttgart-1.pdf> ;
+	pr:P813 "2024-11-02T00:00:00Z"^^xsd:dateTime ;
+	prv:P813 wdv:709189a8a5684bcd1eab81ae2335108b .
+
+wdref:cfc3fc925ddc31f71c67244753346f9fca7ab7d7 a wikibase:Reference ;
+	pr:P248 wd:Q15241312 .
+
+wdref:fc5c0700e4ea82f652ee81db5553c3a44446a105 a wikibase:Reference ;
+	pr:P854 <https://www.archinform.net/service/wd_aipro.php> ;
+	pr:P813 "2018-07-02T00:00:00Z"^^xsd:dateTime ;
+	prv:P813 wdv:2eec5e137406c3560527efbc4a47d5f0 .
+
+wdref:15e8db05a59d8b56b80dbb7178b871aef949f4d0 a wikibase:Reference ;
+	pr:P143 wd:Q328 ;
+	pr:P4656 <https://en.wikipedia.org/w/index.php?title=Fernsehturm_Stuttgart&oldid=803046300> .
+
+wdref:57c3cab56f1f9fb388ab8ea87baa2d3258e4df5e a wikibase:Reference ;
+	pr:P143 wd:Q48183 ;
+	pr:P4656 <https://de.wikipedia.org/w/index.php?title=Stuttgarter_Fernsehturm&oldid=192776793> .
+
+wdref:dacdd5880fe0a24183e21175cf6257fac8b1d827 a wikibase:Reference ;
+	pr:P143 wd:Q1551807 ;
+	pr:P4656 <https://pl.wikipedia.org/w/index.php?title=Wieża_telewizyjna_w_Stuttgarcie&oldid=55086124> .
+
+wdref:1b88b9f0ce41a29081de84cd4ff7c56304a384c5 a wikibase:Reference ;
+	pr:P143 wd:Q191168 ;
+	pr:P4656 <https://cs.wikipedia.org/w/index.php?title=Fernsehturm_Stuttgart&oldid=17315145> .
+
+wdref:77701ab94b5d7c977b67de286dbf9c6ac5c41dbe a wikibase:Reference ;
+	pr:P887 wd:Q134479201 .

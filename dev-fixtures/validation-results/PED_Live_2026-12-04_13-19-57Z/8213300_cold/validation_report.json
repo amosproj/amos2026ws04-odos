@@ -1,0 +1,1999 @@
+{
+  "schemaVersion": "1.0",
+  "source": "evaluator",
+  "twinName": "PED-Reflex-8213300.ttl",
+  "ruleSourceName": "RL_2014_68_EU_PED.rules.json",
+  "summary": {
+    "totalRules": 83,
+    "pass": 0,
+    "fail": 0,
+    "needs_data": 35,
+    "not_applicable": 48,
+    "cacheHits": 0,
+    "llmGenerated": 0
+  },
+  "findings": [
+    {
+      "id": "finding-doc-94f3aa9c2651-art-1-para-1-review",
+      "ruleId": "doc-94f3aa9c2651-art-1-para-1",
+      "title": "Diese Richtlinie gilt für die Auslegung, Fertigung und Konformitätsbewertung von Druckgeräten und Baugruppen mit einem maximal zulässigen Druck (PS) von über 0,5 bar.",
+      "citation": "Artikel 1 Absatz 1",
+      "status": "needs_data",
+      "explanation": "Hybrid RAG Scout found 0 candidate Pattern Cards in this Twin for the rule.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8
+        ],
+        "elementIds": [
+          "doc/art-1/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": "miss",
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-1-para-2-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-1-para-2",
+      "title": "Diese Richtlinie gilt nicht für die in Buchstaben a bis u aufgeführten Geräte, Anlagen und Produkte (Ausnahmen vom Geltungsbereich).",
+      "citation": "Artikel 1 Absatz 2",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          8,
+          9,
+          10
+        ],
+        "elementIds": [
+          "doc/art-1/para-2",
+          "doc/art-1/para-2/pt-a",
+          "doc/art-1/para-2/pt-b",
+          "doc/art-1/para-2/pt-c",
+          "doc/art-1/para-2/pt-d",
+          "doc/art-1/para-2/pt-e",
+          "doc/art-1/para-2/pt-e/sub-i",
+          "doc/art-1/para-2/pt-e/sub-ii",
+          "doc/art-1/para-2/pt-e/sub-iii",
+          "doc/art-1/para-2/pt-f",
+          "doc/art-1/para-2/pt-f/sub-i",
+          "doc/art-1/para-2/pt-f/sub-ii",
+          "doc/art-1/para-2/pt-f/sub-iii",
+          "doc/art-1/para-2/pt-f/sub-iv",
+          "doc/art-1/para-2/pt-f/sub-v",
+          "doc/art-1/para-2/pt-f/sub-vi",
+          "doc/art-1/para-2/pt-g",
+          "doc/art-1/para-2/pt-h",
+          "doc/art-1/para-2/pt-i",
+          "doc/art-1/para-2/pt-j",
+          "doc/art-1/para-2/pt-j/sub-i",
+          "doc/art-1/para-2/pt-j/sub-ii",
+          "doc/art-1/para-2/pt-k",
+          "doc/art-1/para-2/pt-l",
+          "doc/art-1/para-2/pt-m",
+          "doc/art-1/para-2/pt-n",
+          "doc/art-1/para-2/pt-o",
+          "doc/art-1/para-2/pt-p",
+          "doc/art-1/para-2/pt-q",
+          "doc/art-1/para-2/pt-r",
+          "doc/art-1/para-2/pt-s",
+          "doc/art-1/para-2/pt-t",
+          "doc/art-1/para-2/pt-u"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-1",
+      "title": "Definition des Begriffs 'Druckgeräte'.",
+      "citation": "Artikel 2 Nummer 1",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-2/pt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-2-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-2",
+      "title": "Definition des Begriffs 'Behälter'.",
+      "citation": "Artikel 2 Nummer 2",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-2/pt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-3-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-3",
+      "title": "Definition des Begriffs 'Rohrleitungen'.",
+      "citation": "Artikel 2 Nummer 3",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-2/pt-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-4-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-4",
+      "title": "Definition des Begriffs 'Ausrüstungsteile mit Sicherheitsfunktion'.",
+      "citation": "Artikel 2 Nummer 4",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          10
+        ],
+        "elementIds": [
+          "doc/art-2/pt-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-5-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-5",
+      "title": "Definition des Begriffs 'druckhaltende Ausrüstungsteile'.",
+      "citation": "Artikel 2 Nummer 5",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-6-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-6",
+      "title": "Definition des Begriffs 'Baugruppen'.",
+      "citation": "Artikel 2 Nummer 6",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-7-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-7",
+      "title": "Definition des Begriffs 'Druck'.",
+      "citation": "Artikel 2 Nummer 7",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-7"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-8-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-8",
+      "title": "Definition des Begriffs 'maximal zulässiger Druck (PS)'.",
+      "citation": "Artikel 2 Nummer 8",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-9-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-9",
+      "title": "Definition des Begriffs 'zulässige minimale/maximale Temperatur (TS)'.",
+      "citation": "Artikel 2 Nummer 9",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-9"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-10-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-10",
+      "title": "Definition des Begriffs 'Volumen (V)'.",
+      "citation": "Artikel 2 Nummer 10",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-10"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-11-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-11",
+      "title": "Definition des Begriffs 'Nennweite (DN)'.",
+      "citation": "Artikel 2 Nummer 11",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-11"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-12-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-12",
+      "title": "Definition des Begriffs 'Fluide'.",
+      "citation": "Artikel 2 Nummer 12",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-12"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-13-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-13",
+      "title": "Definition des Begriffs 'dauerhafte Verbindungen'.",
+      "citation": "Artikel 2 Nummer 13",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-13"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-14-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-14",
+      "title": "Definition des Begriffs 'europäische Werkstoffzulassung'.",
+      "citation": "Artikel 2 Nummer 14",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-14"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-15-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-15",
+      "title": "Definition des Begriffs 'Bereitstellung auf dem Markt'.",
+      "citation": "Artikel 2 Nummer 15",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-15"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-16-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-16",
+      "title": "Definition des Begriffs 'Inverkehrbringen'.",
+      "citation": "Artikel 2 Nummer 16",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-16"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-17-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-17",
+      "title": "Definition des Begriffs 'Inbetriebnahme'.",
+      "citation": "Artikel 2 Nummer 17",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-17"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-18-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-18",
+      "title": "Definition des Begriffs 'Hersteller'.",
+      "citation": "Artikel 2 Nummer 18",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-18"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-19-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-19",
+      "title": "Definition des Begriffs 'Bevollmächtigter'.",
+      "citation": "Artikel 2 Nummer 19",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-19"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-20-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-20",
+      "title": "Definition des Begriffs 'Einführer'.",
+      "citation": "Artikel 2 Nummer 20",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          11
+        ],
+        "elementIds": [
+          "doc/art-2/pt-20"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-21-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-21",
+      "title": "Definition des Begriffs 'Händler'.",
+      "citation": "Artikel 2 Nummer 21",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-21"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-22-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-22",
+      "title": "Definition des Begriffs 'Wirtschaftsakteure'.",
+      "citation": "Artikel 2 Nummer 22",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-22"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-23-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-23",
+      "title": "Definition des Begriffs 'technische Spezifikation'.",
+      "citation": "Artikel 2 Nummer 23",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-23"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-24-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-24",
+      "title": "Definition des Begriffs 'harmonisierte Norm'.",
+      "citation": "Artikel 2 Nummer 24",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-24"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-25-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-25",
+      "title": "Definition des Begriffs 'Akkreditierung'.",
+      "citation": "Artikel 2 Nummer 25",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-25"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-26-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-26",
+      "title": "Definition des Begriffs 'nationale Akkreditierungsstelle'.",
+      "citation": "Artikel 2 Nummer 26",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-26"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-27-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-27",
+      "title": "Definition des Begriffs 'Konformitätsbewertung'.",
+      "citation": "Artikel 2 Nummer 27",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-27"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-28-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-28",
+      "title": "Definition des Begriffs 'Konformitätsbewertungsstelle'.",
+      "citation": "Artikel 2 Nummer 28",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-28"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-29-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-29",
+      "title": "Definition des Begriffs 'Rückruf'.",
+      "citation": "Artikel 2 Nummer 29",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-29"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-30-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-30",
+      "title": "Definition des Begriffs 'Rücknahme'.",
+      "citation": "Artikel 2 Nummer 30",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-30"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-31-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-31",
+      "title": "Definition des Begriffs 'CE-Kennzeichnung'.",
+      "citation": "Artikel 2 Nummer 31",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-31"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-2-def-32-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-2-def-32",
+      "title": "Definition des Begriffs 'Harmonisierungsrechtsvorschriften der Union'.",
+      "citation": "Artikel 2 Nummer 32",
+      "status": "not_applicable",
+      "explanation": "Definitional clause indexed for context lookup (0 validation tokens).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-2/pt-32"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-3-para-1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-3-para-1",
+      "title": "Die Mitgliedstaaten treffen alle erforderlichen Maßnahmen, damit Druckgeräte und Baugruppen nur dann auf dem Markt bereitgestellt und in Betrieb genommen werden dürfen, wenn sie bei angemessener Anbringung und Wartung und bestimmungsgemäßem Betrieb die Anforderungen dieser Richtlinie erfüllen.",
+      "citation": "Artikel 3 Absatz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-3/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-3-para-2-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-3-para-2",
+      "title": "Diese Richtlinie berührt nicht die Befugnis der Mitgliedstaaten, Anforderungen zum Schutz von Personen und insbesondere der Arbeitnehmer bei der Verwendung von Druckgeräten oder Baugruppen festzulegen, sofern dies keine Änderungen dieser Geräte in Bezug auf die Bestimmungen dieser Richtlinie zur Folge hat.",
+      "citation": "Artikel 3 Absatz 2",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-3/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-3-para-3-s1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-3-para-3-s1",
+      "title": "Die Mitgliedstaaten lassen es zu, dass bei Messen, Ausstellungen, Vorführungen und ähnlichen Veranstaltungen nicht richtlinienkonforme Druckgeräte oder Baugruppen ausgestellt werden, sofern ein sichtbares Schild deutlich darauf hinweist, dass diese erst nach Herstellung der Konformität auf dem Markt bereitgestellt und/oder in Betrieb genommen werden dürfen.",
+      "citation": "Artikel 3 Absatz 3 Satz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-3/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-3-para-3-s2-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-3-para-3-s2",
+      "title": "Bei Vorführungen sind im Einklang mit allen von der zuständigen Behörde des jeweiligen Mitgliedstaats festgelegten Anforderungen die geeigneten Sicherheitsmaßnahmen zu treffen, um den Schutz von Personen zu gewährleisten.",
+      "citation": "Artikel 3 Absatz 3 Satz 2",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          12
+        ],
+        "elementIds": [
+          "doc/art-3/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-4-para-1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-4-para-1",
+      "title": "Bestimmte Druckgeräte (Behälter, befeuerte Druckgeräte, Rohrleitungen, Ausrüstungsteile) müssen die wesentlichen Sicherheitsanforderungen des Anhangs I erfüllen, wenn sie die in Absatz 1 Buchstaben a, b, c und d genannten Grenzwerte überschreiten.",
+      "citation": "Artikel 4 Absatz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          13
+        ],
+        "elementIds": [
+          "doc/art-4/para-1",
+          "doc/art-4/para-1/pt-a",
+          "doc/art-4/para-1/pt-a/sub-i",
+          "doc/art-4/para-1/pt-a/sub-i/txt-1",
+          "doc/art-4/para-1/pt-a/sub-i/txt-2",
+          "doc/art-4/para-1/pt-a/sub-ii",
+          "doc/art-4/para-1/pt-a/sub-ii/txt-1",
+          "doc/art-4/para-1/pt-a/sub-ii/txt-2",
+          "doc/art-4/para-1/pt-b",
+          "doc/art-4/para-1/pt-c",
+          "doc/art-4/para-1/pt-c/sub-i",
+          "doc/art-4/para-1/pt-c/sub-i/txt-1",
+          "doc/art-4/para-1/pt-c/sub-i/txt-2",
+          "doc/art-4/para-1/pt-c/sub-ii",
+          "doc/art-4/para-1/pt-c/sub-ii/txt-1",
+          "doc/art-4/para-1/pt-c/sub-ii/txt-2",
+          "doc/art-4/para-1/pt-d"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-4-para-2-s1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-4-para-2-s1",
+      "title": "Baugruppen, die mindestens ein Druckgerät im Sinne des Absatzes 1 enthalten, müssen die wesentlichen Sicherheitsanforderungen des Anhangs I erfüllen, wenn sie Dampf oder Heißwasser über 110 °C erzeugen oder vom Hersteller als Baugruppe auf dem Markt bereitgestellt und in Betrieb genommen werden sollen.",
+      "citation": "Artikel 4 Absatz 2 Unterabsatz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-4/para-2",
+          "doc/art-4/para-2/pt-a",
+          "doc/art-4/para-2/pt-b"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-4-para-3-s1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-4-para-3-s1",
+      "title": "Druckgeräte und Baugruppen, die höchstens die Grenzwerte nach Absatz 1 Buchstaben a, b und c sowie Absatz 2 erreichen, müssen in Übereinstimmung mit der in einem Mitgliedstaat geltenden guten Ingenieurpraxis ausgelegt und hergestellt werden, damit sie sicher verwendet werden können, und ihnen ist eine ausreichende Betriebsanleitung beizufügen.",
+      "citation": "Artikel 4 Absatz 3 Satz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-4/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-4-para-3-s3-review",
+      "ruleId": "doc-94f3aa9c2651-art-4-para-3-s3",
+      "title": "Druckgeräte und Baugruppen, die höchstens die Grenzwerte nach Absatz 1 erreichen, dürfen die CE-Kennzeichnung nach Artikel 18 nicht tragen, unbeschadet der sonstigen Harmonisierungsrechtsvorschriften der Union, die für das Anbringen dieser Kennzeichnung gelten.",
+      "citation": "Artikel 4 Absatz 3 Unterabsatz 2",
+      "status": "needs_data",
+      "explanation": "Hybrid RAG Scout found 0 candidate Pattern Cards in this Twin for the rule.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-4/para-3/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": "miss",
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-5-para-1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-5-para-1",
+      "title": "Mitgliedstaaten dürfen die Bereitstellung auf dem Markt und die Inbetriebnahme von richtlinienkonformen Druckgeräten oder Baugruppen nicht wegen druckbedingter Risiken verbieten, beschränken oder behindern. Für Druckgeräte nach Artikel 4 Absatz 3 gilt dies entsprechend.",
+      "citation": "Artikel 5 Absatz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-5/para-1",
+          "doc/art-5/para-1/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-5-para-2-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-5-para-2",
+      "title": "Hat ein Mitgliedstaat eine Betreiberprüfstelle gemäß Artikel 25 benannt, darf er das Inverkehrbringen und die Inbetriebnahme von Druckgeräten oder Baugruppen, deren Konformität von einer Betreiberprüfstelle eines anderen Mitgliedstaats bewertet wurde, nicht wegen druckbedingter Risiken verbieten, beschränken oder behindern.",
+      "citation": "Artikel 5 Absatz 2",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-5/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-5-para-3-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-5-para-3",
+      "title": "Mitgliedstaaten können verlangen, dass die in Anhang I Nummern 3.3 und 3.4 genannten Angaben in der/den Amtssprache(n) der Union vorliegen, sofern dies für eine sichere und ordnungsgemäße Verwendung erforderlich ist.",
+      "citation": "Artikel 5 Absatz 3",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14
+        ],
+        "elementIds": [
+          "doc/art-5/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-1",
+      "title": "Hersteller gewährleisten, dass Druckgeräte oder Baugruppen nach Artikel 4 Absätze 1 und 2 gemäß den wesentlichen Sicherheitsanforderungen von Anhang I entworfen und hergestellt wurden. Für Druckgeräte nach Artikel 4 Absatz 3 genügt die Einhaltung der guten Ingenieurpraxis.",
+      "citation": "Artikel 6 Absatz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          14,
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-1",
+          "doc/art-6/para-1/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-2-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s1",
+      "title": "Hersteller von Druckgeräten oder Baugruppen nach Artikel 4 Absätze 1 und 2 erstellen die erforderlichen technischen Unterlagen gemäß Anhang III und führen das einschlägige Konformitätsbewertungsverfahren gemäß Artikel 14 durch oder lassen es durchführen.",
+      "citation": "Artikel 6 Absatz 2 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-2-s2-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s2",
+      "title": "Wurde mit dem Konformitätsbewertungsverfahren die Konformität nachgewiesen, stellen die Hersteller eine EU-Konformitätserklärung aus und bringen die CE-Kennzeichnung an.",
+      "citation": "Artikel 6 Absatz 2 Unterabsatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-3-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-3",
+      "title": "Hersteller müssen die technischen Unterlagen und die EU-Konformitätserklärung nach dem Inverkehrbringen zehn Jahre lang für die zuständigen nationalen Behörden bereithalten.",
+      "citation": "Artikel 6 Absatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-4-s1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s1",
+      "title": "Hersteller gewährleisten durch geeignete Verfahren, dass stets Konformität mit der Richtlinie sichergestellt ist.",
+      "citation": "Artikel 6 Absatz 4 Satz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-4-s2-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s2",
+      "title": "Änderungen am Entwurf oder den Merkmalen des Druckgeräts oder der Baugruppe sowie Änderungen der harmonisierten Normen oder sonstigen technischen Spezifikationen werden angemessen berücksichtigt.",
+      "citation": "Artikel 6 Absatz 4 Satz 2",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-4-s3-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s3",
+      "title": "Falls dies angesichts der mit einem Druckgerät oder einer Baugruppe verbundenen Risiken als zweckmäßig betrachtet wird, nehmen Hersteller Stichproben, führen Prüfungen durch, führen erforderlichenfalls ein Verzeichnis der Beschwerden und Rückrufe und halten die Händler über die Überwachung auf dem Laufenden.",
+      "citation": "Artikel 6 Absatz 4 Unterabsatz 2",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-4/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-5-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "title": "Hersteller gewährleisten, dass ihre Druckgeräte oder Baugruppen eine Typen-, Chargen- oder Seriennummer oder ein anderes Kennzeichen zur Identifikation tragen; falls dies aufgrund der Größe oder Art nicht möglich ist, sind die Informationen auf der Verpackung oder in den beigefügten Unterlagen anzugeben.",
+      "citation": "Artikel 6 Absatz 5",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-6-s1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "title": "Hersteller geben auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift an. Die Anschrift muss eine zentrale Kontaktstelle enthalten. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 6 Absatz 6 Satz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] The Digital Twin evidence contains only retailer/marketplace product listing data (brand name 'Reflex', product name, GTIN, SKU, price, availability URL from obadis.com). It does not contain any of the three facts required by Artikel 6 Absatz 6 Satz 1: (1) whether the manufacturer's name/trademark and postal address are physically indicated on the equipment, its packaging, or accompanying documents; (2) whether that address includes a central contact point; and (3) whether the contact details are written in an easily understandable language. The evidence provides no manufacturer address, no reference to labelling on the physical device or its packaging, and no accompanying documentation content. All three required boolean facts are unverifiable from the available data.",
+      "observed": "nf87a68abbce440f997a9683294d3fc00b1: brand.name=Reflex; name=Reflex N Ausdehnungsgefäß 8213300 N 200, 6 bar/120° C, 1\" AG, grau; productID=8213300 — no manufacturer postal address, no labelling location, no language information present; nf87a68abbce440f997a9683294d3fc00b2: name=Reflex — brand entity contains only the brand name, no address or contact details",
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-6",
+          "doc/art-6/para-6",
+          "doc/art-6/para-6"
+        ],
+        "focusNodeIri": "nf87a68abbce440f997a9683294d3fc00b1",
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-7-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-7",
+      "title": "Hersteller gewährleisten, dass Druckgeräten oder Baugruppen nach Artikel 4 Absätze 1 und 2 die Betriebsanleitung und Sicherheitsinformationen gemäß Anhang I Nummern 3.3 und 3.4 in einer leicht verständlichen Sprache beigefügt sind; diese müssen klar, verständlich und deutlich sein. Für Druckgeräte nach Artikel 4 Absatz 3 gilt eine entsprechende Pflicht.",
+      "citation": "Artikel 6 Absatz 7",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-7",
+          "doc/art-6/para-7",
+          "doc/art-6/para-7/txt-1",
+          "doc/art-6/para-7/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-8-s1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-8-s1",
+      "title": "Hersteller, die der Auffassung sind oder Grund zu der Annahme haben, dass von ihnen in Verkehr gebrachte Druckgeräte oder Baugruppen nicht der Richtlinie entsprechen, ergreifen unverzüglich die erforderlichen Korrekturmaßnahmen, um die Konformität herzustellen oder die Produkte zurückzunehmen oder zurückzurufen.",
+      "citation": "Artikel 6 Absatz 8 Satz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-8-s2-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-8-s2",
+      "title": "Wenn mit den Druckgeräten oder Baugruppen Risiken verbunden sind, unterrichten die Hersteller unverzüglich die zuständigen nationalen Behörden der Mitgliedstaaten, in denen sie die Produkte auf dem Markt bereitgestellt haben, und machen dabei ausführliche Angaben über die Nichtkonformität und die ergriffenen Korrekturmaßnahmen.",
+      "citation": "Artikel 6 Absatz 8 Satz 2",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-9-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-9-s1",
+      "title": "Hersteller händigen der zuständigen nationalen Behörde auf deren begründetes Verlangen alle für den Konformitätsnachweis erforderlichen Informationen und Unterlagen in einer leicht verständlichen Sprache aus; diese können auf Papier oder elektronisch geliefert werden. Hersteller kooperieren mit der Behörde bei Maßnahmen zur Abwendung von Risiken.",
+      "citation": "Artikel 6 Absatz 9 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-6/para-9",
+          "doc/art-6/para-9",
+          "doc/art-6/para-9"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-7-para-1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-7-para-1",
+      "title": "Ein Hersteller kann schriftlich einen Bevollmächtigten benennen. Die Pflichten gemäß Artikel 6 Absatz 1 und die Pflicht zur Erstellung der technischen Unterlagen gemäß Artikel 6 Absatz 2 sind nicht Teil des Auftrags eines Bevollmächtigten.",
+      "citation": "Artikel 7 Absatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-7/para-1",
+          "doc/art-7/para-1/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-7-para-2-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-7-para-2",
+      "title": "Der Auftrag des Bevollmächtigten muss ihm gestatten, mindestens folgende Aufgaben wahrzunehmen: (a) Bereithaltung der EU-Konformitätserklärung und technischen Unterlagen für 10 Jahre, (b) Aushändigung aller erforderlichen Informationen und Unterlagen auf begründetes Verlangen, (c) Kooperation bei Maßnahmen zur Abwendung von Risiken.",
+      "citation": "Artikel 7 Absatz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-7/para-2",
+          "doc/art-7/para-2",
+          "doc/art-7/para-2/pt-a",
+          "doc/art-7/para-2/pt-b",
+          "doc/art-7/para-2/pt-c"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-1",
+      "title": "Einführer bringen nur konforme Druckgeräte oder Baugruppen in Verkehr.",
+      "citation": "Artikel 8 Absatz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-2-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-2-s1",
+      "title": "Bevor Einführer ein Druckgerät oder eine Baugruppe nach Artikel 4 Absätze 1 und 2 in Verkehr bringen, gewährleisten sie, dass das Konformitätsbewertungsverfahren durchgeführt wurde, technische Unterlagen erstellt wurden, CE-Kennzeichnung angebracht ist, Betriebsanleitung und Sicherheitsinformationen beigefügt sind und die Anforderungen von Artikel 6 Absätze 5 und 6 erfüllt sind. Für Druckgeräte nach Artikel 4 Absatz 3 gelten vereinfachte Anforderungen.",
+      "citation": "Artikel 8 Absatz 2 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-2",
+          "doc/art-8/para-2",
+          "doc/art-8/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-2-s4-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-2-s4",
+      "title": "Ist ein Einführer der Auffassung oder hat er Grund zu der Annahme, dass ein Druckgerät oder eine Baugruppe nicht mit den wesentlichen Sicherheitsanforderungen nach Anhang I übereinstimmt, darf er dieses nicht in Verkehr bringen, bevor dessen Konformität hergestellt ist.",
+      "citation": "Artikel 8 Absatz 2 Unterabsatz 3 Satz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-2/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-2-s5-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-2-s5",
+      "title": "Wenn mit dem Druckgerät oder der Baugruppe ein Risiko verbunden ist, unterrichtet der Einführer den Hersteller und die Marktüberwachungsbehörden.",
+      "citation": "Artikel 8 Absatz 2 Unterabsatz 3 Satz 2",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-2/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-3-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "title": "Einführer geben ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen an. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 8 Absatz 3",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] The rule requires verification of two facts: (1) that the importer's name/trademark and postal address are indicated on the equipment, packaging, or accompanying documents, and (2) that the contact details are in an easily understandable language. The Digital Twin evidence contains only product/brand data for a Reflex expansion vessel (schema1:Product and schema:Brand entities), including brand name ('Reflex'), product name, GTIN, SKU, price, and a retailer URL. Critically missing are: (a) any identification of an 'Einführer' (importer) distinct from the manufacturer — there is no importer entity, importer name, trademark, or postal address recorded anywhere in the twin; (b) no labelling data, packaging data, or accompanying document data that would confirm importer contact details are physically present on the product or its documentation; (c) no language metadata for any contact details. It cannot be determined from the available evidence whether an importer exists for this product (it may be manufactured within the EU, in which case the rule does not apply), nor whether any importer contact details are present and in an understandable language.",
+      "observed": "nf87a68abbce440f997a9683294d3fc00b1: brand.name=Reflex; name=Reflex N Ausdehnungsgefäß 8213300 N 200, 6 bar/120° C, 1\" AG, grau; productID=8213300 — no importer name, postal address, or labelling/documentation data present; nf87a68abbce440f997a9683294d3fc00b2: name=Reflex — brand entity only; no importer identity or contact detail attributes present",
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          16
+        ],
+        "elementIds": [
+          "doc/art-8/para-3",
+          "doc/art-8/para-3"
+        ],
+        "focusNodeIri": "nf87a68abbce440f997a9683294d3fc00b1",
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-4-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-4",
+      "title": "Einführer gewährleisten, dass Druckgeräten oder Baugruppen nach Artikel 4 Absätze 1 und 2 die Betriebsanleitung und Sicherheitsinformationen gemäß Anhang I Nummern 3.3 und 3.4 in einer leicht verständlichen Sprache beigefügt sind. Für Druckgeräte nach Artikel 4 Absatz 3 gilt eine entsprechende Pflicht.",
+      "citation": "Artikel 8 Absatz 4",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-4",
+          "doc/art-8/para-4/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-5-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-5",
+      "title": "Solange sich ein Druckgerät oder eine Baugruppe nach Artikel 4 Absätze 1 und 2 in der Verantwortung der Einführer befindet, gewährleisten diese, dass die Lagerungs- oder Transportbedingungen die Übereinstimmung mit den wesentlichen Sicherheitsanforderungen von Anhang I nicht beeinträchtigen.",
+      "citation": "Artikel 8 Absatz 5",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-6-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-6",
+      "title": "Falls dies angesichts der mit einem Druckgerät oder einer Baugruppe verbundenen Risiken als zweckmäßig betrachtet wird, nehmen Einführer Stichproben, führen Prüfungen durch, führen erforderlichenfalls ein Verzeichnis der Beschwerden, nichtkonformen Druckgeräte oder Baugruppen und Rückrufe und halten die Händler über die Überwachung auf dem Laufenden.",
+      "citation": "Artikel 8 Absatz 6",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-7-s1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-7-s1",
+      "title": "Einführer, die der Auffassung sind oder Grund zu der Annahme haben, dass ein von ihnen in Verkehr gebrachtes Druckgerät oder eine Baugruppe nicht der Richtlinie entspricht, ergreifen unverzüglich die erforderlichen Korrekturmaßnahmen, um die Konformität herzustellen oder das Produkt zurückzunehmen oder zurückzurufen.",
+      "citation": "Artikel 8 Absatz 7 Satz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-7"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-7-s2-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-7-s2",
+      "title": "Wenn mit dem Druckgerät oder der Baugruppe Risiken verbunden sind, unterrichten die Einführer unverzüglich die zuständigen nationalen Behörden der Mitgliedstaaten, in denen sie das Produkt auf dem Markt bereitgestellt haben, und machen dabei ausführliche Angaben über die Nichtkonformität und die ergriffenen Korrekturmaßnahmen.",
+      "citation": "Artikel 8 Absatz 7 Satz 2",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-7"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-8-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-8",
+      "title": "Einführer halten nach dem Inverkehrbringen des Druckgeräts oder der Baugruppe zehn Jahre lang eine Abschrift der EU-Konformitätserklärung für die Marktüberwachungsbehörden bereit und sorgen dafür, dass sie ihnen die technischen Unterlagen auf Verlangen vorlegen können.",
+      "citation": "Artikel 8 Absatz 8",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-8"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-8-para-9-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-8-para-9",
+      "title": "Einführer händigen der zuständigen nationalen Behörde auf deren begründetes Verlangen alle für den Konformitätsnachweis erforderlichen Informationen und Unterlagen in einer leicht verständlichen Sprache aus; diese können auf Papier oder elektronisch geliefert werden. Einführer kooperieren mit der Behörde bei Maßnahmen zur Abwendung von Risiken.",
+      "citation": "Artikel 8 Absatz 9",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-8/para-9",
+          "doc/art-8/para-9",
+          "doc/art-8/para-9"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-1-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-1",
+      "title": "Händler müssen die Anforderungen der Richtlinie mit der gebührenden Sorgfalt berücksichtigen, wenn sie ein Druckgerät oder eine Baugruppe auf dem Markt bereitstellen.",
+      "citation": "Artikel 9 Absatz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-9/para-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-2-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-s1",
+      "title": "Bevor Händler ein Druckgerät oder eine Baugruppe nach Artikel 4 Absätze 1 und 2 auf dem Markt bereitstellen, müssen sie prüfen, ob die CE-Kennzeichnung vorhanden ist, die erforderlichen Unterlagen sowie Betriebsanleitung und Sicherheitsinformationen nach Anhang I Nummern 3.3 und 3.4 in verständlicher Sprache beigefügt sind und ob Hersteller und Einführer die Anforderungen von Artikel 6 Absätze 5 und 6 bzw. Artikel 8 Absatz 3 erfüllt haben.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-9/para-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-2-txt1-s2-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-txt1-s2",
+      "title": "Ist ein Händler der Auffassung oder hat er Grund zu der Annahme, dass ein Druckgerät oder eine Baugruppe nicht mit den wesentlichen Sicherheitsanforderungen nach Anhang I übereinstimmt, darf er es nicht auf dem Markt bereitstellen, bevor die Konformität hergestellt ist.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 2 Satz 1",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] The rule's applicability condition requires that the distributor ('Händler') has reason to believe the pressure equipment does not conform to the essential safety requirements of Annex I (distributor.has_reason_to_believe_non_conformity_with_essential_safety_requirements == true). The Digital Twin evidence contains only commercial product listing data for a Reflex N expansion vessel (200 L, 6 bar) — brand name, price, availability, GTIN, SKU, and a product URL. None of the following facts necessary to evaluate this rule are present: (1) whether the actor in the supply chain is classified as a 'Händler' (distributor, as opposed to manufacturer or importer); (2) whether the distributor has reason to believe or actually believes the product is non-conformant with Annex I essential safety requirements; (3) whether the product has been placed on the market before conformity was established; (4) any conformity assessment records, CE marking status, Declaration of Conformity, or non-conformity findings. Without these facts, neither the applicability condition nor the requirement can be assessed.",
+      "observed": "nf87a68abbce440f997a9683294d3fc00b1: name=Reflex N Ausdehnungsgefäß 8213300 N 200, 6 bar/120° C, 1\" AG, grau; offers.availability=https://schema.org/InStock; offers.itemCondition=https://schema.org/NewCondition — no conformity assessment data, no distributor role classification, no non-conformity belief indicator present",
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-9/para-2/txt-1"
+        ],
+        "focusNodeIri": "nf87a68abbce440f997a9683294d3fc00b1",
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-2-txt1-s3-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-txt1-s3",
+      "title": "Wenn mit dem Druckgerät oder der Baugruppe ein Risiko verbunden ist, muss der Händler den Hersteller oder den Einführer sowie die Marktüberwachungsbehörden darüber unterrichten.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 2 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          17
+        ],
+        "elementIds": [
+          "doc/art-9/para-2/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-2-txt2-s4-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-txt2-s4",
+      "title": "Bevor Händler ein Druckgerät oder eine Baugruppe nach Artikel 4 Absatz 3 auf dem Markt bereitstellen, müssen sie prüfen, ob eine zweckmäßige Betriebsanleitung in verständlicher Sprache beigefügt ist und ob Hersteller und Einführer die Anforderungen von Artikel 6 Absätze 5 und 6 bzw. Artikel 8 Absatz 3 erfüllt haben.",
+      "citation": "Artikel 9 Absatz 2 Unterabsatz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          18
+        ],
+        "elementIds": [
+          "doc/art-9/para-2/txt-2"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-3-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-3",
+      "title": "Solange sich ein Druckgerät oder eine Baugruppe nach Artikel 4 Absätze 1 und 2 in der Verantwortung der Händler befindet, müssen diese gewährleisten, dass die Lagerungs- oder Transportbedingungen die Übereinstimmung mit den wesentlichen Sicherheitsanforderungen von Anhang I nicht beeinträchtigen.",
+      "citation": "Artikel 9 Absatz 3",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          18
+        ],
+        "elementIds": [
+          "doc/art-9/para-3"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-4-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-4-s1",
+      "title": "Händler, die der Auffassung sind oder Grund zu der Annahme haben, dass ein von ihnen auf dem Markt bereitgestelltes Druckgerät oder eine Baugruppe nicht der Richtlinie entspricht, müssen sicherstellen, dass die erforderlichen Korrekturmaßnahmen ergriffen werden, um die Konformität herzustellen oder das Produkt gegebenenfalls zurückzunehmen oder zurückzurufen.",
+      "citation": "Artikel 9 Absatz 4 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          18
+        ],
+        "elementIds": [
+          "doc/art-9/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-4-s2-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-4-s2",
+      "title": "Wenn mit dem Druckgerät oder der Baugruppe Risiken verbunden sind, müssen Händler unverzüglich die zuständigen nationalen Behörden der Mitgliedstaaten, in denen sie das Produkt auf dem Markt bereitgestellt haben, darüber unterrichten und dabei ausführliche Angaben, insbesondere über die Nichtkonformität und die ergriffenen Korrekturmaßnahmen, machen.",
+      "citation": "Artikel 9 Absatz 4 Satz 2",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          18
+        ],
+        "elementIds": [
+          "doc/art-9/para-4"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-5-s1-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-5-s1",
+      "title": "Händler müssen der zuständigen nationalen Behörde auf deren begründetes Verlangen alle Informationen und Unterlagen aushändigen, die für den Nachweis der Konformität eines Druckgeräts oder einer Baugruppe erforderlich sind.",
+      "citation": "Artikel 9 Absatz 5 Satz 1",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          18
+        ],
+        "elementIds": [
+          "doc/art-9/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-9-para-5-s3-skipped",
+      "ruleId": "doc-94f3aa9c2651-art-9-para-5-s3",
+      "title": "Händler müssen mit der zuständigen nationalen Behörde auf deren Verlangen bei allen Maßnahmen zur Abwendung der Risiken kooperieren, die mit den von ihnen auf dem Markt bereitgestellten Druckgeräten oder Baugruppen verbunden sind.",
+      "citation": "Artikel 9 Absatz 5 Satz 3",
+      "status": "not_applicable",
+      "explanation": "Non-substantive (procedural) clause skipped.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          18
+        ],
+        "elementIds": [
+          "doc/art-9/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-10-llm-qualitative_review",
+      "ruleId": "doc-94f3aa9c2651-art-10",
+      "title": "Ein Einführer oder Händler gilt als Hersteller und unterliegt den Herstellerpflichten nach Artikel 6, wenn er ein Druckgerät oder eine Baugruppe unter seinem eigenen Namen oder seiner eigenen Handelsmarke in Verkehr bringt oder ein bereits auf dem Markt befindliches Produkt so verändert, dass die Konformität mit den Anforderungen der Richtlinie beeinträchtigt werden kann.",
+      "citation": "Artikel 10",
+      "status": "needs_data",
+      "explanation": "[AI qualitative_review: insufficient_evidence · confidence=high] No matching entity properties were found in the Digital Twin for this rule (route=qualitative_review).",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          18
+        ],
+        "elementIds": [
+          "doc/art-10/txt-1"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": null,
+        "cacheStatus": null,
+        "targetCount": null
+      }
+    }
+  ]
+}

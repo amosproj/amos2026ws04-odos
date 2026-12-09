@@ -13,6 +13,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from aws_guard import LIVE_SETTINGS, LiveAwsRequestBlocked, isolated_aws_environment, refuse_send  # noqa: F401
 
 from odos.artifact_names import DOCUMENT_MODEL, LEGAL_JSON
 from odos.pipeline import Outcome, PipelineResult
@@ -41,22 +42,45 @@ def _test_database_only(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_real_bedrock_settings(monkeypatch, tmp_path_factory):
-    """No test reads the developer's .env (with a real Bedrock key) or writes diagnostics outside a temporary folder."""
-    monkeypatch.setenv("ODOS_ENV_FILE", str(tmp_path_factory.getbasetemp() / "no-such.env"))
-    monkeypatch.setenv("ODOS_LLM_DIAGNOSTICS_DIR", str(tmp_path_factory.mktemp("llm-diagnostics")))
+    """No test reads the developer's .env (with a real Bedrock key), inherits AWS credentials or Bedrock settings from the
+    shell, writes diagnostics outside a temporary folder, or sends a request to AWS: botocore's network send is replaced,
+    so a request that no before-send hook answers fails before it leaves the process (nothing can be billed)."""
+    values, removed = isolated_aws_environment(tmp_path_factory.getbasetemp())
+    monkeypatch.setenv("ODOS_LLM_RUNS_DIR", str(tmp_path_factory.mktemp("extraction-runs")))
+    for name in removed:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr("botocore.endpoint.Endpoint._send", refuse_send)
+
+
+def pytest_collection_modifyitems(items):
+    """Every test that uses the database, directly or through another fixture, is selectable with `-m postgres`."""
+    for item in items:
+        if "db" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.postgres)
+
+
+def database_unavailable(reason: str):
+    """Skip a database test, or fail it where PostgreSQL is part of the run (`ODOS_REQUIRE_DATABASE=1`, as in CI), so that
+    a misconfigured or unreachable server cannot turn the integration tests into a green run of skips."""
+    if os.environ.get("ODOS_REQUIRE_DATABASE") == "1":
+        pytest.fail(f"ODOS_REQUIRE_DATABASE=1, but {reason}", pytrace=False)
+    pytest.skip(reason)
 
 
 @pytest.fixture
 def db():
-    """An empty `documents` table in the test database; skips when PostgreSQL is not configured or reachable."""
+    """An empty `documents` table in the test database; skips when PostgreSQL is not configured or reachable (fails with
+    `ODOS_REQUIRE_DATABASE=1`)."""
     if not (os.environ.get("POSTGRES_USER") and os.environ.get("POSTGRES_PASSWORD")):
-        pytest.skip("POSTGRES_USER/POSTGRES_PASSWORD not set (export them from .env, see database-poc.md)")
+        database_unavailable("POSTGRES_USER/POSTGRES_PASSWORD not set (export them from .env, see database-poc.md)")
     from odos.database import connect
 
     try:
         conn = connect()
     except psycopg.OperationalError as e:
-        pytest.skip(f"test database {TEST_DATABASE!r} not reachable: {e}")
+        database_unavailable(f"test database {TEST_DATABASE!r} not reachable: {e}")
     with conn:
         actual = conn.execute("SELECT current_database()").fetchone()[0]
         require_test_database(actual)

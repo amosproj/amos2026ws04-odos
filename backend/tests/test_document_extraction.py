@@ -1,4 +1,5 @@
-"""Provision ownership, reference isolation, failure retention and merged audit reports."""
+"""Provision ownership, reference isolation, failure retention and the run report of a Rule JSON 3.0 extraction.
+Merging, renaming and the correction budget are tested in `rule_json_v3`."""
 
 import copy
 import json
@@ -7,26 +8,32 @@ from dataclasses import replace
 
 import pytest
 
-from odos.llm.bedrock import BedrockConfig, BedrockResponse, BedrockUnavailableError
-from odos.llm.document_extraction import extract_document, plan_chunks, prepare_chunk
-from odos.llm.rule_extraction import _walk, write_rules_json
-from test_extraction_workflow import SequenceClient, broken_rule
-from test_rule_extraction import ABS1, LEGAL, model_rule
+from odos.llm.bedrock import BedrockConfig, BedrockUnavailableError
+from odos.llm.document_extraction import plan_chunks, prepare_chunk
+from odos.llm.rule_extraction import _walk
+from odos.rule_json.extraction import extract_document
+from test_rule_extraction import ABS1, LEGAL, answer, model_rule
 
 PAR1 = "doc/teil-1/par-1"
 PAR2 = "doc/teil-1/par-2"
 
 
-@pytest.fixture(autouse=True)
-def deterministic_sequence_clients(monkeypatch):
-    """Canned answer sequences are serial; dedicated tests opt into real concurrency."""
-    monkeypatch.setattr("odos.llm.document_extraction.MAX_PARALLEL_CHUNKS", 1)
+class SequenceClient:
+    """Answers in order (an exception is raised); records every request."""
+
+    def __init__(self, *answers):
+        self.config, self.answers, self.calls = BedrockConfig(), list(answers), []
+
+    def converse(self, system, user, **kwargs):
+        self.calls.append(user)
+        item = self.answers.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
 
 
-def other_rule(**kwargs):
-    rule = model_rule(**kwargs)
-    rule["source"]["elements"] = [{"elementId": PAR2 + "/abs-1", "role": "primary"}]
-    return rule
+def other_rule():
+    return model_rule("par-2-abs-1", PAR2 + "/abs-1", None)
 
 
 def test_plan_is_ordered_collapses_overlap_and_preserves_a_narrow_selection():
@@ -64,7 +71,6 @@ def test_only_direct_references_are_context_not_extraction_targets():
     assert [r["elementId"] for r in refs] == [PAR2 + "/abs-1"]
     assert any(f["citation"] == "§ 99" and f["status"] == "unresolved" for f in findings)
     assert not any("88" in f.get("citation", "") for f in findings)
-    assert "Do not extract standalone rules from context" in req.system
     assert PAR2 not in {n["id"] for n in _walk(req.target_document["structure"])}
 
 
@@ -73,33 +79,16 @@ def test_external_references_and_context_over_budget_are_reported(monkeypatch):
     legal["structure"][0]["children"][0]["children"][0]["text"] += " Nach § 2 BGB."
     _, chunks = plan_chunks(legal, [PAR1])
     monkeypatch.setattr("odos.llm.document_extraction.CONTEXT_TOKEN_BUDGET", 1)
+    monkeypatch.setattr("odos.llm.document_extraction.OUTLINE_RESERVE", 0)
     req, findings = prepare_chunk(legal, chunks[0], BedrockConfig())
     assert not json.loads(req.user.split("\n", 1)[1])["context"]["referencedProvisions"]
     assert any("budget" in f.get("reason", "") for f in findings)
     assert any("External" in f.get("reason", "") for f in findings)
 
 
-def test_merge_retains_duplicate_ids_with_traceability_and_writes_chunk_artifacts(tmp_path, monkeypatch):
-    monkeypatch.delenv("ODOS_RULE_EXTRACTION_ARCHIVE_DIR", raising=False)
-    client = SequenceClient({"rules": [model_rule()]}, {"rules": [other_rule()]})
-    result = extract_document(LEGAL, client=client, diagnostics_dir=tmp_path / "llm-diagnostics")
-    assert len(client.calls) == 2
-    assert len(result.rules) == 2
-    assert len({r["id"] for r in result.rules}) == 2
-    assert result.report["integration"]["idRenames"]
-    assert [o["targetId"] for o in result.report["ruleOrigins"]] == [PAR1, PAR2]
-    directory = tmp_path / result.report["runDirectory"]
-    assert len(list(directory.glob("chunks/*/rules.json"))) == 2
-    assert len(list(directory.glob("chunks/*/report.json"))) == 2
-    assert (directory / "report.json").is_file()
-    write_rules_json(result, tmp_path / "rules.json")
-    saved = json.loads((tmp_path / "rule_extraction_report.json").read_text())
-    assert len(saved["chunks"]) == 2 and saved["checks"]["schemaValid"]
-
-
 def test_one_failed_chunk_does_not_prevent_later_chunks_from_running(tmp_path):
-    client = SequenceClient(BedrockUnavailableError("offline"), {"rules": [other_rule()]})
-    result = extract_document(LEGAL, client=client, diagnostics_dir=tmp_path / "llm-diagnostics")
+    client = SequenceClient(BedrockUnavailableError("offline"), answer(other_rule()))
+    result = extract_document(LEGAL, client=client, max_workers=1, runs_dir=tmp_path)
     assert len(result.rules) == 1
     assert result.report["partial"]
     assert result.report["integration"]["failedChunks"] == [PAR1]
@@ -109,61 +98,28 @@ def test_one_failed_chunk_does_not_prevent_later_chunks_from_running(tmp_path):
 def test_all_transport_failures_raise_and_progress_remains_available(tmp_path):
     client = SequenceClient(BedrockUnavailableError("offline"), BedrockUnavailableError("offline"))
     with pytest.raises(BedrockUnavailableError):
-        extract_document(LEGAL, client=client, diagnostics_dir=tmp_path / "llm-diagnostics")
-    progress = json.loads(next(tmp_path.glob("extraction-runs/*/progress.json")).read_text())
+        extract_document(LEGAL, client=client, max_workers=1, runs_dir=tmp_path)
+    progress = json.loads(next(tmp_path.glob("*/progress.json")).read_text())
     assert len(progress["chunks"]) == 2
     assert all(c["status"] == "failed" for c in progress["chunks"])
 
 
-def test_each_chunk_has_its_own_schema_budget_and_invalid_content_survives():
-    client = SequenceClient({"rules": [broken_rule()]}, {"replacements": [], "additions": []},
-                            {"replacements": [], "additions": []}, {"rules": [other_rule()]})
-    result = extract_document(LEGAL, client=client, max_model_calls=3)
-    assert len(client.calls) == 4
-    assert len(result.rules) == 2
-    assert result.report["chunks"][0]["report"]["modelCalls"] == 3
-    assert not result.report["checks"]["schemaValid"]
-
-
 def test_context_only_records_are_kept_but_reported_and_do_not_cover_the_target():
-    legal = referenced_legal()
-    result = extract_document(legal, client=SequenceClient({"rules": [other_rule()]}), element_ids=[PAR1])
+    result = extract_document(referenced_legal(), client=SequenceClient(answer(other_rule())), element_ids=[PAR1])
     assert len(result.rules) == 1
-    assert result.report["integration"]["contextOnlyRules"]
-    assert result.report["chunks"][0]["report"]["checks"]["coverage"]["sentencesCited"] == 0
+    assert result.report["integration"]["contextOnlyRules"] == [{"chunkIndex": 0, "ruleIds": ["par-2-abs-1"]}]
+    assert result.generation["coverage"]["sentencesCited"] == 0
 
 
-def test_truncated_valid_records_do_not_trigger_a_useless_schema_patch():
-    class Truncated(SequenceClient):
-        def converse(self, *args, **kwargs):
-            return replace(super().converse(*args, **kwargs), stop_reason="max_tokens")
-    client = Truncated({"rules": [model_rule()]})
+def test_a_truncated_answer_marks_its_part_partial_and_asks_to_split_it():
+    client = SequenceClient(replace(answer(model_rule()), stop_reason="max_tokens"))
     result = extract_document(LEGAL, client=client, element_ids=[PAR1])
     assert len(client.calls) == 1
     assert result.report["integration"]["partialChunks"] == [PAR1]
     assert "Split" in result.report["chunks"][0]["actionRequired"]
 
 
-def test_empty_results_remain_explicit_in_the_integration_report():
-    result = extract_document(LEGAL, client=SequenceClient({"rules": []}, {"rules": []}))
-    assert result.report["integration"]["emptyChunks"] == [PAR1, PAR2]
-    assert result.report["outcome"] == "completed_with_issues"
-
-
-@pytest.mark.parametrize("source", [None, {"elements": None}, {"elements": "not a list"}])
-def test_malformed_source_survives_chunk_and_merge_inspection(source):
-    rule = model_rule(source=source)
-    client = SequenceClient({"rules": [rule]}, {"replacements": [], "additions": []},
-                            {"replacements": [], "additions": []})
-    result = extract_document(LEGAL, client=client, element_ids=[PAR1])
-    assert len(result.rules) == 1
-    assert result.rules[0]["source"] == source
-    assert not result.report["checks"]["schemaValid"]
-    assert result.report["integration"]["contextOnlyRules"]
-
-
-@pytest.mark.parametrize("failed_index", [None, 2])
-def test_four_workers_overlap_wait_for_every_chunk_and_merge_in_source_order(tmp_path, monkeypatch, failed_index):
+def test_four_workers_overlap_wait_for_every_chunk_and_report_in_source_order(tmp_path):
     legal = copy.deepcopy(LEGAL)
     legal["structure"] = [{"id": "doc/part", "type": "part", "children": [
         {"id": f"doc/part/par-{i+1}", "type": "section", "marker": f"§ {i+1}", "children": [
@@ -183,8 +139,7 @@ def test_four_workers_overlap_wait_for_every_chunk_and_merge_in_source_order(tmp
             self.finished = []
 
         def converse(self, system, user, **kwargs):
-            payload = json.loads(user.split("\n", 1)[1])
-            target = payload["context"]["chapterPath"][-1]["id"]
+            target = json.loads(user.split("\n", 1)[1])["target"]["structure"][0]["children"][0]["id"]
             index = int(target.rsplit("-", 1)[-1]) - 1
             with self.lock:
                 self.active += 1
@@ -194,11 +149,7 @@ def test_four_workers_overlap_wait_for_every_chunk_and_merge_in_source_order(tmp
                     self.barrier.wait(timeout=5)  # A serial implementation cannot pass.
                 if index == 0:
                     assert self.fifth_finished.wait(5)
-                if index == failed_index:
-                    raise BedrockUnavailableError("offline")
-                rule = model_rule(id="same-local-id")
-                rule["source"]["elements"] = [{"elementId": target + "/abs-1", "role": "primary"}]
-                return BedrockResponse(json.dumps({"rules": [rule]}), "end_turn", 100, 50, 1, self.config.model_id)
+                return answer(model_rule("same-local-id", target + "/abs-1", None))
             finally:
                 with self.lock:
                     self.active -= 1
@@ -207,26 +158,10 @@ def test_four_workers_overlap_wait_for_every_chunk_and_merge_in_source_order(tmp
                     self.fifth_finished.set()
 
     client = ConcurrentClient()
-    from odos.llm import document_extraction as module
-    inspect = module.inspect_candidates
-
-    def after_all_workers(*args, **kwargs):
-        assert sorted(client.finished) == list(range(5)), "Merge started before every worker finished"
-        return inspect(*args, **kwargs)
-
-    monkeypatch.setattr(module, "inspect_candidates", after_all_workers)
-    result = extract_document(legal, client=client, max_workers=4, diagnostics_dir=tmp_path / "llm-diagnostics")
-    assert client.peak == 4
-    assert client.finished[0] != 0
+    result = extract_document(legal, client=client, max_workers=4, runs_dir=tmp_path)
+    assert client.peak == 4 and client.finished[0] != 0
     assert [e["index"] for e in result.report["chunks"]] == list(range(5))
-    expected = [f"doc/part/par-{i+1}" for i in range(5) if i != failed_index]
-    assert [o["targetId"] for o in result.report["ruleOrigins"]] == expected
-    assert len({r["id"] for r in result.rules}) == len(expected)
-    assert result.report["maxWorkers"] == 4
-    assert result.report["strategy"] == "parallel_provisions"
+    assert len({r["id"] for r in result.rules}) == 5  # the same local ID five times, made unique
+    assert result.generation["workflow"]["maxWorkers"] == 4
     assert all(e["elapsedSeconds"] >= 0 and e["queueSeconds"] >= 0 for e in result.report["chunks"])
-    assert result.report["timing"]["sumChunkSeconds"] > 0
-    if failed_index is not None:
-        assert result.report["partial"]
-        assert result.report["integration"]["failedChunks"] == [f"doc/part/par-{failed_index+1}"]
-    assert len(list((tmp_path / result.report["runDirectory"]).glob("chunks/*/rules.json"))) == len(expected)
+    assert len(list((tmp_path / result.report["runDirectory"].split("/", 1)[1]).glob("chunks/*/rules.json"))) == 5

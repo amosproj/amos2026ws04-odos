@@ -1,0 +1,85 @@
+# Synthetic scenario for a single vessel derived from Huldra engineering data.
+# Equipment specifications are sourced from Huldra. All market and compliance evidence is fictional.
+# The Article 4(1) applicability is an explicit scenario assumption.
+# Rule selection from the 83-rule PED extraction:
+# doc-94f3aa9c2651-art-6-para-2-s1
+# doc-94f3aa9c2651-art-6-para-2-s2
+# doc-94f3aa9c2651-art-6-para-3
+# doc-94f3aa9c2651-art-6-para-4-s1
+# doc-94f3aa9c2651-art-6-para-5
+# doc-94f3aa9c2651-art-6-para-6-s1
+# doc-94f3aa9c2651-art-6-para-7
+# doc-94f3aa9c2651-art-8-para-3
+# doc-94f3aa9c2651-art-8-para-8
+# doc-94f3aa9c2651-art-9-para-2-s1
+@prefix ex:     <http://example.com/hvens/ex#> .
+@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
+ex:50-CA50A ex:vesselType "coarse_filter" ;
+            ex:orientation "vertical" ;
+            ex:service "Sea Water Coarse Filter Package" ;
+            ex:contents "Sea Water Note 2.0" ;
+            ex:operatingPressureMin_barg "7.0"^^xsd:double ;
+            ex:operatingPressureMax_barg "13.0"^^xsd:double ;
+            ex:designPressure_barg "15.0"^^xsd:double ;
+            ex:operatingTempMin_C "4.0"^^xsd:double ;
+            ex:operatingTempMax_C "12.5"^^xsd:double ;
+            ex:designTempMax_C "50.0"^^xsd:double ;
+            ex:internalDiameter_mm "726.0"^^xsd:double ;
+            ex:lengthTanToTan_mm "1400.0"^^xsd:double ;
+            ex:corrosionAllowance_mm "0.0"^^xsd:double ;
+            ex:flowNormal_kgh "1245.0"^^xsd:double ;
+            ex:flowMax_kgh "1305.0"^^xsd:double .
+
+@prefix ped: <https://example.org/odos/ped-test#> .
+
+ex:50-CA50A a ped:PressureVessel ;
+    ped:placedOnEUMarket true ;
+    ped:initialMarketPlacementDate "2020-06-01"^^xsd:date ;
+    ped:assessmentDate "2026-12-04"^^xsd:date ;
+    ped:marketCountry "DE" ;
+    ped:fallsUnderArticle4Paragraph1 true ;
+    ped:seriesProduction true ;
+    ped:markingOnEquipmentPossible true ;
+    ped:manufacturer ped:manufacturer ;
+    ped:importer ped:importer ;
+    ped:distributor ped:distributor ;
+    ped:equipmentMarking ped:marking ;
+    ped:accompanyingDocuments ped:deliveryPack .
+
+ped:marking a ped:EquipmentMarking ;
+    ped:serialNumber "TEST-A-001" ;
+    ped:ceMarkingAffixed true ;
+    ped:manufacturerName "Example Vessel Works" ;
+    ped:manufacturerPostalAddress "Teststrasse 1, 10115 Berlin, Germany"@de ;
+    ped:centralContactPoint "Kundendienst"@de ;
+    ped:importerName "Example Imports" ;
+    ped:importerPostalAddress "Teststrasse 2, 10115 Berlin, Germany"@de .
+
+ped:manufacturer a ped:Manufacturer ;
+    ped:technicalDocumentationCreatedPerAnnexIII true ;
+    ped:conformityAssessmentPerformedPerArticle14 true ;
+    ped:conformityDemonstratedByAssessment true ;
+    ped:euDeclarationOfConformityIssued true ;
+    ped:technicalFileAndDeclarationRetentionYears 10 ;
+    ped:technicalFileAndDeclarationAvailableToAuthorities true ;
+    ped:productionConformityProcedureInUse true ;
+    ped:productionControlProcedure "Each production lot is checked against the approved design before release." .
+
+ped:importer a ped:Importer ;
+    ped:contactDetailsOnPackagingOrAccompanyingDocuments false ;
+    ped:declarationCopyRetentionYears 10 ;
+    ped:declarationCopyAvailableToAuthorities true ;
+    ped:technicalFileAvailableOnRequest true .
+
+ped:deliveryPack a ped:EquipmentDocumentation ;
+    ped:requiredDocumentsAccompanyEquipment true ;
+    ped:operatingInstructionsAccompanyEquipment true ;
+    ped:safetyInformationAccompaniesEquipment true ;
+    ped:instructionsAndSafetyInformationClearAndLegible true ;
+    ped:instructionsAndSafetyInformationLanguage "de" .
+
+ped:distributor a ped:Distributor ;
+    ped:makingEquipmentAvailableImminent true ;
+    ped:checkedCEMarking true ;
+    ped:checkedRequiredDocumentsAndInstructions true ;
+    ped:checkedManufacturerAndImporterMarkings true .

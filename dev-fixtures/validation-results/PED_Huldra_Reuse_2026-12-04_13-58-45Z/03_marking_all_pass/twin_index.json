@@ -1,0 +1,381 @@
+{
+  "twinName": "PED-Huldra-marking-all-pass.ttl",
+  "sourceFormat": "turtle",
+  "tripleCount": 54,
+  "patternCards": [
+    {
+      "classIri": "https://example.org/odos/ped-test#EquipmentMarking",
+      "classLabel": "ped:EquipmentMarking",
+      "instanceCount": 2,
+      "paths": [
+        {
+          "path": "ped:batchNumber",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        },
+        {
+          "path": "ped:centralContactPoint",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Kundendienst"
+          ]
+        },
+        {
+          "path": "ped:manufacturerName",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Example Vessel Works"
+          ]
+        },
+        {
+          "path": "ped:manufacturerPostalAddress",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Teststrasse 1, 10115 Berlin, Germany"
+          ]
+        },
+        {
+          "path": "ped:otherIdentificationMark",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        },
+        {
+          "path": "ped:serialNumber",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "TEST-A-001",
+            "TEST-B-001"
+          ]
+        },
+        {
+          "path": "ped:typeNumber",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        }
+      ],
+      "sampleEntityIri": "https://example.org/odos/ped-test#markingA",
+      "sampleTurtle": "@prefix ped: <https://example.org/odos/ped-test#> .\n\nped:markingA a ped:EquipmentMarking ;\n    ped:batchNumber \"\" ;\n    ped:centralContactPoint \"Kundendienst\"@de ;\n    ped:manufacturerName \"Example Vessel Works\" ;\n    ped:manufacturerPostalAddress \"Teststrasse 1, 10115 Berlin, Germany\"@de ;\n    ped:otherIdentificationMark \"\" ;\n    ped:serialNumber \"TEST-A-001\" ;\n    ped:typeNumber \"\" .",
+      "patternHash": "a5655bfe4e2ab4ecb1f78852aaf0143c3f857514f47aeceb700a85ed1a98e361"
+    },
+    {
+      "classIri": "https://example.org/odos/ped-test#PressureVessel",
+      "classLabel": "ped:PressureVessel",
+      "instanceCount": 2,
+      "paths": [
+        {
+          "path": "ex:contents",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Sea Water Note 2.0"
+          ]
+        },
+        {
+          "path": "ex:corrosionAllowance_mm",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "0.0"
+          ]
+        },
+        {
+          "path": "ex:designPressure_barg",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "15.0"
+          ]
+        },
+        {
+          "path": "ex:designTempMax_C",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "50.0"
+          ]
+        },
+        {
+          "path": "ex:flowMax_kgh",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "1305.0"
+          ]
+        },
+        {
+          "path": "ex:flowNormal_kgh",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "1245.0"
+          ]
+        },
+        {
+          "path": "ex:internalDiameter_mm",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "726.0"
+          ]
+        },
+        {
+          "path": "ex:lengthTanToTan_mm",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "1400.0"
+          ]
+        },
+        {
+          "path": "ex:operatingPressureMax_barg",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "13.0"
+          ]
+        },
+        {
+          "path": "ex:operatingPressureMin_barg",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "7.0"
+          ]
+        },
+        {
+          "path": "ex:operatingTempMax_C",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "12.5"
+          ]
+        },
+        {
+          "path": "ex:operatingTempMin_C",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "4.0"
+          ]
+        },
+        {
+          "path": "ex:orientation",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "vertical"
+          ]
+        },
+        {
+          "path": "ex:service",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Sea Water Coarse Filter Package"
+          ]
+        },
+        {
+          "path": "ex:vesselType",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "coarse_filter"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking",
+          "hopCount": 1,
+          "datatypes": [
+            "iri"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "ped:equipmentMarking / ped:batchNumber",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:centralContactPoint",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Kundendienst"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:manufacturerName",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Example Vessel Works"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:manufacturerPostalAddress",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Teststrasse 1, 10115 Berlin, Germany"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:otherIdentificationMark",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:serialNumber",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "TEST-A-001",
+            "TEST-B-001"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:typeNumber",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        },
+        {
+          "path": "ped:markingOnEquipmentPossible",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:placedOnEUMarket",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        }
+      ],
+      "sampleEntityIri": "http://example.com/hvens/ex#50-CA50A",
+      "sampleTurtle": "@prefix ex: <http://example.com/hvens/ex#> .\n@prefix ped: <https://example.org/odos/ped-test#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\nex:50-CA50A a ped:PressureVessel ;\n    ex:contents \"Sea Water Note 2.0\" ;\n    ex:corrosionAllowance_mm 0e+00 ;\n    ex:designPressure_barg 1.5e+01 ;\n    ex:designTempMax_C 5e+01 ;\n    ex:flowMax_kgh 1.305e+03 ;\n    ex:flowNormal_kgh 1.245e+03 ;\n    ex:internalDiameter_mm 7.26e+02 ;\n    ex:lengthTanToTan_mm 1.4e+03 ;\n    ex:operatingPressureMax_barg 1.3e+01 ;\n    ex:operatingPressureMin_barg 7e+00 ;\n    ex:operatingTempMax_C 1.25e+01 ;\n    ex:operatingTempMin_C 4e+00 ;\n    ex:orientation \"vertical\" ;\n    ex:service \"Sea Water Coarse Filter Package\" ;\n    ex:vesselType \"coarse_filter\" ;\n    ped:equipmentMarking ped:markingA ;\n    ped:markingOnEquipmentPossible true ;\n    ped:placedOnEUMarket true .\n\nped:markingA a ped:EquipmentMarking ;\n    ped:batchNumber \"\" ;\n    ped:centralContactPoint \"Kundendienst\"@de ;\n    ped:manufacturerName \"Example Vessel Works\" ;\n    ped:manufacturerPostalAddress \"Teststrasse 1, 10115 Berlin, Germany\"@de ;\n    ped:otherIdentificationMark \"\" ;\n    ped:serialNumber \"TEST-A-001\" ;\n    ped:typeNumber \"\" .",
+      "patternHash": "6a7fbefb589f42031ced1dfa97f1522f3290d3cf7c732f4816e16988d56180ac"
+    }
+  ],
+  "allPaths": [
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:batchNumber",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:centralContactPoint",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:manufacturerName",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:manufacturerPostalAddress",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:otherIdentificationMark",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:serialNumber",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:typeNumber",
+    "https://example.org/odos/ped-test#PressureVessel|ex:contents",
+    "https://example.org/odos/ped-test#PressureVessel|ex:corrosionAllowance_mm",
+    "https://example.org/odos/ped-test#PressureVessel|ex:designPressure_barg",
+    "https://example.org/odos/ped-test#PressureVessel|ex:designTempMax_C",
+    "https://example.org/odos/ped-test#PressureVessel|ex:flowMax_kgh",
+    "https://example.org/odos/ped-test#PressureVessel|ex:flowNormal_kgh",
+    "https://example.org/odos/ped-test#PressureVessel|ex:internalDiameter_mm",
+    "https://example.org/odos/ped-test#PressureVessel|ex:lengthTanToTan_mm",
+    "https://example.org/odos/ped-test#PressureVessel|ex:operatingPressureMax_barg",
+    "https://example.org/odos/ped-test#PressureVessel|ex:operatingPressureMin_barg",
+    "https://example.org/odos/ped-test#PressureVessel|ex:operatingTempMax_C",
+    "https://example.org/odos/ped-test#PressureVessel|ex:operatingTempMin_C",
+    "https://example.org/odos/ped-test#PressureVessel|ex:orientation",
+    "https://example.org/odos/ped-test#PressureVessel|ex:service",
+    "https://example.org/odos/ped-test#PressureVessel|ex:vesselType",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:batchNumber",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:centralContactPoint",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:manufacturerName",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:manufacturerPostalAddress",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:otherIdentificationMark",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:serialNumber",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:typeNumber",
+    "https://example.org/odos/ped-test#PressureVessel|ped:markingOnEquipmentPossible",
+    "https://example.org/odos/ped-test#PressureVessel|ped:placedOnEUMarket"
+  ]
+}

@@ -49,4 +49,9 @@ def prune_document(document, exclude):
         result["footnotes"] = notes
     if "tableOfContentsEntries" in result:
         result["tableOfContentsEntries"] = [x for x in result["tableOfContentsEntries"] if x.get("targetElementId") in ids]
+    if "crossReferences" in result:
+        # a reference stays with the text that prints it; its target ID stays as printed even when the target was left
+        # out, so it still points into the original Legal JSON (the extraction reports such targets as omitted)
+        sources = ids | {n.get("id") for note in result.get("footnotes", []) for n in walk([note, *note.get("content", [])])}
+        result["crossReferences"] = [x for x in result["crossReferences"] if x.get("sourceElementId") in sources]
     return result, removed
