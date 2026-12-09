@@ -18,38 +18,16 @@ from odos.validation import (
     execute_shacl_for_rule,
     index_twin,
     judge_cache_reuse,
-    load_rule_json,
     run_technical_gate,
     run_validation_pipeline,
     scout_patterns,
     triage_rules,
 )
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
-DUPLEX_TTL = REPO_ROOT / "dev-fixtures" / "digital-twins" / "Duplex_LBD.ttl"
-GRUNDSCHULE_JSON = REPO_ROOT / "dev-fixtures" / "digital-twins" / "DigitalTwin-grundschule_sachsen-120.json"
-MBO_RULES_JSON = (
-    REPO_ROOT / "dev-fixtures" / "bedrock-extraction-results" / "mbo_2026-11-24_16-41-41-908546Z.rules.json"
+from validation_fixtures import (
+    FLAT_WINDOW_FAIL_TTL,
+    FLAT_WINDOW_PASS_WITH_SOLAR_TTL,
+    SAMPLE_WINDOW_RULE,
 )
-
-FLAT_WINDOW_FAIL_TTL = """
-@prefix ex: <http://example.org/twin#> .
-@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-
-ex:w1 a ex:EscapeWindow ;
-    ex:clearWidthM "0.89"^^xsd:decimal .
-"""
-
-FLAT_WINDOW_PASS_WITH_SOLAR_TTL = """
-@prefix ex: <http://example.org/twin#> .
-@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-
-ex:w1 a ex:EscapeWindow ;
-    ex:clearWidthM "0.95"^^xsd:decimal .
-
-ex:panel1 a ex:IfcSolarDevice ;
-    ex:ratedWatt "420"^^xsd:integer .
-"""
 
 WINDOW_SHACL_TTL = """
 @prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -78,31 +56,6 @@ ex:WrongClassShape a sh:NodeShape ;
     ] .
 """
 
-SAMPLE_WINDOW_RULE = {
-    "schemaVersion": "2.0",
-    "id": "mbo-par-37-abs-5",
-    "source": {
-        "documentId": "mbo",
-        "documentTitle": "MUSTERBAUORDNUNG",
-        "language": "de",
-        "citation": "§ 37 Abs. 5",
-        "elements": [{"elementId": "doc/teil-3/par-37/abs-5", "role": "primary", "pdfPages": [31]}],
-    },
-    "classification": {
-        "type": "obligation",
-        "normativeCategory": "substantive",
-        "summary": "Fenster als Rettungswege müssen im Lichten mindestens 0,90 m breit sein.",
-    },
-    "applicability": {
-        "targets": [{"entity": "Fenster", "entityType": "escape_window", "description": "Rettungswegfenster"}]
-    },
-    "requirements": [
-        {"kind": "numeric", "fact": "clear_width", "operator": ">=", "value": 0.90, "unit": "m"}
-    ],
-    "review": {"status": "approved", "machineCheckable": True},
-}
-
-
 class _StubShaclGenerator:
     def __init__(self, shacl_ttl: str) -> None:
         self.shacl_ttl = shacl_ttl
@@ -118,56 +71,6 @@ class _StubShaclGenerator:
             attempts=1,
             gateResult=gate,
         )
-
-
-def test_s1_pattern_hash_is_invariant_to_entity_values() -> None:
-    _, idx1 = index_twin(FLAT_WINDOW_FAIL_TTL, twin_name="w_fail.ttl")
-    _, idx2 = index_twin(FLAT_WINDOW_PASS_WITH_SOLAR_TTL, twin_name="w_pass.ttl")
-
-    win1 = next(c for c in idx1.patternCards if "EscapeWindow" in c.classLabel)
-    win2 = next(c for c in idx2.patternCards if "EscapeWindow" in c.classLabel)
-
-    assert win1.patternHash == win2.patternHash
-    assert any("clearWidthM" in p.path for p in win1.paths)
-    assert "0.89" in win1.sampleTurtle
-
-
-def test_s1_plain_json_lifting_without_context() -> None:
-    raw = '{"id": "room-101", "type": "Classroom", "areaSqm": 65, "students": 24}'
-    graph, idx = index_twin(raw, twin_name="plain_room.json")
-
-    assert idx.sourceFormat == "json"
-    assert len(graph) > 0
-    assert any("Classroom" in c.classLabel for c in idx.patternCards)
-
-
-def test_s1_real_workspace_twins_duplex_and_grundschule() -> None:
-    if DUPLEX_TTL.is_file():
-        _, duplex_idx = index_twin(DUPLEX_TTL)
-        assert duplex_idx.tripleCount > 10_000
-        assert any("IfcWindow" in c.classLabel for c in duplex_idx.patternCards)
-
-    if GRUNDSCHULE_JSON.is_file():
-        _, school_idx = index_twin(GRUNDSCHULE_JSON)
-        assert school_idx.tripleCount > 0
-        assert len(school_idx.patternCards) >= 1
-
-
-def test_s2_triage_and_bilingual_scout_on_real_mbo_rules() -> None:
-    if MBO_RULES_JSON.is_file():
-        rules = load_rule_json(MBO_RULES_JSON)
-        triaged = triage_rules(rules)
-        categories = {t.category for t in triaged}
-        assert "skip" in categories
-        assert "shacl_candidate" in categories
-
-    _, twin_idx = index_twin(FLAT_WINDOW_FAIL_TTL, twin_name="flat.ttl")
-    triaged_win = triage_rules([SAMPLE_WINDOW_RULE])[0]
-    assert triaged_win.category == "shacl_candidate"
-
-    bundle = scout_patterns(triaged_win, twin_idx, top_k=2)
-    assert bundle.matches
-    assert "EscapeWindow" in bundle.matches[0].patternCard.classLabel
 
 
 def test_s4_pyshacl_fail_pass_and_anti_vacuous_pass() -> None:

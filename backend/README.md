@@ -607,7 +607,7 @@ This section is for project members and industry partners evaluating the current
 | `src/odos/llm/chunking/` | Which text each request owns (`chunk_planner.py`, `output_budget.py`), request scope and token estimate (`scope.py`), checked provisions and samples (`selection.py`) |
 | `src/odos/llm/extraction/` | The Rule JSON 3.0 run (`runner.py`): request context, prompt, answer names, vocabulary, correction, verification, additive merge, results, offline replay |
 | `src/odos/rule_json/` | Rule JSON 3.0 format and deterministic checks: schema, model, validator, source text and units, source fidelity, completeness, review classification and hashing |
-| `src/odos/validation/` | Digital Twin validation layer (08C) |
+| `src/odos/validation/` | Digital Twin validation layer (08C): `shared/` (engine-independent contracts, twin and rule ingestion, report building), `shacl/` (SHACL engine), `ruml/` (placeholder for RUML, Issue #145) |
 | `src/odos/rule_reviews.py` | Human review state and approved export |
 | `src/odos/rule_extraction_jobs.py` | Background execution and status management for API rule extraction |
 | `src/odos/cli.py` | CLI entry point (`odos` command) |
