@@ -1,21 +1,25 @@
 """The planner of rule extraction targets and the bounded recovery of cut-off parts (issue #151). Fictional documents,
 fake answers; nothing is sent to Bedrock."""
 
+import copy
 import json
 from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
 
+from odos import rule_extraction_jobs as rx
 from odos.llm import output_budget
 from odos.llm.bedrock import BedrockConfig, BedrockConfigError, BedrockContextLimitError
 from odos.llm.document_extraction import plan_chunks, prepare_chunk
 from odos.llm.planner import Budget, describe, source_coverage, split_target
+from odos.llm.reprocess import StoredRunMismatch, reprocess
 from odos.llm.rule_extraction import _walk
 from odos.llm.sampling import sample_groups, selected_groups
 from odos.rule_json.extraction import extract_document
 from test_document_extraction import PAR1, SequenceClient
 from test_rule_extraction import ABS1, LEGAL, answer, model_rule
+from test_v2_document_input import document
 
 ABS2 = PAR1 + "/abs-2"
 LEAD = "Hersteller stellen sicher, dass jede Leiter die folgenden Anforderungen erfüllt, sofern Artikel 4 nichts anderes bestimmt:"
@@ -267,3 +271,38 @@ def test_a_cut_off_answer_keeps_the_declarations_before_the_cut_for_the_records_
     assert entry["report"]["rounds"][0]["recoveredDeclarations"] == ["entities", "facts"]
     assert [r["id"] for r in result.rules] == ["par-1-abs-1"]
     assert "building" in result.header["entities"] and "building.distance_to_boundary" in result.header["facts"]
+
+
+# ── the stored plan ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_a_recovered_run_is_reprocessed_from_its_stored_plan_with_the_same_parts_and_rules():
+    client = SequenceClient(cut(model_rule()), answer(model_rule()), answer(model_rule("par-1-abs-2", ABS2, None)))
+    result = extract_document(LEGAL, client=client, element_ids=[PAR1])
+    report = json.loads(json.dumps(result.report))
+    again = reprocess(copy.deepcopy(report), copy.deepcopy(LEGAL), result.generation)
+    assert [c["targetId"] for c in again.report["chunks"]] == [c["targetId"] for c in report["chunks"]]
+    assert again.rules == result.rules and again.generation["reprocessing"]["modelCalls"] == 0
+    assert report["plan"]["budget"]["outputTokens"] == 16_000
+
+
+def test_a_run_stored_without_its_plan_is_not_reprocessed():
+    result = extract_document(LEGAL, client=SequenceClient(answer(model_rule())), element_ids=[ABS1])
+    report = json.loads(json.dumps(result.report))
+    report.pop("plan")
+    with pytest.raises(StoredRunMismatch, match="no execution plan"):
+        reprocess(report, LEGAL, result.generation)
+
+
+# ── the preview ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_preview_names_the_plan_and_the_worst_case_with_recovery():
+    config = BedrockConfig()
+    with patch.object(rx, "load_bedrock_env"), patch.object(rx.BedrockConfig, "from_env", return_value=config):
+        preview = rx.preview_request(document(), rx.RuleExtractionRequest(maxModelCalls=3))
+    assert preview["plan"]["budget"]["outputTokens"] == config.max_tokens // 2
+    assert preview["recovery"] == {"maximumTargets": 8, "maximumModelCalls": 24, "maximumOutputTokens": 24 * config.max_tokens}
+    assert preview["worstCaseModelCalls"] == preview["maximumModelCalls"] + 24
+    assert preview["worstCaseOutputTokens"] == preview["worstCaseModelCalls"] * config.max_tokens
+    assert all(d["estimatedOutputTokens"] <= preview["plan"]["budget"]["outputTokens"] for d in preview["details"])

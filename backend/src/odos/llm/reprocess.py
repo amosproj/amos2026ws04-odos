@@ -5,6 +5,11 @@ current parsing, checks, correction guards and merge again. No request is sent a
 The result is a new artifact, marked as such (`_generation.reprocessing`): it keeps the model, prompt version and token
 counts of the stored answers, which were generated with that prompt, and names the run they come from. The original
 `rules.json` and report are only read.
+
+The parts are those of the plan the run executed (`plan` of the report, each part's `plan` entry), built again from the
+Legal JSON with the planning budget the run used, so a part that was cut off is divided into the same replacements as in
+the run. A run stored without its plan (before 2026-12-09, workflow 3 and earlier) is refused (`StoredRunMismatch`):
+its parts came from planners that no longer exist.
 """
 
 from __future__ import annotations
@@ -12,8 +17,8 @@ from __future__ import annotations
 import json
 
 from odos.llm.bedrock import BedrockConfig, BedrockRequestError, BedrockResponse
-from odos.llm.document_extraction import plan_chunks
-from odos.llm.rule_extraction import ExtractionResult, _walk
+from odos.llm.planner import Budget, chunk_from_plan, effective_input
+from odos.llm.rule_extraction import ExtractionResult, InvalidScopeError, NotApplicableError, _walk, scope_document
 
 
 class StoredRunMismatch(ValueError):
@@ -51,8 +56,7 @@ class StoredAnswers:
     def converse(self, system: str, user: str, *, history=None, **_) -> BedrockResponse:
         kind = self.kind(user, history)
         if kind == "initial":  # a new part: the one whose target the request carries (parts may be requested in another order)
-            structure = _target_structure(user) or [{}]
-            root = structure[0].get("id") if isinstance(structure[0], dict) else None
+            root = _target_id(user)
             known = [i for i, (target, _) in enumerate(self.parts) if target == root and i not in self.started]
             self.part = known[0] if known else next((i for i in range(len(self.parts)) if i not in self.started), self.part + 1)
             self.started.add(self.part)
@@ -84,30 +88,52 @@ def _texts(structure) -> set[tuple] | None:
     return {(n.get("id"), n.get("type"), n.get("text"), json.dumps(n.get("rows"), ensure_ascii=False)) for n in _walk(structure)}
 
 
+def _envelope(user: str) -> dict | None:
+    try:
+        envelope = json.loads(user.split("\n", 1)[1])
+    except (IndexError, TypeError, ValueError):
+        return None
+    return envelope if isinstance(envelope, dict) else None
+
+
 def _target_structure(user: str):
     try:
-        return json.loads(user.split("\n", 1)[1])["target"]["structure"]
-    except (IndexError, KeyError, TypeError, ValueError):
+        return _envelope(user)["target"]["structure"]
+    except (KeyError, TypeError):
         return None
 
 
-def _selected_groups(scoped: dict, report: dict) -> dict:
-    """The groups of selected (or sampled) provisions of a stored run, built again from the selection the run recorded.
-    Their IDs are hashes of the provisions they hold, so a group is found again only if it holds the same provisions."""
-    selection = report.get("selection") if isinstance(report.get("selection"), dict) else {}
-    ids = [a["id"] for a in selection.get("sampleArticles") or [] if isinstance(a, dict) and isinstance(a.get("id"), str)]
-    if not ids:
-        return {}
-    from odos.llm.sampling import sample_groups
+def _target_id(user: str) -> str | None:
+    """The target a request is for: the last entry of its chapter path (the provision, group or part)."""
     try:
-        groups = sample_groups(scoped, {}, {}, max(1, (len(ids) + 3) // 4), selected_ids=ids)[0]
-    except Exception:  # noqa: BLE001 - a selection the document no longer holds: the caller reports the mismatch
-        return {}
-    if selection.get("articleIds"):
-        for index, group in enumerate(groups):
-            group.kind = "selected_provisions"
-            group.path[0]["title"] = f"Selected provisions, group {index + 1}"
-    return {g.id: g for g in groups}
+        return _envelope(user)["context"]["chapterPath"][-1]["id"]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def stored_plan(report: dict, legal_json: dict) -> tuple[list, Budget]:
+    """The parts the stored run planned (without the replacements of its recovery, which the reprocessing divides again)
+    and its planning budget. Raises `StoredRunMismatch` for a run without a plan or a plan the Legal JSON does not hold."""
+    plan = report.get("plan")
+    parts = plan.get("parts") if isinstance(plan, dict) else None
+    if not isinstance(parts, list) or not parts or not isinstance(plan.get("budget"), dict) \
+            or any(not isinstance(p, dict) for p in parts):
+        raise StoredRunMismatch("the stored run has no execution plan (it was stored before 2026-12-09); its parts "
+                                "cannot be built again, so it is not reprocessed")
+    scope = report.get("scope")
+    try:
+        effective, selected = effective_input(legal_json, scope if isinstance(scope, list) else None)
+        scoped = scope_document(effective, selected) if selected else effective
+        chunks = [chunk_from_plan(scoped, p) for p in parts]
+    except (InvalidScopeError, NotApplicableError, KeyError, TypeError) as error:
+        raise StoredRunMismatch(f"the Legal JSON does not contain the parts of the stored run: {error}") from None
+    stored = {c["targetId"] for c in report.get("chunks", []) if not c.get("recoveryOf")}
+    if {c.id for c in chunks} != stored:
+        raise StoredRunMismatch("the stored plan does not name the parts of the stored run")
+    try:
+        return chunks, Budget.from_json(plan["budget"])
+    except (KeyError, TypeError, ValueError):
+        raise StoredRunMismatch("the stored run's planning budget cannot be read") from None
 
 
 def reprocess(report: dict, legal_json: dict, generation: dict | None = None) -> ExtractionResult:
@@ -116,14 +142,9 @@ def reprocess(report: dict, legal_json: dict, generation: dict | None = None) ->
     if report.get("ruleJsonVersion") != "3.0":
         raise StoredRunMismatch("the stored run is not a Rule JSON 3.0 extraction; Rule JSON 2.0 runs can no longer be reprocessed")
     stored = [c["targetId"] for c in report.get("chunks", [])]
-    scoped, planned = plan_chunks(legal_json, None)
-    by_id = {c.id: c for c in planned}
-    if any(t not in by_id for t in stored):  # a run of selected provisions: its parts are groups of them
-        groups = _selected_groups(scoped, report)
-        by_id.update(groups)
-        planned = [*planned, *groups.values()]
-    if not stored or any(t not in by_id for t in stored) or len(set(stored)) < len(stored):
+    if not stored or len(set(stored)) < len(stored):
         raise StoredRunMismatch("the Legal JSON does not contain the parts of the stored run")
+    planned, budget = stored_plan(report, legal_json)
     generation = generation or {}
     first = next((c["report"] for c in report["chunks"] if "report" in c), {})
     config = BedrockConfig(model_id=first.get("modelId") or generation.get("modelId") or BedrockConfig.model_id,
@@ -135,8 +156,10 @@ def reprocess(report: dict, legal_json: dict, generation: dict | None = None) ->
     given = report.get("vocabularyDeclarations") or {}
     vocabulary = Vocabulary(given.get("entities") or {}, given.get("facts") or {}, ["stored run"])
     # in document order, whatever order the run stored its parts in: the stored answers are found by their target
-    result = extract_document(legal_json, client=client, max_workers=1, vocabulary=vocabulary,
-                              max_model_calls=calls if calls in (1, 3) else 1, planned_chunks=[c for c in planned if c.id in set(stored)])
+    scope = report.get("scope")
+    result = extract_document(legal_json, client=client, max_workers=1, vocabulary=vocabulary, budget=budget,
+                              element_ids=scope if isinstance(scope, list) else None,
+                              max_model_calls=calls if calls in (1, 3) else 1, planned_chunks=planned)
     if client.mismatch:
         raise StoredRunMismatch(client.mismatch)
     version = first.get("promptVersion") or generation.get("promptVersion")
