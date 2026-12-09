@@ -5,6 +5,7 @@ from technical_standard_synthetic import INFORMATIVE, nodes, standard_legal_json
 
 from odos.llm import document_extraction as dx
 from odos.llm.bedrock import BedrockConfig
+from odos.llm.planner import Budget
 from odos.llm.rule_extraction import _walk
 
 
@@ -27,10 +28,9 @@ def test_a_small_standard_is_sent_one_target_per_top_level_unit(legal):
     assert owned_text(chunks) == with_text(scoped)
 
 
-@pytest.mark.parametrize("budget", [1, 60, 120, 250])
-def test_a_large_unit_is_divided_without_losing_repeating_or_reordering_text(legal, monkeypatch, budget):
-    monkeypatch.setattr(dx, "STANDARD_TARGET_TOKEN_BUDGET", budget)
-    scoped, chunks = dx.plan_chunks(legal)
+@pytest.mark.parametrize("budget", [1, 2_400, 2_700, 3_000])  # estimated answer tokens of one target
+def test_a_large_unit_is_divided_without_losing_repeating_or_reordering_text(legal, budget):
+    scoped, chunks = dx.plan_chunks(legal, None, Budget(budget))
     assert owned_text(chunks) == with_text(scoped)
     assert len({c.id for c in chunks}) == len(chunks)
     for chunk in chunks:
@@ -38,11 +38,13 @@ def test_a_large_unit_is_divided_without_losing_repeating_or_reordering_text(leg
         assert set(nodes(request.target_document)) == set(nodes(chunk.target))
     annex = next(c for c in chunks if INFORMATIVE in nodes(c.target))
     assert nodes(annex.target)["doc/annex-a"]["classification"] == "informative"  # the status travels with every part
+    assert all(c.estimate["outputTokens"] <= budget or c.over_budget for c in chunks)  # over the budget only when reported
     if budget == 1:
         assert len(chunks) > 6
+    if budget == 3_000:  # only clause 4 is divided
+        assert [c.id for c in chunks if c.kind == "provision"] == ["doc/c-1", "doc/c-2", "doc/c-3", "doc/annex-a", "doc/annex-b"]
 
 
-def test_a_selected_clause_stays_the_scope(legal, monkeypatch):
-    monkeypatch.setattr(dx, "STANDARD_TARGET_TOKEN_BUDGET", 60)
-    _, chunks = dx.plan_chunks(legal, ["doc/c-4/c-4_1"])
+def test_a_selected_clause_stays_the_scope(legal):
+    _, chunks = dx.plan_chunks(legal, ["doc/c-4/c-4_1"], Budget(2_400))
     assert owned_text(chunks) == [i for i in with_text(legal) if i.startswith("doc/c-4/c-4_1/")]

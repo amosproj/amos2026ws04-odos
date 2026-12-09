@@ -12,7 +12,8 @@ from pydantic import ValidationError
 from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.document_extraction import plan_chunks
-from odos.llm.sampling import eligible_chunks
+from odos.llm.planner import Index, units
+from odos.llm.sampling import eligible_units
 from odos.rule_json.extraction import extract_document
 from test_v2_document_input import document
 
@@ -83,14 +84,14 @@ class ControlTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in result.rejected],['invalid'])
 
     def test_all_accepted_or_edited_provisions_are_skipped_but_mixed_are_not(self):
-        _,chunks=plan_chunks(document())
+        scoped,_=plan_chunks(document());planned=units(Index(scoped))
         first=rule('a','doc/par-6');second=rule('b','doc/par-7')
         reviews={'rules':{'a':entry(first,'accepted'),'b':entry(second,edited=second)}}
-        remaining,skipped=eligible_chunks(chunks,{'rules':[first,second]},reviews)
+        remaining,skipped=eligible_units(planned,{'rules':[first,second]},reviews)
         self.assertEqual(remaining,[]);self.assertEqual(len(skipped),2)
         pending=rule('c','doc/par-6')
-        remaining,skipped=eligible_chunks(chunks,{'rules':[first,second,pending]},reviews)
-        self.assertEqual([c.id for c in remaining],['doc/par-6'])
+        remaining,skipped=eligible_units(planned,{'rules':[first,second,pending]},reviews)
+        self.assertEqual([u.id for u in remaining],['doc/par-6'])
 
     def test_sample_worker_saves_only_selected_chunks(self):
         from odos.artifact_names import LEGAL_JSON,RULE_JSON

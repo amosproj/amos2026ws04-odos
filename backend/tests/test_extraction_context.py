@@ -121,7 +121,7 @@ EU = {
 
 
 def test_eu_articles_annexes_scope_and_definitions_reach_the_chunk_and_another_act_stays_unresolved():
-    body, findings, _ = chunk_body(EU, "doc/chp-2")
+    body, findings, _ = chunk_body(EU, "doc/chp-2/art-7")  # an article is a target; its chapter only a container
     assert ids(body["context"]["referencedProvisions"]) == ["doc/annex-2"]
     assert ids(body["context"]["applicability"]) == ["doc/chp-1/art-2"]  # its exclusion in paragraph 2 is not yet supplied
     # the cited paragraph is inside the applicability article already given: reported, not given twice
@@ -234,7 +234,7 @@ def test_eu_derogation_in_an_annex_reaches_the_article_and_an_annex_part_is_reso
     legal["structure"][1]["children"][0]["children"].append(
         {"id": "doc/chp-2/art-7/para-2", "type": "paragraph", "number": "2", "text": "Die Prüfung nach Anhang III Teil B wird dokumentiert; "
                                                                                        "Artikel 3 Absatz 1 gilt."})
-    body, findings, _ = chunk_body(legal, "doc/chp-2")
+    body, findings, _ = chunk_body(legal, "doc/chp-2/art-7")
     assert exceptions_of(body) == [("doc/annex-3/part-a/txt-1", "doc/chp-2/art-7/para-1", "Artikel 7 Absatz 1")]
     assert "doc/annex-3/part-b" in ids(body["context"]["referencedProvisions"])  # the part, not the whole annex
     wrong_type = next(f for f in findings if f.get("citation") == "Artikel 3 Absatz 1")  # Article 3 has points, not paragraphs

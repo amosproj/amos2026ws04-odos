@@ -19,6 +19,13 @@ An unreadable first answer costs one request of the budget (a repair request); t
 favour of the correction when deterministic problems exist. Every raw answer is kept in the part's report
 (`rounds[].rawResponse`), so the run can be reprocessed offline (`odos.llm.reprocess`).
 
+The parts are planned by `odos.llm.planner` within an answer budget derived from the output limit. A part whose answer
+was cut off at a token limit, or whose request did not fit the context window, is extracted again once, divided along
+its structure (`split_target`; at most `MAX_RECOVERY_TARGETS` replacement targets per run): its own answer is never used
+(it stays in the report, `superseded`), and a replacement that is cut off again, or a part that cannot be divided (one
+element without children), stays `truncated` and makes the extraction `incomplete`. The plan the run executed is stored
+in its report (`plan`, each part's `plan` entry), so a reprocessing assigns the stored answers to the same targets.
+
 The parts are merged by `odos.rule_json.vocabulary.merge` into one self-contained rule set; the result does not depend
 on the order in which the parts finished. A part that failed, was stopped or kept only part of its answer makes the
 extraction `incomplete`, never `complete`. No finding means internally consistent and not contradicted by these
@@ -37,10 +44,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from odos.llm.bedrock import API_KEY_ENV, BedrockClient, BedrockError
+from odos.llm.bedrock import API_KEY_ENV, BedrockClient, BedrockContextLimitError, BedrockError
 from odos.llm.document_extraction import (
-    RESPONSE_ACTIONS, ExtractionStopped, _chunk_status, extraction_status, plan_chunks, prepare_chunk,
+    RESPONSE_ACTIONS, ExtractionStopped, _chunk_status, extraction_status, prepare_chunk,
 )
+from odos.llm.planner import Budget, Index, describe, effective_input, plan_units, split_target, units
+from odos.llm.planner import source_coverage as planned_coverage_of
+from odos.llm.rule_extraction import scope_document
 from odos.llm.model_output import OutputParseError, parse_model_output, redact
 from odos.llm.profiles import profile_for
 from odos.llm.rule_extraction import (
@@ -53,8 +63,13 @@ from odos.rule_json.vocabulary import Merged, Part, Vocabulary, consolidate, mer
 
 log = logging.getLogger("odos.rule_json.extraction")
 
-WORKFLOW_VERSION = 3
+WORKFLOW_VERSION = 4  # 4: one planner within an answer budget, bounded recovery, the executed plan stored (2026-12-09)
 MAX_PARALLEL_PARTS = 4
+# bounded recovery: at most this many replacement targets per run, one level (a replacement is never divided again);
+# each costs up to `max_model_calls` requests
+MAX_RECOVERY_TARGETS = 8
+# what a part may be divided for: its answer reached a token limit, or its request did not fit the context window
+RECOVERABLE_ERRORS = ("DocumentTooLargeError", BedrockContextLimitError.__name__)
 
 
 def document_header(legal: dict) -> dict:
@@ -244,8 +259,15 @@ def _part_ruleset(part: Part, vocabulary: Vocabulary, header: dict) -> tuple[dic
 
 
 def _part_scope(chunk) -> list[str]:
-    """The provisions a part covers (a group of selected provisions: each of them)."""
+    """The roots of the subtrees a part owns (a group of provisions: each of them; see `Chunk.exclude`)."""
     return list(getattr(chunk, "selected_ids", None) or [chunk.id])
+
+
+def _owns(chunk, element: str) -> bool:
+    owns = getattr(chunk, "owns", None)
+    if owns is not None:
+        return owns(element)
+    return any(element == root or element.startswith(root + "/") for root in _part_scope(chunk))
 
 
 def _usable(parsed_rules: list, data) -> bool:
@@ -271,6 +293,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
     target_ids = {n["id"] for n in _walk(target_structure)}
     header = document_header(legal)
     scope = _part_scope(chunk)
+    exclude = list(getattr(chunk, "exclude", None) or [])
     report = {"targetId": chunk.id, "ruleJsonVersion": "3.0", "promptVersion": prompt.PROMPT_VERSION,
               "modelId": client.config.model_id, "region": client.config.region,
               "inputDocument": copy.deepcopy(request.document), "contextFindings": findings,
@@ -283,7 +306,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
     def check(candidate: Part) -> tuple[list[dict], dict]:
         """The deterministic findings of a part (with the Legal JSON, restricted to this part) and its rule set."""
         ruleset, _ = _part_ruleset(candidate, vocabulary, header)
-        return validate(ruleset, legal, scope=scope).findings, ruleset
+        return validate(ruleset, legal, scope=scope, exclude=exclude).findings, ruleset
 
     def ask(mode: str, user: str, history=None, system_text: str = system):
         """One request of the budget; None when it was not sent or failed after the first answer."""
@@ -334,8 +357,10 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
             if isinstance(error, OutputParseError):
                 repairs = error.repairs
                 if error.salvaged and accept_partial and not part.rules:
-                    part, rejected, notes = finalize(None, error.salvaged, chunk.id, order, target_ids)
+                    # the declarations and scopes complete before the defect stay with the records that use them
+                    part, rejected, notes = finalize(error.salvaged_data, error.salvaged, chunk.id, order, target_ids)
                     entry["recoveredRecords"] = len(error.salvaged)
+                    entry["recoveredDeclarations"] = sorted(k for k in error.salvaged_data if k in ("entities", "facts", "scopes"))
             incomplete = True
             state = "truncated" if response.truncated else "partially_recovered" if part.rules else "unreadable"
             log.warning("3.0 answer for %s is not usable (%s); %d rules kept", chunk.id, parse_error, len(part.rules))
@@ -359,8 +384,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
     if on_stage:
         on_stage("checking")
     part_findings, ruleset = check(part)
-    outside = {r.get("id") for r in ruleset["rules"]
-               if any(not any(model.within(s.element, root) for root in scope) for s, _ in model.all_sources(r))}
+    outside = {r.get("id") for r in ruleset["rules"] if any(not _owns(chunk, s.element) for s, _ in model.all_sources(r))}
     requested = correction.problems(part_findings, rejected, ruleset, cites_other_parts=outside)
     report["rounds"][-1]["problems"] = [f"{p['kind']} {p['target']} {p['path']}: [{p['code']}] {p['message']}" for p in requested]
 
@@ -488,12 +512,12 @@ def _wave_vocabulary(given: Vocabulary, parts: list[Part], keys: list[str]) -> V
 
 
 def coverage_scope(element_ids, chunks: list) -> list[str] | None:
-    """The provisions an extraction of selected provisions covers; None when it covers the whole document. Text
-    outside them was not sent as a target, so it is not "uncited"."""
+    """The subtrees the run's targets own (the selected elements, if any); None without targets. Text outside them
+    was not planned as a target, so it is not "uncited"."""
     if element_ids:
         return list(element_ids)
-    selected = [i for c in chunks for i in (getattr(c, "selected_ids", None) or [])]
-    return list(dict.fromkeys(selected)) or None
+    roots = list(dict.fromkeys(i for c in chunks for i in _part_scope(c)))
+    return [r for r in roots if not any(r != o and r.startswith(o + "/") for o in roots)] or None
 
 
 def correction_suggestions(entries: list[dict], merged: Merged, ruleset: dict) -> list[dict]:
@@ -523,8 +547,8 @@ def _status_of_rules(status: dict, chunks: list, origin: dict, invalid: list[str
                      missing_scopes: list[dict] = ()) -> None:
     """Per part, what became of its rules: candidates rejected by the schema, rules kept with invalid logic, and text
     that may hold a missing requirement. A part whose answer was complete is still `completed`; its notice says it."""
-    def inside(unit, chunk):  # a group of selected provisions owns the text of each of them
-        return any(unit == root or unit.startswith(root + "/") for root in (getattr(chunk, "selected_ids", None) or [chunk.id]))
+    def inside(unit, chunk):  # a group of provisions owns the text of each of them; a part only its own
+        return _owns(chunk, unit)
     by_id = {c.id: c for c in chunks}
     for part in status["parts"]:
         chunk = by_id.get(part["targetId"])
@@ -559,21 +583,91 @@ def _status_of_rules(status: dict, chunks: list, origin: dict, invalid: list[str
 
 
 
+def _recover(scoped: dict, chunks: list, finished: dict, recovery: list, budget: Budget, should_stop=None) -> list[int]:
+    """Replace each part whose answer reached a token limit, or whose request did not fit, by the smaller targets of
+    `split_target`, within `MAX_RECOVERY_TARGETS` for the run. The part's entry stays, `superseded`, without its rules:
+    a cut-off answer is never used. Returns the positions of the new targets (appended to `chunks`). One level only:
+    a replacement is not divided again, and a part that cannot be divided keeps its status and says why."""
+    left, added = MAX_RECOVERY_TARGETS, []
+    for position in range(len(chunks)):
+        entry = finished.get(position, (None,))[0]
+        if not entry or entry.get("recoveryOf"):
+            continue
+        cut = entry.get("response") == "truncated"
+        too_large = entry.get("status") == "failed" and entry.get("errorType") in RECOVERABLE_ERRORS
+        if not (cut or too_large) or (should_stop and should_stop()):
+            continue
+        targets = split_target(scoped, chunks[position], budget)
+        if len(targets) < 2:
+            entry["recovery"] = {"status": "not_possible", "reason": "one element without smaller structural parts: it is "
+                                                                     "not divided, and its answer stays incomplete"}
+            continue
+        if len(targets) > left:
+            entry["recovery"] = {"status": "not_possible",
+                                 "reason": f"the run's limit of {MAX_RECOVERY_TARGETS} replacement targets is reached"}
+            continue
+        left -= len(targets)
+        first = len(chunks)
+        chunks.extend(targets)
+        added += range(first, len(chunks))
+        ids = [t.id for t in targets]
+        why = "the answer reached a token limit" if cut else "the request did not fit the context window"
+        entry.update({"status": "superseded", "partial": False, "ruleCount": 0,
+                      "recovery": {"status": "superseded", "replacedBy": ids, "reason": f"{why}; its text was extracted "
+                                                                                     "again in smaller targets"},
+                      "notice": f"Not used: {why}. Its text was divided and extracted again in {len(ids)} smaller targets."})
+        entry.pop("actionRequired", None)
+        finished[position] = (entry, None, [], None)
+        recovery.append({"targetId": chunks[position].id, "reason": "truncated" if cut else entry.get("errorType"),
+                         "replacedBy": ids})
+    return added
+
+
+def _processed_coverage(scoped: dict, chunks: list, entries: list[dict]) -> dict:
+    """Which planned text elements a target with a complete answer owns (not: which of them a rule represents)."""
+    index = Index(scoped)
+    texts = index.text_elements()
+    planned, processed = set(), set()
+    for chunk, entry in zip(chunks, entries):
+        if entry["status"] == "superseded":
+            continue
+        owned = {e for e in texts if _owns(chunk, e)}
+        planned |= owned
+        if entry["status"] == "completed":
+            processed |= owned
+    missing = index.sorted(planned - processed)
+    return {"textElements": len(processed), "of": len(planned),
+            "ratio": round(len(processed) / len(planned), 4) if planned else None,
+            "notProcessedCount": len(missing), "notProcessed": missing[:50]}
+
+
 def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabulary: Vocabulary | None = None,
                      runs_dir: Path | None = None, accept_partial: bool = False, max_workers: int | None = None,
                      max_model_calls: int = 1, planned_chunks=None, should_stop=None, on_stage=None,
-                     on_request=None) -> ExtractionResult:
-    """Extract the document's parts concurrently and merge them into one Rule JSON 3.0 rule set."""
+                     on_request=None, budget: Budget | None = None, recover: bool = True) -> ExtractionResult:
+    """Extract the document's parts concurrently and merge them into one Rule JSON 3.0 rule set. `budget`: the planning
+    budget (default: from the client's answer limit); `recover`: divide and extract again a part cut off at a token limit."""
     if type(max_model_calls) is not int or max_model_calls not in (1, 3):
         raise ValueError("max_model_calls must be 1 or 3")
     began = time.perf_counter()
     client = client or BedrockClient()
     vocabulary = vocabulary or Vocabulary()
-    scoped, chunks = plan_chunks(legal_json, element_ids)
+    budget = budget or Budget.of(client.config)
+    effective, selected = effective_input(legal_json, element_ids)
+    scoped = scope_document(effective, selected) if selected else effective
     if planned_chunks is not None:
         chunks = list(planned_chunks)
+    else:
+        index = Index(scoped)
+        chunks = plan_units(index, units(index, selected), budget)
     if not chunks:
         raise InvalidScopeError("No extraction targets remain")
+    planned_targets = len(chunks)
+    # the subtrees the run covers: the selected elements, else those of its targets; None when that is the whole input
+    covered = selected or coverage_scope(None, chunks)
+    if not selected and not planned_coverage_of(scoped, chunks)["missing"]:
+        covered = None
+    plan = describe(scoped, chunks, budget, covered)
     workers = min(MAX_PARALLEL_PARTS if max_workers is None else max_workers, len(chunks))
     if workers < 1:
         raise ValueError("max_workers must be a positive integer")
@@ -587,6 +681,8 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
         started = time.perf_counter()
         entry = {"index": position, "targetId": chunk.id, "kind": chunk.kind, "chapterPath": chunk.path,
                  "startedAt": datetime.now(timezone.utc).isoformat(), "queueSeconds": round(started - submitted, 4)}
+        if hasattr(chunk, "plan_entry"):
+            entry["plan"] = chunk.plan_entry()
         part, rejected, failure = None, [], None
         try:
             if should_stop and should_stop():
@@ -639,14 +735,12 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     waves = defining_parts(legal_json, chunks)
     waves = [waves, [i for i in range(len(chunks)) if i not in waves]] if waves and len(waves) < len(chunks) else [list(range(len(chunks)))]
     given = vocabulary
-    wave_report = []
+    wave_report: list[dict] = []
+    recovery: list[dict] = []
+    replacing: list[int] = []
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="rule3-part") as pool:
-        for number, positions in enumerate(waves):
-            if number:
-                vocabulary = _wave_vocabulary(given, [finished[i][1] for i in waves[0] if finished.get(i) and finished[i][1]],
-                                              [chunks[i].id for i in waves[0]])
-            wave_report.append({"parts": [chunks[i].id for i in positions], "vocabulary": {
-                "entities": len(vocabulary.entities), "facts": len(vocabulary.facts), "sources": list(vocabulary.sources)}})
+
+        def run_parts(positions, vocabulary):
             futures, queue = {}, list(positions)
 
             def dispatch():
@@ -662,18 +756,40 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                 if run_dir:
                     _write_report({"runId": run_id, "status": "running", "plannedChunks": len(chunks), "completedChunks": len(finished),
                                    "chunks": [finished[i][0] for i in sorted(finished)]}, run_dir / "progress.json")
+
+        for number, positions in enumerate(waves):
+            if number:
+                vocabulary = _wave_vocabulary(given, [finished[i][1] for i in waves[0] if finished.get(i) and finished[i][1]],
+                                              [chunks[i].id for i in waves[0]])
+            wave_report.append({"parts": [chunks[i].id for i in positions], "vocabulary": {
+                "entities": len(vocabulary.entities), "facts": len(vocabulary.facts), "sources": list(vocabulary.sources)}})
+            run_parts(positions, vocabulary)
+        # bounded recovery: a part cut off at a token limit is divided and extracted again, once
+        replacing = _recover(scoped, chunks, finished, recovery, budget, should_stop) if recover else []
+        if replacing:
+            wave_report.append({"parts": [chunks[i].id for i in replacing], "recovery": True, "vocabulary": {
+                "entities": len(vocabulary.entities), "facts": len(vocabulary.facts), "sources": list(vocabulary.sources)}})
+            run_parts(replacing, vocabulary)
         for position in range(len(chunks)):
             if position not in finished:
-                finished[position] = ({"index": position, "targetId": chunks[position].id, "status": "stopped", "partial": True,
-                                       "ruleCount": 0, "elapsedSeconds": 0}, None, [], None)
+                entry = {"index": position, "targetId": chunks[position].id, "status": "stopped", "partial": True,
+                         "ruleCount": 0, "elapsedSeconds": 0}
+                if hasattr(chunks[position], "plan_entry"):
+                    entry["plan"] = chunks[position].plan_entry()
+                finished[position] = (entry, None, [], None)
+        # a replacement names the part it replaces (also when it was stopped): a reprocessing makes it again
+        of = {target: item["targetId"] for item in recovery for target in item["replacedBy"]}
+        for position in replacing:
+            finished[position][0]["recoveryOf"] = of[chunks[position].id]
+            if finished[position][0].get("response") == "truncated":  # one level: a replacement is not divided again
+                finished[position][0]["recovery"] = {"status": "not_possible", "reason": "a replacement target is not divided again"}
 
     entries = [finished[i][0] for i in range(len(chunks))]
     parts = [finished[i][1] for i in range(len(chunks)) if finished[i][1] is not None]
     rejected = [r for i in range(len(chunks)) for r in finished[i][2]]
     rejected_rules = [r for r in rejected if r.get("kind") != "scope"]  # rejected scope declarations are counted apart
     errors = [finished[i][3] for i in range(len(chunks)) if finished[i][3] is not None]
-    not_applicable = sum(e["status"] == "not_applicable" for e in entries)
-    if errors and len(errors) == len(chunks) - not_applicable:
+    if errors and len(errors) == sum(e["status"] not in ("not_applicable", "superseded") for e in entries):
         raise errors[0]
 
     merge_started = time.perf_counter()
@@ -682,7 +798,6 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     header = {"schemaVersion": "3.0", "document": document_header(legal_json), "entities": merged.entities,
               "facts": merged.facts, **({"scopes": merged.scopes} if merged.scopes else {})}
     ruleset = {**header, "rules": merged.rules}
-    covered = coverage_scope(element_ids, chunks)
     report_v = validate(ruleset, legal_json, rejected=rejected, scope=covered)
     cov = {**coverage(ruleset, legal_json, covered, rejected=rejected), "scope": covered}
     by_rule: dict[str, set[str]] = {}
@@ -705,10 +820,19 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     unselected = sorted({f["element"] for f in report_v.findings if f["code"] == "applicability_not_selected" and f.get("element")})
     if unselected:  # a selection without the provision that says where the document applies: its rules carry no scope
         status["applicabilityNotSelected"] = unselected
-    partial = bool(should_stop and should_stop()) or bool(errors) or any(e.get("partial") for e in entries)
-    incomplete = bool(errors or not status["complete"] or any(e["status"] == "stopped" for e in entries))
+    # a superseded part's answer is not used: its text was extracted again (`recovery`)
+    used = [e for e in entries if e["status"] != "superseded"]
+    processed = _processed_coverage(scoped, chunks, entries)
+    planned_coverage = plan["sourceCoverage"]
+    source_coverage = {"planned": planned_coverage, "processed": processed, "semanticCompletenessVerified": False,
+                       "meaning": "planned: every text element of the planned input is owned by exactly one target; "
+                                  "processed: the text of targets whose answer was read completely. Neither says that a "
+                                  "rule represents the text: semantic completeness is not verified."}
+    partial = bool(should_stop and should_stop()) or bool(errors) or any(e.get("partial") for e in used)
+    incomplete = bool(errors or not status["complete"] or any(e["status"] == "stopped" for e in entries)
+                      or planned_coverage["missing"] or planned_coverage["overlapping"])
     unchecked = max_model_calls == 3 and any(not (e.get("report", {}).get("verification") or {}).get("performed")
-                                             for e in entries if e.get("report"))
+                                             for e in used if e.get("report"))
     issues = bool(unchecked or invalid or set_invalid or flagged or merged.conflicts or merged.renamed or rejected or merged.implied
                   or cov["uncitedSentences"] or cov["uncitedElements"])
     outcome = "incomplete" if incomplete else "completed_with_issues" if issues else "completed"
@@ -728,10 +852,14 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     tokens_in = sum(e.get("report", {}).get("inputTokens", 0) for e in entries)
     tokens_out = sum(e.get("report", {}).get("outputTokens", 0) for e in entries)
     vocabulary_tokens = estimate_tokens(vocabulary.prompt_text())
-    integration = {"plannedChunks": len(chunks), "completedChunks": sum(e["status"] == "completed" for e in entries),
+    integration = {"plannedChunks": planned_targets, "completedChunks": sum(e["status"] == "completed" for e in entries),
                    "failedChunks": [e["targetId"] for e in entries if e["status"] == "failed"],
                    "stoppedChunks": [e["targetId"] for e in entries if e["status"] == "stopped"],
-                   "partialChunks": [e["targetId"] for e in entries if e.get("partial")],
+                   "partialChunks": [e["targetId"] for e in used if e.get("partial")],
+                   "recovery": {"limit": MAX_RECOVERY_TARGETS, "targets": len(chunks) - planned_targets, "parts": recovery,
+                                "notPossible": [{"targetId": e["targetId"], "reason": e["recovery"]["reason"]} for e in entries
+                                                if (e.get("recovery") or {}).get("status") == "not_possible"]},
+                   "sourceCoverage": source_coverage,
                    "vocabularyConflicts": merged.conflicts, "possibleSynonyms": merged.synonyms,
                    "renamedIds": merged.renamed, "possibleDuplicateGroups": merged.duplicates, "unifiedNames": merged.unified,
                    "identifiersNormalised": [{"part": e["targetId"], **n} for e in entries
@@ -753,10 +881,17 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                 "strategy": "definitions_first" if len(waves) > 1 else "parallel_provisions", "maxWorkers": workers,
                 "timing": timing, "waves": wave_report,
                 "feedbackRounds": sum(e.get("report", {}).get("feedbackRounds", 0) for e in entries),
-                "reportFile": "rule_extraction_report.json", "plannedChunks": len(chunks),
-                "failedChunks": len(integration["failedChunks"])}
+                "reportFile": "rule_extraction_report.json", "plannedChunks": planned_targets,
+                "failedChunks": len(integration["failedChunks"]),
+                "plan": {"budget": budget.to_json(), "targets": planned_targets, "overBudget": len(plan["overBudget"]),
+                         "recoveryTargets": len(chunks) - planned_targets},
+                "sourceCoverage": {"plannedTextElements": planned_coverage["textElements"],
+                                   "plannedMissing": len(planned_coverage["missing"]),
+                                   "processedTextElements": processed["textElements"], "processedOf": processed["of"],
+                                   "semanticCompletenessVerified": False}}
     report = {"runId": run_id, "documentId": legal_json.get("id"), "scope": element_ids or "document", "ruleJsonVersion": "3.0",
               "promptVersion": prompt.PROMPT_VERSION, "maxModelCallsPerChunk": max_model_calls, "workflowVersion": WORKFLOW_VERSION,
+              "plan": plan, "sourceCoverage": source_coverage,
               "chunks": entries, "integration": integration, "validation": report_v.to_json(), "partial": partial,
               "outcome": outcome, "modelCalls": calls, "inputTokens": tokens_in, "outputTokens": tokens_out,
               "sourceCheck": source_check, "corrections": corrections,

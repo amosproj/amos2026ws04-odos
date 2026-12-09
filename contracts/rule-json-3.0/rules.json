@@ -178,7 +178,7 @@
     "declined": 0
    },
    "stopped": false,
-   "workflowVersion": 3,
+   "workflowVersion": 4,
    "ruleJsonVersion": "3.0",
    "strategy": "parallel_provisions",
    "maxWorkers": 1,
@@ -198,6 +198,24 @@
    "reportFile": "rule_extraction_report.json",
    "plannedChunks": 1,
    "failedChunks": 0,
+   "plan": {
+    "budget": {
+     "outputTokens": 16000,
+     "inputTokens": 60000,
+     "maxOutputTokens": 32000,
+     "factor": 0.5
+    },
+    "targets": 1,
+    "overBudget": 0,
+    "recoveryTargets": 0
+   },
+   "sourceCoverage": {
+    "plannedTextElements": 4,
+    "plannedMissing": 0,
+    "processedTextElements": 4,
+    "processedOf": 4,
+    "semanticCompletenessVerified": false
+   },
    "sampleChunks": null,
    "protectedChunksSkipped": []
   },
@@ -260,6 +278,7 @@
    "failed": 0,
    "partial": 0,
    "stopped": 0,
+   "superseded": 0,
    "repaired": 0,
    "empty": 0,
    "withUncitedNormativeText": 0,

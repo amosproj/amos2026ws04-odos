@@ -57,14 +57,16 @@ _STRING_ENDED_EARLY = ("Expecting ',' delimiter", "Expecting ':' delimiter", "Ex
 class OutputParseError(ValueError):
     """The answer is not usable JSON. `reason` and `line`/`column` locate the defect; `salvaged` are the complete
     record objects before it, `repairs` the quotation marks repaired before giving up. No part of the answer's text is in
-    the message."""
+    the message. `salvaged_data` are the members of the answer object that are complete before the defect (the
+    declarations `entities`, `facts`, `scopes` come before `rules` in the answer format), without `rules`."""
 
     def __init__(self, reason: str, *, line: int | None = None, column: int | None = None, salvaged: list | None = None,
-                 repairs: list | None = None):
+                 repairs: list | None = None, salvaged_data: dict | None = None):
         where = f" at line {line}, column {column}" if line is not None else ""
         super().__init__(f"{reason}{where}")
         self.reason, self.line, self.column, self.salvaged = reason, line, column, salvaged or []
         self.repairs = repairs or []
+        self.salvaged_data = salvaged_data or {}
 
 
 @dataclass
@@ -214,7 +216,7 @@ def parse_model_output(text: str) -> ParsedOutput:
         if error is None:
             raise OutputParseError('the answer holds no JSON object with a "rules" list')
         raise OutputParseError(error.msg, line=error.lineno, column=error.colno, salvaged=_salvage(body[start:], decoder),
-                               repairs=repairs)
+                               repairs=repairs, salvaged_data=_salvage_members(body[start:], decoder))
     start, end, data, repairs = chosen
     if _REVISION.search(body[end:]):
         # the reply announces after its last answer that this answer is to be changed, but no changed answer follows: an
@@ -230,6 +232,34 @@ def parse_model_output(text: str) -> ParsedOutput:
     ignored = start + len(body) - end
     return ParsedOutput(data["rules"], "embedded", ignored, [f"{ignored} characters of text around the JSON were ignored", *notes],
                         repairs, data, count)
+
+
+def _salvage_members(text: str, decoder: json.JSONDecoder) -> dict:
+    """The members of the object at the start of `text` that decode completely, up to the first that does not (or up to
+    `rules`, which `_salvage` reads record by record)."""
+    members: dict = {}
+    position = text.find("{")
+    if position < 0:
+        return members
+    position += 1
+    while True:
+        while position < len(text) and text[position] in " \t\r\n,":
+            position += 1
+        if position >= len(text) or text[position] != '"':
+            return members
+        try:
+            key, position = decoder.raw_decode(text, position)
+        except json.JSONDecodeError:
+            return members
+        while position < len(text) and text[position] in " \t\r\n:":
+            position += 1
+        if key == "rules" or not isinstance(key, str):
+            return members
+        try:
+            value, position = decoder.raw_decode(text, position)
+        except json.JSONDecodeError:
+            return members
+        members[key] = value
 
 
 def _salvage(text: str, decoder: json.JSONDecoder) -> list:

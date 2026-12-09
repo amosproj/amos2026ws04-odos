@@ -554,17 +554,26 @@ def split_standard() -> dict:
                                 ref(3, "doc/c-6/fn-1", "siehe Abschnitt 4", "siehe Abschnitt 4", "doc/c-4")]}  # fmt: skip
 
 
-def test_a_divided_clause_keeps_its_references_to_itself_and_a_child_receives_the_parent_it_names(monkeypatch):
+def test_a_divided_clause_keeps_its_references_and_its_other_part_receives_the_clause_text_it_was_divided_from(monkeypatch):
     lj = split_standard()
     monkeypatch.setattr("odos.llm.document_extraction.CONTEXT_TOKEN_BUDGET", 100_000)
-    body, _ = chunk_input(lj, "doc/c-4")
-    assert [r["id"] for r in body["target"]["crossReferences"]] == ["xref/1"] and list(context_nodes(body)) == ["doc/c-6"]
-    body, findings = chunk_input(lj, "doc/c-4/c-4_1")
-    assert [r["id"] for r in body["target"]["crossReferences"]] == ["xref/2"]  # not the parent's, whose text is not sent
-    assert context_nodes(body)["doc/c-4"]["text"] == "Es gilt Abschnitt 6."  # the path alone does not satisfy the reference
-    assert [f["status"] for f in findings] == ["included"]
-    body, _ = chunk_input(lj, "doc/c-4/c-4_2")
+    first, second = [c for c in plan_chunks(lj)[1] if c.kind == "provision_part"]
+    assert (first.roots(), first.exclude, second.roots()) == (["doc/c-4"], ["doc/c-4/c-4_2"], ["doc/c-4/c-4_2"])
+    request, _ = prepare_chunk(lj, first, BedrockConfig())
+    body = json.loads(request.user.split("\n", 1)[1])
+    # the clause's own text and 4.1 are one part: both references are kept; 4.1 cites the whole clause, of which this
+    # part owns only its text and 4.1, so the clause is context (4.2 is owned by the other part, never by this one)
+    assert [r["id"] for r in body["target"]["crossReferences"]] == ["xref/1", "xref/2"]
+    assert list(context_nodes(body)) == ["doc/c-6", "doc/c-4"]
+    assert "doc/c-4/c-4_2" not in {n["id"] for n in walk(body["target"]["structure"])}
+    assert "governingText" not in body["context"]
+    request, findings = prepare_chunk(lj, second, BedrockConfig())
+    body = json.loads(request.user.split("\n", 1)[1])
     assert "crossReferences" not in body["target"] and not body["context"]["referencedProvisions"]
+    (governing,) = body["context"]["governingText"]  # the clause's own text, whatever the context budget
+    assert governing["elementId"] == "doc/c-4"
+    assert [n["text"] for n in walk(governing["document"]["structure"]) if n.get("text")] == ["Es gilt Abschnitt 6."]
+    assert {"context": "governing", "elementId": "doc/c-4", "status": "included"} in findings
 
 
 def test_a_reference_printed_in_a_footnote_reaches_the_model_input(monkeypatch):
