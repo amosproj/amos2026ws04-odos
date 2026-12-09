@@ -88,6 +88,7 @@ interface Props {
   pdfUrl?: string;
   onBack: () => void;
   onContinueToValidation?: () => void;
+  onDefinitions?: () => void;
   /** The workflow step the page opens on. `extraction` shows the extraction itself even when rules are already stored;
    *  by default stored rules are shown for review. */
   initialView?: "extraction" | "review";
@@ -104,7 +105,7 @@ interface Props {
 /** LLM Rule Extraction & Review: starts the backend's Amazon Bedrock extraction for the processed document, shows its
  *  progress as the backend reports it and then the Rule JSON it stored. Nothing on this page is simulated: a stored
  *  `rules.json` is shown at once without a request to the model, and an extraction only starts on an explicit click. */
-export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf, onRulesLoaded, nav, onContinueToValidation, initialView = "review" }: Props) {
+export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf, onRulesLoaded, nav, onContinueToValidation, onDefinitions, initialView = "review" }: Props) {
   const live = result.live;
   const [stored, setStored] = useState<unknown>(live?.ruleJson ?? null); // the job's rules.json: from opening, or loaded after an extraction
   const results = useMemo(() => toRuleResults(stored), [stored]);
@@ -239,12 +240,14 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
   const step: WorkflowStep = stage.kind === "results" && view === "review" ? "review" : "extraction";
   const unavailable = {
     ...stepsWithoutRules(hasStored),
+    ...(onDefinitions ? {} : { definitions: "Definition Extraction is not available here" }),
     ...(stage.kind === "active" ? { review: "Available when the running extraction has ended" } : {}),
     ...(onContinueToValidation ? {} : { validation: "Compliance Validation is not available here" }),
   };
   /** Moves between the workflow steps. It only changes what is shown: nothing here starts, stops or repeats an extraction. */
   const goToStep = (next: WorkflowStep) => {
     if (next === "document") return onBack();
+    if (next === "definitions") return onDefinitions?.();
     if (next === "validation") return onContinueToValidation?.();
     setPreviewOpen(false);
     setConfirmRestart(false);

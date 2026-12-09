@@ -303,7 +303,7 @@ describe("review decisions made in Rule Validation show in the legal structure p
     install();
     await mount(<Flow />);
     expect(states()).toEqual(["pending"]);
-    await click(btn(/Continue to Rule Extraction/));
+    await click(btn(/Continue to Definition Extraction/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     await click(choice("Accept"));
     await click(btn(/Back to (Document|documents)/));
@@ -315,7 +315,7 @@ describe("review decisions made in Rule Validation show in the legal structure p
   it("turns rejected after Reject with a reason", async () => {
     install();
     await mount(<Flow />);
-    await click(btn(/Continue to Rule Extraction/));
+    await click(btn(/Continue to Definition Extraction/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     await click(choice("Reject"));
     await fill(q<HTMLTextAreaElement>(".rex-form textarea")!, "Wrong");
@@ -329,7 +329,7 @@ describe("review decisions made in Rule Validation show in the legal structure p
     install({ "regel-c": { state: "accepted", edited: true } });
     await mount(<Flow />);
     expect(states()).toEqual(["accepted"]);
-    await click(btn(/Continue to Rule Extraction/));
+    await click(btn(/Continue to Definition Extraction/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     await click(btn(/^Reset edit$/));
     await click(btn(/Back to (Document|documents)/));
@@ -341,7 +341,7 @@ describe("review decisions made in Rule Validation show in the legal structure p
   it("a failed request leaves the stored state, so no wrong colour is shown", async () => {
     install();
     await mount(<Flow />);
-    await click(btn(/Continue to Rule Extraction/));
+    await click(btn(/Continue to Definition Extraction/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     failPost = true;
     await click(choice("Accept"));

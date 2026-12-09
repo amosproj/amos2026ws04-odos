@@ -144,9 +144,9 @@ describe("before an extraction", () => {
     const body = q(".rex-body")!.textContent ?? "";
     for (const gone of ["Ontology", "Digital Twin", "Coming Soon", "Upload", "mock", "Auto-Accepted", "80%", "Confidence", "Validation"]) expect(body, gone).not.toContain(gone);
     expect(q('input[type="file"]')).toBeNull();
-    expect(qa(".rex-step").map((s) => s.querySelector(".rex-step-label")?.textContent)).toEqual(["Document", "Rule Extraction", "Rule Review", "Compliance Validation"]);
-    expect(qa(".rex-step")[1].className).toContain("current"); // before the rules exist, "Rule Extraction" is the step in progress
-    expect(qa(".rex-step")[1].getAttribute("aria-current")).toBe("step");
+    expect(qa(".rex-step").map((s) => s.querySelector(".rex-step-label")?.textContent)).toEqual(["Document", "Definition Extraction", "Rule Extraction", "Rule Review", "Compliance Validation"]);
+    expect(qa(".rex-step")[2].className).toContain("current"); // before the rules exist, "Rule Extraction" is the step in progress
+    expect(qa(".rex-step")[2].getAttribute("aria-current")).toBe("step");
   });
 
   it("cannot start without Legal JSON structure or without the backend's job", async () => {
@@ -302,7 +302,7 @@ describe("starting an extraction", () => {
     expect(onRulesLoaded).toHaveBeenCalledWith(STORED);
     expect(current()).toBe(RULE_DOOR.title); // one rule at a time, the first that waits for a decision
     expect(pager()).toBe("1 of 3");
-    expect(qa(".rex-step")[2].getAttribute("aria-current")).toBe("step"); // now: Review
+    expect(qa(".rex-step")[3].getAttribute("aria-current")).toBe("step"); // now: Review
     expect(posts()).toHaveLength(1);
   });
 
