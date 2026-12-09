@@ -111,12 +111,36 @@ def test_context_only_records_are_kept_but_reported_and_do_not_cover_the_target(
     assert result.generation["coverage"]["sentencesCited"] == 0
 
 
-def test_a_truncated_answer_marks_its_part_partial_and_asks_to_split_it():
+def test_a_truncated_answer_of_an_element_without_parts_marks_its_part_partial_and_asks_to_select_less():
     client = SequenceClient(replace(answer(model_rule()), stop_reason="max_tokens"))
-    result = extract_document(LEGAL, client=client, element_ids=[PAR1])
-    assert len(client.calls) == 1
+    result = extract_document(LEGAL, client=client, element_ids=[ABS1])
+    assert len(client.calls) == 1  # one element without children: nothing to divide, no second request
     assert result.report["integration"]["partialChunks"] == [PAR1]
-    assert "Split" in result.report["chunks"][0]["actionRequired"]
+    assert "smaller part" in result.report["chunks"][0]["actionRequired"]
+    assert result.report["chunks"][0]["recovery"]["status"] == "not_possible"
+    assert result.report["partial"] is True
+
+
+def test_a_truncated_answer_is_never_used_and_its_part_is_extracted_again_divided_once():
+    client = SequenceClient(replace(answer(model_rule()), stop_reason="max_tokens"), answer(model_rule()),
+                            answer(model_rule("par-1-abs-2", PAR1 + "/abs-2", None)))
+    result = extract_document(LEGAL, client=client, element_ids=[PAR1])
+    assert len(client.calls) == 3
+    cut, *replacements = result.report["chunks"]
+    assert (cut["targetId"], cut["status"], cut["ruleCount"]) == (PAR1, "superseded", 0)
+    assert cut["recovery"]["replacedBy"] == [c["targetId"] for c in replacements] and len(replacements) == 2
+    assert [c["recoveryOf"] for c in replacements] == [PAR1, PAR1]
+    assert [c["status"] for c in replacements] == ["completed", "completed"]
+    # the parts own disjoint text: the first § 1 with Absatz 1, the second Absatz 2
+    assert [(c["plan"]["roots"], c["plan"]["exclude"]) for c in replacements] == [([PAR1], [PAR1 + "/abs-2"]), ([PAR1 + "/abs-2"], [])]
+    targets = [{n["id"] for n in _walk(json.loads(call.split("\n", 1)[1])["target"]["structure"])} for call in client.calls[1:]]
+    assert ABS1 in targets[0] and PAR1 + "/abs-2" not in targets[0] and ABS1 not in targets[1]
+    assert sorted(r["id"] for r in result.rules) == ["par-1-abs-1", "par-1-abs-2"]  # the cut-off answer added nothing
+    integration = result.report["integration"]
+    assert integration["partialChunks"] == [] and integration["recovery"]["targets"] == 2
+    assert result.report["sourceCoverage"]["processed"]["notProcessed"] == []
+    assert result.report["sourceCoverage"]["semanticCompletenessVerified"] is False
+    assert result.generation["extractionStatus"]["complete"] is True
 
 
 def test_four_workers_overlap_wait_for_every_chunk_and_report_in_source_order(tmp_path):

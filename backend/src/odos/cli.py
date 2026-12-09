@@ -241,10 +241,16 @@ def run_extract_rules(args) -> int:
         if args.dry_run:
             config = BedrockConfig.from_env()
             system = prompt.system_prompt(legal, vocabulary.prompt_text())
-            _, chunks = plan_chunks(legal, args.element_id)
+            from odos.llm.planner import Budget
+            from odos.rule_json.extraction import MAX_RECOVERY_TARGETS
+            budget = Budget.of(config)
+            _, chunks = plan_chunks(legal, args.element_id, budget)
             requests = [prepare_chunk(legal, chunk, config, system)[0] for chunk in chunks]
             print(f"scope:      {', '.join(args.element_id) if args.element_id else 'document'}")
-            print(f"chunks:     {len(chunks)} provision/fallback targets, up to 4 concurrent workers")
+            print(f"chunks:     {len(chunks)} targets within an estimated answer of {budget.output_tokens:,} tokens "
+                  f"({sum(bool(c.over_budget) for c in chunks)} over it, not divisible), up to 4 concurrent workers")
+            print(f"recovery:   at most {MAX_RECOVERY_TARGETS} more targets if answers are cut off "
+                  f"(worst case {(len(chunks) + MAX_RECOVERY_TARGETS) * args.max_model_calls} model calls)")
             print(f"model:      {config.model_id} ({config.region})")
             print(f"input:      about {sum(r.estimated_input_tokens for r in requests):,} initial tokens across all chunks")
             print(f"output:     up to {config.max_tokens:,} tokens per call, at most {args.max_model_calls} model calls per chunk")

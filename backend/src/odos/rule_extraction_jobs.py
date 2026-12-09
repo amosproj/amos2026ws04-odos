@@ -49,7 +49,8 @@ from odos.llm.rule_extraction import (
     NotApplicableError,
     write_rules_json,
 )
-from odos.llm.document_extraction import check_document_request, plan_chunks, prepare_chunk
+from odos.llm.document_extraction import check_document_request, prepare_chunk
+from odos.llm.planner import Budget
 from odos.rule_json import prompt
 from odos.rule_json.schemas import VERSION as RULE_JSON_VERSION, file_version
 
@@ -143,7 +144,8 @@ class RuleExtraction(BaseModel):
     def queued(cls, request: RuleExtractionRequest) -> RuleExtraction:
         scope = request.elementIds or "document"
         if request._context is not None and (request.articleIds is not None or request.sampleChunks is not None or request._context["skipped"]):
-            scope = [chunk.id for chunk in request._context["chunks"]]
+            # the subtrees the targets own (a part of a divided provision names its provision's elements)
+            scope = list(dict.fromkeys(root for chunk in request._context["chunks"] for root in chunk.roots()))
         return cls(status="queued", scope=scope, maxModelCalls=request.maxModelCalls,
                    sampleChunks=request.sampleChunks, requestedAt=_now(), runId=uuid4().hex, stage="preparing",
                    ruleJsonVersion=RULE_JSON_VERSION)
@@ -236,12 +238,25 @@ STOP_FILE = "rule-extraction.stop"
 VOCABULARY_ENV = "ODOS_RULE_JSON_VOCABULARY"  # optional: a 3.0 rule set whose entities and facts every part is given
 
 
-def plan_request(legal, request, directory=None):
-    from odos.llm.sampling import eligible_chunks
+def plan_request(legal, request, directory=None, budget=None):
+    """The targets of a request: the selection (checked provisions, a sample, elements or the whole document) planned
+    by `odos.llm.planner` within `budget` (default: from the configured answer limit)."""
+    from odos.llm.planner import Budget, effective_input
+    from odos.llm.rule_extraction import scope_document
+    from odos.llm.sampling import document_targets
     if request._context is not None:
         return request._context
+    if budget is None:  # derived from the configured answer limit (`ODOS_BEDROCK_MAX_TOKENS`, also from .env)
+        load_bedrock_env()
+        try:
+            budget = Budget.of()
+        except BedrockConfigError as error:
+            log.warning("Rule extraction planning budget rejected: %s", error)
+            raise HTTPException(503, "Amazon Bedrock is not configured correctly on the server.",
+                                headers=_code("not_configured")) from None
     try:
-        scoped, chunks = plan_chunks(legal, request.elementIds)
+        effective, selected = effective_input(legal, request.elementIds)
+        scoped = scope_document(effective, selected) if selected else effective
     except NotApplicableError as error:
         log.warning("rule extraction refused, nothing to extract: %s", error)
         raise HTTPException(422, "This document has no provisions left to find rules in after filtering.", headers=_code("nothing_to_extract")) from None
@@ -270,18 +285,20 @@ def plan_request(legal, request, directory=None):
             raise HTTPException(422, "Choose either explicit articles or the legacy sample scope.")
         from odos.llm.sampling import selected_groups
         chunks, skipped, eligible, sample_articles, available_articles = selected_groups(
-            scoped, previous, reviews, request.articleIds)
+            scoped, previous, reviews, request.articleIds, budget)
     elif request.sampleChunks is not None:
         from odos.llm.sampling import sample_groups
         chunks, skipped, eligible, sample_articles = sample_groups(
-            scoped, previous, reviews, request.sampleChunks, request.sampleSeed, request.sampleArticleIds)
+            scoped, previous, reviews, request.sampleChunks, request.sampleSeed, request.sampleArticleIds, budget)
     else:
         if request.sampleArticleIds is not None:
             raise HTTPException(422, "Article sample IDs require a sample scope.")
-        chunks, skipped = eligible_chunks(chunks, previous, reviews)
-        eligible = len(chunks)
+        chunks, skipped, eligible = document_targets(scoped, selected, previous, reviews, budget)
+        if not chunks and not skipped:
+            raise HTTPException(422, "The requested parts are not part of this document.", headers=_code("invalid_scope"))
     return {"chunks": chunks, "previous": previous, "reviews": reviews, "skipped": skipped, "replaced": replaced,
-            "eligible": eligible, "sampleArticles": sample_articles, "availableArticles": available_articles}
+            "eligible": eligible, "sampleArticles": sample_articles, "availableArticles": available_articles,
+            "budget": budget, "scoped": scoped}
 
 
 def preview_request(legal: dict, request: RuleExtractionRequest, directory=None) -> dict:
@@ -290,22 +307,27 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
     load_bedrock_env()
     try:
         config = BedrockConfig.from_env()
-        context = plan_request(legal, request, directory)
+        context = plan_request(legal, request, directory, Budget.of(config))
         chunks = context["chunks"]
         system = prompt.system_prompt(legal, _vocabulary(context).prompt_text())  # the same for every part
         details = []
         for chunk in chunks:
+            planned = {"kind": chunk.kind, "estimatedOutputTokens": chunk.estimate.get("outputTokens"),
+                       **({"overBudget": chunk.over_budget} if chunk.over_budget else {})}
             try:
                 prepared, _ = prepare_chunk(legal, chunk, config, system)
                 estimate = estimate_tokens(system) + estimate_tokens(prompt.user_message(prepared.user))
-                details.append({"elementId": chunk.id, "estimatedInputTokens": estimate, "ready": True})
+                details.append({"elementId": chunk.id, "estimatedInputTokens": estimate, "ready": True, **planned})
             except DocumentTooLargeError:
-                details.append({"elementId": chunk.id, "estimatedInputTokens": None, "ready": False})
+                details.append({"elementId": chunk.id, "estimatedInputTokens": None, "ready": False, **planned})
     except InvalidScopeError:
         raise HTTPException(422, "The selected element IDs are not part of the reduced V2 input.") from None
     except BedrockConfigError:
         raise HTTPException(503, "Amazon Bedrock model settings are not configured correctly.") from None
+    from odos.rule_json.extraction import MAX_RECOVERY_TARGETS
     ready = sum(d["ready"] for d in details)
+    # worst case: the bounded recovery divides cut-off parts into at most MAX_RECOVERY_TARGETS more targets per run
+    recovery_calls = (MAX_RECOVERY_TARGETS if chunks else 0) * request.maxModelCalls
     replaced = context.get("replaced")
     if replaced is not None:  # saved rules of an earlier format: not merged; a copy is kept when the run writes its result
         replaced = {"ruleJsonVersion": file_version(replaced) or "unknown", "rules": _rule_count(replaced)}
@@ -324,8 +346,16 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
             "estimatedInitialInputTokens": sum(d["estimatedInputTokens"] or 0 for d in details),
             "maximumOutputTokens": ready * request.maxModelCalls * config.max_tokens,
             "outputTokensPerCall": config.max_tokens, "details": details,
+            "plan": {"budget": context["budget"].to_json(), "targets": len(chunks),
+                     "overBudget": [d["elementId"] for d in details if d.get("overBudget")],
+                     "largestEstimatedAnswer": max((d["estimatedOutputTokens"] or 0 for d in details), default=0)},
+            "recovery": {"maximumTargets": MAX_RECOVERY_TARGETS if chunks else 0, "maximumModelCalls": recovery_calls,
+                         "maximumOutputTokens": recovery_calls * config.max_tokens},
+            "worstCaseModelCalls": ready * request.maxModelCalls + recovery_calls,
+            "worstCaseOutputTokens": (ready * request.maxModelCalls + recovery_calls) * config.max_tokens,
             "estimateNote": "Input is an estimate for initial requests, including repeated prompts and reference context. "
-                            "Correction input and generated output are unknown."}
+                            "Correction input and generated output are unknown. The worst case adds the bounded recovery "
+                            "of parts whose answer is cut off."}
 
 
 def check_request(legal: dict, request: RuleExtractionRequest) -> None:
@@ -419,7 +449,7 @@ def _extract(directory: Path, legal: dict, request: RuleExtractionRequest, conte
     from odos.rule_json.incremental import merge_previous
     vocabulary = _vocabulary(context)
     result = extract_rule_set(legal, client=client, element_ids=request.elementIds, vocabulary=vocabulary,
-                              planned_chunks=context["chunks"], should_stop=stopped,
+                              planned_chunks=context["chunks"], should_stop=stopped, budget=context.get("budget"),
                               runs_dir=directory / "extraction-runs", max_model_calls=request.maxModelCalls,
                               accept_partial=os.environ.get("ODOS_RULE_EXTRACTION_ACCEPT_PARTIAL") == "1",
                               on_stage=on_stage, on_request=on_request)

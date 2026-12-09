@@ -253,7 +253,7 @@ class SourceText:
     tables: dict[str, str] = field(default_factory=dict)  # table ID -> its rows as text (a coverage unit of its own)
 
     @classmethod
-    def of(cls, document: dict, scope: list[str] | None = None) -> "SourceText":
+    def of(cls, document: dict, scope: list[str] | None = None, exclude: list[str] | None = None) -> "SourceText":
         nodes = list(_nodes(document.get("structure", [])))
         categories = _categories(document.get("structure", []))
         numbers = frozenset(str(n["number"]) for n in nodes if n.get("number") not in (None, ""))
@@ -263,6 +263,9 @@ class SourceText:
             for element_id in scope:
                 if element_id in by_id:
                     inside |= {n["id"] for n in _nodes([by_id[element_id]])}
+            for element_id in exclude or []:  # owned by another part of a divided provision
+                if element_id in by_id:
+                    inside -= {n["id"] for n in _nodes([by_id[element_id]])}
             nodes = [n for n in nodes if n["id"] in inside]
         elements = {n["id"]: n for n in nodes if n.get("type") not in NON_NORMATIVE_TYPES
                     and isinstance(n.get("text"), str) and n["text"].strip()}

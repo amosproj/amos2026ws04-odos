@@ -430,12 +430,23 @@ def _box_top_bottom(p: Provenance, page_sizes: dict[int, tuple[float, float]]) -
     return h - min(p.bbox.t, p.bbox.b), h - max(p.bbox.t, p.bbox.b)
 
 
+# a line that is nothing but a structural marker: a heading also where Docling labels it plain text
+STRUCTURAL_MARKER = re.compile(r"(?:ANHANG|Anhang|ANLAGE|Anlage|Artikel|TEIL|Teil|KAPITEL|Kapitel|ABSCHNITT|Abschnitt)"
+                               r"\s+(?:[IVXLC]+|\d+)[a-z]?|§\s*\d+[a-z]?")
+
+
+def _heading_line(it: SourceItem) -> bool:
+    return it.label == "section_header" or STRUCTURAL_MARKER.fullmatch(it.orig.strip()) is not None
+
+
 def restore_page_top_headings(items: list[SourceItem], page_sizes: dict[int, tuple[float, float]],
                               furniture: dict[str, str]) -> tuple[list[SourceItem], list[dict]]:  # fmt: skip
     """Docling sometimes emits the heading block that tops a page ("ANHANG I" and its title line) after the whole
     body text of that page. The page geometry proves the printed order: the last body items Docling emitted for a
-    page (at most four short lines, at least one of them a heading) that lie entirely above the first body item it
-    emitted for that page are moved in front of that item. Nothing else is reordered; the moved items are flagged."""
+    page (at most four short lines, at least one of them a heading: a section header, or a line that is nothing but a
+    structural marker such as "ANHANG I", which Docling may label plain text) that lie entirely above the first body
+    item it emitted for that page are moved in front of that item. Nothing else is reordered; the moved items are
+    flagged."""
     by_page: dict[int, list[int]] = defaultdict(list)
     for i, it in enumerate(items):
         if it.is_furniture or it.ref in furniture or it.label in ("footnote", "picture") or not it.provenance:
@@ -460,9 +471,9 @@ def restore_page_top_headings(items: list[SourceItem], page_sizes: dict[int, tup
             if b is None or it.table is not None or len(it.orig.strip()) > 200 or b[1] < box[0] - 1.0:
                 break
             tail.insert(0, i)
-        if not tail or len(tail) > 4 or len(tail) == len(idx) - 1 and len(idx) == 2 and items[tail[0]].label != "section_header":
+        if not tail or len(tail) > 4 or len(tail) == len(idx) - 1 and len(idx) == 2 and not _heading_line(items[tail[0]]):
             continue
-        if not any(items[i].label == "section_header" for i in tail):
+        if not any(_heading_line(items[i]) for i in tail):
             continue
         if tail != list(range(tail[0], tail[0] + len(tail))):
             continue  # other items stand between them in Docling's order: not one block

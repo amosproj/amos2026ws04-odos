@@ -1,7 +1,9 @@
-"""The parts of a rule extraction and their context: which provisions are sent together (`plan_chunks`) and what each
-request is given besides its target (`prepare_chunk`), plus the per-part status of a run (`extraction_status`).
+"""What each request of a rule extraction is given besides its target (`prepare_chunk`), plus the per-part status of a
+run (`extraction_status`). Which text each target owns is planned by `odos.llm.planner` (`plan_chunks`).
 
-Each target receives, as context and under one token budget (`CONTEXT_TOKEN_BUDGET`), in this order: the elements its
+A part of a divided provision first receives the governing text of the elements it was divided from (the lead-in of a
+list, the opening of a clause; `Chunk.governing`), whatever the budget. Then each target receives, as context and under
+one token budget (`CONTEXT_TOKEN_BUDGET`), in this order: the elements its
 text refers to (German "§ 6 Abs. 2", EU "Artikel 10 Absatz 3"/"Anhang IV Teil A", and the references resolved by the
 parser in Legal JSON `crossReferences`), the provisions elsewhere that make an exception to it ("abweichend von § 5",
 "Article 7 shall not apply"), the provisions that state where the document or the part containing the target applies
@@ -16,13 +18,13 @@ from __future__ import annotations
 import copy
 import json
 import re
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from odos.llm_input.artifacts import build_inputs
-from odos.llm_input.technical_standard import is_technical_standard
+from odos.llm.planner import Budget, Chunk, _is_provision, plan_chunks  # noqa: F401 - the planner of the parts
 from odos.llm.source_checks import SCOPE_TITLE
 from odos.llm.rule_extraction import (
-    DocumentTooLargeError, InvalidScopeError, NotApplicableError, PreparedRequest, _walk, estimate_tokens, scope_document,
+    DocumentTooLargeError, NotApplicableError, PreparedRequest, _walk, estimate_tokens, scope_document,
     target_input,
 )
 
@@ -38,8 +40,9 @@ RESPONSE_ACTIONS = {  # what to do about a part whose answer is not complete (`C
                            "lost. Run this part again; the raw answer is kept in the report.",
     "unreadable": "The model's answer is not valid JSON and could not be repaired; no records were kept. Run this part "
                   "again; the raw answer is kept in the report.",
-    "truncated": "The answer reached the output token limit and its rest is lost. Split this part into smaller targets "
-                 "or raise ODOS_BEDROCK_MAX_TOKENS before running it again.",
+    "truncated": "The answer reached a token limit and its rest is lost, and the part could not be divided further in "
+                 "this run (see its recovery). Select a smaller part, or raise ODOS_BEDROCK_MAX_TOKENS, before running it "
+                 "again.",
     "not_sent": "The request would exceed the model's context window and was not sent. Select a smaller part.",
     "request_failed": "Retry this target; its extraction has not completed.",
 }
@@ -61,10 +64,12 @@ def extraction_status(entries: list[dict]) -> dict:
                       "status": e["status"], "response": e.get("response"), "ruleCount": e.get("ruleCount"),
                       "reason": rounds[-1].get("parseError") or e.get("errorType"),
                       "quoteRepairs": e.get("report", {}).get("quoteRepairs", 0), "uncitedNormative": _uncited_normative(e),
-                      **{k: e[k] for k in ("actionRequired", "notice") if e.get(k)}})
+                      **{k: e[k] for k in ("actionRequired", "notice", "recovery", "recoveryOf") if e.get(k)}})
     count = lambda *statuses: sum(p["status"] in statuses for p in parts)
+    # a superseded part's answer is not used: its text was extracted again by the parts that replace it
     return {"complete": not count("failed", "partial", "stopped"), "failed": count("failed"), "partial": count("partial"),
-            "stopped": count("stopped"), "repaired": sum(p["response"] == "repaired" for p in parts),
+            "stopped": count("stopped"), "superseded": count("superseded"),
+            "repaired": sum(p["response"] == "repaired" for p in parts),
             "empty": sum(p["response"] == "empty" for p in parts),
             "withUncitedNormativeText": sum(bool(p["uncitedNormative"]) for p in parts), "parts": parts}
 
@@ -78,16 +83,16 @@ def _chunk_status(response: str, rule_count: int) -> str:
 
 
 CONTEXT_TOKEN_BUDGET = 12_000
-# estimated input tokens of one target of a technical standard; larger subtrees are divided so the answer is not cut off
-STANDARD_TARGET_TOKEN_BUDGET = 4_000
 REFERENCE = re.compile(r"(?<!§)§(?!§)\s*(\d+[a-z]?)(?:\s*Abs(?:atz|\.)?\s*(\d+[a-z]?))?", re.I)  # "Abs. 2", "Absatz 2"
-# another statute: an abbreviation ("BauGB", "VwVfG") or a named act ("der Strafprozessordnung", "des Bundesministergesetzes")
+# another statute: an abbreviation ("BauGB", "VwVfG") or a named act ("der Strafprozessordnung", "des Bundesministergesetzes",
+# "des Gesetzes über überwachungsbedürftige Anlagen")
 EXTERNAL = re.compile(r"\s*(?:(?:Satz|Nr\.)\s*\d+\s*)*(?:BauGB|BGB|GG|VwVfG|[A-ZÄÖÜ][A-Za-zÄÖÜäöü]*G(?:B|O)?\b|"
-                      r"(?:der|des)\s+(?!Verordnung\b)[A-ZÄÖÜ][a-zäöüß]+(?:gesetz(?:es|buch(?:es)?)?|ordnung)\b)")
+                      r"(?:der|des)\s+(?!Verordnung\b)(?:[A-ZÄÖÜ][a-zäöüß]+(?:gesetz(?:es|buch(?:es)?)?|ordnung)|Gesetz(?:es|buch(?:es)?)?)\b)")
 # an EU act cites its own articles and annexes; a citation of another act ("Artikel 5 der Verordnung (EU) 2019/1020",
 # "Article 290 TFEU") is external and stays unresolved
 EU_REFERENCE = re.compile(r"\b(Artikel|Article|Anhang|Annex)\s+(\d+[a-z]?|[IVXLC]+)\b(?:\s*Absatz\s+(\d+)|\((\d+)\)|\s+(?:Teil|Part)\s+([A-Z])\b)?")
-EU_EXTERNAL = re.compile(r"\s*(?:(?:Absatz|Unterabsatz|Buchstabe|Nummer|point|paragraph)\s+\S+\s*)*(?:der|des|of|to)\s+"
+EU_EXTERNAL = re.compile(r"\s*(?:(?:Absatz|Absätze|Unterabsatz|Unterabsätze|Buchstaben?|Nummern?|Teile?|points?|paragraphs?|parts?)\s+\S+"
+                         r"(?:\s+(?:und|bis|oder|and|to|or)\s+\S+)*\s*)*(?:der|des|of|to)\s+"
                          r"(?:(?:Durchführungs|Delegierten\s+)?Verordnung|Richtlinie|Beschluss|(?:Implementing\s+|Delegated\s+)?"
                          r"Regulation|Directive|Decision|Vertrags?|Treaty)|\s*(?:AEUV|EUV|TFEU|TEU)\b", re.I)
 COMPOUND = re.compile(r"\s*(?:bis|und|oder|to|and|or|,|–|-)\s*\d")
@@ -126,21 +131,6 @@ QUOTED_TERM = re.compile(r"^\s*(?:\d+\s+)?[„\"“‚‘']([^“”\"'‘’]{2
 STATED_TERM = re.compile(r"^\s*(?:\d+\s+)?(?:(?:Ein|Eine|Der|Die|Das|A|An|The)\s+)?((?:[A-ZÄÖÜ][\w-]+\s+){0,2}[A-ZÄÖÜ][\w-]+)\s+(?:im Sinne [^,.;]{3,60}?\s+)?(?:sind|ist)\s")
 
 
-@dataclass
-class Chunk:
-    id: str
-    kind: str
-    target: dict
-    path: list[dict]
-    selected_ids: list[str] | None = None
-
-
-def _is_provision(node: dict) -> bool:
-    return (node.get("type") == "section" or node.get("germanType") == "Paragraph"
-            or str(node.get("marker", "")).startswith("§")
-            or bool(re.search(r"/par-\d+[a-z]?$", node["id"])))
-
-
 def _own_scope(document: dict, ids: set[str]) -> dict:
     """Keep only selected own-text nodes and their ancestor paths, not whole subtrees."""
     def prune(node):
@@ -153,127 +143,14 @@ def _own_scope(document: dict, ids: set[str]) -> dict:
         if children:
             out["children"] = children
         return out
-    out = copy.deepcopy(document)
+    out = {k: v for k, v in document.items() if k in ("structure", "sentences", "footnotes")}
     out["structure"] = [p for n in document["structure"] if (p := prune(n))]
-    kept = {n["id"] for n in _walk(out["structure"])}
+    kept = {n["id"] for n in _walk(out["structure"]) if n["id"] in ids}
     out["sentences"] = [s for s in document.get("sentences", []) if s.get("ranges")
                         and all(r["elementId"] in kept for r in s["ranges"])]
     out["footnotes"] = [f for f in document.get("footnotes", [])
                         if any(i in kept for i in f.get("anchorElementIds", []))]
     return out
-
-
-def _target_scope(document: dict, root: dict) -> dict:
-    """Ancestor headings are context; their separately owned prose is not a target."""
-    target = scope_document(document, [root["id"]])
-    owned = {n["id"] for n in _walk([root])}
-    for node in _walk(target["structure"]):
-        if node["id"] not in owned:
-            node.pop("text", None)
-    target["sentences"] = [s for s in target.get("sentences", [])
-                           if all(r["elementId"] in owned for r in s.get("ranges", []))]
-    target["footnotes"] = [f for f in target.get("footnotes", [])
-                           if any(i in owned for i in f.get("anchorElementIds", []))]
-    return target
-
-
-def _standard_chunks(scoped: dict) -> list[Chunk]:
-    """Targets of a technical standard, in source order. It has no § or article, its clauses nest to any depth and one
-    top-level clause can be far too large for one answer: a subtree within the budget stays one target, a larger one is
-    divided between its children, and consecutive children that fit together share a target."""
-    chunks: list[Chunk] = []
-
-    def part(node):
-        return {k: node[k] for k in ("id", "type", "number", "title") if k in node}
-
-    def size(node):
-        return estimate_tokens(json.dumps(node, ensure_ascii=False, separators=(",", ":")))
-
-    def emit(group, ancestors):
-        ids = [n["id"] for n in group]
-        target = scope_document(scoped, ids)
-        owned = {n["id"] for n in _walk(group)}
-        for node in _walk(target["structure"]):
-            if node["id"] not in owned:
-                node.pop("text", None)
-        kind = "provision" if len(group) == 1 and group[0].get("type") in ("clause", "definition") else "non_provision"
-        path = ancestors + ([part(group[0])] if len(group) == 1 else [])
-        chunks.append(Chunk(ids[0], kind, target, path, ids))
-
-    def visit(node, ancestors):
-        if size(node) <= STANDARD_TARGET_TOKEN_BUDGET or not node.get("children"):
-            emit([node], ancestors)
-            return
-        path = ancestors + [part(node)]
-        if node.get("text") or node.get("rows"):
-            chunks.append(Chunk(node["id"], "non_provision", _own_scope(scoped, {node["id"]}), path, [node["id"]]))
-        group, used = [], 0
-        for child in node["children"]:
-            child_size = size(child)
-            if group and used + child_size > STANDARD_TARGET_TOKEN_BUDGET:
-                emit(group, path)
-                group, used = [], 0
-            if child_size > STANDARD_TARGET_TOKEN_BUDGET:
-                visit(child, path)
-            else:
-                group.append(child)
-                used += child_size
-        if group:
-            emit(group, path)
-
-    for top in scoped["structure"]:
-        visit(top, [])
-    return chunks
-
-
-def plan_chunks(legal: dict, element_ids: list[str] | None = None) -> tuple[dict, list[Chunk]]:
-    """Partition the requested tree in source order, including text outside any §.
-
-    A narrower selection (for example one Absatz) stays narrow; it is never expanded
-    to the whole containing §. Overlapping selections are collapsed by scope_document.
-    """
-    if not legal.get("structure"):
-        raise InvalidScopeError("The Legal JSON has no structure to extract rules from.")
-    if element_ids:
-        known = {n["id"] for n in _walk(legal["structure"])}
-        unknown = [i for i in element_ids if i not in known]
-        if unknown:
-            raise InvalidScopeError(f"Not an element ID of this document: {', '.join(unknown)}")
-    _, effective, _ = build_inputs(legal)
-    if not effective.get("structure"):
-        raise NotApplicableError("No provisions remain in LLM input V2.")
-    if element_ids:
-        remaining = {n["id"] for n in _walk(effective["structure"])}
-        element_ids = [i for i in element_ids if i in remaining]
-        if not element_ids:
-            raise NotApplicableError("The selected provisions were removed by applicability filtering.")
-    scoped = scope_document(effective, element_ids) if element_ids else effective
-    chunks: list[Chunk] = []
-
-    def visit(node, ancestors):
-        path = ancestors + [{k: node[k] for k in ("id", "type", "number", "title") if k in node}]
-        if _is_provision(node):
-            chunks.append(Chunk(node["id"], "provision", _target_scope(scoped, node), path))
-            return
-        # Container text has its own ownership; chapter titles are contextual only.
-        if node.get("text"):
-            chunks.append(Chunk(node["id"], "non_provision", _own_scope(scoped, {node["id"]}), path))
-        for child in node.get("children", []):
-            visit(child, path)
-
-    if is_technical_standard(scoped):
-        return scoped, _standard_chunks(scoped)
-
-    for top in scoped["structure"]:
-        # An annex without § nodes is a single explicit fallback target.
-        if not any(_is_provision(n) for n in _walk([top])):
-            chunks.append(Chunk(top["id"], "non_provision", scope_document(scoped, [top["id"]]),
-                                [{k: top[k] for k in ("id", "type", "number", "title") if k in top}]))
-        else:
-            visit(top, [])
-    if not chunks:
-        raise InvalidScopeError("The selected scope contains no extraction targets.")
-    return scoped, chunks
 
 
 def _number(node: dict) -> str | None:
@@ -396,6 +273,20 @@ def _citation_formats(legal: dict) -> list[tuple[re.Pattern, object]]:
         if any(n.get("type") == "heading" for a in annexes for n in _walk(a.get("children") or [])):
             formats.append((ANNEX_SECTION, lambda match, text: _resolve_annex_section(match, text, annexes)))
     return formats
+
+
+def own_citation(formats: list, citation: str) -> str | None:
+    """The element of the document's own provision that `citation` names as a whole ("Artikel 14", "Anhang III",
+    "§ 1 Abs. 1 Satz 2": a sentence is part of its Absatz), by the formats of `_citation_formats`; None for a citation
+    of another act, a list, a range, or one that resolves to no element or to several."""
+    text, found = citation.strip(), set()
+    for pattern, resolve in formats:
+        for match in pattern.finditer(text):
+            if match.start() == 0 and re.fullmatch(r"(?:\s+(?:Satz|S\.|sentence)\s*\d+)?\s*", text[match.end():]):
+                element, _ = resolve(match, text)
+                if element:
+                    found.add(element["id"])
+    return found.pop() if len(found) == 1 else None
 
 
 def _incoming_exceptions(legal: dict, formats: list, owned: set[str]) -> tuple[list[dict], list[dict]]:
@@ -612,6 +503,19 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
     target_ids = {n["id"] for n in _walk(chunk.target["structure"])}
     context, findings, seen = [], [], set()
     used_tokens = 0
+    # the text of the elements this part was divided from: its conditions and exceptions govern every part, so it is
+    # given whole and never waits for the budget
+    governing = []
+    known = {n["id"] for n in _walk(legal["structure"])}
+    for element_id in chunk.governing:
+        if element_id not in known:
+            findings.append({"context": "governing", "elementId": element_id, "status": "omitted",
+                             "reason": "The governing element is not part of the model input"})
+            continue
+        document = _own_scope(legal, {element_id})
+        governing.append({"elementId": element_id, "document": document})
+        findings.append({"context": "governing", "elementId": element_id, "status": "included"})
+        used_tokens += estimate_tokens(json.dumps(document, ensure_ascii=False))
     texts = [n.get("text", "") for n in _walk(chunk.target["structure"])]
     texts += [f.get("text", "") for f in chunk.target.get("footnotes", [])]
     for text in texts:
@@ -631,7 +535,7 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
         if governs is not None and governs not in framing:
             return False
         supplied = set(target_ids)
-        for item in [*context, *exceptions, *applicability, *definitions]:
+        for item in [*governing, *context, *exceptions, *applicability, *definitions]:
             root = next(n for n in _walk(item["document"]["structure"]) if n["id"] == item["elementId"])
             supplied |= {n["id"] for n in _walk([root])}
         own = [n["id"] for n in _walk([nodes[element_id]]) if n.get("text") or n.get("rows")]
@@ -681,7 +585,9 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
                 used_tokens = _attach(legal, selected, finding, target_ids, context, findings, used_tokens)
     if legal.get("crossReferences"):
         used_tokens = _attach_cross_references(legal, chunk.target, context, findings, used_tokens)
-    envelope = {"target": chunk.target, "context": {"chapterPath": chunk.path, "referencedProvisions": context,
+    envelope = {"target": chunk.target, "context": {"chapterPath": chunk.path,
+                                                    **({"governingText": governing} if governing else {}),
+                                                    "referencedProvisions": context,
                                                     **({"incomingExceptions": exceptions} if exceptions else {}),
                                                     **({"applicability": applicability} if applicability else {}),
                                                     **({"definitions": definitions} if definitions else {})},
@@ -692,7 +598,7 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
     # Citation normalization may see context; coverage must continue to use target only.
     supplied = copy.deepcopy(chunk.target)
     sentence_ids = {s["id"] for s in supplied.get("sentences", [])}
-    for item in [*context, *exceptions, *applicability, *definitions]:
+    for item in [*governing, *context, *exceptions, *applicability, *definitions]:
         doc = item["document"]
         # Separate trees preserve full source paths; _context indexes them by stable ID.
         supplied["structure"].extend(copy.deepcopy(doc["structure"]))
@@ -710,7 +616,7 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
 def check_document_request(legal, config, element_ids=None, system: str = ""):
     """Validate the selection per chunk (with the system prompt it will be sent with), rather than rejecting a large
     whole document."""
-    _, chunks = plan_chunks(legal, element_ids)
+    _, chunks = plan_chunks(legal, element_ids, Budget.of(config))
     failures, applicable = [], 0
     for chunk in chunks:
         try:

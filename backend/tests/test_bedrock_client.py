@@ -124,6 +124,13 @@ def test_environment_overrides_every_setting():
         4000, 0.2, 5.0, 60.0, 5, 200000)
 
 
+def test_the_default_read_timeout_covers_the_longest_answer_the_limit_allows():
+    assert BedrockConfig.from_env({}).read_timeout == 1_280.0  # 32,000 tokens at 25 tokens per second
+    assert BedrockConfig.from_env({"ODOS_BEDROCK_MAX_TOKENS": "64000"}).read_timeout == 2_560.0
+    assert BedrockConfig.from_env({"ODOS_BEDROCK_MAX_TOKENS": "4000"}).read_timeout == 600.0  # never below 600 s
+    assert BedrockConfig.from_env({"ODOS_BEDROCK_MAX_TOKENS": "64000", "ODOS_BEDROCK_READ_TIMEOUT_SECONDS": "900"}).read_timeout == 900.0
+
+
 def test_blank_values_fall_back_to_the_defaults():
     assert BedrockConfig.from_env({"ODOS_BEDROCK_MODEL_ID": "  ", "ODOS_BEDROCK_MAX_TOKENS": ""}) == BedrockConfig()
 
@@ -345,6 +352,7 @@ def test_the_configured_timeouts_and_attempts_reach_boto3(monkeypatch):
     assert client.meta.config.connect_timeout == 7
     assert client.meta.config.read_timeout == 42
     assert client.meta.config.retries == {"total_max_attempts": 4, "mode": "standard"}
+    assert client.meta.config.tcp_keepalive is True  # a silent long request behind a NAT gateway
     assert client.meta.region_name == "eu-central-1"
 
 

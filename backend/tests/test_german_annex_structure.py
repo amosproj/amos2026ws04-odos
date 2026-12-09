@@ -16,6 +16,7 @@ from docling_synthetic import build, item, table
 from odos.document_model import ElementType as T
 from odos.legal_json.artifacts import build_legal_json_artifacts
 from odos.llm import document_extraction as de, sampling
+from odos.llm.planner import Budget, Index, selectable_units
 from odos.llm.rule_extraction import _walk
 from odos.llm.source_checks import SCOPE_TITLE
 from odos.parsing import parse_document
@@ -180,20 +181,20 @@ def test_annex_section_citations_resolve_in_both_word_orders(parsed):
     assert found["Anhang"] == ("doc/anhang", None)
 
 
-def test_a_large_annex_is_divided_into_parts_that_cover_each_text_once(parsed, monkeypatch):
+def test_a_large_annex_is_divided_into_parts_that_cover_each_text_once(parsed):
     _, legal, *_ = parsed
-    assert [c.id for c in sampling.provision_candidates(legal)][-1] == "doc/anhang"  # small: one provision
-    monkeypatch.setattr(sampling, "ANNEX_PART_TOKEN_BUDGET", 120)
-    parts = [c.id for c in sampling.provision_candidates(legal)]
-    annex_parts = [p for p in parts if p.startswith("doc/anhang")]
-    assert "doc/anhang" not in annex_parts and "doc/anhang/txt-1" in annex_parts
-    covered = [n["id"] for p in annex_parts for n in _walk([next(x for x in _walk(legal["structure"]) if x["id"] == p)])
-               if n.get("text")]
-    texts = [n["id"] for n in _walk(legal["structure"]) if n["id"].startswith("doc/anhang/") and n.get("text")]
-    assert sorted(covered) == sorted(texts)  # every annex text in exactly one part
-    groups = sampling.selected_groups(legal, {}, {}, parts)[0]
+    assert [u.id for u in selectable_units(Index(legal))][-1] == "doc/anhang"  # the annex is one provision
+    assert "doc/anhang" in [c.id for c in de.plan_chunks(legal)[1]]  # small: one target
+    scoped, chunks = de.plan_chunks(legal, None, Budget(2_600))
+    annex = [c for c in chunks if all(r.startswith("doc/anhang") for r in c.roots())]
+    assert len(annex) > 1 and {c.kind for c in annex} == {"provision_part"}
+    owned = [n["id"] for c in annex for n in _walk(c.target["structure"]) if n.get("text")]
+    texts = [n["id"] for n in _walk(scoped["structure"]) if n["id"].startswith("doc/anhang") and n.get("text")]
+    assert owned == texts  # every annex text in exactly one part, in source order
+    everything = [u.id for u in selectable_units(Index(legal))]
+    groups = sampling.selected_groups(legal, {}, {}, everything, Budget(2_600))[0]
     for g in groups:
-        assert len({i.startswith("doc/anhang") for i in g.selected_ids}) == 1  # §§ and annex parts never share a group
+        assert len({r.startswith("doc/anhang") for r in g.roots()}) == 1  # §§ and annex parts never share a target
     labels = sampling.selected_groups(legal, {}, {}, [])[4]
     assert all(lab["number"] != "None" for lab in labels)
 

@@ -93,7 +93,7 @@ def is_literal(x) -> bool:
 
 class Validator:
     def __init__(self, ruleset: dict, legal: dict | None = None, parent_of: ParentOf | None = None,
-                 rejected: list[dict] | None = None, scope: list[str] | None = None):
+                 rejected: list[dict] | None = None, scope: list[str] | None = None, exclude: list[str] | None = None):
         self.rs = ruleset
         # candidates the schema rejected (`_generation.rulesRejected`): text they cite is not "uncited"
         generation = ruleset.get("_generation") if isinstance(ruleset.get("_generation"), dict) else {}
@@ -101,6 +101,8 @@ class Validator:
         # the provisions an extraction of selected provisions covered: text outside them is not "uncited"
         stored = (generation.get("coverage") or {}).get("scope") if isinstance(generation.get("coverage"), dict) else None
         self.scope = scope if scope is not None else stored if isinstance(stored, list) and stored else None
+        # inside the scope, the subtrees another part of a divided provision owns (`odos.llm.planner`)
+        self.exclude = list(exclude or [])
         self.legal = legal
         self.parent_of = parent_of or default_parent
         self.entities = ruleset.get("entities", {}) if isinstance(ruleset.get("entities"), dict) else {}
@@ -918,7 +920,7 @@ class Validator:
         self._rule = None
         fidelity.check(self, fidelity.wording_of(legal))
         completeness.check_sources(self, legal)
-        self.report.coverage = coverage(self.rs, legal, self.scope, rejected=self.rejected)
+        self.report.coverage = coverage(self.rs, legal, self.scope, rejected=self.rejected, exclude=self.exclude)
         for entry in self.report.coverage.get("uncitedNormative", []):
             element = source.element_of(entry["id"])
             if entry.get("listItem"):
@@ -1110,7 +1112,8 @@ POSSIBILITY = re.compile(r"\b(?:kann|können|can|could)\b", re.I)
 REPEALED = re.compile(r"^\W*(?:weggefallen|aufgehoben|gestrichen|repealed|deleted)\W*$", re.I)
 
 
-def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejected: list[dict] | None = None) -> dict:
+def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejected: list[dict] | None = None,
+             exclude: list[str] | None = None) -> dict:
     """Which sentences and elements no rule cites as primary wording (rule, node or exception level). Citation is not
     proof that a requirement is represented faithfully.
 
@@ -1122,7 +1125,7 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
     (a technical standard's "kann"/"can": no rule)."""
     from odos.llm.profiles import profile_for
     from odos.llm.source_checks import NORMATIVE_WORDING, SourceText, coverage as record_coverage
-    source = SourceText.of(legal, scope)
+    source = SourceText.of(legal, scope, exclude)
     cited = [_citations(r) for r in ruleset.get("rules", []) if isinstance(r, dict)]
     cited += [[s for node, _ in walk(scope_entry) if "src" in node for s in sources(node["src"])]
               for scope_entry in ruleset.get("scopes", []) or [] if isinstance(scope_entry, dict)]
@@ -1215,8 +1218,9 @@ def evaluability(rule: dict, ruleset: dict | None = None) -> dict:
 
 
 def validate(ruleset: dict, legal: dict | None = None, parent_of: ParentOf | None = None,
-             rejected: list[dict] | None = None, scope: list[str] | None = None) -> Report:
+             rejected: list[dict] | None = None, scope: list[str] | None = None, exclude: list[str] | None = None) -> Report:
     """Validate a 3.0 rule set (with the Legal JSON for the source checks and coverage). `rejected`: the candidates the
-    schema rejected (default: the rule set's `_generation.rulesRejected`)."""
+    schema rejected (default: the rule set's `_generation.rulesRejected`). `scope`: the subtrees the extraction covered,
+    without the subtrees `exclude` (a part of a divided provision)."""
     from odos.rule_json.model import parent_map
-    return Validator(ruleset, legal, parent_of or (parent_map(legal) if legal else None), rejected, scope).run()
+    return Validator(ruleset, legal, parent_of or (parent_map(legal) if legal else None), rejected, scope, exclude).run()

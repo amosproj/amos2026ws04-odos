@@ -11,7 +11,7 @@ from odos.llm.bedrock import BedrockConfig
 from odos.llm.document_extraction import defined_terms, plan_chunks, prepare_chunk, scope_provisions
 from odos.llm.rule_extraction import _walk, estimate_tokens, scope_document
 from odos.rule_json import prompt
-from odos.rule_json.extraction import finalize
+from odos.rule_json.extraction import finalize, link_citations
 from odos.llm_input.artifacts import build_inputs
 
 
@@ -121,7 +121,7 @@ EU = {
 
 
 def test_eu_articles_annexes_scope_and_definitions_reach_the_chunk_and_another_act_stays_unresolved():
-    body, findings, _ = chunk_body(EU, "doc/chp-2")
+    body, findings, _ = chunk_body(EU, "doc/chp-2/art-7")  # an article is a target; its chapter only a container
     assert ids(body["context"]["referencedProvisions"]) == ["doc/annex-2"]
     assert ids(body["context"]["applicability"]) == ["doc/chp-1/art-2"]  # its exclusion in paragraph 2 is not yet supplied
     # the cited paragraph is inside the applicability article already given: reported, not given twice
@@ -130,6 +130,41 @@ def test_eu_articles_annexes_scope_and_definitions_reach_the_chunk_and_another_a
     assert [(d["term"], d["elementId"]) for d in body["context"]["definitions"]] == [("Messgerät", "doc/chp-1/art-3/pt-1")]
     external = [f for f in findings if f.get("citation", "").startswith("Artikel 5")]
     assert external and external[0]["status"] == "unresolved" and "External" in external[0]["reason"]
+
+
+def test_a_citation_of_another_act_with_several_numbers_or_a_named_law_stays_unresolved():
+    """Benchmark 2026-12-09: "Artikel 2 Nummern 7 und 8 der Verordnung (EG) Nr. 1272/2008" was read as the act's own
+    Article 2, "§ 31 des Gesetzes über überwachungsbedürftige Anlagen" as the law's own § 31."""
+    eu = copy.deepcopy(EU)
+    eu["structure"][1]["children"][0]["children"][0]["text"] += (" Artikel 3 Nummern 1 und 2 der Richtlinie 2098/1/EU gelten entsprechend;"
+                                                                 " Anhang I Teile 2 und 3 der Verordnung (EG) Nr. 2097/1 bleibt unberührt.")
+    body, findings, _ = chunk_body(eu, "doc/chp-2/art-7")
+    assert ids(body["context"]["referencedProvisions"]) == ["doc/annex-2"]
+    for citation in ("Artikel 3", "Anhang I"):  # not reported as a provision of this act that is missing
+        external = [f for f in findings if f.get("citation") == citation and f["status"] == "unresolved"]
+        assert external and "External" in external[0]["reason"]
+    german = copy.deepcopy(GERMAN)
+    german["structure"][1]["children"][1]["children"][0]["text"] += " § 5 des Gesetzes über erfundene Anlagen bleibt unberührt."
+    body, findings, _ = chunk_body(german, "doc/teil-2/par-6")
+    assert "doc/teil-2/par-5" not in ids(body["context"].get("referencedProvisions", []))
+    external = next(f for f in findings if f.get("citation") == "§ 5")
+    assert external["status"] == "unresolved" and "External" in external["reason"]
+
+
+def test_a_reference_without_element_is_linked_when_its_whole_citation_names_one_provision_of_the_document():
+    rules = [{"id": "r-1", "references": [
+        {"citation": "Artikel 2 Absatz 1", "relationship": "depends_on"}, {"citation": "Anhang II"},
+        {"citation": "Artikel 5 der Verordnung (EU) 2099/1"}, {"citation": "Artikel 3 Nummern 1 und 2 der Richtlinie 2098/1/EU"},
+        {"citation": "Artikel 2 und 3"}, {"citation": "Anhang IX"}, {"citation": "Anhang II", "element": "doc/annex-2"}]}]
+    linked = link_citations(rules, EU)
+    assert [r.get("element") for r in rules[0]["references"]] == [
+        "doc/chp-1/art-2/para-1", "doc/annex-2", None, None, None, None, "doc/annex-2"]
+    assert linked == [{"rule": "r-1", "citation": "Artikel 2 Absatz 1", "element": "doc/chp-1/art-2/para-1"},
+                      {"rule": "r-1", "citation": "Anhang II", "element": "doc/annex-2"}]
+    german = [{"id": "r-2", "references": [{"citation": "§ 1 Abs. 2 Satz 1"}, {"citation": "§ 5 des Gesetzes über erfundene Anlagen"},
+                                           {"citation": "§ 34 Abs. 1 BauGB"}]}]
+    link_citations(german, GERMAN)
+    assert [r.get("element") for r in german[0]["references"]] == ["doc/teil-1/par-1/abs-2", None, None]
 
 
 def test_a_german_law_is_not_searched_for_eu_citations():
@@ -234,7 +269,7 @@ def test_eu_derogation_in_an_annex_reaches_the_article_and_an_annex_part_is_reso
     legal["structure"][1]["children"][0]["children"].append(
         {"id": "doc/chp-2/art-7/para-2", "type": "paragraph", "number": "2", "text": "Die Prüfung nach Anhang III Teil B wird dokumentiert; "
                                                                                        "Artikel 3 Absatz 1 gilt."})
-    body, findings, _ = chunk_body(legal, "doc/chp-2")
+    body, findings, _ = chunk_body(legal, "doc/chp-2/art-7")
     assert exceptions_of(body) == [("doc/annex-3/part-a/txt-1", "doc/chp-2/art-7/para-1", "Artikel 7 Absatz 1")]
     assert "doc/annex-3/part-b" in ids(body["context"]["referencedProvisions"])  # the part, not the whole annex
     wrong_type = next(f for f in findings if f.get("citation") == "Artikel 3 Absatz 1")  # Article 3 has points, not paragraphs

@@ -920,7 +920,7 @@ processed: they need authorization. Archived extractions exist for five of the e
 
 | Layer | Cause | Fix | Regression test |
 |---|---|---|---|
-| Hygiene | A heading block Docling emits after the body of its page | moved by geometry (`restore_page_top_headings`) | [parsing](parsing.md) tests, invented |
+| Hygiene | A heading block Docling emits after the body of its page | moved by geometry (`restore_page_top_headings`); since 2026-12-09 also when Docling labels the heading plain text, if the line is nothing but a structural marker ("ANHANG I"): the essential requirements of Directive 2014/30/EU had landed in its signature block | [parsing](parsing.md) tests, invented (`test_source_identity_structure.py`) |
 | Hygiene | "(4)" of a new Absatz inside the text of the one before (ArbStättV Anhang 4.1) | embedded marker that continues the open numbering is cut | same |
 | EU recognizer | "KAPITEL 1" in arabic, "Artikel 26 Umsetzung" with inline title, "Geschehen zu", quoted text of amended acts, headings that carry their own numbering (PED Annex III modules), "ANHANG VIII" labelled as page header, image-only figures | recognised; a picture is typed `picture` with `PICTURE_CONTENT_NOT_READ` | same |
 | Scope model | "for X only § 5 and Annex 1.3 apply" could not be written: a scope governed one part and had no allow-list | `governs` may list parts; `except`; `for` (the class a restriction is about); a declared relation lets a scope reach rules about a related object | `test_v3_scopes.py` (49) |
