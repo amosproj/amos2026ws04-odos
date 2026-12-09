@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
-from odos.validation.models import (
+from odos.validation.shared.models import (
     AttachedDefinition,
     PatternCard,
     RuleScoutBundle,

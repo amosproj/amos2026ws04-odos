@@ -24,13 +24,13 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, Field
 from rdflib import BNode, Graph, Literal as RdfLiteral, RDF, URIRef
 
-from odos.validation.models import (
+from odos.validation.shacl.shacl_generator import ConverseClient
+from odos.validation.shared.models import (
     FindingProvenance,
     RuleScoutBundle,
     ValidationFinding,
 )
-from odos.validation.shacl_executor import _extract_rule_provenance
-from odos.validation.shacl_generator import ConverseClient
+from odos.validation.shared.report import extract_rule_provenance
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL | re.IGNORECASE)
 
@@ -271,7 +271,7 @@ class BedrockRuleEvaluator:
 def llm_eval_to_finding(bundle: RuleScoutBundle, result: LlmEvaluationResult) -> ValidationFinding:
     """Convert an `LlmEvaluationResult` into a frontend-compatible `ValidationFinding`."""
     triaged = bundle.triagedRule
-    citation, pdf_pages, element_ids = _extract_rule_provenance(triaged.rawRule)
+    citation, pdf_pages, element_ids = extract_rule_provenance(triaged.rawRule)
     first_iri = result.citedEntities[0].iri if result.citedEntities else None
     observed = "; ".join(f"{c.iri.rsplit('#', 1)[-1]}: {c.evidence}" for c in result.citedEntities[:3]) or None
 

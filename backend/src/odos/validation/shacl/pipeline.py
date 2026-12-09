@@ -19,18 +19,20 @@ from typing import Any
 
 from rdflib import Graph
 
-from odos.validation.llm_evaluator import RuleEvaluator, llm_eval_to_finding
-from odos.validation.models import CachedShape, TwinIndex, ValidationFinding, ValidationReport
-from odos.validation.semantic_review import (
+from odos.validation.shacl.llm_evaluator import RuleEvaluator, llm_eval_to_finding
+from odos.validation.shacl.models import CachedShape
+from odos.validation.shacl.shacl_executor import execute_shacl_for_rule
+from odos.validation.shacl.shacl_generator import ShaclGenerator, UnconfiguredShaclGenerator, run_technical_gate
+from odos.validation.shacl.shape_cache import InMemoryShapeCache, ShapeCacheBackend, judge_cache_reuse
+from odos.validation.shared.models import TwinIndex, ValidationFinding, ValidationReport
+from odos.validation.shared.report import build_validation_report
+from odos.validation.shared.semantic_review import (
     build_needs_review_finding,
     build_qualitative_review_finding,
     build_skipped_finding,
 )
-from odos.validation.shacl_executor import build_validation_report, execute_shacl_for_rule
-from odos.validation.shacl_generator import ShaclGenerator, UnconfiguredShaclGenerator, run_technical_gate
-from odos.validation.shape_cache import InMemoryShapeCache, ShapeCacheBackend, judge_cache_reuse
-from odos.validation.triage_scout import load_rule_json, scout_patterns, triage_rules
-from odos.validation.twin_indexer import index_twin
+from odos.validation.shared.triage_scout import load_rule_json, scout_patterns, triage_rules
+from odos.validation.shared.twin_indexer import index_twin
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9_.\-]+")
 

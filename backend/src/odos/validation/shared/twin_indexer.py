@@ -19,7 +19,7 @@ from typing import Any, Literal
 from rdflib import BNode, Graph, Literal as RdfLiteral, Namespace, RDF, RDFS, URIRef
 from rdflib.namespace import OWL
 
-from odos.validation.models import PatternCard, PropertyPathSummary, TwinIndex
+from odos.validation.shared.models import PatternCard, PropertyPathSummary, TwinIndex
 
 ODOS_TWIN_NS = Namespace("urn:odos:twin:")
 _IFC_PREFIX_RE = re.compile(r"^(Ifc[A-Za-z0-9]+?)(?:_[A-Za-z0-9\-]+)?$")

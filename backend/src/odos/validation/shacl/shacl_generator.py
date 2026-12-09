@@ -22,8 +22,9 @@ from typing import Any, Protocol
 import pyshacl
 from rdflib import Graph, Namespace
 
-from odos.validation.models import GeneratedShapeResult, RuleScoutBundle, TechnicalGateResult
-from odos.validation.shacl_executor import count_shape_targets
+from odos.validation.shacl.models import GeneratedShapeResult, TechnicalGateResult
+from odos.validation.shacl.shacl_executor import count_shape_targets
+from odos.validation.shared.models import RuleScoutBundle
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
 _FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL | re.IGNORECASE)

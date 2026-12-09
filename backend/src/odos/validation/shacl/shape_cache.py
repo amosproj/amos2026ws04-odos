@@ -13,7 +13,8 @@ from __future__ import annotations
 import uuid
 from typing import Any, Callable, Protocol
 
-from odos.validation.models import CachedShape, CacheLookupResult, RuleScoutBundle, TwinIndex
+from odos.validation.shacl.models import CachedShape, CacheLookupResult
+from odos.validation.shared.models import RuleScoutBundle, TwinIndex
 
 
 class ShapeCacheBackend(Protocol):

@@ -13,7 +13,6 @@ from pydantic import BaseModel, Field
 
 TriageCategory = Literal["shacl_candidate", "qualitative_review", "skip"]
 CacheStatus = Literal["exact_hit", "near_match", "miss"]
-SemanticReviewStatus = Literal["pending_review", "approved", "rejected"]
 ValidationStatus = Literal["pass", "fail", "needs_data", "not_applicable"]
 
 
@@ -86,57 +85,6 @@ class RuleScoutBundle(BaseModel):
     matches: list[ScoutMatch] = Field(default_factory=list)
     candidatePaths: list[str] = Field(default_factory=list)
     combinedPatternHash: str
-
-
-class CachedShape(BaseModel):
-    """Approved or pending SHACL shape stored in the shape cache (never entity values)."""
-
-    shapeId: str
-    ruleId: str
-    ruleSha256: str
-    requiredPaths: list[str] = Field(default_factory=list)
-    patternHash: str
-    shaclTurtle: str
-    reviewStatus: SemanticReviewStatus = "pending_review"
-    reviewer: str | None = None
-    notes: str | None = None
-
-
-class CacheLookupResult(BaseModel):
-    """Routing decision returned by Stage 3 Cache & Reuse Judge."""
-
-    status: CacheStatus
-    matchedShape: CachedShape | None = None
-    overlapRatio: float = 0.0
-    reason: str
-
-
-class TechnicalGateResult(BaseModel):
-    """Outcome of automated Stage 4 Technical Gate checks."""
-
-    passed: bool
-    syntaxValid: bool
-    metaShaclValid: bool
-    dryRunValid: bool = False
-    targetCount: int = 0
-    errors: list[str] = Field(default_factory=list)
-
-
-class GeneratedShapeResult(BaseModel):
-    """Outcome of Stage 4 LLM SHACL synthesis + Technical Gate retry loop."""
-
-    success: bool
-    checkable: bool = True
-    shaclTurtle: str | None = None
-    requiredPaths: list[str] = Field(default_factory=list)
-    reasoning: str | None = None
-    unitCheck: str | None = None
-    attempts: int = 0
-    inputTokens: int = 0
-    outputTokens: int = 0
-    gateResult: TechnicalGateResult | None = None
-    attemptLogs: list[dict] = Field(default_factory=list)
-    error: str | None = None
 
 
 class FindingProvenance(BaseModel):

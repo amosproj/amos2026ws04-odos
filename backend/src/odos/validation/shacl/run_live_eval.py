@@ -1,7 +1,7 @@
 """Live evaluation runner for ODOS 08C Validation Layer (auto-cache mode, no human gate).
 
 Usage (from backend/):
-    PYTHONPATH=src python -m odos.validation.run_live_eval --max-rules 3
+    PYTHONPATH=src python -m odos.validation.shacl.run_live_eval --max-rules 3
 
 Reads `.env` safely via `odos.llm.bedrock.load_bedrock_env()`, runs the full 08C
 pipeline on `dev-fixtures/digital-twins/Duplex_LBD.ttl` (plus an optional second
@@ -30,7 +30,7 @@ from odos.validation import (
     triage_rules,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
+REPO_ROOT = Path(__file__).resolve().parents[5]
 DEFAULT_TWIN = REPO_ROOT / "dev-fixtures" / "digital-twins" / "Duplex_LBD.ttl"
 DEFAULT_RULES = (
     REPO_ROOT / "dev-fixtures" / "bedrock-extraction-results" / "mbo_2026-11-24_16-41-41-908546Z.rules.json"
