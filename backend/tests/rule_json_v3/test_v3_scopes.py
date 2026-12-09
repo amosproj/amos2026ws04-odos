@@ -18,7 +18,8 @@ import pytest
 from fastapi import HTTPException
 
 from odos import rule_reviews
-from odos.rule_json import correction, model, review
+from odos.llm.extraction import correction
+from odos.rule_json import model, review
 from odos.rule_json.validate import validate
 
 from . import oracle

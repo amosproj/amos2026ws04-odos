@@ -18,8 +18,9 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from odos.rule_json import correction, fidelity, prompt, schemas
-from odos.rule_json.extraction import _reading, finalize, write_forms
+from odos.llm.extraction import correction, prompt
+from odos.rule_json import fidelity, schemas
+from odos.llm.extraction.runner import _reading, finalize, write_forms
 from odos.rule_json.schemas import rule_set_validator
 from odos.rule_json.validate import validate
 

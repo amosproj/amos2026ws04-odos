@@ -21,8 +21,8 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from odos.llm.profiles import profile_for
-from odos.llm.units import same_quantity, unit_code
+from odos.rule_json.document_profiles import profile_for
+from odos.rule_json.source_units import same_quantity, unit_code
 
 NON_NORMATIVE_TYPES = {"heading", "recital", "recitalsIntro", "preamble", "preambleFormula", "enactingFormula",
                        "finalFormula", "citation", "conclusions"}
@@ -84,7 +84,7 @@ _DIGITS = r"(?<!\d)\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:,\d+)?(?![\d.,])|\d+(?:[.,
 class Quantity:
     value: float
     text: str
-    unit: str | None = None  # unit code (`odos.llm.units`) when the text names a known unit
+    unit: str | None = None  # unit code (`odos.rule_json.source_units`) when the text names a known unit
 
     def matches(self, values: set[float]) -> bool:
         candidates = {self.value, self.value / 100} if "%" in self.text or "rozent" in self.text or "ercent" in self.text else {self.value}

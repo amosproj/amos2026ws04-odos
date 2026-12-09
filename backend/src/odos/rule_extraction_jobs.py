@@ -42,10 +42,10 @@ from odos.llm.bedrock import (
     load_bedrock_env,
 )
 from odos.llm.errors import DocumentTooLargeError, ExtractionCancelled, InvalidScopeError, NotApplicableError
-from odos.llm.rule_extraction import ExtractionResult, write_rules_json
-from odos.llm.document_extraction import check_document_request, prepare_chunk
+from odos.llm.extraction.results import ExtractionResult, write_rules_json
+from odos.llm.extraction.request_context import check_document_request, prepare_chunk
 from odos.llm.chunking.chunk_planner import Budget
-from odos.rule_json import prompt
+from odos.llm.extraction import prompt
 from odos.rule_json.schemas import VERSION as RULE_JSON_VERSION, file_version
 
 log = logging.getLogger("odos.rule_extraction_jobs")
@@ -318,7 +318,7 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
         raise HTTPException(422, "The selected element IDs are not part of the reduced V2 input.") from None
     except BedrockConfigError:
         raise HTTPException(503, "Amazon Bedrock model settings are not configured correctly.") from None
-    from odos.rule_json.extraction import MAX_RECOVERY_TARGETS
+    from odos.llm.extraction.runner import MAX_RECOVERY_TARGETS
     ready = sum(d["ready"] for d in details)
     # worst case: the bounded recovery divides cut-off parts into at most MAX_RECOVERY_TARGETS more targets per run
     recovery_calls = (MAX_RECOVERY_TARGETS if chunks else 0) * request.maxModelCalls
@@ -410,7 +410,7 @@ def bedrock_client() -> BedrockClient:
 def _snapshot_replaced(directory: Path, result: ExtractionResult, context: dict) -> None:
     """Rules of an earlier format (Rule JSON 2.0) are replaced, never merged: keep a copy with the run first."""
     if context.get("replaced") is not None:
-        from odos.llm.rule_extraction import _write_report
+        from odos.llm.extraction.results import _write_report
         _write_report(context["replaced"], directory / "extraction-runs" / result.generation["runId"] / "replaced-rules.json")
         result.generation["replacedRules"] = result.report["replacedRules"] = {
             "ruleJsonVersion": file_version(context["replaced"]) or "unknown",
@@ -425,7 +425,7 @@ def _rule_count(data: dict | list) -> int:
 
 def _vocabulary(context: dict | None):
     """The shared vocabulary of a run: that of the rule set being revised, then the optional seed file."""
-    from odos.rule_json.vocabulary import Vocabulary
+    from odos.llm.extraction.vocabulary import Vocabulary
     seed = None
     if path := os.environ.get(VOCABULARY_ENV, "").strip():
         try:
@@ -438,9 +438,9 @@ def _vocabulary(context: dict | None):
 def _extract(directory: Path, legal: dict, request: RuleExtractionRequest, context: dict, client, stopped, on_stage,
              on_request) -> ExtractionResult:
     """Extract with the shared vocabulary, then merge additively with the previous rule set of the job."""
-    from odos.llm.rule_extraction import _write_report
-    from odos.rule_json.extraction import extract_document as extract_rule_set
-    from odos.rule_json.incremental import merge_previous
+    from odos.llm.extraction.results import _write_report
+    from odos.llm.extraction.runner import extract_document as extract_rule_set
+    from odos.llm.extraction.incremental import merge_previous
     vocabulary = _vocabulary(context)
     result = extract_rule_set(legal, client=client, element_ids=request.elementIds, vocabulary=vocabulary,
                               planned_chunks=context["chunks"], should_stop=stopped, budget=context.get("budget"),

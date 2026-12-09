@@ -11,7 +11,7 @@ JSON 3.0 runs whose owned text can be identified (German laws, EU acts, technica
 fit. Few answers are longer than their estimate (the largest by a factor of about 1.35), which is why the planner keeps
 the estimate of a target at a fraction of the answer limit (`odos.llm.chunking.chunk_planner.Budget`). The archive is small and comes
 from one prompt version: the estimate guarantees nothing for other documents or prompts, and a target cut off anyway is
-divided by the bounded recovery of `odos.rule_json.extraction`.
+divided by the bounded recovery of `odos.llm.extraction.runner`.
 """
 
 from __future__ import annotations

@@ -5,8 +5,8 @@ Built from independent layers and kept compact:
 1. `INSTRUCTIONS`: valid for every normative document; names no particular law.
 2. A language note (`LANGUAGE_NOTES`, by Legal JSON `language`): how modality and bounds are worded.
 3. A document-type note (`PROFILE_NOTES`, by the profile chosen for the document): structure, citation and what is
-   binding. The profile itself (`odos.llm.profiles.profile_for`) stays the single place that maps document types.
-4. The shared vocabulary (`odos.rule_json.vocabulary`): entities and facts already named, so that parallel parts use
+   binding. The profile itself (`odos.rule_json.document_profiles.profile_for`) stays the single place that maps document types.
+4. The shared vocabulary (`odos.llm.extraction.vocabulary`): entities and facts already named, so that parallel parts use
    the same names. It is the same for every part of one run.
 
 The schema is sent without its descriptions (the instructions carry what they say); the file on disk is unchanged.
@@ -53,15 +53,15 @@ requirement reduced to a yes/no fact). More instructions did not prevent them, s
   prompt was tested on (stairs and guards, distance areas, manufacturers' duties). Every example is now invented in
   domains none of those documents has (rental bicycles, an archive); `tests/rule_json_v3/test_v3_prompt13.py` keeps it so.
 
-The other two requests of a part are the source check (`odos.rule_json.verification.SYSTEM`) and the patch request
-(`CORRECTION`, see `odos.rule_json.correction`)."""
+The other two requests of a part are the source check (`odos.llm.extraction.verification.SYSTEM`) and the patch request
+(`CORRECTION`, see `odos.llm.extraction.correction`)."""
 
 from __future__ import annotations
 
 import functools
 import json
 
-from odos.llm.profiles import profile_for
+from odos.rule_json.document_profiles import profile_for
 from odos.rule_json import schemas
 
 PROMPT_VERSION = "15"

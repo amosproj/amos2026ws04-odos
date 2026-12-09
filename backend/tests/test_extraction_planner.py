@@ -11,12 +11,12 @@ import pytest
 from odos import rule_extraction_jobs as rx
 from odos.llm.chunking import output_budget
 from odos.llm.bedrock import BedrockConfig, BedrockConfigError, BedrockContextLimitError
-from odos.llm.document_extraction import plan_chunks, prepare_chunk
+from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
 from odos.llm.chunking.chunk_planner import Budget, describe, source_coverage, split_target
-from odos.llm.reprocess import StoredRunMismatch, reprocess
+from odos.llm.extraction.replay import StoredRunMismatch, reprocess
 from odos.llm.chunking.scope import _walk
 from odos.llm.chunking.selection import sample_groups, selected_groups
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction.runner import extract_document
 from test_document_extraction import PAR1, SequenceClient
 from test_rule_extraction import ABS1, LEGAL, answer, model_rule
 from test_v2_document_input import document
@@ -232,7 +232,7 @@ def test_a_replacement_that_is_cut_off_again_is_not_divided_again():
 
 
 def test_the_recovery_of_a_run_is_capped(monkeypatch):
-    monkeypatch.setattr("odos.rule_json.extraction.MAX_RECOVERY_TARGETS", 1)
+    monkeypatch.setattr("odos.llm.extraction.runner.MAX_RECOVERY_TARGETS", 1)
     client = SequenceClient(cut(model_rule()))
     result = extract_document(LEGAL, client=client, element_ids=[PAR1])
     assert len(client.calls) == 1

@@ -18,13 +18,13 @@ import json
 from pathlib import Path
 
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.document_extraction import plan_chunks, prepare_chunk
+from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
 from odos.llm.chunking.chunk_planner import Budget, describe
 from odos.llm.errors import DocumentTooLargeError, NotApplicableError
 from odos.llm.chunking.scope import estimate_tokens
 from odos.rule_extraction_jobs import _vocabulary
-from odos.rule_json import prompt
-from odos.rule_json.extraction import MAX_RECOVERY_TARGETS
+from odos.llm.extraction import prompt
+from odos.llm.extraction.runner import MAX_RECOVERY_TARGETS
 
 
 def plan_statistics(legal: dict, max_tokens: int, factor: float, worst_ratio: float) -> dict:

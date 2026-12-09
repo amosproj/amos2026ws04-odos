@@ -17,7 +17,7 @@ import hashlib
 import json
 
 from odos.rule_json import classification
-from odos.rule_json import vocabulary as vocab
+from odos.llm.extraction import vocabulary as vocab
 from odos.rule_json.validate import coverage, validate
 
 

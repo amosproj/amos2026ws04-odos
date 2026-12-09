@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import copy
 
-from odos.llm.document_extraction import plan_chunks
-from odos.llm.reprocess import reprocess
+from odos.llm.extraction.request_context import plan_chunks
+from odos.llm.extraction.replay import reprocess
 from odos.llm.chunking.selection import sample_groups
 from odos.rule_json import semantics
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction.runner import extract_document
 from odos.rule_json.validate import coverage, validate
-from odos.rule_json.vocabulary import Part, consolidate, merge
+from odos.llm.extraction.vocabulary import Part, consolidate, merge
 from rule_json_v3.test_v3_extraction import Fake, stable
 from rule_json_v3.test_v3_run_audit import WIDTH, Sink, req, ruleset
 

@@ -18,7 +18,7 @@ import json
 
 from odos.llm.bedrock import BedrockConfig, BedrockRequestError, BedrockResponse
 from odos.llm.chunking.chunk_planner import Budget, chunk_from_plan, effective_input
-from odos.llm.rule_extraction import ExtractionResult
+from odos.llm.extraction.results import ExtractionResult
 from odos.llm.errors import InvalidScopeError, NotApplicableError
 from odos.llm.chunking.scope import _walk, scope_document
 
@@ -47,8 +47,8 @@ class StoredAnswers:
 
     @staticmethod
     def kind(user: str, history) -> str:
-        from odos.rule_json import prompt as prompt3
-        from odos.rule_json import verification
+        from odos.llm.extraction import prompt as prompt3
+        from odos.llm.extraction import verification
         if user.startswith(verification.HEADER):
             return "verify"
         if not history:
@@ -155,8 +155,8 @@ def reprocess(report: dict, legal_json: dict, generation: dict | None = None) ->
                            region=first.get("region") or generation.get("region") or BedrockConfig.region)
     calls = report.get("maxModelCallsPerChunk", 1)
     client = StoredAnswers(report, config)
-    from odos.rule_json.extraction import extract_document
-    from odos.rule_json.vocabulary import Vocabulary
+    from odos.llm.extraction.runner import extract_document
+    from odos.llm.extraction.vocabulary import Vocabulary
     given = report.get("vocabularyDeclarations") or {}
     vocabulary = Vocabulary(given.get("entities") or {}, given.get("facts") or {}, ["stored run"])
     # in document order, whatever order the run stored its parts in: the stored answers are found by their target

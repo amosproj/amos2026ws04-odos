@@ -8,7 +8,7 @@ from odos.legal_json.exporter import to_legal_json
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.chunking.scope import _walk
 from odos.parsing import parse_document
-from odos.rule_json import verification
+from odos.llm.extraction import verification
 
 IDENTIFIER, EDITION = "DIN EN ISO 9900001:2091-01", "2091-01"
 SCOPE_TEXT = "Dieses erfundene Blatt gilt fuer Quirlophone."

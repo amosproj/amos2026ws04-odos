@@ -17,7 +17,7 @@ from odos.api import app
 from odos.artifact_names import RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockRequestError, BedrockResponse, BedrockThrottledError, BedrockUnavailableError
 from odos.pipeline import Outcome
-from odos.rule_json import verification
+from odos.llm.extraction import verification
 
 LEGAL = {
     "schemaVersion": "2.0", "id": "demo-bo", "title": "Demo-Bauordnung", "documentType": "de_legislation", "language": "de",

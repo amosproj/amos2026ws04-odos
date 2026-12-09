@@ -1,6 +1,6 @@
 """Document-type profiles: which kind of normative document a Legal JSON is (`profile_for`, by `documentType`, then
 `legalSystem`), and the wording of binding rules and recommendations in it. The Rule JSON 3.0 prompt adds a note per
-profile (`odos.rule_json.prompt.PROFILE_NOTES`); the checks use the modal wording (`recommendation_words`,
+profile (`odos.llm.extraction.prompt.PROFILE_NOTES`); the checks use the modal wording (`recommendation_words`,
 `binding_words`). Adding a document type means adding one `ExtractionProfile` to `PROFILES`."""
 
 from __future__ import annotations

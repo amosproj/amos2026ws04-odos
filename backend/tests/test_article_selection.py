@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.document_extraction import prepare_chunk
+from odos.llm.extraction.request_context import prepare_chunk
 from odos.llm.chunking.scope import _walk
 from odos.llm.chunking.selection import selected_groups
 from odos.llm.inputs.artifacts import build_inputs

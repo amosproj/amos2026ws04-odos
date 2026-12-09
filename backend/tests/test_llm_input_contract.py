@@ -7,11 +7,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.document_extraction import plan_chunks, prepare_chunk
+from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
 from odos.llm.errors import InvalidScopeError
-from odos.llm.source_checks import SourceText
+from odos.rule_json.source_text import SourceText
 from odos.llm.inputs.artifacts import write_input_artifacts
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction.runner import extract_document
 from odos.rule_json.schemas import rule_validator
 
 

@@ -1,4 +1,4 @@
-"""The conservative correction policy of Rule JSON 3.0 (`odos.rule_json.correction`) and the false positives the final
+"""The conservative correction policy of Rule JSON 3.0 (`odos.llm.extraction.correction`) and the false positives the final
 replay of 2026-12-04 left open, on invented records of the fictional boat-house ordinance of `test_v3_fidelity`.
 
 A correction is applied by itself only when it is a technical repair: what the record states is the same (subject,
@@ -17,9 +17,9 @@ from fastapi import HTTPException
 
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
-from odos.rule_json import correction
+from odos.llm.extraction import correction
 from odos.rule_json.validate import validate
-from odos.rule_json.vocabulary import Part
+from odos.llm.extraction.vocabulary import Part
 
 from odos.artifact_names import LEGAL_JSON
 

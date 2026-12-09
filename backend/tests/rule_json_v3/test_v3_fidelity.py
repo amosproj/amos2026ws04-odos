@@ -17,7 +17,7 @@ import copy
 import pytest
 
 from odos.rule_json import fidelity
-from odos.rule_json.extraction import write_forms
+from odos.llm.extraction.runner import write_forms
 from odos.rule_json.schemas import rule_set_validator, rule_validator
 from odos.rule_json.validate import validate
 

@@ -235,7 +235,7 @@ def test_cancellation_via_should_stop_callback_stops_extraction(api, monkeypatch
             time.sleep(0.02)
         raise AssertionError("the extraction was never cancelled")
 
-    with patch("odos.rule_json.extraction.extract_document", side_effect=slow_extract):
+    with patch("odos.llm.extraction.runner.extract_document", side_effect=slow_extract):
         assert start(client, job_id).status_code == 202
         assert entered.wait(5), "the extraction was never entered"
         assert client.post(f"/api/jobs/{job_id}/rule-extraction/cancel").status_code == 200

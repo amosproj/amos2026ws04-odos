@@ -9,11 +9,11 @@ import pytest
 
 from odos.llm import model_output
 from odos.llm.bedrock import BedrockConfig, BedrockResponse, BedrockUnavailableError
-from odos.llm.document_extraction import RESPONSE_ACTIONS
+from odos.llm.extraction.request_context import RESPONSE_ACTIONS
 from odos.llm.model_output import OutputParseError, parse_model_output
-from odos.llm.source_checks import SourceText, coverage, quantities, stated_quantities
+from odos.rule_json.source_text import SourceText, coverage, quantities, stated_quantities
 from odos.rule_json.model import Source
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction.runner import extract_document
 from technical_standard_synthetic import INFORMATIVE, NORMATIVE_ANNEX, NOTE, REQUIREMENT, TABLE, standard_legal_json
 from test_rule_extraction import ABS1, ABS2, LEGAL, MODEL, SATZ1, answer, model_rule
 

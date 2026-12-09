@@ -22,7 +22,7 @@ import odos.api
 from odos.api import app
 from odos.artifact_names import RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.rule_json import verification
+from odos.llm.extraction import verification
 from odos.rule_json.schemas import describe_schema_error, rule_set_validator
 
 CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "rule-json-3.0"

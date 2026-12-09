@@ -10,7 +10,7 @@ What it is and is not:
 * A finding counts only if it is **grounded**: it names a rule or scope of the part, a defect of the list, and quotes
   words that stand in the part's source text. Anything else is dropped and counted (`dropped`).
 * A grounded finding is a **claim to check**, never a verdict: it becomes a correction requirement (the correction is
-  then judged by deterministic guards, `odos.rule_json.correction`) or a question for the reviewer on the rule.
+  then judged by deterministic guards, `odos.llm.extraction.correction`) or a question for the reviewer on the rule.
 * No finding is **not** a confirmation. Nothing here marks a rule as verified or correct.
 
 The request is small: no schema and no extraction instructions, the source as `id: text` lines and the rules without

@@ -8,10 +8,10 @@ import json
 import pytest
 
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.document_extraction import defined_terms, plan_chunks, prepare_chunk, scope_provisions
+from odos.llm.extraction.request_context import defined_terms, plan_chunks, prepare_chunk, scope_provisions
 from odos.llm.chunking.scope import _walk, estimate_tokens, scope_document
-from odos.rule_json import prompt
-from odos.rule_json.extraction import finalize, link_citations
+from odos.llm.extraction import prompt
+from odos.llm.extraction.runner import finalize, link_citations
 from odos.llm.inputs.artifacts import build_inputs
 
 
@@ -87,7 +87,7 @@ def test_framing_context_comes_before_references_and_what_does_not_fit_is_report
     legal = copy.deepcopy(GERMAN)
     legal["structure"][1]["children"][0]["children"][0]["text"] += " § 6 gilt entsprechend."
     reference = scope_document(build_inputs(legal)[1], ["doc/teil-2/par-6"])
-    monkeypatch.setattr("odos.llm.document_extraction.CONTEXT_TOKEN_BUDGET", estimate_tokens(json.dumps(reference, ensure_ascii=False)))
+    monkeypatch.setattr("odos.llm.extraction.request_context.CONTEXT_TOKEN_BUDGET", estimate_tokens(json.dumps(reference, ensure_ascii=False)))
     body, findings, _ = chunk_body(legal, "doc/teil-2/par-5")
     # what decides how the target is read (its scope, its terms) takes the budget first; what does not fit is reported
     assert [(d["term"], d["elementId"]) for d in body["context"]["definitions"]] == [("Pavillons", "doc/teil-1/par-2/abs-1")]
@@ -238,7 +238,7 @@ def test_german_law_supplies_a_derogation_elsewhere_to_the_provision_it_excepts_
 
 def test_an_incoming_exception_shares_the_budget_and_is_reported_when_omitted(monkeypatch):
     legal = with_section(GERMAN, 1, section("doc/teil-2/par-7", "7", "Sonderfälle", "§ 5 ist auf Messen nicht anzuwenden."))
-    monkeypatch.setattr("odos.llm.document_extraction.CONTEXT_TOKEN_BUDGET", 10)
+    monkeypatch.setattr("odos.llm.extraction.request_context.CONTEXT_TOKEN_BUDGET", 10)
     body, findings, _ = chunk_body(legal, "doc/teil-2/par-5")
     assert "incomingExceptions" not in body["context"]
     assert {"context": "exception", "elementId": "doc/teil-2/par-7/abs-1", "excepts": "doc/teil-2/par-5", "citation": "§ 5",

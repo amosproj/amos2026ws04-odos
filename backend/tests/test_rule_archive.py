@@ -1,6 +1,6 @@
 """Local result archives never call a model or change the original API artifact."""
 
-from odos.llm.rule_extraction import ExtractionResult, write_rules_json
+from odos.llm.extraction.results import ExtractionResult, write_rules_json
 
 
 def test_repeated_exports_keep_each_run_and_the_latest_job_artifact(tmp_path, monkeypatch):

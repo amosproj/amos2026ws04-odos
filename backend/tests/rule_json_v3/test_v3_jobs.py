@@ -13,7 +13,7 @@ from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
 from odos.cli import main
-from odos.llm.reprocess import StoredRunMismatch, reprocess
+from odos.llm.extraction.replay import StoredRunMismatch, reprocess
 from odos.llm.chunking.scope import estimate_tokens
 from odos.rule_json import model, review
 from odos.rule_json.schemas import file_version

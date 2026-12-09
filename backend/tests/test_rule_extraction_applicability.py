@@ -17,7 +17,7 @@ from test_rule_extraction_api import FakeBedrock, answer, start, use, wait_for_e
 import odos.api
 from odos.api import app
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.document_extraction import check_document_request
+from odos.llm.extraction.request_context import check_document_request
 from odos.llm.errors import InvalidScopeError, NotApplicableError
 
 MBO = {

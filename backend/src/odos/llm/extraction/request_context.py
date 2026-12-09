@@ -10,7 +10,7 @@ parser in Legal JSON `crossReferences`), the provisions elsewhere that make an e
 (recognised by their title), and the definitions of terms the target uses. Nothing is followed recursively. What does not
 fit, cannot be resolved or is uncertain is reported in the chunk's `contextFindings`.
 
-The extraction of the parts is `odos.rule_json.extraction`.
+The extraction of the parts is `odos.llm.extraction.runner`.
 """
 
 from __future__ import annotations
@@ -22,9 +22,9 @@ from dataclasses import replace
 
 from odos.llm.inputs.artifacts import build_inputs
 from odos.llm.chunking.chunk_planner import Budget, Chunk, _is_provision, plan_chunks  # noqa: F401 - the planner of the parts
-from odos.llm.source_checks import SCOPE_TITLE
+from odos.rule_json.source_text import SCOPE_TITLE
 from odos.llm.errors import DocumentTooLargeError, NotApplicableError
-from odos.llm.rule_extraction import PreparedRequest
+from odos.llm.extraction.results import PreparedRequest
 from odos.llm.chunking.scope import _walk, estimate_tokens, scope_document, target_input
 
 

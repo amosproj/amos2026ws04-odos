@@ -27,7 +27,7 @@ a target (definitions, exceptions, cited provisions, governing text) may repeat 
 
 The budget is derived from the answer limit of the request (`ODOS_BEDROCK_MAX_TOKENS`) and a safety factor
 (`ODOS_RULE_EXTRACTION_OUTPUT_FACTOR`, default 0.5): the estimate is rough (see `odos.llm.chunking.output_budget`). A target that
-is cut off nevertheless is divided once more by `split_target` (bounded recovery in `odos.rule_json.extraction`)."""
+is cut off nevertheless is divided once more by `split_target` (bounded recovery in `odos.llm.extraction.runner`)."""
 
 from __future__ import annotations
 

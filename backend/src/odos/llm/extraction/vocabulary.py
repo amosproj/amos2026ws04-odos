@@ -2,7 +2,7 @@
 
 Parts of a document are extracted in parallel, so no part can see the names another part chooses. Every part is given
 the same vocabulary instead: the entities and facts of the job's previous 3.0 rule set and of an optional seed file. It
-costs no model request; `Vocabulary.prompt_text` is what is sent and `odos.rule_json.extraction` reports its size.
+costs no model request; `Vocabulary.prompt_text` is what is sent and `odos.llm.extraction.runner` reports its size.
 
 `merge` combines the parts into one rule set. It is deterministic and independent of the order in which the parts are
 given or finished: every choice is made on content (vocabulary first, then the declaration most parts agree on, then
@@ -331,7 +331,7 @@ def unify(parts: list[Part], vocabulary: Vocabulary) -> tuple[list[Part], list[d
     "bauliche_anlage" and "anlage", are one statement; the more specific is kept), facts (of the same entity after
     the entity renaming) must have the same type, unit, value set and item entity. Everything else, also a shared symbol
     or concept, stays a possible synonym for the reviewer. Every unification is reported."""
-    from odos.rule_json.names import Renaming, ascii_name
+    from odos.llm.extraction.answer_names import Renaming, ascii_name
 
     def termed(name, label):
         if "." in name:

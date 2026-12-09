@@ -8,9 +8,9 @@ from unittest.mock import patch
 from pydantic import ValidationError
 from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.document_extraction import plan_chunks
+from odos.llm.extraction.request_context import plan_chunks
 from odos.llm.chunking.scope import estimate_tokens
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction.runner import extract_document
 from test_v2_document_input import document
 
 
@@ -94,7 +94,7 @@ class PreviewTests(unittest.TestCase):
             request = rx.RuleExtractionRequest(maxModelCalls=3)
             request._context = {"chunks": plan_chunks(document())[1], "previous": {}, "reviews": {}, "skipped": [], "eligible": 3}
             with patch.object(rx, 'bedrock_client', return_value=object()), \
-                 patch('odos.rule_json.extraction.extract_document', side_effect=BedrockUnavailableError('offline')) as extract:
+                 patch('odos.llm.extraction.runner.extract_document', side_effect=BedrockUnavailableError('offline')) as extract:
                 state = rx.RuleExtraction.queued(request)
                 self.assertIsNone(rx.run(directory, request, state))
             self.assertEqual(extract.call_args.kwargs['max_model_calls'], 3)

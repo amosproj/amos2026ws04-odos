@@ -10,14 +10,14 @@ Per part, with a budget of one or three model requests (`extract_part`):
 2. **Deterministic checks** (always, no request): schema, logic, source values and source fidelity
    (`odos.rule_json.validate`, with the Legal JSON, restricted to the part).
 3. **Source check** (budget three): an independent request that reads the part's source against its rules and returns
-   defects with quotes (`odos.rule_json.verification`). Only grounded findings count, and only as claims.
+   defects with quotes (`odos.llm.extraction.verification`). Only grounded findings count, and only as claims.
 4. **Correction** (budget three, only if 2. or 3. found something): one request that returns a patch for the named
    rules and scopes; a corrected record replaces the original only if it passes the guards
-   (`odos.rule_json.correction`). Every other rule stays exactly as extracted.
+   (`odos.llm.extraction.correction`). Every other rule stays exactly as extracted.
 
 An unreadable first answer costs one request of the budget (a repair request); the source check is then skipped in
 favour of the correction when deterministic problems exist. Every raw answer is kept in the part's report
-(`rounds[].rawResponse`), so the run can be reprocessed offline (`odos.llm.reprocess`).
+(`rounds[].rawResponse`), so the run can be reprocessed offline (`odos.llm.extraction.replay`).
 
 The parts are planned by `odos.llm.chunking.chunk_planner` within an answer budget derived from the output limit. A part whose answer
 was cut off at a token limit, or whose request did not fit the context window, is extracted again once, divided along
@@ -26,7 +26,7 @@ its structure (`split_target`; at most `MAX_RECOVERY_TARGETS` replacement target
 element without children), stays `truncated` and makes the extraction `incomplete`. The plan the run executed is stored
 in its report (`plan`, each part's `plan` entry), so a reprocessing assigns the stored answers to the same targets.
 
-The parts are merged by `odos.rule_json.vocabulary.merge` into one self-contained rule set; the result does not depend
+The parts are merged by `odos.llm.extraction.vocabulary.merge` into one self-contained rule set; the result does not depend
 on the order in which the parts finished. A part that failed, was stopped or kept only part of its answer makes the
 extraction `incomplete`, never `complete`. No finding means internally consistent and not contradicted by these
 checks, never correct: every rule stays a draft for a person."""
@@ -45,23 +45,24 @@ from pathlib import Path
 from uuid import uuid4
 
 from odos.llm.bedrock import API_KEY_ENV, BedrockClient, BedrockContextLimitError, BedrockError
-from odos.llm.document_extraction import (
+from odos.llm.extraction.request_context import (
     RESPONSE_ACTIONS, ExtractionStopped, _chunk_status, extraction_status, prepare_chunk,
 )
 from odos.llm.chunking.chunk_planner import Budget, Index, describe, effective_input, plan_units, split_target, units
 from odos.llm.chunking.chunk_planner import source_coverage as planned_coverage_of
 from odos.llm.chunking.scope import scope_document
 from odos.llm.model_output import OutputParseError, parse_model_output, redact
-from odos.llm.profiles import profile_for
+from odos.rule_json.document_profiles import profile_for
 from odos.llm.errors import DocumentTooLargeError, InvalidScopeError, NotApplicableError
-from odos.llm.rule_extraction import ExtractionResult, _write_report
+from odos.llm.extraction.results import ExtractionResult, _write_report
 from odos.llm.chunking.scope import _walk, estimate_tokens
 from odos.rule_json import classification
-from odos.rule_json import correction, fidelity, model, names, prompt, schemas, verification
+from odos.llm.extraction import correction, answer_names, prompt, verification
+from odos.rule_json import fidelity, model, schemas
 from odos.rule_json.validate import coverage, validate
-from odos.rule_json.vocabulary import Merged, Part, Vocabulary, consolidate, merge
+from odos.llm.extraction.vocabulary import Merged, Part, Vocabulary, consolidate, merge
 
-log = logging.getLogger("odos.rule_json.extraction")
+log = logging.getLogger("odos.llm.extraction.runner")
 
 WORKFLOW_VERSION = 4  # 4: one planner within an answer budget, bounded recovery, the executed plan stored (2026-12-09)
 MAX_PARALLEL_PARTS = 4
@@ -168,7 +169,7 @@ def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: s
     and `review.origin` set by the system. Nothing is renamed or repaired here."""
     data = data if isinstance(data, dict) else {}
     originals = list(rules)
-    data, rules, renaming = names.normalise(data, list(rules))
+    data, rules, renaming = answer_names.normalise(data, list(rules))
     rejected, notes = [], {"declarationsRejected": [], "contextOnlyRules": [], "contextOnlyScopes": [],
                            "identifiersNormalised": renaming["renamed"], "identifierCollisions": renaming["collisions"],
                            "singleOperandGroups": [], "writeForms": {}}
@@ -502,7 +503,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
 def defining_parts(legal: dict, chunks: list) -> list[int]:
     """Positions of the parts that contain definitions of the document's terms (a definitions provision or
     `definition` elements: "Begriffe", "Begriffsbestimmungen", "Definitions", "Terms and definitions")."""
-    from odos.llm.document_extraction import defined_terms
+    from odos.llm.extraction.request_context import defined_terms
     defining = {element for _, element, _ in defined_terms(legal)}
     return [i for i, chunk in enumerate(chunks)
             if defining & {n["id"] for n in _walk(chunk.target.get("structure", []))}]
@@ -653,7 +654,7 @@ def link_citations(rules: list, legal: dict) -> list[dict]:
     so the model could not know its ID) gets the element of the document's own provision the whole citation names
     (`document_extraction.own_citation`). Another act, a list or a range stays as written. Each link is reported with
     the other resolved references (`integration.ruleReferencesResolved`)."""
-    from odos.llm.document_extraction import _citation_formats, own_citation
+    from odos.llm.extraction.request_context import _citation_formats, own_citation
     formats, linked = _citation_formats(legal), []
     for rule in rules:
         for ref in (rule.get("references") or []) if isinstance(rule, dict) else []:

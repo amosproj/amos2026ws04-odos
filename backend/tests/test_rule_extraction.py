@@ -12,12 +12,12 @@ import pytest
 from odos import cli
 from odos.artifact_names import RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse, BedrockThrottledError
-from odos.llm.document_extraction import plan_chunks, prepare_chunk
+from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
 from odos.llm.errors import DocumentTooLargeError, InvalidScopeError
 from odos.llm.chunking.scope import scope_document
-from odos.llm.rule_extraction import write_rules_json
-from odos.rule_json import prompt, verification
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction.results import write_rules_json
+from odos.llm.extraction import prompt, verification
+from odos.llm.extraction.runner import extract_document
 
 MODEL = "eu.anthropic.claude-sonnet-4-6"
 

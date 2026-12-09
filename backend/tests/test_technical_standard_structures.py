@@ -24,7 +24,7 @@ from odos.document_model import ElementType as T
 from odos.legal_json.artifacts import build_legal_json_artifacts, published_schema
 from odos.parsing import parse_document
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.document_extraction import plan_chunks, prepare_chunk
+from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
 from odos.llm.inputs.common import prune_document
 from odos.normalization.reading_order import PageInventory, RegionLine, TextLayerEvidence
 from odos.parsing.profiles import get
@@ -438,7 +438,7 @@ def test_a_chunk_receives_the_resolved_targets_of_its_own_references_once(tmp_pa
     assert len(included) == 1 and included[0].endswith("c-2_1")
     assert {f["status"] for f in findings} == {"included", "unresolved"}  # "Tabelle 1" ambiguous, "Anhang Z" unresolved
     assert {r["text"] for r in body["target"]["crossReferences"]} == {"nach 2.1", "Tabelle 1", "Anhang Z"}
-    monkeypatch.setattr("odos.llm.document_extraction.CONTEXT_TOKEN_BUDGET", 1)
+    monkeypatch.setattr("odos.llm.extraction.request_context.CONTEXT_TOKEN_BUDGET", 1)
     _, findings = prepare_chunk(lj, scope, BedrockConfig())
     assert any("budget" in f.get("reason", "") for f in findings)
 
@@ -446,7 +446,7 @@ def test_a_chunk_receives_the_resolved_targets_of_its_own_references_once(tmp_pa
 def test_a_rule_may_cite_the_supplied_target_of_a_reference_as_context(tmp_path):
     from technical_standard_synthetic import FakeModel, rule
 
-    from odos.rule_json.extraction import extract_document
+    from odos.llm.extraction.runner import extract_document
 
     lj = legal(checked(reference_doc(), tmp_path), tmp_path)
     source = next(r for r in lj["crossReferences"] if r["status"] == "resolved")
@@ -556,7 +556,7 @@ def split_standard() -> dict:
 
 def test_a_divided_clause_keeps_its_references_and_its_other_part_receives_the_clause_text_it_was_divided_from(monkeypatch):
     lj = split_standard()
-    monkeypatch.setattr("odos.llm.document_extraction.CONTEXT_TOKEN_BUDGET", 100_000)
+    monkeypatch.setattr("odos.llm.extraction.request_context.CONTEXT_TOKEN_BUDGET", 100_000)
     first, second = [c for c in plan_chunks(lj)[1] if c.kind == "provision_part"]
     assert (first.roots(), first.exclude, second.roots()) == (["doc/c-4"], ["doc/c-4/c-4_2"], ["doc/c-4/c-4_2"])
     request, _ = prepare_chunk(lj, first, BedrockConfig())
@@ -577,6 +577,6 @@ def test_a_divided_clause_keeps_its_references_and_its_other_part_receives_the_c
 
 
 def test_a_reference_printed_in_a_footnote_reaches_the_model_input(monkeypatch):
-    monkeypatch.setattr("odos.llm.document_extraction.CONTEXT_TOKEN_BUDGET", 100_000)
+    monkeypatch.setattr("odos.llm.extraction.request_context.CONTEXT_TOKEN_BUDGET", 100_000)
     body, _ = chunk_input(split_standard(), "doc/c-6")
     assert [r["id"] for r in body["target"]["crossReferences"]] == ["xref/3"] and list(context_nodes(body)) == ["doc/c-4"]

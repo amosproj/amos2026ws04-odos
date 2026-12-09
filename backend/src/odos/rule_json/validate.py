@@ -649,7 +649,7 @@ class Validator:
     def _wording(self, rule: dict) -> None:
         """Thresholds that the rule's own text states but no logic contains (a requirement that appears only in a
         description). Section numbers, citations and examples are not thresholds."""
-        from odos.llm.source_checks import stated_quantities
+        from odos.rule_json.source_text import stated_quantities
         language = (self.rs.get("document") or {}).get("language")
         values = logic_numbers(rule)
         texts = [(("text",), rule.get("text")), (("title",), rule.get("title"))]
@@ -818,7 +818,7 @@ class Validator:
         ("bleiben außer Betracht: Vorbauten, wenn sie … nicht mehr als 1,50 m vortreten") kept as text only, or with a
         part of its values, lets a check measure what the text disregards. A value another rule citing the same
         sentence holds is that rule's part."""
-        from odos.llm.source_checks import dates, stated_quantities
+        from odos.rule_json.source_text import dates, stated_quantities
         cited = source.units_cited(_citations(rule))
         if not cited:
             return
@@ -844,8 +844,8 @@ class Validator:
 
     # ── source ────────────────────────────────────────────────────────────────────────────────────────────────────────
     def _sources(self) -> None:
-        from odos.llm.profiles import profile_for
-        from odos.llm.source_checks import SourceText, dates, stated_quantities
+        from odos.rule_json.document_profiles import profile_for
+        from odos.rule_json.source_text import SourceText, dates, stated_quantities
         legal = self.legal
         nodes, parent = {}, {}
 
@@ -1123,8 +1123,8 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
     used, or text a rule cites with role `reference` as completing it), `definition_used` (a definition rules cite with role `definition`), `declared` (a table of symbols whose
     rows are declared facts), `reference_list` (a table that lists provisions of the document) and `possibility`
     (a technical standard's "kann"/"can": no rule)."""
-    from odos.llm.profiles import profile_for
-    from odos.llm.source_checks import NORMATIVE_WORDING, SourceText, coverage as record_coverage
+    from odos.rule_json.document_profiles import profile_for
+    from odos.rule_json.source_text import NORMATIVE_WORDING, SourceText, coverage as record_coverage
     source = SourceText.of(legal, scope, exclude)
     cited = [_citations(r) for r in ruleset.get("rules", []) if isinstance(r, dict)]
     cited += [[s for node, _ in walk(scope_entry) if "src" in node for s in sources(node["src"])]
@@ -1139,7 +1139,7 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
                                        and e["category"] == "provision" and re.search(pattern, source.text_of(e["id"]))]
     # a sentence of a definitions provision defines or extends a term whatever its verb ("Einrichten ist …",
     # "… umfasst …", "includes"): uncited, a definition is missing
-    from odos.llm.document_extraction import DEFINITIONS_TITLE, _framing_units, _walk as _parts
+    from odos.llm.extraction.request_context import DEFINITIONS_TITLE, _framing_units, _walk as _parts
     defining = {part["id"] for unit, _ in _framing_units(legal, DEFINITIONS_TITLE) for part in _parts([unit])}
     listed = {e["id"] for e in result["uncitedNormative"]}
     definitional = {e["id"] for e in result["uncitedSentences"] if e["category"] == "provision"

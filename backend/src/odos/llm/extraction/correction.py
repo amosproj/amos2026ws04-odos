@@ -2,7 +2,7 @@
 
 A correction request names the rules and scopes with problems: schema errors, invalid logic, the deterministic
 source-fidelity findings a model can act on (`CORRECTABLE`) and the grounded findings of the source check
-(`odos.rule_json.verification`). The reply is a **patch**: only those rules and scopes, each complete, and the
+(`odos.llm.extraction.verification`). The reply is a **patch**: only those rules and scopes, each complete, and the
 declarations it adds. Every other rule of the part is not touched and stays byte for byte what it was, so anything
 bound to it (a review decision, a hash) stays valid.
 
@@ -57,7 +57,7 @@ from odos.rule_json import model, units
 from odos.rule_json.fidelity import (
     MARKERS, Wording, _plain, _roots, _shares, condition_words, conjuncts, grounded, modal_readings, norm, qualifies, quoted_in,
 )
-from odos.rule_json.vocabulary import Part
+from odos.llm.extraction.vocabulary import Part
 
 # findings of the deterministic checks that a correction request carries besides invalid logic
 CORRECTABLE = frozenset({

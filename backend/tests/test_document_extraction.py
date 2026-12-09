@@ -9,9 +9,9 @@ from dataclasses import replace
 import pytest
 
 from odos.llm.bedrock import BedrockConfig, BedrockUnavailableError
-from odos.llm.document_extraction import plan_chunks, prepare_chunk
+from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
 from odos.llm.chunking.scope import _walk
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction.runner import extract_document
 from test_rule_extraction import ABS1, LEGAL, answer, model_rule
 
 PAR1 = "doc/teil-1/par-1"
@@ -78,8 +78,8 @@ def test_external_references_and_context_over_budget_are_reported(monkeypatch):
     legal = referenced_legal()
     legal["structure"][0]["children"][0]["children"][0]["text"] += " Nach § 2 BGB."
     _, chunks = plan_chunks(legal, [PAR1])
-    monkeypatch.setattr("odos.llm.document_extraction.CONTEXT_TOKEN_BUDGET", 1)
-    monkeypatch.setattr("odos.llm.document_extraction.OUTLINE_RESERVE", 0)
+    monkeypatch.setattr("odos.llm.extraction.request_context.CONTEXT_TOKEN_BUDGET", 1)
+    monkeypatch.setattr("odos.llm.extraction.request_context.OUTLINE_RESERVE", 0)
     req, findings = prepare_chunk(legal, chunks[0], BedrockConfig())
     assert not json.loads(req.user.split("\n", 1)[1])["context"]["referencedProvisions"]
     assert any("budget" in f.get("reason", "") for f in findings)

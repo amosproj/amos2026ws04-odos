@@ -1,8 +1,8 @@
 """The prepared request of one part and how results and reports are written: `rules.json` (atomically), the run report
 and the optional timestamped archive.
 
-The Rule JSON 3.0 extraction itself is `odos.rule_json.extraction`; the parts are planned by
-`odos.llm.chunking.chunk_planner` and given their context by `odos.llm.document_extraction`."""
+The Rule JSON 3.0 extraction itself is `odos.llm.extraction.runner`; the parts are planned by
+`odos.llm.chunking.chunk_planner` and given their context by `odos.llm.extraction.request_context`."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-log = logging.getLogger("odos.llm.rule_extraction")
+log = logging.getLogger("odos.llm.extraction.results")
 
 
 @dataclass
