@@ -512,8 +512,8 @@ If rules are unexpectedly rejected or uncited sentences appear:
 4. Run the extraction tests to confirm the pipeline (no test calls Bedrock):
    ```bash
    cd backend
-   python -m pytest tests/test_bedrock_client.py tests/test_model_output.py tests/test_rule_extraction.py \
-     tests/test_rule_extraction_api.py tests/rule_json_v3 -v
+   python -m pytest tests/llm/test_bedrock_client.py tests/llm/test_model_output.py tests/llm/extraction/test_rule_extraction.py \
+     tests/api/test_rule_extraction_api.py tests/rule_json_v3 -v
    ```
 
 ---
@@ -580,7 +580,7 @@ This section is for project members and industry partners evaluating the current
 | **Result quality** | Review the rules on the Rule Review page: check that they match the text, that their sources (`src`) cite the right sentences, and that the findings reflect genuine problems |
 | **Coverage** | `_generation.coverage.uncitedSentences` lists provisions no rule cites; `uncitedNormative` the ones most likely to hold a missing rule |
 | **Rejected candidates** | `_generation.rulesRejected` shows every candidate the pipeline rejected, with the schema error as reason and the rule as proposed |
-| **Test suite** | No test calls Bedrock (the test guard blocks every request): `python -m pytest tests/test_bedrock_client.py tests/test_model_output.py tests/test_rule_extraction.py tests/test_rule_extraction_api.py tests/rule_json_v3 -v` |
+| **Test suite** | No test calls Bedrock (the test guard blocks every request): `python -m pytest tests/llm/test_bedrock_client.py tests/llm/test_model_output.py tests/llm/extraction/test_rule_extraction.py tests/api/test_rule_extraction_api.py tests/rule_json_v3 -v` |
 | **Example results** | `dev-fixtures/bedrock-extraction-results/` holds real extractions saved by Docker; those from before 3.0 are Rule JSON 2.0 and historical |
 
 ### What is not ready for external use
@@ -596,13 +596,18 @@ This section is for project members and industry partners evaluating the current
 |---|---|
 | `src/odos/api.py` | Web API, job handling, rule-extraction endpoints |
 | `src/odos/pipeline.py` | PDF processing pipeline |
-| `src/odos/extraction.py` | Docling extraction |
+| `src/odos/docling_extraction.py` | Docling extraction |
 | `src/odos/normalization/` | Reading order and source highlighting |
 | `src/odos/parsing/` | Legal hierarchy, sentences, footnotes |
 | `src/odos/document_model.py` | Internal data model |
 | `src/odos/legal_json/` | Custom Legal JSON 2.0 export and validation |
-| `src/odos/llm/` | Shared extraction pipeline: Bedrock client, parts and context, answer reading, source text, reprocessing |
-| `src/odos/rule_json/` | Rule JSON 3.0: prompt, extraction, validation, source fidelity, correction, review hashing |
+| `src/odos/definitions/` | Definitions JSON 1.3: definition extraction from Legal JSON |
+| `src/odos/llm/` | Everything that prepares for or talks to the model: Bedrock client (`bedrock.py`), answer reading (`model_output.py`), the errors of an extraction (`errors.py`) |
+| `src/odos/llm/inputs/` | LLM input views V1/V2 of a Legal JSON (reduction, applicability) |
+| `src/odos/llm/chunking/` | Which text each request owns (`chunk_planner.py`, `output_budget.py`), request scope and token estimate (`scope.py`), checked provisions and samples (`selection.py`) |
+| `src/odos/llm/extraction/` | The Rule JSON 3.0 run (`runner.py`): request context, prompt, answer names, vocabulary, correction, verification, additive merge, results, offline replay |
+| `src/odos/rule_json/` | Rule JSON 3.0 format and deterministic checks: schema, model, validator, source text and units, source fidelity, completeness, review classification and hashing |
+| `src/odos/validation/` | Digital Twin validation layer (08C) |
 | `src/odos/rule_reviews.py` | Human review state and approved export |
 | `src/odos/rule_extraction_jobs.py` | Background execution and status management for API rule extraction |
 | `src/odos/cli.py` | CLI entry point (`odos` command) |
@@ -610,7 +615,7 @@ This section is for project members and industry partners evaluating the current
 | `schemas/rule-json/3.0/` | Rule JSON 3.0 schema (`2.0/`: historical, not read) |
 | `pyproject.toml` | Package metadata, direct dependencies, CLI entry point |
 | `requirements.lock` | Pinned dependency set |
-| `tests/` | Automated tests (pytest); no test calls Bedrock |
+| `tests/` | Automated tests (pytest); no test calls Bedrock. One directory per area, mirroring `src/odos/`: `parsing/`, `normalization/`, `legal_json/`, `definitions/`, `llm/` (`inputs/`, `chunking/`, `extraction/`), `rule_json/`, `rule_json_v3/` (the Rule JSON 3.0 suite with its oracle and fixtures), `api/`, `integration/` (database, pipeline, partner PDFs), `validation/`; shared helpers and `conftest.py` at the top |
 | `scripts/typecheck.py` | mypy check against `mypy-baseline.txt` ([ci.md](../Documentation/ci.md#static-type-checking)) |
 
 ---

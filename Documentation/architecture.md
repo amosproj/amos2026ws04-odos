@@ -10,7 +10,7 @@ The current prototype does not interpret provisions as executable compliance rul
 |---|---|---|
 | Web API | `backend/src/odos/api.py` | Uploads, processing jobs, result files and deletion |
 | Pipeline | `backend/src/odos/pipeline.py` | Extraction, profile selection, parsing and export |
-| Extraction | `backend/src/odos/extraction.py` | Docling JSON and Markdown |
+| Extraction | `backend/src/odos/docling_extraction.py` | Docling JSON and Markdown |
 | Normalization | `backend/src/odos/normalization/` | Reading order, text evidence and highlighting |
 | Parser | `backend/src/odos/parsing/` | Legal hierarchy, sentences and footnotes |
 | Internal model | `backend/src/odos/document_model.py` | Content, hierarchy, provenance and diagnostics |

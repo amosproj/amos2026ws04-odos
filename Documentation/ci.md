@@ -24,7 +24,7 @@ The two backend jobs install Python through the composite action `.github/action
 Automated tests never call Amazon Bedrock:
 
 - No workflow reads an AWS or Bedrock secret; `ci.yml` also sets `AWS_BEARER_TOKEN_BEDROCK` to an empty value.
-  `tests/test_no_live_bedrock.py` fails if a workflow starts to hand over such a credential.
+  `tests/llm/test_no_live_bedrock.py` fails if a workflow starts to hand over such a credential.
 - The pytest run and the browser-test server ignore AWS settings and `.env` and replace botocore's network send with a
   function that raises (`backend/tests/aws_guard.py`).
 - Model answers are fakes with invented content. The browser-test server also refuses connections to anything but the
@@ -38,7 +38,7 @@ Every test that uses the `db` fixture carries the marker `postgres` (added in `b
 them in a step of their own with `ODOS_REQUIRE_DATABASE=1`: a database that is unreachable or misconfigured fails the
 step. Without that variable (the local default) they are skipped with the reason.
 
-`tests/test_postgres_migrations.py` runs the SQL files of `backend/db` against real PostgreSQL: a fresh database
+`tests/integration/test_postgres_migrations.py` runs the SQL files of `backend/db` against real PostgreSQL: a fresh database
 (as the Compose volume initializes it), applying the files twice, and the upgrade of an existing database to the
 `cancelled` status.
 
@@ -52,7 +52,7 @@ ODOS_REQUIRE_DATABASE=1 python -m pytest -m "postgres and not slow"
 ## Rule JSON 3.0 contract
 
 `contracts/rule-json-3.0/` holds documents that one side produces and the other side must read: the backend's rule set
-and review state, and an edit made by the frontend. `backend/tests/test_rule_json_contract.py` and
+and review state, and an edit made by the frontend. `backend/tests/rule_json/test_rule_json_contract.py` and
 `frontend/src/demo/rule3Contract.test.ts` check them in the Backend and Frontend jobs. Regeneration after an intended
 change is described in [the folder's README](../contracts/rule-json-3.0/README.md).
 `frontend/src/demo/ruleSchemaSync.test.ts` additionally compares the type and modality labels with the schema.
