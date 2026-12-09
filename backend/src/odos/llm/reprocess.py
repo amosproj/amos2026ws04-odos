@@ -17,8 +17,10 @@ from __future__ import annotations
 import json
 
 from odos.llm.bedrock import BedrockConfig, BedrockRequestError, BedrockResponse
-from odos.llm.planner import Budget, chunk_from_plan, effective_input
-from odos.llm.rule_extraction import ExtractionResult, InvalidScopeError, NotApplicableError, _walk, scope_document
+from odos.llm.chunking.chunk_planner import Budget, chunk_from_plan, effective_input
+from odos.llm.rule_extraction import ExtractionResult
+from odos.llm.errors import InvalidScopeError, NotApplicableError
+from odos.llm.chunking.scope import _walk, scope_document
 
 
 class StoredRunMismatch(ValueError):

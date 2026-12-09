@@ -1,6 +1,6 @@
 """V1: omit navigation/front matter and recital material, never summarize operative text."""
-from odos.llm_input.common import prune_document, walk
-from odos.llm_input.technical_standard import OMITTED_TYPES, is_technical_standard
+from odos.llm.inputs.common import prune_document, walk
+from odos.llm.inputs.technical_standard import OMITTED_TYPES, is_technical_standard
 
 NON_OPERATIVE = {"preamble", "preambleFormula", "recital", "recitalsIntro", "citation", "enactingFormula"}
 

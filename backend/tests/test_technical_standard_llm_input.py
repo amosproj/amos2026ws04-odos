@@ -4,7 +4,7 @@ import pytest
 from technical_standard_synthetic import (NOTE, REFERENCE_TEXT, REQUIREMENT, REQUIREMENT_TEXT, TABLE, TABLE_ROWS, TERM, TERM_ID, nodes,
                                           standard_legal_json)
 
-from odos.llm_input.artifacts import build_inputs
+from odos.llm.inputs.artifacts import build_inputs
 
 
 @pytest.fixture(scope="module")

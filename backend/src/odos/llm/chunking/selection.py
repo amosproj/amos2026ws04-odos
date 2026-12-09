@@ -1,12 +1,12 @@
 """The selection mechanisms of rule extraction: checked provisions (`selected_groups`) and reproducible random samples
 (`sample_groups`) of at most four provisions per sample. They only choose provisions (articles, §§, annexes, the
-top-level clauses of a technical standard); `odos.llm.planner` plans what each request owns, like for a whole document:
+top-level clauses of a technical standard); `odos.llm.chunking.chunk_planner` plans what each request owns, like for a whole document:
 small provisions share a target, a large one (an annex) is divided along its structure."""
 import random
 
 from fastapi import HTTPException
 
-from odos.llm.planner import Budget, Index, Unit, plan_units, selectable_units, units
+from odos.llm.chunking.chunk_planner import Budget, Index, Unit, plan_units, selectable_units, units
 
 SAMPLE_SIZE = 4  # provisions per sample (`sampleChunks`)
 

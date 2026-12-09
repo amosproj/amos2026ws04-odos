@@ -15,9 +15,10 @@ from docling_synthetic import build, item, table
 
 from odos.document_model import ElementType as T
 from odos.legal_json.artifacts import build_legal_json_artifacts
-from odos.llm import document_extraction as de, sampling
-from odos.llm.planner import Budget, Index, selectable_units
-from odos.llm.rule_extraction import _walk
+from odos.llm import document_extraction as de
+from odos.llm.chunking import selection as sampling
+from odos.llm.chunking.chunk_planner import Budget, Index, selectable_units
+from odos.llm.chunking.scope import _walk
 from odos.llm.source_checks import SCOPE_TITLE
 from odos.parsing import parse_document
 

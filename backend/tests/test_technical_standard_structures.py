@@ -25,7 +25,7 @@ from odos.legal_json.artifacts import build_legal_json_artifacts, published_sche
 from odos.parsing import parse_document
 from odos.llm.bedrock import BedrockConfig
 from odos.llm.document_extraction import plan_chunks, prepare_chunk
-from odos.llm_input.common import prune_document
+from odos.llm.inputs.common import prune_document
 from odos.normalization.reading_order import PageInventory, RegionLine, TextLayerEvidence
 from odos.parsing.profiles import get
 from odos.parsing.profiles.technical_standard import recognizer as R

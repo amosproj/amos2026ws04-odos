@@ -101,7 +101,7 @@ class Validator:
         # the provisions an extraction of selected provisions covered: text outside them is not "uncited"
         stored = (generation.get("coverage") or {}).get("scope") if isinstance(generation.get("coverage"), dict) else None
         self.scope = scope if scope is not None else stored if isinstance(stored, list) and stored else None
-        # inside the scope, the subtrees another part of a divided provision owns (`odos.llm.planner`)
+        # inside the scope, the subtrees another part of a divided provision owns (`odos.llm.chunking.chunk_planner`)
         self.exclude = list(exclude or [])
         self.legal = legal
         self.parent_of = parent_of or default_parent

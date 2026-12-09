@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.document_extraction import plan_chunks
-from odos.llm.rule_extraction import estimate_tokens
+from odos.llm.chunking.scope import estimate_tokens
 from odos.rule_json.extraction import extract_document
 from test_v2_document_input import document
 

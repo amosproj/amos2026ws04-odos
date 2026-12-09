@@ -8,7 +8,7 @@ which units are planned. Planning has three steps:
    (`non_provision`) and its provisions are visited. A part without provisions (an annex without §§, the closing
    formula of an act) is one unit. A selected element inside a provision (an Absatz) is a unit as it is: a narrow
    selection stays narrow.
-2. **Splitting.** A unit whose expected answer (`odos.llm.output_budget`) or input exceeds the `Budget` is divided at
+2. **Splitting.** A unit whose expected answer (`odos.llm.chunking.output_budget`) or input exceeds the `Budget` is divided at
    its structure: its children, in source order, consecutive ones sharing a target as long as it stays within the
    budget, a child that is too large divided in turn. The text a divided element states itself (a lead-in "Folgende
    Anforderungen gelten:", the opening of a clause), and its lead-in (`_lead_in`: the unnumbered text before its first
@@ -26,7 +26,7 @@ Every text element of the planned units is owned by exactly one target (`source_
 a target (definitions, exceptions, cited provisions, governing text) may repeat elements owned elsewhere.
 
 The budget is derived from the answer limit of the request (`ODOS_BEDROCK_MAX_TOKENS`) and a safety factor
-(`ODOS_RULE_EXTRACTION_OUTPUT_FACTOR`, default 0.5): the estimate is rough (see `odos.llm.output_budget`). A target that
+(`ODOS_RULE_EXTRACTION_OUTPUT_FACTOR`, default 0.5): the estimate is rough (see `odos.llm.chunking.output_budget`). A target that
 is cut off nevertheless is divided once more by `split_target` (bounded recovery in `odos.rule_json.extraction`)."""
 
 from __future__ import annotations
@@ -39,10 +39,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Mapping
 
-from odos.llm import output_budget
-from odos.llm.rule_extraction import InvalidScopeError, NotApplicableError, _walk, estimate_tokens, scope_document
-from odos.llm_input.artifacts import build_inputs
-from odos.llm_input.technical_standard import is_technical_standard
+from odos.llm.chunking import output_budget
+from odos.llm.errors import InvalidScopeError, NotApplicableError
+from odos.llm.chunking.scope import _walk, estimate_tokens, scope_document
+from odos.llm.inputs.artifacts import build_inputs
+from odos.llm.inputs.technical_standard import is_technical_standard
 
 OUTPUT_FACTOR_ENV = "ODOS_RULE_EXTRACTION_OUTPUT_FACTOR"
 DEFAULT_OUTPUT_FACTOR = 0.5  # the largest archived answer was 1.35 times its estimate (2026-12-09 calibration)

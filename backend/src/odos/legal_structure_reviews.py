@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, field_validator
 from odos.artifact_names import LEGAL_JSON
-from odos.llm_input.artifacts import _write
+from odos.llm.inputs.artifacts import _write
 
 STATE_FILE = "legal_structure_review.json"
 WORKING_FILE = "reviewed_legal.json"

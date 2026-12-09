@@ -22,7 +22,7 @@ import pytest
 from odos import rule_reviews as rv
 from odos.llm.bedrock import BedrockConfig
 from odos.llm.document_extraction import prepare_chunk
-from odos.llm.sampling import selected_groups
+from odos.llm.chunking.selection import selected_groups
 from odos.llm.source_checks import stated_quantities
 from odos.rule_json import classification, semantics
 from odos.rule_json.validate import validate

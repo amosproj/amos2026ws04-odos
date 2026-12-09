@@ -5,8 +5,9 @@ import unittest
 from unittest.mock import patch
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.document_extraction import check_document_request, plan_chunks, prepare_chunk
-from odos.llm.rule_extraction import InvalidScopeError, _walk
-from odos.llm_input.artifacts import build_inputs
+from odos.llm.errors import InvalidScopeError
+from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.artifacts import build_inputs
 from odos.rule_json.extraction import extract_document
 
 
@@ -39,7 +40,7 @@ class V2DocumentTests(unittest.TestCase):
             for n in _walk(doc["structure"]):
                 self.assertNotIn("germanType", n); self.assertNotIn("marker", n)
 
-    @patch("odos.llm_input.applicability.MBO_SECTIONS", {"24"})
+    @patch("odos.llm.inputs.applicability.MBO_SECTIONS", {"24"})
     def test_explicit_exclusions_still_limit_targets_and_context(self):
         d = document()
         _, chunks = plan_chunks(d)

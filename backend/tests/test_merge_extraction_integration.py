@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from odos import api, rule_extraction_jobs as rx
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.rule_extraction import _walk
+from odos.llm.chunking.scope import _walk
 from odos.pipeline import Outcome, PipelineResult
 from test_extraction_controls import rule
 from test_v2_document_input import document
@@ -166,7 +166,7 @@ class MergeIntegrationTests(unittest.TestCase):
         result = json.loads((api._storage / self.job_id / RULE_JSON).read_text())
         self.assertEqual(len(result["rules"]), 2)
 
-    @patch("odos.llm_input.applicability.MBO_SECTIONS", {"24"})
+    @patch("odos.llm.inputs.applicability.MBO_SECTIONS", {"24"})
     def test_unknown_and_explicitly_excluded_scopes_are_distinguished(self):
         response = self.client.post(self.url, json={"elementIds": ["doc/par-999"]})
         self.assertEqual(response.status_code, 422)

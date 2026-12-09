@@ -13,8 +13,8 @@ from odos import legal_structure_reviews as source, rule_reviews as review
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos import rule_extraction_jobs as jobs
-from odos.llm.rule_extraction import _walk
-from odos.llm_input.artifacts import write_input_artifacts
+from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.artifacts import write_input_artifacts
 
 
 def legal():

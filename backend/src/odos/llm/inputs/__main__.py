@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from odos.llm_input.artifacts import write_input_artifacts
+from odos.llm.inputs.artifacts import write_input_artifacts
 
 
 def main():

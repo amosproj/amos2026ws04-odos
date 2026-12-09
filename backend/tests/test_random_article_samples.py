@@ -7,7 +7,7 @@ from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.document_extraction import prepare_chunk
 from odos.rule_json.extraction import extract_document
-from odos.llm.rule_extraction import _walk
+from odos.llm.chunking.scope import _walk
 from test_extraction_controls import document as mbo, rule, entry
 
 
@@ -20,8 +20,8 @@ def eu():
 
 
 # Sampling must also respect future explicitly configured exclusions.
-@patch("odos.llm_input.applicability.EU_ARTICLES", {"12"})
-@patch("odos.llm_input.applicability.MBO_SECTIONS", {"24"})
+@patch("odos.llm.inputs.applicability.EU_ARTICLES", {"12"})
+@patch("odos.llm.inputs.applicability.MBO_SECTIONS", {"24"})
 class RandomSampleTests(unittest.TestCase):
     def preview(self, request, legal=None):
         with patch.object(rx,'load_bedrock_env'),patch.object(rx.BedrockConfig,'from_env',return_value=BedrockConfig()):
@@ -76,8 +76,8 @@ class RandomSampleTests(unittest.TestCase):
                 rx.plan_request(eu(),rx.RuleExtractionRequest(sampleChunks=1,sampleArticleIds=ids))
 
     def test_changed_eligibility_does_not_silently_replace_preview_articles(self):
-        from odos.llm.sampling import sample_groups
-        from odos.llm_input.artifacts import build_inputs
+        from odos.llm.chunking.selection import sample_groups
+        from odos.llm.inputs.artifacts import build_inputs
         legal=eu();scoped=build_inputs(legal)[1]
         original=rule('accepted','doc/art-1')
         with self.assertRaises(HTTPException) as raised:

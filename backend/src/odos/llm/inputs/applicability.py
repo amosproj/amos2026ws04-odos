@@ -6,9 +6,9 @@ only explicitly configured provisions of the two identified documents are remove
 """
 from copy import deepcopy
 
-from odos.llm_input.common import prune_document
+from odos.llm.inputs.common import prune_document
 
-POLICY_SOURCE = "backend/src/odos/llm_input/applicability.py"
+POLICY_SOURCE = "backend/src/odos/llm/inputs/applicability.py"
 # Keep these sets empty to retain every provision that survives V1.
 # For a future reviewed exclusion, add its number as a string, e.g. {"24"}.
 # These lists do not read an Excel file and do not assign applicability roles.

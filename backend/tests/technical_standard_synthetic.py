@@ -6,7 +6,7 @@ from test_technical_standard_parser import Doc
 
 from odos.legal_json.exporter import to_legal_json
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.rule_extraction import _walk
+from odos.llm.chunking.scope import _walk
 from odos.parsing import parse_document
 from odos.rule_json import verification
 

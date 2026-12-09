@@ -12,7 +12,7 @@ import copy
 
 from odos.llm.document_extraction import plan_chunks
 from odos.llm.reprocess import reprocess
-from odos.llm.sampling import sample_groups
+from odos.llm.chunking.selection import sample_groups
 from odos.rule_json import semantics
 from odos.rule_json.extraction import extract_document
 from odos.rule_json.validate import coverage, validate

@@ -19,7 +19,7 @@ An unreadable first answer costs one request of the budget (a repair request); t
 favour of the correction when deterministic problems exist. Every raw answer is kept in the part's report
 (`rounds[].rawResponse`), so the run can be reprocessed offline (`odos.llm.reprocess`).
 
-The parts are planned by `odos.llm.planner` within an answer budget derived from the output limit. A part whose answer
+The parts are planned by `odos.llm.chunking.chunk_planner` within an answer budget derived from the output limit. A part whose answer
 was cut off at a token limit, or whose request did not fit the context window, is extracted again once, divided along
 its structure (`split_target`; at most `MAX_RECOVERY_TARGETS` replacement targets per run): its own answer is never used
 (it stays in the report, `superseded`), and a replacement that is cut off again, or a part that cannot be divided (one
@@ -48,14 +48,14 @@ from odos.llm.bedrock import API_KEY_ENV, BedrockClient, BedrockContextLimitErro
 from odos.llm.document_extraction import (
     RESPONSE_ACTIONS, ExtractionStopped, _chunk_status, extraction_status, prepare_chunk,
 )
-from odos.llm.planner import Budget, Index, describe, effective_input, plan_units, split_target, units
-from odos.llm.planner import source_coverage as planned_coverage_of
-from odos.llm.rule_extraction import scope_document
+from odos.llm.chunking.chunk_planner import Budget, Index, describe, effective_input, plan_units, split_target, units
+from odos.llm.chunking.chunk_planner import source_coverage as planned_coverage_of
+from odos.llm.chunking.scope import scope_document
 from odos.llm.model_output import OutputParseError, parse_model_output, redact
 from odos.llm.profiles import profile_for
-from odos.llm.rule_extraction import (
-    DocumentTooLargeError, ExtractionResult, InvalidScopeError, NotApplicableError, _walk, _write_report, estimate_tokens,
-)
+from odos.llm.errors import DocumentTooLargeError, InvalidScopeError, NotApplicableError
+from odos.llm.rule_extraction import ExtractionResult, _write_report
+from odos.llm.chunking.scope import _walk, estimate_tokens
 from odos.rule_json import classification
 from odos.rule_json import correction, fidelity, model, names, prompt, schemas, verification
 from odos.rule_json.validate import coverage, validate

@@ -230,7 +230,7 @@ def test_cancellation_via_should_stop_callback_stops_extraction(api, monkeypatch
         entered.set()
         for _ in range(250):
             if should_stop and should_stop():
-                from odos.llm.rule_extraction import ExtractionCancelled
+                from odos.llm.errors import ExtractionCancelled
                 raise ExtractionCancelled()
             time.sleep(0.02)
         raise AssertionError("the extraction was never cancelled")

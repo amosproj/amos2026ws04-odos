@@ -18,7 +18,7 @@ import odos.api
 from odos.api import app
 from odos.llm.bedrock import BedrockConfig
 from odos.llm.document_extraction import check_document_request
-from odos.llm.rule_extraction import InvalidScopeError, NotApplicableError
+from odos.llm.errors import InvalidScopeError, NotApplicableError
 
 MBO = {
     "schemaVersion": "2.0", "id": "mbo", "title": "Musterbauordnung (MBO)", "documentType": "de_legislation", "language": "de",
@@ -41,7 +41,7 @@ RULE = {"id": "par-6-abs-1", "type": "requirement", "modality": "must", "subject
 
 @pytest.fixture(autouse=True)
 def configured_exclusion(monkeypatch):
-    monkeypatch.setattr("odos.llm_input.applicability.MBO_SECTIONS", {"52"})
+    monkeypatch.setattr("odos.llm.inputs.applicability.MBO_SECTIONS", {"52"})
 
 
 # ── pre-flight (no request, no API) ────────────────────────────────────────────────────────────────────────────────────

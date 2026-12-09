@@ -1,5 +1,5 @@
 """What each request of a rule extraction is given besides its target (`prepare_chunk`), plus the per-part status of a
-run (`extraction_status`). Which text each target owns is planned by `odos.llm.planner` (`plan_chunks`).
+run (`extraction_status`). Which text each target owns is planned by `odos.llm.chunking.chunk_planner` (`plan_chunks`).
 
 A part of a divided provision first receives the governing text of the elements it was divided from (the lead-in of a
 list, the opening of a clause; `Chunk.governing`), whatever the budget. Then each target receives, as context and under
@@ -20,13 +20,12 @@ import json
 import re
 from dataclasses import replace
 
-from odos.llm_input.artifacts import build_inputs
-from odos.llm.planner import Budget, Chunk, _is_provision, plan_chunks  # noqa: F401 - the planner of the parts
+from odos.llm.inputs.artifacts import build_inputs
+from odos.llm.chunking.chunk_planner import Budget, Chunk, _is_provision, plan_chunks  # noqa: F401 - the planner of the parts
 from odos.llm.source_checks import SCOPE_TITLE
-from odos.llm.rule_extraction import (
-    DocumentTooLargeError, NotApplicableError, PreparedRequest, _walk, estimate_tokens, scope_document,
-    target_input,
-)
+from odos.llm.errors import DocumentTooLargeError, NotApplicableError
+from odos.llm.rule_extraction import PreparedRequest
+from odos.llm.chunking.scope import _walk, estimate_tokens, scope_document, target_input
 
 
 class ExtractionStopped(Exception):

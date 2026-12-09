@@ -223,7 +223,9 @@ def run_extract_rules(args) -> int:
     from odos.llm.bedrock import BedrockClient, BedrockConfig, BedrockError, load_bedrock_env
     from odos.llm.document_extraction import plan_chunks, prepare_chunk
     from odos.llm.model_output import default_runs_dir
-    from odos.llm.rule_extraction import RuleExtractionError, estimate_tokens, write_rules_json
+    from odos.llm.errors import RuleExtractionError
+    from odos.llm.chunking.scope import estimate_tokens
+    from odos.llm.rule_extraction import write_rules_json
     from odos.rule_json import prompt
     from odos.rule_json.extraction import extract_document
     from odos.rule_json.vocabulary import Vocabulary
@@ -236,12 +238,12 @@ def run_extract_rules(args) -> int:
         legal = json.loads(args.legal_json.read_text(encoding="utf-8"))
         seed = json.loads(args.vocabulary.read_text(encoding="utf-8")) if args.vocabulary else None
         vocabulary = Vocabulary.from_rulesets(("seed", seed))
-        from odos.llm_input.artifacts import write_input_artifacts
+        from odos.llm.inputs.artifacts import write_input_artifacts
         write_input_artifacts(legal, args.legal_json.parent)
         if args.dry_run:
             config = BedrockConfig.from_env()
             system = prompt.system_prompt(legal, vocabulary.prompt_text())
-            from odos.llm.planner import Budget
+            from odos.llm.chunking.chunk_planner import Budget
             from odos.rule_json.extraction import MAX_RECOVERY_TARGETS
             budget = Budget.of(config)
             _, chunks = plan_chunks(legal, args.element_id, budget)

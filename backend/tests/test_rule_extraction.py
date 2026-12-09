@@ -13,7 +13,9 @@ from odos import cli
 from odos.artifact_names import RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse, BedrockThrottledError
 from odos.llm.document_extraction import plan_chunks, prepare_chunk
-from odos.llm.rule_extraction import DocumentTooLargeError, InvalidScopeError, scope_document, write_rules_json
+from odos.llm.errors import DocumentTooLargeError, InvalidScopeError
+from odos.llm.chunking.scope import scope_document
+from odos.llm.rule_extraction import write_rules_json
 from odos.rule_json import prompt, verification
 from odos.rule_json.extraction import extract_document
 
@@ -246,7 +248,7 @@ def test_model_payload_keeps_all_articles_and_their_scope_can_be_requested_by_de
 
 
 def test_model_payload_respects_explicit_article_exclusions(monkeypatch):
-    monkeypatch.setattr("odos.llm_input.applicability.EU_ARTICLES", {"50"})
+    monkeypatch.setattr("odos.llm.inputs.applicability.EU_ARTICLES", {"50"})
     legal = _eu_document_with_formerly_excluded_article()
     original = copy.deepcopy(legal)
     assert [c.id for c in plan_chunks(legal)[1]] == ["art-10"]

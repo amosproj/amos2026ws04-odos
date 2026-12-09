@@ -5,8 +5,8 @@ from technical_standard_synthetic import INFORMATIVE, nodes, standard_legal_json
 
 from odos.llm import document_extraction as dx
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.planner import Budget
-from odos.llm.rule_extraction import _walk
+from odos.llm.chunking.chunk_planner import Budget
+from odos.llm.chunking.scope import _walk
 
 
 @pytest.fixture(scope="module")

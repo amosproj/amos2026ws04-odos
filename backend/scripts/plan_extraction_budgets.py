@@ -19,8 +19,9 @@ from pathlib import Path
 
 from odos.llm.bedrock import BedrockConfig
 from odos.llm.document_extraction import plan_chunks, prepare_chunk
-from odos.llm.planner import Budget, describe
-from odos.llm.rule_extraction import DocumentTooLargeError, NotApplicableError, estimate_tokens
+from odos.llm.chunking.chunk_planner import Budget, describe
+from odos.llm.errors import DocumentTooLargeError, NotApplicableError
+from odos.llm.chunking.scope import estimate_tokens
 from odos.rule_extraction_jobs import _vocabulary
 from odos.rule_json import prompt
 from odos.rule_json.extraction import MAX_RECOVERY_TARGETS

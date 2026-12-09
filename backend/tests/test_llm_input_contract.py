@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.document_extraction import plan_chunks, prepare_chunk
-from odos.llm.rule_extraction import InvalidScopeError
+from odos.llm.errors import InvalidScopeError
 from odos.llm.source_checks import SourceText
-from odos.llm_input.artifacts import write_input_artifacts
+from odos.llm.inputs.artifacts import write_input_artifacts
 from odos.rule_json.extraction import extract_document
 from odos.rule_json.schemas import rule_validator
 
@@ -75,7 +75,7 @@ class V2RuleContractTests(unittest.TestCase):
                 self.assertTrue(next(iter(SourceText.of(target).sentences.values())).startswith("The clearance"))
                 self.assertEqual(result.generation["inputView"], "llm_applicability_input_v2.json")
 
-    @patch("odos.llm_input.applicability.EU_ARTICLES", {"50"})
+    @patch("odos.llm.inputs.applicability.EU_ARTICLES", {"50"})
     def test_an_explicitly_excluded_provision_is_neither_sent_nor_a_target(self):
         model = FakeModel("excluded")
         result = extract_document(legal_document(True), client=model, max_workers=1)
@@ -89,7 +89,7 @@ class V2RuleContractTests(unittest.TestCase):
         _, chunks = plan_chunks(legal, ["excluded"])
         self.assertIn("Excluded material", prepare_chunk(legal, chunks[0], BedrockConfig())[0].user)
 
-    @patch("odos.llm_input.applicability.EU_ARTICLES", {"50"})
+    @patch("odos.llm.inputs.applicability.EU_ARTICLES", {"50"})
     def test_explicit_scope_cannot_restore_excluded_text(self):
         with self.assertRaises(InvalidScopeError):
             plan_chunks(legal_document(True), ["excluded"])

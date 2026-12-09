@@ -10,7 +10,7 @@ import pytest
 
 from odos.llm.bedrock import BedrockConfig, BedrockUnavailableError
 from odos.llm.document_extraction import plan_chunks, prepare_chunk
-from odos.llm.rule_extraction import _walk
+from odos.llm.chunking.scope import _walk
 from odos.rule_json.extraction import extract_document
 from test_rule_extraction import ABS1, LEGAL, answer, model_rule
 

@@ -7,9 +7,9 @@ from pydantic import ValidationError
 from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig
 from odos.llm.document_extraction import prepare_chunk
-from odos.llm.rule_extraction import _walk
-from odos.llm.sampling import selected_groups
-from odos.llm_input.artifacts import build_inputs
+from odos.llm.chunking.scope import _walk
+from odos.llm.chunking.selection import selected_groups
+from odos.llm.inputs.artifacts import build_inputs
 from test_random_article_samples import eu
 from test_extraction_controls import rule,entry
 from test_v2_document_input import document as mbo
@@ -82,7 +82,7 @@ class ArticleSelectionTests(unittest.TestCase):
         self.assertEqual(result['selectedArticleIds'], ['doc/art-12'])
         self.assertTrue(result['canStart'])
 
-    @patch("odos.llm_input.applicability.EU_ARTICLES", {"12"})
+    @patch("odos.llm.inputs.applicability.EU_ARTICLES", {"12"})
     def test_explicitly_excluded_article_is_not_listed_or_selectable(self):
         result = self.preview(rx.RuleExtractionRequest(articleIds=[]))
         self.assertNotIn('doc/art-12', [a['id'] for a in result['availableArticles']])

@@ -17,7 +17,7 @@ from test_technical_standard_parser import Doc, parse, route
 
 from odos.document_model import ElementType as T
 from odos.legal_json.artifacts import build_legal_json_artifacts
-from odos.llm_input.artifacts import build_inputs
+from odos.llm.inputs.artifacts import build_inputs
 from odos.llm.document_extraction import plan_chunks
 from odos.parsing.profiles import get
 from odos.parsing.profiles.technical_standard.cover import year_month

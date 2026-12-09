@@ -12,8 +12,8 @@ from pydantic import ValidationError
 from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.document_extraction import plan_chunks
-from odos.llm.planner import Index, units
-from odos.llm.sampling import eligible_units
+from odos.llm.chunking.chunk_planner import Index, units
+from odos.llm.chunking.selection import eligible_units
 from odos.rule_json.extraction import extract_document
 from test_v2_document_input import document
 
@@ -50,7 +50,7 @@ class Model:
 
 
 # Keep an explicit exclusion here to exercise controls with filtered input.
-@patch("odos.llm_input.applicability.MBO_SECTIONS", {"24"})
+@patch("odos.llm.inputs.applicability.MBO_SECTIONS", {"24"})
 class ControlTests(unittest.TestCase):
     def test_sample_validation_and_preview_plan_match(self):
         for size in (1,3,None):

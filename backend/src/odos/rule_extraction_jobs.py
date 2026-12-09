@@ -41,16 +41,10 @@ from odos.llm.bedrock import (
     BedrockUnavailableError,
     load_bedrock_env,
 )
-from odos.llm.rule_extraction import (
-    DocumentTooLargeError,
-    ExtractionCancelled,
-    ExtractionResult,
-    InvalidScopeError,
-    NotApplicableError,
-    write_rules_json,
-)
+from odos.llm.errors import DocumentTooLargeError, ExtractionCancelled, InvalidScopeError, NotApplicableError
+from odos.llm.rule_extraction import ExtractionResult, write_rules_json
 from odos.llm.document_extraction import check_document_request, prepare_chunk
-from odos.llm.planner import Budget
+from odos.llm.chunking.chunk_planner import Budget
 from odos.rule_json import prompt
 from odos.rule_json.schemas import VERSION as RULE_JSON_VERSION, file_version
 
@@ -215,7 +209,7 @@ def load_legal_json(directory: Path) -> dict:
         raise HTTPException(422, "The Legal JSON of this job cannot be read.") from None
     if not isinstance(legal, dict) or not legal.get("structure"):
         raise HTTPException(422, "The Legal JSON of this job has no structure to extract rules from.")
-    from odos.llm_input.artifacts import write_input_artifacts
+    from odos.llm.inputs.artifacts import write_input_artifacts
     write_input_artifacts(legal, directory)
     return legal
 
@@ -240,10 +234,10 @@ VOCABULARY_ENV = "ODOS_RULE_JSON_VOCABULARY"  # optional: a 3.0 rule set whose e
 
 def plan_request(legal, request, directory=None, budget=None):
     """The targets of a request: the selection (checked provisions, a sample, elements or the whole document) planned
-    by `odos.llm.planner` within `budget` (default: from the configured answer limit)."""
-    from odos.llm.planner import Budget, effective_input
-    from odos.llm.rule_extraction import scope_document
-    from odos.llm.sampling import document_targets
+    by `odos.llm.chunking.chunk_planner` within `budget` (default: from the configured answer limit)."""
+    from odos.llm.chunking.chunk_planner import Budget, effective_input
+    from odos.llm.chunking.scope import scope_document
+    from odos.llm.chunking.selection import document_targets
     if request._context is not None:
         return request._context
     if budget is None:  # derived from the configured answer limit (`ODOS_BEDROCK_MAX_TOKENS`, also from .env)
@@ -283,11 +277,11 @@ def plan_request(legal, request, directory=None, budget=None):
     if request.articleIds is not None:
         if request.sampleChunks is not None or request.sampleArticleIds is not None:
             raise HTTPException(422, "Choose either explicit articles or the legacy sample scope.")
-        from odos.llm.sampling import selected_groups
+        from odos.llm.chunking.selection import selected_groups
         chunks, skipped, eligible, sample_articles, available_articles = selected_groups(
             scoped, previous, reviews, request.articleIds, budget)
     elif request.sampleChunks is not None:
-        from odos.llm.sampling import sample_groups
+        from odos.llm.chunking.selection import sample_groups
         chunks, skipped, eligible, sample_articles = sample_groups(
             scoped, previous, reviews, request.sampleChunks, request.sampleSeed, request.sampleArticleIds, budget)
     else:
@@ -303,7 +297,7 @@ def plan_request(legal, request, directory=None, budget=None):
 
 def preview_request(legal: dict, request: RuleExtractionRequest, directory=None) -> dict:
     """Local prompt preparation only: no client, credentials, inference or result writes."""
-    from odos.llm.rule_extraction import estimate_tokens
+    from odos.llm.chunking.scope import estimate_tokens
     load_bedrock_env()
     try:
         config = BedrockConfig.from_env()

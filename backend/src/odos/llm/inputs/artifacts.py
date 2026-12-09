@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 
 from odos.artifact_names import LLM_INPUT_V1, LLM_INPUT_V2, LLM_INPUT_REPORT
-from odos.llm_input.reduction import reduce_document
-from odos.llm_input.applicability import apply_applicability
+from odos.llm.inputs.reduction import reduce_document
+from odos.llm.inputs.applicability import apply_applicability
 
 
 def compact(value):

@@ -9,13 +9,13 @@ from unittest.mock import patch
 import pytest
 
 from odos import rule_extraction_jobs as rx
-from odos.llm import output_budget
+from odos.llm.chunking import output_budget
 from odos.llm.bedrock import BedrockConfig, BedrockConfigError, BedrockContextLimitError
 from odos.llm.document_extraction import plan_chunks, prepare_chunk
-from odos.llm.planner import Budget, describe, source_coverage, split_target
+from odos.llm.chunking.chunk_planner import Budget, describe, source_coverage, split_target
 from odos.llm.reprocess import StoredRunMismatch, reprocess
-from odos.llm.rule_extraction import _walk
-from odos.llm.sampling import sample_groups, selected_groups
+from odos.llm.chunking.scope import _walk
+from odos.llm.chunking.selection import sample_groups, selected_groups
 from odos.rule_json.extraction import extract_document
 from test_document_extraction import PAR1, SequenceClient
 from test_rule_extraction import ABS1, LEGAL, answer, model_rule
@@ -156,7 +156,7 @@ def test_the_general_points_before_the_first_section_of_a_divided_annex_reach_ev
         body, _ = envelope(legal, part)
         assert [g["elementId"] for g in body["context"]["governingText"]][-4:] == general
     assert source_coverage(scoped, chunks)["overlapping"] == [] and source_coverage(scoped, chunks)["missing"] == []
-    with patch("odos.llm.planner.LEAD_IN_TOKENS", 10):  # beyond the cap: no general point is repeated
+    with patch("odos.llm.chunking.chunk_planner.LEAD_IN_TOKENS", 10):  # beyond the cap: no general point is repeated
         _, capped = plan_chunks(legal, ["doc/annex-1"], Budget(4_000))
         assert all(not set(general) & set(part.governing) for part in capped)
 

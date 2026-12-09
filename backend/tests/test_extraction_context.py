@@ -9,10 +9,10 @@ import pytest
 
 from odos.llm.bedrock import BedrockConfig
 from odos.llm.document_extraction import defined_terms, plan_chunks, prepare_chunk, scope_provisions
-from odos.llm.rule_extraction import _walk, estimate_tokens, scope_document
+from odos.llm.chunking.scope import _walk, estimate_tokens, scope_document
 from odos.rule_json import prompt
 from odos.rule_json.extraction import finalize, link_citations
-from odos.llm_input.artifacts import build_inputs
+from odos.llm.inputs.artifacts import build_inputs
 
 
 def section(id_, number, title, *texts):

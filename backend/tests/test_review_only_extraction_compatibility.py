@@ -8,7 +8,7 @@ from odos import legal_structure_reviews as reviews
 from odos import rule_extraction_jobs as jobs
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.rule_extraction import _walk
+from odos.llm.chunking.scope import _walk
 
 
 def legal():
