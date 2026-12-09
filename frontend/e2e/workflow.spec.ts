@@ -27,7 +27,10 @@ test("a processed document is extracted, reviewed, exported and still there afte
   await expect(structure).toContainText("Anwendungsbereich");
   await expect(structure).toContainText("Glimmrad");
 
-  await page.getByRole("button", { name: "Continue to Rule Extraction" }).click();
+  await page.getByRole("button", { name: "Continue to Definition Extraction", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Definition Extraction", exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: /No ontology available/ }).check();
+  await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
   await page.getByRole("button", { name: "Preview Rule Extraction" }).click();
   const preview = page.getByRole("region", { name: "Extraction preview" });
   await preview.getByLabel("Document scope").selectOption("whole");
@@ -71,8 +74,13 @@ test("a processed document is extracted, reviewed, exported and still there afte
   // a reload forgets the page's state: the document and the decisions come back from the API and the database
   await page.reload();
   await page.getByRole("button", { name: /quirlophongesetz\.pdf/ }).first().click();
-  await page.getByRole("button", { name: "Continue to Rule Extraction" }).click();
-  await expect(page.getByRole("heading", { name: "Rule Review" })).toBeVisible(); // stored rules open at the review
+  await page.getByRole("button", { name: "Continue to Definition Extraction", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Definition Extraction", exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: /No ontology available/ }).check();
+  await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
+  // Explicit extraction-step navigation keeps existing rules available without running the model again.
+  await page.getByRole("button", { name: "Open Rule Review", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Rule Review" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Extracted rules" })).toContainText("2 / 2 reviewed");
   await expect(page.getByRole("button", { name: "Download approved rules (1)" })).toBeEnabled();
 });
@@ -82,5 +90,5 @@ test("a file that is not a PDF is refused with an explanation", async ({ page },
   writeFileSync(path, "this is not a PDF");
   await upload(page, path);
   await expect(page.getByRole("alert")).toContainText(/PDF/);
-  await expect(page.getByRole("button", { name: "Continue to Rule Extraction" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Continue to (Definition|Rule) Extraction/ })).toHaveCount(0);
 });

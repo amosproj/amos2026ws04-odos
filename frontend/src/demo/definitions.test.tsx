@@ -687,7 +687,7 @@ describe("Definitions tab and the rest of Document Review", () => {
     await open(view(definitionsResult(), { onContinueToRules: onward }));
     expect(q('[role="alert"]')).not.toBeNull();
     expect(qa(".pdf-stub")).toHaveLength(1); // the original PDF stays beside it
-    await click(button("Continue to Rule Extraction"));
+    await click(button("Continue to Definition Extraction"));
     expect(onward).toHaveBeenCalledTimes(1);
     await click(tab("Legal structure"));
     expect(q(".structure")).not.toBeNull();
