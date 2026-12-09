@@ -3,6 +3,9 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DefinitionExtraction, definitionLegalSource, definitionPreview, newDefinitionSession } from "./DefinitionExtraction";
+import { getDefinitions, getDefinitionsStatus } from "./live";
+import { definitionsDocument, definitionsStatus, definition } from "./definitionsTestData";
+vi.mock("./live", async (original) => ({ ...await original<typeof import("./live")>(), getDefinitions: vi.fn(), getDefinitionsStatus: vi.fn() }));
 import type { DemoResult } from "./fixtures";
 import { legal, model } from "./ruleTestData";
 
@@ -49,14 +52,15 @@ describe("definition extraction preview", () => {
   });
   it("requires a file or explicit skip and explains the demo output", () => {
     expect(button("Continue to Rule Extraction").disabled).toBe(true);
-    expect(button("Download demo").disabled).toBe(true);
-    expect(host.textContent).toContain("not used for rule extraction");
+    expect(button("Download mapped definitions")).toBeUndefined();
+    expect(button("Map definitions").disabled).toBe(true);
+    expect(host.textContent).toContain("local name matching");
     expect(host.querySelector('input[type="file"]')?.hasAttribute("hidden")).toBe(true);
   });
   it("allows explicit skip without model calls", async () => {
     await click(host.querySelector<HTMLInputElement>('input[value="skip"]')!);
     expect(host.querySelector('input[type="file"]')).toBeNull();
-    expect(button("Download demo").disabled).toBe(false);
+    expect(button("Download mapped definitions")).toBeUndefined();
     await click(button("Skip and continue"));
     expect(next).toHaveBeenCalledOnce();
   });
@@ -66,7 +70,8 @@ describe("definition extraction preview", () => {
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await vi.waitFor(() => expect(host.textContent).toContain("enterprise.json"));
-    expect(button("Continue to Rule Extraction").disabled).toBe(false);
+    expect(button("Continue to Rule Extraction").disabled).toBe(true);
+    expect(button("Map definitions").disabled).toBe(false);
     await click(host.querySelector<HTMLInputElement>('input[value="industry"]')!);
     expect(host.textContent).not.toContain("enterprise.json");
     expect(button("Continue to Rule Extraction").disabled).toBe(true);
@@ -78,4 +83,42 @@ describe("definition extraction preview", () => {
     await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
     expect(button("Continue to Rule Extraction").disabled).toBe(true);
   });
+});
+
+const setValue = async (input: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(input,value);
+    input.dispatchEvent(new Event("input", {bubbles:true}));
+  });
+};
+async function uploadSchema() {
+ const input=host.querySelector<HTMLInputElement>('input[type="file"]')!;
+ Object.defineProperty(input,"files",{value:[new File([JSON.stringify([{ "@type":"@context","@schema":"https://example.test/#" },{"@id":"Gebaeude","@type":"Class"}])],"school.json")],configurable:true});
+ await act(async()=>input.dispatchEvent(new Event("change",{bubbles:true})));
+ await vi.waitFor(()=>expect(host.textContent).toContain("school.json"));
+}
+function mappingBackend() {
+ const d=definition({term:"Gebäude",anchor:"p1",pages:[1],text:"Gebäude sind Anlagen."});
+ vi.mocked(getDefinitions).mockResolvedValue(definitionsDocument({definitions:[d]}));
+ vi.mocked(getDefinitionsStatus).mockResolvedValue(definitionsStatus());
+ vi.stubGlobal("fetch",vi.fn().mockResolvedValue({ok:true,json:async()=>({structure:[{id:"p1",text:d.text}]})}));
+}
+describe("real mapping review",()=>{
+ afterEach(()=>vi.unstubAllGlobals());
+ it("loads backend definitions, requires a reviewer and scope comment, and resets approval after edits",async()=>{
+  mappingBackend();await uploadSchema();await click(button("Map definitions"));
+  await vi.waitFor(()=>expect(host.textContent).toContain("Review mappings"));
+  expect(getDefinitions).toHaveBeenCalledWith("j1");
+  expect(button("Download mapped definitions")).toBeDefined();
+  await click(button("Accept mapping"));expect(host.textContent).toContain("Enter your reviewer name");
+  await setValue(host.querySelector<HTMLInputElement>('section[aria-label="Review definition mappings"] input')!,"Reviewer");
+  await click(button("Accept mapping"));expect(host.textContent).toContain("Add a comment");
+  await setValue(host.querySelector("textarea")!,"Legal criteria remain applicable.");
+  await click(button("Accept mapping"));expect(host.textContent).toContain("1 accepted");
+  await setValue(host.querySelector("textarea")!,"Changed scope");expect(host.textContent).toContain("0 accepted");
+ });
+ it("shows a loading failure without exposing output downloads",async()=>{
+  mappingBackend();vi.mocked(getDefinitions).mockRejectedValueOnce(new Error("Definitions unavailable"));await uploadSchema();await click(button("Map definitions"));
+  await vi.waitFor(()=>expect(host.textContent).toContain("Definitions unavailable"));expect(button("Download mapped definitions")).toBeUndefined();
+ });
 });
