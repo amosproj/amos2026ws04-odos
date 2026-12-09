@@ -259,7 +259,7 @@ def test_migration_file_and_startup_statement_are_the_same():
     from pathlib import Path
     from odos.document_repository import ALLOW_CANCELLED_SQL
 
-    sql = (Path(__file__).parent.parent / "db" / "003_cancelled_status.sql").read_text(encoding="utf-8")
+    sql = (Path(__file__).parents[2] / "db" / "003_cancelled_status.sql").read_text(encoding="utf-8")
     body = "\n".join(line for line in sql.splitlines() if not line.startswith("--")).strip()
     assert body == ALLOW_CANCELLED_SQL.strip()
     assert "'cancelled'" in body and "DROP CONSTRAINT IF EXISTS" in body

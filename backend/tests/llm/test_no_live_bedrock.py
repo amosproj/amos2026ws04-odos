@@ -25,7 +25,7 @@ def test_a_real_client_with_a_key_cannot_send_a_request(monkeypatch):
 
 def test_no_workflow_hands_ci_a_credential_for_bedrock():
     """The other half of the guarantee: a job that never receives a key cannot be billed, whatever it runs."""
-    github = Path(__file__).resolve().parents[2] / ".github"
+    github = Path(__file__).resolve().parents[3] / ".github"
     if not github.is_dir():
         pytest.skip("the workflows are not part of this copy of the backend")
     for file in github.rglob("*.yml"):

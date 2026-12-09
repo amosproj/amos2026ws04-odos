@@ -8,10 +8,10 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from odos.rule_json.schemas import rule_set_validator
 
-ROOT = Path(__file__).parents[1] / "schemas/rule-json"
+ROOT = Path(__file__).parents[2] / "schemas/rule-json"
 HISTORICAL = json.loads((ROOT / "2.0/rule.schema.json").read_text(encoding="utf-8"))
 CURRENT = json.loads((ROOT / "3.0/rule.schema.json").read_text(encoding="utf-8"))
-EXAMPLES_DIR = Path(__file__).parents[2] / "dev-fixtures/rule-json-examples"
+EXAMPLES_DIR = Path(__file__).parents[3] / "dev-fixtures/rule-json-examples"
 
 
 def test_rule_json_schemas_are_versioned_like_legal_json():

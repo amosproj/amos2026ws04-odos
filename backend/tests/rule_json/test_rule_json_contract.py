@@ -25,7 +25,7 @@ from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.extraction import verification
 from odos.rule_json.schemas import describe_schema_error, rule_set_validator
 
-CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "rule-json-3.0"
+CONTRACT = Path(__file__).resolve().parents[3] / "contracts" / "rule-json-3.0"
 UPDATE = os.environ.get("ODOS_UPDATE_CONTRACTS") == "1"
 
 

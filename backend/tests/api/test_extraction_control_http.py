@@ -17,7 +17,7 @@ from test_v2_document_input import document
 
 class ControlHttpTests(unittest.TestCase):
     def test_preview_start_and_stop_share_one_sample_and_stop_queued_run_without_inference(self):
-        source=Path(__file__).parents[1]/'src/odos/api.py'
+        source=Path(__file__).parents[2]/'src/odos/api.py'
         names={'preview_rule_extraction','start_rule_extraction','stop_rule_extraction','get_rule_extraction'}
         definitions=[node for node in ast.parse(source.read_text()).body if isinstance(node,ast.FunctionDef) and node.name in names]
         with tempfile.TemporaryDirectory() as tmp:

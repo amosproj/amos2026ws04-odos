@@ -1,7 +1,7 @@
 """Regressions from the root-cause analysis of the prompt-10 and prompt-11 runs (a technical standard, a German statute,
 an EU regulation): the correct form of every rule those runs got wrong is expressible in Rule JSON 3.0, passes the
 validator and evaluates as the wording says. One defect was the validator's (an aggregate over a relation), one the
-parser's (a citation number taken as a Satz number, see `tests/test_sentence_markers.py`); the others were the model's,
+parser's (a citation number taken as a Satz number, see `tests/parsing/test_sentence_markers.py`); the others were the model's,
 led by the prompt, which version 12 addresses (`odos.llm.extraction.prompt`).
 
 Every fixture is fictional and written for these tests."""

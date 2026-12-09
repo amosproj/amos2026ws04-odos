@@ -17,7 +17,7 @@ import pytest
 from odos.artifact_names import DOCUMENT_MODEL, LEGAL_JSON, LEGAL_JSON_REPORT
 from odos.pipeline import Outcome, run_pipeline
 
-INPUT = Path(__file__).resolve().parents[1] / "data" / "input"
+INPUT = Path(__file__).resolve().parents[2] / "data" / "input"
 PRIVATE_INPUT = INPUT / "private"
 BARE_MARKER = re.compile(r"\s*(\d+\.|[a-z]\)|\(\d+\))\s*")  # a list or Absatz marker without its text
 LEGAL_UNITS = {"part", "division", "chapter", "section", "article", "subsection", "paragraph", "number", "letter",

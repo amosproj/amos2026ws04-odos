@@ -15,7 +15,7 @@ from odos.api import app
 from odos.database import connect
 from odos.document_repository import create_document, ensure_cancelled_status, get_document, update_document_status
 
-DB_DIR = Path(__file__).resolve().parents[1] / "db"
+DB_DIR = Path(__file__).resolve().parents[2] / "db"
 MIGRATIONS = sorted(DB_DIR.glob("*.sql"))  # docker-entrypoint-initdb.d runs the mounted folder in this order
 
 
