@@ -244,6 +244,8 @@ flowchart LR
 
 ### 6.2 Current Implemented Architecture (`backend/src/odos/validation/`)
 
+Package layout (structural split, behavior unchanged): `shared/` holds the engine-independent parts (`models.py`, `twin_indexer.py`, `triage_scout.py`, `semantic_review.py`, `report.py`), `shacl/` holds the SHACL engine (`shacl_executor.py`, `shacl_generator.py`, `shape_cache.py`, `llm_evaluator.py`, `pipeline.py`, `run_live_eval.py` and the shape-specific `models.py`), and `ruml/` is a placeholder for the RUML prototype (Issue #145). `shared/` never imports from `shacl/` or `ruml/`. The package root `odos.validation` keeps its public exports, and the former flat module paths (for example `odos.validation.shacl_executor`) remain as thin re-export shims. The module names in the diagram below refer to the files above; the CLI is `python -m odos.validation.shacl.run_live_eval` (the old `odos.validation.run_live_eval` still works).
+
 ```mermaid
 flowchart TD
     TWIN["Digital Twin\n(.ttl / .jsonld / .json)"] --> S1["twin_indexer.py (S1)\nParse RDFLib Graph → ~26–60 PatternCards\n(1–3 hop paths, WKT truncated, patternHash)"]
