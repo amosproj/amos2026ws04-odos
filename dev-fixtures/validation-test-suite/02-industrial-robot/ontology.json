@@ -1,0 +1,857 @@
+[
+  {
+    "@type": "@context",
+    "@base": "https://example.invalid/odos/fixtures/industrial-robot/data/",
+    "@schema": "https://example.invalid/odos/fixtures/industrial-robot/schema#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+  },
+  {
+    "@type": "Class",
+    "@id": "Asset",
+    "@documentation": {
+      "@label": "Asset",
+      "@comment": "Common root of all objects of the robot cell twin (identifier = lexical key).",
+      "@properties": {
+        "identifier": "Stable lexical key of the object (kebab-case).",
+        "name": "Human readable name."
+      }
+    },
+    "@abstract": [],
+    "identifier": "xsd:string",
+    "name": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Enum",
+    "@id": "GuidanceKind",
+    "@documentation": {
+      "@comment": "How the machine is carried or guided in use: fixed installation (ortsfest), hand-held (handgehalten) or hand-guided (handgeführt). Hand-held and hand-guided machines are exempt from the emergency-stop duty."
+    },
+    "@value": [
+      "fixed",
+      "hand_held",
+      "hand_guided"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "DeliveryForm",
+    "@documentation": {
+      "@comment": "Form in which a document is delivered: on paper (Papierform) or digital (digitale Form)."
+    },
+    "@value": [
+      "paper",
+      "digital"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "AccessNoticeLocation",
+    "@documentation": {
+      "@comment": "Where it is stated how digital documents can be accessed: on the machine, on the packaging, in an accompanying document, or nowhere (not_indicated)."
+    },
+    "@value": [
+      "on_machine",
+      "on_packaging",
+      "accompanying_document",
+      "not_indicated"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "DemonstrationResult",
+    "@documentation": {
+      "@comment": "Outcome of an assessment or of technical documentation: conformity with the (relevant) essential requirements demonstrated or not."
+    },
+    "@value": [
+      "demonstrated",
+      "not_demonstrated"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "AssessmentProcedure",
+    "@documentation": {
+      "@comment": "Conformity assessment procedure: interne Fertigungskontrolle; EG-/EU-Baumusterprüfung; Konformität mit dem Baumuster auf der Grundlage einer internen Fertigungskontrolle; Konformität auf der Grundlage einer umfassenden Qualitätssicherung; Konformität auf der Grundlage einer Einzelprüfung."
+    },
+    "@value": [
+      "internal_production_control",
+      "type_examination",
+      "conformity_to_type_internal_control",
+      "full_quality_assurance",
+      "unit_verification"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "ButtonMarking",
+    "@documentation": {
+      "@comment": "Marking of the emergency-stop button: red actuator on yellow background, red actuator without yellow background, or no distinguishing marking."
+    },
+    "@value": [
+      "red_on_yellow",
+      "red_only",
+      "unmarked"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "Visibility",
+    "@documentation": {
+      "@comment": "Whether the button can be seen from the operating positions (Sichtbarkeit)."
+    },
+    "@value": [
+      "unobstructed",
+      "partly_obstructed"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "Reachability",
+    "@documentation": {
+      "@comment": "Whether the button can be reached without obstacles (Zugänglichkeit)."
+    },
+    "@value": [
+      "free",
+      "obstructed"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "EndEffectorKind",
+    "@documentation": {
+      "@comment": "Kind of end effector (Endeffektor, Werkzeug am Roboterflansch)."
+    },
+    "@value": [
+      "vacuum_gripper",
+      "finger_gripper",
+      "pallet_fork",
+      "deburring_spindle",
+      "suction_cup_array"
+    ]
+  },
+  {
+    "@type": "Class",
+    "@id": "Manufacturer",
+    "@documentation": {
+      "@label": "Manufacturer",
+      "@comment": "Hersteller / Systemintegrator / Roboterhersteller (Art. 2 i) MD, Art. 3 Nr. 18 MR): the integrator who builds the cell and the robot maker who supplies the manipulator are different manufacturers.",
+      "@properties": {
+        "country_code": "ISO 3166-1 alpha-2 country code of the registered office; omitted when not recorded."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "country_code": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "AuthorisedRepresentative",
+    "@documentation": {
+      "@label": "Authorised representative",
+      "@comment": "Bevollmächtigter (Art. 2 j) MD, Art. 3 Nr. 19 MR): person established in the Union mandated by a manufacturer outside the Union.",
+      "@properties": {
+        "country_code": "ISO 3166-1 alpha-2 country code of the registered office; omitted when not recorded."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "country_code": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "NotifiedBody",
+    "@documentation": {
+      "@label": "Notified body",
+      "@comment": "Notifizierte Stelle / Benannte Stelle: conformity assessment body notified for machinery.",
+      "@properties": {
+        "body_number": "Four-digit identification number of the notified body; omitted when not recorded."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "body_number": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "EmergencyStopButton",
+    "@documentation": {
+      "@label": "Emergency-stop button",
+      "@comment": "NOT-HALT-Befehlsgerät / NOT-HALT-Taster / Not-Aus-Pilztaster (emergency stop pushbutton, mushroom button): control device that stops hazardous movement; name = mounting place.",
+      "@properties": {
+        "button_marking": "Marking of the button (Erkennbarkeit); omitted when not inspected.",
+        "visibility": "Visibility of the button from the operating positions (Sichtbarkeit); omitted when not inspected.",
+        "reachability": "Reachability of the button (Zugänglichkeit); omitted when not inspected.",
+        "mounting_height_m": "Height of the button above the standing surface in metres; omitted for hand-held devices or when not measured."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "button_marking": {
+      "@type": "Optional",
+      "@class": "ButtonMarking"
+    },
+    "visibility": {
+      "@type": "Optional",
+      "@class": "Visibility"
+    },
+    "reachability": {
+      "@type": "Optional",
+      "@class": "Reachability"
+    },
+    "mounting_height_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "IncorporationDeclaration",
+    "@documentation": {
+      "@label": "Declaration of incorporation",
+      "@comment": "Einbauerklärung / EU-Einbauerklärung für unvollständige Maschinen (Anhang II Teil 1 Abschnitt B MD, Anhang V Teil B MR) issued by the robot manufacturer for a manipulator.",
+      "@properties": {
+        "issued_on": "Date of issue; omitted when not known.",
+        "enclosed_with_product": "A copy accompanies the manipulator; omitted when not known.",
+        "delivery_form": "Form in which the declaration is provided; omitted when not known.",
+        "online_available_until": "Date until which a digital declaration is available online; omitted when not known.",
+        "retention_end": "Date until which the manufacturer keeps the declaration available for the authorities; omitted when not known."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "issued_on": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "enclosed_with_product": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "delivery_form": {
+      "@type": "Optional",
+      "@class": "DeliveryForm"
+    },
+    "online_available_until": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "retention_end": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "AssemblyInstructions",
+    "@documentation": {
+      "@label": "Assembly instructions",
+      "@comment": "Montageanleitung / Einbauanleitung (Anhang VI MD, Anhang XI MR) of the robot manufacturer for incorporating the manipulator.",
+      "@properties": {
+        "prepared_on": "Date the assembly instructions were prepared; omitted when not known.",
+        "enclosed_with_product": "A paper copy is enclosed with the manipulator; omitted when not known.",
+        "delivery_form": "Form in which the assembly instructions are delivered; omitted when not known.",
+        "access_notice_location": "Where the access route to digital instructions is stated; omitted when not known.",
+        "printable": "The digital format allows printing; omitted when not known.",
+        "downloadable": "The digital format allows downloading; omitted when not known.",
+        "savable": "The digital format allows saving on an electronic device; omitted when not known.",
+        "online_available_until": "Date until which digital assembly instructions are available online; omitted when not known.",
+        "declaration_access_reference": "Internet address or machine-readable code under which the declaration of incorporation can be accessed; omitted when not stated."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "prepared_on": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "enclosed_with_product": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "delivery_form": {
+      "@type": "Optional",
+      "@class": "DeliveryForm"
+    },
+    "access_notice_location": {
+      "@type": "Optional",
+      "@class": "AccessNoticeLocation"
+    },
+    "printable": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "downloadable": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "savable": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "online_available_until": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "declaration_access_reference": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "ConformityDossier",
+    "@documentation": {
+      "@label": "Conformity dossier",
+      "@comment": "Konformitätsdossier der Robotzelle: technische Unterlagen / technische Dokumentation, Betriebsanleitung, Konformitätsbewertung, EG-/EU-Konformitätserklärung and CE-Kennzeichnung (Art. 5 MD, Art. 10 MR) of the integrated machine.",
+      "@properties": {
+        "technical_file_compiled_on": "Date the technical file of the cell was compiled; omitted when not known.",
+        "technical_file_retention_end": "Date until which the integrator keeps the technical file available for the authorities (Aufbewahrungsende); omitted when not known.",
+        "incorporated_declarations": "Declarations of incorporation of the manipulators that are part of the technical file of the cell; empty = none recorded.",
+        "listed_emergency_stop_count": "Number of emergency-stop buttons listed in the control documentation of the technical file; omitted when the list is not available.",
+        "instructions_available_from": "Date from which the cell instructions were available to the user; omitted when not known.",
+        "instructions_paper_enclosed": "A paper copy of the instructions is enclosed with the cell; omitted when not known.",
+        "instructions_delivery_form": "Form in which the instructions are delivered; omitted when not known.",
+        "instructions_access_notice": "Where the access route to digital instructions is stated; omitted when not known.",
+        "instructions_printable": "The digital instructions can be printed; omitted when not known.",
+        "instructions_downloadable": "The digital instructions can be downloaded; omitted when not known.",
+        "instructions_savable": "The digital instructions can be saved on an electronic device; omitted when not known.",
+        "instructions_online_until": "Date until which digital instructions are available online; omitted when not known.",
+        "declaration_access_reference": "Internet address or machine-readable code stated in the instructions under which the EU declaration can be accessed; omitted when not stated.",
+        "assessment_procedure": "Conformity assessment procedure applied; omitted when not known.",
+        "assessment_notified_body": "Notified body involved in the procedure, if any.",
+        "assessment_completed_on": "Date the procedure was completed; omitted when not known.",
+        "assessment_result": "Whether the procedure demonstrated conformity; omitted when not known.",
+        "declaration_issued_on": "Date the EC/EU declaration of conformity was issued; omitted when not known.",
+        "declaration_enclosed": "A copy of the declaration accompanies the cell; omitted when not known.",
+        "declaration_delivery_form": "Form in which the declaration is provided; omitted when not known.",
+        "declaration_online_until": "Date until which a digital declaration is available online; omitted when not known.",
+        "declaration_retention_end": "Date until which the integrator keeps the declaration available for the authorities; omitted when not known.",
+        "ce_marking_affixed_on": "Date the CE marking was affixed to the cell; omitted when not known."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "technical_file_compiled_on": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "technical_file_retention_end": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "incorporated_declarations": {
+      "@type": "Set",
+      "@class": "IncorporationDeclaration"
+    },
+    "listed_emergency_stop_count": {
+      "@type": "Optional",
+      "@class": "xsd:nonNegativeInteger"
+    },
+    "instructions_available_from": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "instructions_paper_enclosed": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "instructions_delivery_form": {
+      "@type": "Optional",
+      "@class": "DeliveryForm"
+    },
+    "instructions_access_notice": {
+      "@type": "Optional",
+      "@class": "AccessNoticeLocation"
+    },
+    "instructions_printable": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "instructions_downloadable": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "instructions_savable": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "instructions_online_until": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "declaration_access_reference": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    },
+    "assessment_procedure": {
+      "@type": "Optional",
+      "@class": "AssessmentProcedure"
+    },
+    "assessment_notified_body": {
+      "@type": "Optional",
+      "@class": "NotifiedBody"
+    },
+    "assessment_completed_on": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "assessment_result": {
+      "@type": "Optional",
+      "@class": "DemonstrationResult"
+    },
+    "declaration_issued_on": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "declaration_enclosed": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "declaration_delivery_form": {
+      "@type": "Optional",
+      "@class": "DeliveryForm"
+    },
+    "declaration_online_until": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "declaration_retention_end": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "ce_marking_affixed_on": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "RobotManipulator",
+    "@documentation": {
+      "@label": "Robot manipulator",
+      "@comment": "Industrieroboter-Manipulator / Roboterarm ohne Steuerung und Schutzeinrichtungen: unvollständige Maschine (Art. 2 g) MD, Art. 3 Nr. 10 MR), supplied for incorporation into a cell. By itself it cannot perform a specific application.",
+      "@properties": {
+        "manufacturer": "Robot manufacturer (Hersteller) that supplies the manipulator.",
+        "authorised_representative": "Authorised representative of a manufacturer outside the Union, if any.",
+        "placed_on_market": "Date the manipulator was first made available in the Union (Inverkehrbringen); decides the regime of the manipulator (before 2027-01-20 Directive, from 2027-01-20 Regulation); omitted when not known.",
+        "axis_count": "Number of robot axes.",
+        "rated_payload_kg": "Rated payload at the wrist flange in kilograms.",
+        "reach_m": "Maximum reach in metres.",
+        "special_documentation_compiled_on": "Date the technical documentation for partly completed machinery (Annex VII Part B MD / Annex IV Part B MR) was compiled; omitted when not known.",
+        "special_documentation_result": "Whether that documentation shows that the relevant essential requirements are met; omitted when not known.",
+        "special_documentation_retention_end": "Date until which the robot manufacturer keeps that documentation available for the authorities; omitted when not known.",
+        "assembly_instructions": "Assembly instructions of the manipulator; omitted = none recorded.",
+        "incorporation_declaration": "Declaration of incorporation of the manipulator; omitted = none recorded."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "manufacturer": "Manufacturer",
+    "authorised_representative": {
+      "@type": "Optional",
+      "@class": "AuthorisedRepresentative"
+    },
+    "placed_on_market": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "axis_count": "xsd:nonNegativeInteger",
+    "rated_payload_kg": "xsd:decimal",
+    "reach_m": "xsd:decimal",
+    "special_documentation_compiled_on": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "special_documentation_result": {
+      "@type": "Optional",
+      "@class": "DemonstrationResult"
+    },
+    "special_documentation_retention_end": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "assembly_instructions": {
+      "@type": "Optional",
+      "@class": "AssemblyInstructions"
+    },
+    "incorporation_declaration": {
+      "@type": "Optional",
+      "@class": "IncorporationDeclaration"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "CellComponent",
+    "@documentation": {
+      "@label": "Cell component",
+      "@comment": "Bestandteil der Roboterzelle (component of the cell), possibly carrying emergency-stop buttons.",
+      "@properties": {
+        "emergency_stop_devices": "Emergency-stop buttons mounted on this component; empty = none recorded."
+      }
+    },
+    "@inherits": "Asset",
+    "@abstract": [],
+    "emergency_stop_devices": {
+      "@type": "Set",
+      "@class": "EmergencyStopButton"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "SafeguardingDevice",
+    "@documentation": {
+      "@label": "Safeguarding device",
+      "@comment": "Schutzeinrichtung: guard (trennende Schutzeinrichtung, physical barrier) or protective device without separating function (nichttrennende Schutzeinrichtung)."
+    },
+    "@inherits": "CellComponent",
+    "@abstract": []
+  },
+  {
+    "@type": "Class",
+    "@id": "RobotController",
+    "@documentation": {
+      "@label": "Robot controller",
+      "@comment": "Robotersteuerung / Steuerschrank (robot controller, control cabinet).",
+      "@properties": {
+        "firmware_version": "Version of the installed controller software; omitted when not recorded."
+      }
+    },
+    "@inherits": "CellComponent",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "firmware_version": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "TeachPendant",
+    "@documentation": {
+      "@label": "Teach pendant",
+      "@comment": "Programmierhandgerät / Bediengerät / Teach-Pendant (hand-held programming and operating device with emergency-stop button).",
+      "@properties": {
+        "cable_length_m": "Length of the pendant cable in metres; omitted for wireless pendants or when not recorded."
+      }
+    },
+    "@inherits": "CellComponent",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "cable_length_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "OperatorPanel",
+    "@documentation": {
+      "@label": "Operator panel",
+      "@comment": "Bedienpult / Bedientableau at the cell (start, stop, mode selection, emergency stop)."
+    },
+    "@inherits": "CellComponent",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "EndEffector",
+    "@documentation": {
+      "@label": "End effector",
+      "@comment": "Endeffektor / Greifer / Werkzeug am Roboterflansch (gripper, tool on the robot flange).",
+      "@properties": {
+        "tool_kind": "Kind of end effector.",
+        "tool_mass_kg": "Mass of the end effector in kilograms; omitted when not recorded."
+      }
+    },
+    "@inherits": "CellComponent",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "tool_kind": "EndEffectorKind",
+    "tool_mass_kg": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "PerimeterFence",
+    "@documentation": {
+      "@label": "Perimeter fence",
+      "@comment": "Schutzzaun / Umzäunung / Schutztür (perimeter fence with interlocked doors): a trennende Schutzeinrichtung.",
+      "@properties": {
+        "fence_height_m": "Height of the fence in metres.",
+        "door_count": "Number of access doors with interlock."
+      }
+    },
+    "@inherits": "SafeguardingDevice",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "fence_height_m": "xsd:decimal",
+    "door_count": "xsd:nonNegativeInteger"
+  },
+  {
+    "@type": "Class",
+    "@id": "LightCurtain",
+    "@documentation": {
+      "@label": "Light curtain",
+      "@comment": "Lichtvorhang / Lichtschranke (safety light curtain): a nichttrennende Schutzeinrichtung.",
+      "@properties": {
+        "resolution_mm": "Detection resolution in millimetres."
+      }
+    },
+    "@inherits": "SafeguardingDevice",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "resolution_mm": "xsd:decimal"
+  },
+  {
+    "@type": "Class",
+    "@id": "AreaScanner",
+    "@documentation": {
+      "@label": "Safety area scanner",
+      "@comment": "Laserscanner / Sicherheits-Laserscanner / Bereichsscanner (safety laser scanner): a nichttrennende Schutzeinrichtung.",
+      "@properties": {
+        "protective_field_range_m": "Range of the protective field in metres."
+      }
+    },
+    "@inherits": "SafeguardingDevice",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "protective_field_range_m": "xsd:decimal"
+  },
+  {
+    "@type": "Class",
+    "@id": "RobotCell",
+    "@documentation": {
+      "@label": "Robot cell",
+      "@comment": "Roboterzelle / Roboterarbeitsplatz / Robotersystem: an assembly of machines and partly completed machinery working together, hence a machine (Art. 2 a) 4th indent MD, Art. 3 Nr. 1 d) MR) of its own that carries dossier and CE marking.",
+      "@properties": {
+        "manufacturer": "Integrator (Hersteller, Systemintegrator) that builds the cell and places it on the market.",
+        "authorised_representative": "Authorised representative of a manufacturer outside the Union, if any.",
+        "placed_on_market": "Date the cell was first made available in the Union (Inverkehrbringen) or put into service for own use; decides the regime (before 2027-01-20 Directive, from 2027-01-20 Regulation); omitted when not known.",
+        "completed_on": "Date manufacture of the cell was completed (Fertigstellung); omitted when not known.",
+        "guidance": "Legal classification as fixed, hand-held or hand-guided machine; omitted when not known.",
+        "emergency_stop_effective": "Result of the integrator risk assessment (Risikobeurteilung, Risiko): an emergency-stop device reduces the risk (shortens the stopping time or enables required measures); omitted when no assessment is recorded.",
+        "expected_lifetime_years": "Integrator statement of the expected lifetime (voraussichtliche Lebensdauer) in whole years; omitted when not stated.",
+        "dossier": "Conformity dossier of the cell.",
+        "manipulators": "Robot manipulators incorporated into the cell; empty = none recorded.",
+        "components": "Components of the cell that are not manipulators (controller, pendant, panel, end effector, safeguarding)."
+      }
+    },
+    "@inherits": "Asset",
+    "@abstract": [],
+    "manufacturer": "Manufacturer",
+    "authorised_representative": {
+      "@type": "Optional",
+      "@class": "AuthorisedRepresentative"
+    },
+    "placed_on_market": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "completed_on": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    },
+    "guidance": {
+      "@type": "Optional",
+      "@class": "GuidanceKind"
+    },
+    "emergency_stop_effective": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "expected_lifetime_years": {
+      "@type": "Optional",
+      "@class": "xsd:nonNegativeInteger"
+    },
+    "dossier": "ConformityDossier",
+    "manipulators": {
+      "@type": "Set",
+      "@class": "RobotManipulator"
+    },
+    "components": {
+      "@type": "Set",
+      "@class": "CellComponent"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "PalletisingCell",
+    "@documentation": {
+      "@label": "Palletising cell",
+      "@comment": "Palettierzelle / Palettierroboter / Endlinien-Palettierung (end-of-line palletiser).",
+      "@properties": {
+        "pallet_positions": "Number of pallet positions served."
+      }
+    },
+    "@inherits": "RobotCell",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "pallet_positions": "xsd:nonNegativeInteger"
+  },
+  {
+    "@type": "Class",
+    "@id": "MachineTendingCell",
+    "@documentation": {
+      "@label": "Machine-tending cell",
+      "@comment": "Maschinenbeschickungszelle / Beladeroboter / Werkzeugmaschinenbeschickung (loading and unloading of machine tools).",
+      "@properties": {
+        "tended_machine_count": "Number of machine tools loaded and unloaded by the cell."
+      }
+    },
+    "@inherits": "RobotCell",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "tended_machine_count": "xsd:nonNegativeInteger"
+  },
+  {
+    "@type": "Class",
+    "@id": "DeburringCell",
+    "@documentation": {
+      "@label": "Deburring cell",
+      "@comment": "Entgratzelle / Schleifzelle (robotic deburring and grinding cell).",
+      "@properties": {
+        "workpiece_max_mass_kg": "Maximum workpiece mass in kilograms."
+      }
+    },
+    "@inherits": "RobotCell",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "workpiece_max_mass_kg": "xsd:decimal"
+  },
+  {
+    "@type": "Class",
+    "@id": "LoadAssistStation",
+    "@documentation": {
+      "@label": "Load-assist station",
+      "@comment": "Handhabungsassistent / Hebehilfe / Assistenzsystem (servo-assisted manipulator guided by hand): a handgeführte Maschine.",
+      "@properties": {
+        "rated_load_kg": "Rated load in kilograms."
+      }
+    },
+    "@inherits": "RobotCell",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "rated_load_kg": "xsd:decimal"
+  },
+  {
+    "@type": "Class",
+    "@id": "RobotWorkArea",
+    "@documentation": {
+      "@label": "Robot work area",
+      "@comment": "Roboterbereich / Fertigungsbereich: the production area of the plant in which the robot cells are installed; root object of the twin.",
+      "@properties": {
+        "cells": "Robot cells installed in this work area (Roboterzellen); empty = none recorded."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "cells": {
+      "@type": "Set",
+      "@class": "RobotCell"
+    }
+  }
+]
