@@ -32,7 +32,7 @@ def setback_rule():
     rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
     rule = next(rule for rule in rules if rule["id"] == RULE_ID)
     schema_path = (
-        ROOT / "backend" / "schemas" / "rule-json" / "rule.schema.json"
+        ROOT / "backend" / "schemas" / "rule-json" / "2.0" / "rule.schema.json"
     )
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     Draft202012Validator(schema).validate(rule)
