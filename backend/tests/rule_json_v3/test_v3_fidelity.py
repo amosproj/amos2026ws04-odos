@@ -18,7 +18,7 @@ import pytest
 
 from odos.rule_json import fidelity
 from odos.rule_json.extraction import write_forms
-from odos.rule_json.schemas import rule_set_validator
+from odos.rule_json.schemas import rule_set_validator, rule_validator
 from odos.rule_json.validate import validate
 
 
@@ -169,6 +169,21 @@ def test_the_write_forms_become_plain_rule_json_3_0():
     assert there_is["when"] == {"op": ">=", "args": [{"op": "count", "over": "bootshaus.slipanlage", "as": "$item", "args": [True]}, 1]}
     both = changed(STORAGE, require=cmp("<=", "ruderboot.tage_ohne_sichtpruefung", 30, "d"))  # both keys: nothing is guessed
     assert write_forms(both) == [] and "forbid" in both
+
+
+def test_a_factor_written_as_a_quantity_without_a_unit_is_the_plain_number_and_keeps_its_rule():
+    """'Der Abstand muss mindestens max(360 mm; 0,15 × H) betragen': the factor 0,15 has no unit. Written as
+    {"value": 0.15} it failed the schema's Quantity (which requires a unit) and the whole rule was rejected."""
+    factor = {"op": "*", "args": [{"value": 0.15}, {"fact": "steg.hoehe"}]}
+    answer = rule("r", "steg", "doc/par-2/abs-7", require={"op": ">=", "args": [
+        {"fact": "steg.abstand"}, {"op": "max", "args": [{"value": 360, "unit": "mm"}, factor]}]})
+    assert rule_validator().is_valid(answer) is False
+    assert write_forms(answer) == ["unitless_value"]
+    assert answer["require"]["args"][1] == {"op": "max", "args": [{"value": 360, "unit": "mm"}, {"op": "*", "args": [0.15, {"fact": "steg.hoehe"}]}]}
+    assert rule_validator().is_valid(answer)
+    for kept in ({"value": 3, "unit": "m"}, {"value": True}, {"value": "hoch"}, {"value": 2, "src": "doc/par-2/abs-7"}):
+        untouched = rule("r", "steg", "doc/par-2/abs-7", require={"op": ">=", "args": [{"fact": "steg.abstand"}, kept]})
+        assert write_forms(untouched) == [] and untouched["require"]["args"][1] == kept  # a quantity, or not a bare number
 
 
 # ── the reading: quotes ───────────────────────────────────────────────────────────────────────────────────────────────

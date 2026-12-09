@@ -65,6 +65,16 @@ def test_a_single_operand_group_is_read_as_its_operand_and_left_to_the_reviewer(
     assert any("at least 2" in r for r in rejected[0]["reasons"])  # a group with more than op/args is not read silently
 
 
+def test_a_fact_declared_without_its_entity_is_rejected_and_the_rule_set_stays_valid():
+    data = {"entities": {"fluegel": {"label": "Flügel"}},
+            "facts": {"fluegel.automatisch": {"label": "a", "type": "boolean"}, "abschrift_verlangt": {"label": "Abschrift verlangt", "type": "boolean"}}}
+    part, rejected, notes = finalize(data, [req(require={"fact": "fluegel.automatisch"})], "doc/c-8", 0, {P})
+    assert rejected == [] and list(part.facts) == ["fluegel.automatisch"]
+    assert notes["declarationsRejected"] == [{"kind": "facts", "name": "abschrift_verlangt"}]
+    rule_set = {"schemaVersion": "3.0", "document": {"id": "demo"}, "entities": part.entities, "facts": part.facts, "rules": part.rules}
+    assert list(schemas.rule_set_validator().iter_errors(rule_set)) == []
+
+
 def test_a_derogation_may_have_cancelling_exceptions_and_every_requirement_exception_names_its_effect():
     valid = schemas.rule_validator()
     derogation = {"id": "d-1", "type": "derogation", "target": {"rule": "r-1"}, "effect": "not_applicable", "src": [P], "text": "Satz.",
@@ -105,6 +115,24 @@ def test_names_of_one_term_become_one_name_unless_their_declarations_disagree():
     assert merged.rules[0]["subject"] == unified["into"] and merged.entities[unified["into"]]["is"] == "zugangsobjekt"
     other = Part("doc/c-9", 1, {"model_stair": {"label": "Modelltreppe", "is": "geruest"}, "geruest": {"label": "Gerüst"}}, {}, [], [])
     assert merge([first, other]).unified == []  # another supertype: two meanings, reported, never merged
+
+
+def test_supertypes_on_one_line_of_descent_are_one_term_and_the_more_specific_is_kept():
+    """MBO benchmark 2026-12-09: § 2 declared "gebaude" a bauliche_anlage, § 61 "gebaude" an anlage, § 6 "gebaeude" a
+    bauliche_anlage; a bauliche_anlage is an anlage. One term, not three declarations in conflict."""
+    general = Part("doc/par-2", 0, {"gebaude": {"label": "Gebäude", "is": "bauliche_anlage"}, "anlage": {"label": "Anlage"},
+                                    "bauliche_anlage": {"label": "Bauliche Anlage", "is": "anlage"}}, {}, [], [])
+    exempt = Part("doc/par-61", 1, {"gebaude": {"label": "Gebäude", "is": "anlage"}},
+                  {"gebaude.hoehe": {"label": "Höhe", "type": "quantity", "unit": "m"}}, [],
+                  [req("r-61", "gebaude", {"op": "<=", "args": [{"fact": "gebaude.hoehe"}, {"value": 10, "unit": "m"}]})])
+    distance = Part("doc/par-6", 2, {"gebaeude": {"label": "Gebäude", "is": "bauliche_anlage"}}, {}, [], [])
+    merged = merge([exempt, distance, general])
+    assert [(u["names"], u["into"]) for u in merged.unified if u["kind"] == "entity"] == [(["gebaeude", "gebaude"], "gebaeude")]
+    assert merged.entities["gebaeude"]["is"] == "bauliche_anlage" and "gebaude" not in merged.entities
+    assert merged.conflicts == [] and merged.rules[0]["subject"] == "gebaeude" and "gebaeude.hoehe" in merged.facts
+    assert "ambiguities" not in merged.rules[0].get("review", {})  # no "declared differently" question for the reviewer
+    siblings = Part("doc/par-9", 3, {"gebaeude": {"label": "Gebäude", "is": "fahrzeug"}, "fahrzeug": {"label": "Fahrzeug"}}, {}, [], [])
+    assert not [u for u in merge([general, distance, siblings]).unified if u["kind"] == "entity"]  # another line: two meanings
 
 
 # ── semantic review checks ────────────────────────────────────────────────────────────────────────────────────────────

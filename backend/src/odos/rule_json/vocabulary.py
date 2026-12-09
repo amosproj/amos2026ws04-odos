@@ -127,29 +127,51 @@ class Merged:
     resolved: list = field(default_factory=list)  # rule references written as the element of a rule of another part
 
 
-def _agrees(a: dict, b: dict) -> bool:
+def _agrees(a: dict, b: dict, above=None) -> bool:
     """Two meanings agree unless they state different values for the same key: one that leaves a key out (no
-    supertype, no concept) is less specific, not different."""
-    return all(a[k] == b[k] for k in a.keys() & b.keys())
+    supertype, no concept) is less specific, not different, and so is a supertype that is an ancestor of the other
+    (`above`: the supertypes of an entity, `_ancestors`): a building that "is" a structure and one that "is" an
+    installation, where a structure is an installation."""
+    return all(a[k] == b[k] or k == "is" and above is not None and (a[k] in above(b[k]) or b[k] in above(a[k]))
+               for k in a.keys() & b.keys())
+
+
+def _ancestors(declarations):
+    """The supertypes of an entity, transitively, by every `is` declared for it (`declarations`: (name, declaration)
+    pairs of all parts and the vocabulary; a cycle ends a line of descent)."""
+    edges: dict[str, set[str]] = defaultdict(set)
+    for name, decl in declarations:
+        if isinstance(decl, dict) and isinstance(decl.get("is"), str):
+            edges[name].add(decl["is"])
+
+    def above(entity: str) -> set[str]:
+        found, todo = set(), list(edges.get(entity, ()))
+        while todo:
+            if (current := todo.pop()) not in found and current != entity:
+                found.add(current)
+                todo.extend(edges.get(current, ()))
+        return found
+    return above
 
 
 def _choose(name: str, variants: dict[str, dict], keys: tuple[str, ...], vocabulary: dict, kind: str,
-            conflicts: list) -> tuple[dict, set[str]]:
-    """The declaration kept for `name` and the parts whose declaration means something else."""
+            conflicts: list, above=None) -> tuple[dict, set[str]]:
+    """The declaration kept for `name` and the parts whose declaration means something else (`above`: `_agrees`)."""
     meanings = {part: _semantic(decl, keys) for part, decl in sorted(variants.items())}
     if name in vocabulary:
         kept, reason = _semantic(vocabulary[name], keys), "vocabulary"
-    else:  # the meaning most parts agree with; then the most specific; then canonical order
+    else:  # the meaning most parts agree with; then the most specific (also the deeper supertype); then canonical order
         options = sorted({canonical(m) for m in meanings.values()})
-        support = {o: sum(_agrees(json.loads(o), m) for m in meanings.values()) for o in options}
-        ranked = sorted(options, key=lambda o: (-support[o], -len(json.loads(o)), o))
+        support = {o: sum(_agrees(json.loads(o), m, above) for m in meanings.values()) for o in options}
+        depth = {o: len(above(json.loads(o)["is"])) if above and "is" in json.loads(o) else 0 for o in options}
+        ranked = sorted(options, key=lambda o: (-support[o], -len(json.loads(o)), -depth[o], o))
         kept = json.loads(ranked[0])
         reason = "majority" if len(ranked) == 1 or support[ranked[0]] > support[ranked[1]] else "canonical order"
     exact = [decl for part, decl in variants.items() if canonical(meanings[part]) == canonical(kept)]
     chosen = copy.deepcopy(min(exact, key=canonical)) if exact else copy.deepcopy(vocabulary[name])
     if name in vocabulary:  # the vocabulary's own label and source stay: IDs and their wording are stable
         chosen = {**chosen, **copy.deepcopy(vocabulary[name])}
-    losers = {part for part, meaning in meanings.items() if not _agrees(kept, meaning)}
+    losers = {part for part, meaning in meanings.items() if not _agrees(kept, meaning, above)}
     if losers:
         by_meaning: dict[str, list[str]] = defaultdict(list)
         for part, meaning in meanings.items():
@@ -305,7 +327,8 @@ def unify(parts: list[Part], vocabulary: Vocabulary) -> tuple[list[Part], list[d
 
     Parts extracted in parallel may name the same term differently (`modelltreppe`, `model_stair`, both labelled
     "Modelltreppe"). Names are unified only when the term is the same, i.e. the normalised `label` is identical, and
-    nothing declared contradicts it: entities must not name different supertypes, facts (of the same entity after
+    nothing declared contradicts it: entities must not name different supertypes (two on one line of descent,
+    "bauliche_anlage" and "anlage", are one statement; the more specific is kept), facts (of the same entity after
     the entity renaming) must have the same type, unit, value set and item entity. Everything else, also a shared symbol
     or concept, stays a possible synonym for the reviewer. Every unification is reported."""
     from odos.rule_json.names import Renaming, ascii_name
@@ -329,9 +352,13 @@ def unify(parts: list[Part], vocabulary: Vocabulary) -> tuple[list[Part], list[d
         if keep:
             candidates.append((label, names, keep))
             entity_map.update({n: keep for n in names if n != keep})
+    above = _ancestors((entity_map.get(n, n), {"is": entity_map.get(d["is"], d["is"])})
+                       for n, by_part in entities.items() for d in by_part.values() if isinstance(d, dict) and isinstance(d.get("is"), str))
     for label, names, keep in candidates:  # a group whose members name different supertypes is not one term
         supertypes = {entity_map.get(d["is"], d["is"]) for n in names for d in entities[n].values()
                       if isinstance(d, dict) and d.get("is")}
+        # supertypes on one line of descent say the same at two levels of detail: only the most specific counts
+        supertypes = {t for t in supertypes if not any(t in above(other) for other in supertypes)}
         if len(supertypes) > 1 or supertypes & ({keep} | names):
             for n in names:
                 entity_map.pop(n, None)
@@ -417,8 +444,10 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
             for name, decl in ((part.entities if kind == "entity" else part.facts) or {}).items():
                 if isinstance(decl, dict):
                     declared[name][part.key] = decl
+        above = _ancestors([(n, d) for n, by_part in declared.items() for d in by_part.values()]
+                           + list(vocabulary.entities.items())) if kind == "entity" else None
         for name in sorted(declared):
-            target[name], lost = _choose(name, declared[name], keys, vocab, kind, conflicts)
+            target[name], lost = _choose(name, declared[name], keys, vocab, kind, conflicts, above)
             if lost:
                 losers[f"{kind}:{name}"] = lost
 

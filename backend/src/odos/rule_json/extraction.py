@@ -95,11 +95,13 @@ EXPRESSION_KEYS = ("when", "require", "forbid", "exceptions", "means", "unless")
 
 
 def write_forms(record: dict) -> list[str]:
-    """The two write forms of the model's answer, turned into plain Rule JSON 3.0 in place (prompt version 13):
+    """The write forms of the model's answer, turned into plain Rule JSON 3.0 in place (prompt version 13):
 
     * `forbid` of a prohibition becomes `require` (which, for `must_not` / `should_not`, is the forbidden state); a
       `must` / `should` written with `forbid` becomes the prohibition it states;
-    * {"op": "exists", "over": relation} (or `args`: [{"fact": relation}]) becomes a `count` over it `>= 1`.
+    * {"op": "exists", "over": relation} (or `args`: [{"fact": relation}]) becomes a `count` over it `>= 1`;
+    * a number written as a quantity without a unit, {"value": 0.15}, becomes the plain number 0.15 (a factor such as
+      the 0,15 of "max(360 mm; 0,15 × H_P)": the schema's Quantity requires a unit, and a rule must not be lost for it).
 
     Returns what was rewritten. Nothing else of the answer is changed."""
     changed = []
@@ -116,6 +118,9 @@ def write_forms(record: dict) -> list[str]:
         if not isinstance(node, dict):
             return node
         node = {k: (visit(v) if k not in ("src", "table") else v) for k, v in node.items()}
+        if set(node) == {"value"} and isinstance(node["value"], (int, float)) and not isinstance(node["value"], bool):
+            changed.append("unitless_value")
+            return node["value"]
         if node.get("op") == "exists":
             over = node.get("over")
             if not isinstance(over, str) and isinstance(node.get("args"), list) and len(node["args"]) == 1 \
@@ -191,11 +196,13 @@ def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: s
             notes["contextOnlyRules"].append(rule["id"])
         kept.append(rule)
     declarations = {}
-    for kind, schema_name in (("entities", "Entity"), ("facts", "Fact")):
-        validator_of = _definition_validator(schema_name)
+    # a declaration and its name, as the rule set's schema has them (a fact is entity.property: "abschrift_verlangt"
+    # alone would make the saved rule set invalid)
+    for kind, schema_name, name_schema in (("entities", "Entity", "Name"), ("facts", "Fact", "FactName")):
+        validator_of, name_validator = _definition_validator(schema_name), _definition_validator(name_schema)
         declarations[kind] = {}
         for name, decl in (data.get(kind) or {}).items() if isinstance(data.get(kind), dict) else []:
-            if isinstance(decl, dict) and not list(validator_of.iter_errors(decl)):
+            if isinstance(decl, dict) and name_validator.is_valid(name) and not list(validator_of.iter_errors(decl)):
                 declarations[kind][name] = decl
             else:
                 notes["declarationsRejected"].append({"kind": kind, "name": name})
@@ -641,6 +648,22 @@ def _processed_coverage(scoped: dict, chunks: list, entries: list[dict]) -> dict
             "notProcessedCount": len(missing), "notProcessed": missing[:50]}
 
 
+def link_citations(rules: list, legal: dict) -> list[dict]:
+    """A reference without an element (`{"citation": "Artikel 14"}`: the cited provision was not in the part's request,
+    so the model could not know its ID) gets the element of the document's own provision the whole citation names
+    (`document_extraction.own_citation`). Another act, a list or a range stays as written. Each link is reported with
+    the other resolved references (`integration.ruleReferencesResolved`)."""
+    from odos.llm.document_extraction import _citation_formats, own_citation
+    formats, linked = _citation_formats(legal), []
+    for rule in rules:
+        for ref in (rule.get("references") or []) if isinstance(rule, dict) else []:
+            if isinstance(ref, dict) and not ref.get("element") and isinstance(ref.get("citation"), str):
+                if element := own_citation(formats, ref["citation"]):
+                    ref["element"] = element
+                    linked.append({"rule": rule.get("id"), "citation": ref["citation"], "element": element})
+    return linked
+
+
 def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabulary: Vocabulary | None = None,
                      runs_dir: Path | None = None, accept_partial: bool = False, max_workers: int | None = None,
                      max_model_calls: int = 1, planned_chunks=None, should_stop=None, on_stage=None,
@@ -794,6 +817,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
 
     merge_started = time.perf_counter()
     merged = merge(parts, vocabulary)  # with the definitions' names, if a first wave declared them
+    merged.resolved += link_citations(merged.rules, legal_json)
     merged.rules, consolidated = consolidate(merged.rules, merged.entities, merged.facts)
     header = {"schemaVersion": "3.0", "document": document_header(legal_json), "entities": merged.entities,
               "facts": merged.facts, **({"scopes": merged.scopes} if merged.scopes else {})}

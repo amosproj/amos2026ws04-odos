@@ -14,7 +14,7 @@ from docling_synthetic import build, item
 
 from odos.document_model import BoundingBox, ElementType as T, FootnoteRef, Provenance
 from odos.normalization.docling_reader import SourceItem
-from odos.normalization.hygiene import FOOTNOTE_FLAG, recognise_page_footnotes
+from odos.normalization.hygiene import FOOTNOTE_FLAG, HEADING_MOVED_FLAG, recognise_page_footnotes, restore_page_top_headings
 from odos.normalization.source_text import Lexicon, restore
 from odos.parsing import parse_document
 from odos.parsing.footnotes import _mark_span, separate_marks
@@ -192,3 +192,28 @@ def test_without_a_reference_mark_smaller_type_or_a_place_below_all_body_text_th
     items = [source_item("#/texts/0", "Die Aufsicht kann auf Gemeinden (Ämter) übertragen werden.", 1, 700, 600),
              source_item("#/texts/1", "3 nach Landesrecht", 1, 90, 80), below]
     assert recognised({**sizes, "#/texts/2": 10.0}, {1: [reference]}, items=items)["#/texts/1"] == "text"
+
+
+# ── an annex heading Docling emitted after the body of its page ───────────────────────────────────────────────────────
+def page_items(heading_top: float) -> list[SourceItem]:
+    """An invented page 2 whose annex heading Docling labelled plain text and emitted after the page's body."""
+    return [source_item("#/texts/0", "Geschehen zu Musterstadt am 1. April 2061.", 1, 640, 630),
+            source_item("#/texts/1", "1. Allgemeine Anforderungen", 2, 710, 703),
+            source_item("#/texts/2", "Erfundene Geräte müssen so gebaut sein, dass sie keine Störungen verursachen.", 2, 694, 687),
+            source_item("#/texts/3", "ANHANG I", 2, heading_top, heading_top - 7),
+            source_item("#/texts/4", "GRUNDLEGENDE ANFORDERUNGEN", 2, heading_top - 29, heading_top - 35)]
+
+
+def test_an_annex_heading_labelled_text_and_emitted_after_its_page_body_is_moved_before_it():
+    items, moves = restore_page_top_headings(page_items(761), {1: (595.0, 842.0), 2: (595.0, 842.0)}, {})
+    assert [it.ref for it in items] == ["#/texts/0", "#/texts/3", "#/texts/4", "#/texts/1", "#/texts/2"]
+    assert moves == [{"page": 2, "moved": ["#/texts/3", "#/texts/4"], "before": "#/texts/1"}]
+    assert [it.hygiene_flags for it in items if it.ref in ("#/texts/3", "#/texts/4")] == [[HEADING_MOVED_FLAG]] * 2
+
+
+def test_a_marker_line_that_does_not_stand_above_the_page_body_keeps_its_place():
+    items, moves = restore_page_top_headings(page_items(600), {1: (595.0, 842.0), 2: (595.0, 842.0)}, {})
+    assert [it.ref for it in items] == [f"#/texts/{i}" for i in range(5)] and moves == []
+    title_only = [it for it in page_items(761) if it.ref != "#/texts/3"]  # plain text above the body is no heading
+    items, moves = restore_page_top_headings(title_only, {1: (595.0, 842.0), 2: (595.0, 842.0)}, {})
+    assert [it.ref for it in items] == [it.ref for it in title_only] and moves == []

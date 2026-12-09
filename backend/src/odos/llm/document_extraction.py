@@ -84,13 +84,15 @@ def _chunk_status(response: str, rule_count: int) -> str:
 
 CONTEXT_TOKEN_BUDGET = 12_000
 REFERENCE = re.compile(r"(?<!§)§(?!§)\s*(\d+[a-z]?)(?:\s*Abs(?:atz|\.)?\s*(\d+[a-z]?))?", re.I)  # "Abs. 2", "Absatz 2"
-# another statute: an abbreviation ("BauGB", "VwVfG") or a named act ("der Strafprozessordnung", "des Bundesministergesetzes")
+# another statute: an abbreviation ("BauGB", "VwVfG") or a named act ("der Strafprozessordnung", "des Bundesministergesetzes",
+# "des Gesetzes über überwachungsbedürftige Anlagen")
 EXTERNAL = re.compile(r"\s*(?:(?:Satz|Nr\.)\s*\d+\s*)*(?:BauGB|BGB|GG|VwVfG|[A-ZÄÖÜ][A-Za-zÄÖÜäöü]*G(?:B|O)?\b|"
-                      r"(?:der|des)\s+(?!Verordnung\b)[A-ZÄÖÜ][a-zäöüß]+(?:gesetz(?:es|buch(?:es)?)?|ordnung)\b)")
+                      r"(?:der|des)\s+(?!Verordnung\b)(?:[A-ZÄÖÜ][a-zäöüß]+(?:gesetz(?:es|buch(?:es)?)?|ordnung)|Gesetz(?:es|buch(?:es)?)?)\b)")
 # an EU act cites its own articles and annexes; a citation of another act ("Artikel 5 der Verordnung (EU) 2019/1020",
 # "Article 290 TFEU") is external and stays unresolved
 EU_REFERENCE = re.compile(r"\b(Artikel|Article|Anhang|Annex)\s+(\d+[a-z]?|[IVXLC]+)\b(?:\s*Absatz\s+(\d+)|\((\d+)\)|\s+(?:Teil|Part)\s+([A-Z])\b)?")
-EU_EXTERNAL = re.compile(r"\s*(?:(?:Absatz|Unterabsatz|Buchstabe|Nummer|point|paragraph)\s+\S+\s*)*(?:der|des|of|to)\s+"
+EU_EXTERNAL = re.compile(r"\s*(?:(?:Absatz|Absätze|Unterabsatz|Unterabsätze|Buchstaben?|Nummern?|Teile?|points?|paragraphs?|parts?)\s+\S+"
+                         r"(?:\s+(?:und|bis|oder|and|to|or)\s+\S+)*\s*)*(?:der|des|of|to)\s+"
                          r"(?:(?:Durchführungs|Delegierten\s+)?Verordnung|Richtlinie|Beschluss|(?:Implementing\s+|Delegated\s+)?"
                          r"Regulation|Directive|Decision|Vertrags?|Treaty)|\s*(?:AEUV|EUV|TFEU|TEU)\b", re.I)
 COMPOUND = re.compile(r"\s*(?:bis|und|oder|to|and|or|,|–|-)\s*\d")
@@ -271,6 +273,20 @@ def _citation_formats(legal: dict) -> list[tuple[re.Pattern, object]]:
         if any(n.get("type") == "heading" for a in annexes for n in _walk(a.get("children") or [])):
             formats.append((ANNEX_SECTION, lambda match, text: _resolve_annex_section(match, text, annexes)))
     return formats
+
+
+def own_citation(formats: list, citation: str) -> str | None:
+    """The element of the document's own provision that `citation` names as a whole ("Artikel 14", "Anhang III",
+    "§ 1 Abs. 1 Satz 2": a sentence is part of its Absatz), by the formats of `_citation_formats`; None for a citation
+    of another act, a list, a range, or one that resolves to no element or to several."""
+    text, found = citation.strip(), set()
+    for pattern, resolve in formats:
+        for match in pattern.finditer(text):
+            if match.start() == 0 and re.fullmatch(r"(?:\s+(?:Satz|S\.|sentence)\s*\d+)?\s*", text[match.end():]):
+                element, _ = resolve(match, text)
+                if element:
+                    found.add(element["id"])
+    return found.pop() if len(found) == 1 else None
 
 
 def _incoming_exceptions(legal: dict, formats: list, owned: set[str]) -> tuple[list[dict], list[dict]]:
