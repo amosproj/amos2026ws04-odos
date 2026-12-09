@@ -1,0 +1,31 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ped: <https://example.org/odos/ped-test#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ped:ManufacturerOngoingConformityShape
+    a sh:NodeShape ;
+    sh:targetClass ped:Manufacturer ;
+    sh:name "Artikel 6 Abs. 4 S. 1 - Laufende Konformitaetssicherung" ;
+    sh:property [
+        sh:path ped:productionConformityProcedureInUse ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-4-s1] Artikel 6 Abs. 4 S. 1: ped:productionConformityProcedureInUse must be true - the manufacturer must operate an appropriate procedure to ensure ongoing conformity."
+    ] ;
+    sh:property [
+        sh:path ped:productionControlProcedure ;
+        sh:datatype xsd:string ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-4-s1] Artikel 6 Abs. 4 S. 1: ped:productionControlProcedure must be present and non-empty - the appropriate conformity procedure must be described."
+    ] ;
+    sh:property [
+        sh:path ped:conformityDemonstratedByAssessment ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-4-s1] Artikel 6 Abs. 4 S. 1: ped:conformityDemonstratedByAssessment must be true - conformity with the directive must be demonstrably ensured by the procedure."
+    ] .

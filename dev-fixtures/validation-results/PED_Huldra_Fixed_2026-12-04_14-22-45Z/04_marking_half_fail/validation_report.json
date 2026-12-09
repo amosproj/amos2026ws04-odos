@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "1.0",
+  "source": "evaluator",
+  "twinName": "PED-Huldra-marking-half-fail.ttl",
+  "ruleSourceName": "RL_2014_68_EU_PED.rules.json",
+  "summary": {
+    "totalRules": 2,
+    "totalFindings": 2,
+    "pass": 0,
+    "fail": 1,
+    "needs_data": 1,
+    "not_applicable": 0,
+    "cacheHits": 1,
+    "llmGenerated": 0
+  },
+  "findings": [
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-5-review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "title": "Hersteller gewährleisten, dass ihre Druckgeräte oder Baugruppen eine Typen-, Chargen- oder Seriennummer oder ein anderes Kennzeichen zur Identifikation tragen; falls dies aufgrund der Größe oder Art nicht möglich ist, sind die Informationen auf der Verpackung oder in den beigefügten Unterlagen anzugeben.",
+      "citation": "Artikel 6 Absatz 5",
+      "status": "needs_data",
+      "explanation": "Near-match cached shape (60% path overlap) requires re-verification before execution.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-a0177c84abc8",
+        "cacheStatus": "near_match",
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-6-s1-markingB-1",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "title": "Hersteller geben auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift an. Die Anschrift muss eine zentrale Kontaktstelle enthalten. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 6 Absatz 6 Satz 1",
+      "status": "fail",
+      "explanation": "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 Satz 1 (Req 1): ped:manufacturerPostalAddress fehlt oder ist leer. Der Hersteller muss seine Postanschrift angeben.",
+      "observed": "",
+      "expected": "manufacturer_name_trademark_and_postal_address_indicated_on_equipment_or_packaging_or_documents = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-6",
+          "doc/art-6/para-6",
+          "doc/art-6/para-6"
+        ],
+        "focusNodeIri": "https://example.org/odos/ped-test#markingB",
+        "resultPath": "https://example.org/odos/ped-test#manufacturerPostalAddress",
+        "shapeId": "shape-0dabaf103da4",
+        "cacheStatus": "exact_hit",
+        "targetCount": 4
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { HttpError, getRuleReviews, type RuleReviewEntry, type RuleReviews } from "./live";
+import { HttpError, SCOPE_PREFIX, getRuleReviews, type RuleReviewEntry, type RuleReviews } from "./live";
 
 /** Where the backend's review storage stands for the rules that are on screen. `unavailable` keeps the Human Review controls
  *  disabled with the backend's explanation (no database, table not created, old backend, not reachable); `ready` enables them.
@@ -51,20 +51,29 @@ export function useRuleReviews(jobId: string | undefined, shownId: string | null
     return loaded.api;
   }, [loaded, shownId, jobId]);
 
-  /** Puts one rule's new entry (the answer to a review action) into the state without a second request. */
+  /** Puts one rule's or scope's new entry, the answer to a review action, into the state without waiting for a second
+   *  request. The whole state is then loaded again: a decision on one rule or scope can change what others depend on (stale
+   *  decisions, scopes that stop the export), which only the backend computes. */
   const setEntry = useCallback((ruleId: string, entry: RuleReviewEntry) => {
     setLoaded((cur) => {
       if (cur.api.kind !== "ready") return cur;
+      if (ruleId.startsWith(SCOPE_PREFIX)) {
+        return { ...cur, api: { kind: "ready", data: { ...cur.api.data, scopes: { ...cur.api.data.scopes, [ruleId]: entry } } } };
+      }
       const rules = { ...cur.api.data.rules, [ruleId]: entry };
       const states = Object.values(rules);
       const counts = { pending: states.filter((e) => e.state === "pending").length, accepted: states.filter((e) => e.state === "accepted").length,
                        rejected: states.filter((e) => e.state === "rejected").length, edited: states.filter((e) => e.edited).length };
       const accepted = Object.entries(rules).filter(([, e]) => e.state === "accepted");
       const blockedBy = accepted.filter(([, e]) => e.validity && !e.validity.valid).map(([id]) => id);
-      const exportState = { accepted: accepted.length, invalid: states.filter((e) => e.validity && !e.validity.valid).length, blockedBy, ready: accepted.length > 0 && blockedBy.length === 0 };
+      const blockedByScopes = cur.api.data.export?.blockedByScopes;
+      const exportState = { accepted: accepted.length, invalid: states.filter((e) => e.validity && !e.validity.valid).length, blockedBy,
+                            ...(blockedByScopes ? { blockedByScopes } : {}),
+                            ready: accepted.length > 0 && blockedBy.length === 0 && !(cur.api.data.setIssues?.length) && !(blockedByScopes?.length) }; // as the server computes it
       return { ...cur, api: { kind: "ready", data: { ...cur.api.data, rules, counts, ...(cur.api.data.export ? { export: exportState } : {}) } } };
     });
-  }, []);
+    void reload();
+  }, [reload]);
 
   return { api, reload, setEntry };
 }

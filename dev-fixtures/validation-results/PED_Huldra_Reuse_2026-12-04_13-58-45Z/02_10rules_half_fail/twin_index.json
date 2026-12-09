@@ -1,0 +1,972 @@
+{
+  "twinName": "PED-Huldra-10-rules-half-fail.ttl",
+  "sourceFormat": "turtle",
+  "tripleCount": 61,
+  "patternCards": [
+    {
+      "classIri": "https://example.org/odos/ped-test#Distributor",
+      "classLabel": "ped:Distributor",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "ped:checkedCEMarking",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:checkedManufacturerAndImporterMarkings",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:checkedRequiredDocumentsAndInstructions",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:makingEquipmentAvailableImminent",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        }
+      ],
+      "sampleEntityIri": "https://example.org/odos/ped-test#distributor",
+      "sampleTurtle": "@prefix ped: <https://example.org/odos/ped-test#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\nped:distributor a ped:Distributor ;\n    ped:checkedCEMarking true ;\n    ped:checkedManufacturerAndImporterMarkings false ;\n    ped:checkedRequiredDocumentsAndInstructions true ;\n    ped:makingEquipmentAvailableImminent true .",
+      "patternHash": "d673c5b27fdf671a2776d5740dbf61c5a641fc495c48aad378a59e172ed028fd"
+    },
+    {
+      "classIri": "https://example.org/odos/ped-test#EquipmentDocumentation",
+      "classLabel": "ped:EquipmentDocumentation",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "ped:instructionsAndSafetyInformationClearAndLegible",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:instructionsAndSafetyInformationLanguage",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "de"
+          ]
+        },
+        {
+          "path": "ped:operatingInstructionsAccompanyEquipment",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:requiredDocumentsAccompanyEquipment",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:safetyInformationAccompaniesEquipment",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        }
+      ],
+      "sampleEntityIri": "https://example.org/odos/ped-test#deliveryPack",
+      "sampleTurtle": "@prefix ped: <https://example.org/odos/ped-test#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\nped:deliveryPack a ped:EquipmentDocumentation ;\n    ped:instructionsAndSafetyInformationClearAndLegible true ;\n    ped:instructionsAndSafetyInformationLanguage \"de\" ;\n    ped:operatingInstructionsAccompanyEquipment true ;\n    ped:requiredDocumentsAccompanyEquipment true ;\n    ped:safetyInformationAccompaniesEquipment true .",
+      "patternHash": "4487c0d805b96396320bb63ffcb4d47abf8c0ccd3c5e17bb58355b9219aea50e"
+    },
+    {
+      "classIri": "https://example.org/odos/ped-test#EquipmentMarking",
+      "classLabel": "ped:EquipmentMarking",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "ped:ceMarkingAffixed",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:centralContactPoint",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Kundendienst"
+          ]
+        },
+        {
+          "path": "ped:importerName",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Example Imports"
+          ]
+        },
+        {
+          "path": "ped:importerPostalAddress",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        },
+        {
+          "path": "ped:manufacturerName",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Example Vessel Works"
+          ]
+        },
+        {
+          "path": "ped:manufacturerPostalAddress",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Teststrasse 1, 10115 Berlin, Germany"
+          ]
+        },
+        {
+          "path": "ped:serialNumber",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "TEST-A-001"
+          ]
+        }
+      ],
+      "sampleEntityIri": "https://example.org/odos/ped-test#marking",
+      "sampleTurtle": "@prefix ped: <https://example.org/odos/ped-test#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\nped:marking a ped:EquipmentMarking ;\n    ped:ceMarkingAffixed true ;\n    ped:centralContactPoint \"Kundendienst\"@de ;\n    ped:importerName \"Example Imports\" ;\n    ped:importerPostalAddress \"\"@de ;\n    ped:manufacturerName \"Example Vessel Works\" ;\n    ped:manufacturerPostalAddress \"Teststrasse 1, 10115 Berlin, Germany\"@de ;\n    ped:serialNumber \"TEST-A-001\" .",
+      "patternHash": "49faa6b4d6783f3b68d81fbe7e6c33d81545eecd1e77377d21de682565c41d0e"
+    },
+    {
+      "classIri": "https://example.org/odos/ped-test#Importer",
+      "classLabel": "ped:Importer",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "ped:contactDetailsOnPackagingOrAccompanyingDocuments",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:declarationCopyAvailableToAuthorities",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:declarationCopyRetentionYears",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:integer"
+          ],
+          "sampleValues": [
+            "5"
+          ]
+        },
+        {
+          "path": "ped:technicalFileAvailableOnRequest",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        }
+      ],
+      "sampleEntityIri": "https://example.org/odos/ped-test#importer",
+      "sampleTurtle": "@prefix ped: <https://example.org/odos/ped-test#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\nped:importer a ped:Importer ;\n    ped:contactDetailsOnPackagingOrAccompanyingDocuments false ;\n    ped:declarationCopyAvailableToAuthorities false ;\n    ped:declarationCopyRetentionYears 5 ;\n    ped:technicalFileAvailableOnRequest true .",
+      "patternHash": "8c0f01ee7516b41413fe151c120582da498fd547fe33d2e6df8edc180bc1df55"
+    },
+    {
+      "classIri": "https://example.org/odos/ped-test#Manufacturer",
+      "classLabel": "ped:Manufacturer",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "ped:conformityAssessmentPerformedPerArticle14",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:conformityDemonstratedByAssessment",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:euDeclarationOfConformityIssued",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:productionConformityProcedureInUse",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:productionControlProcedure",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "No production conformity procedure is in place."
+          ]
+        },
+        {
+          "path": "ped:technicalDocumentationCreatedPerAnnexIII",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:technicalFileAndDeclarationAvailableToAuthorities",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:technicalFileAndDeclarationRetentionYears",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:integer"
+          ],
+          "sampleValues": [
+            "5"
+          ]
+        }
+      ],
+      "sampleEntityIri": "https://example.org/odos/ped-test#manufacturer",
+      "sampleTurtle": "@prefix ped: <https://example.org/odos/ped-test#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\nped:manufacturer a ped:Manufacturer ;\n    ped:conformityAssessmentPerformedPerArticle14 true ;\n    ped:conformityDemonstratedByAssessment true ;\n    ped:euDeclarationOfConformityIssued true ;\n    ped:productionConformityProcedureInUse false ;\n    ped:productionControlProcedure \"No production conformity procedure is in place.\" ;\n    ped:technicalDocumentationCreatedPerAnnexIII true ;\n    ped:technicalFileAndDeclarationAvailableToAuthorities false ;\n    ped:technicalFileAndDeclarationRetentionYears 5 .",
+      "patternHash": "b009eb0835ee006bccb6f48b5c0e6e7a08cc0041b84ecb4365b740e899b339ee"
+    },
+    {
+      "classIri": "https://example.org/odos/ped-test#PressureVessel",
+      "classLabel": "ped:PressureVessel",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "ex:contents",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Sea Water Note 2.0"
+          ]
+        },
+        {
+          "path": "ex:corrosionAllowance_mm",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "0.0"
+          ]
+        },
+        {
+          "path": "ex:designPressure_barg",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "15.0"
+          ]
+        },
+        {
+          "path": "ex:designTempMax_C",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "50.0"
+          ]
+        },
+        {
+          "path": "ex:flowMax_kgh",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "1305.0"
+          ]
+        },
+        {
+          "path": "ex:flowNormal_kgh",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "1245.0"
+          ]
+        },
+        {
+          "path": "ex:internalDiameter_mm",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "726.0"
+          ]
+        },
+        {
+          "path": "ex:lengthTanToTan_mm",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "1400.0"
+          ]
+        },
+        {
+          "path": "ex:operatingPressureMax_barg",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "13.0"
+          ]
+        },
+        {
+          "path": "ex:operatingPressureMin_barg",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "7.0"
+          ]
+        },
+        {
+          "path": "ex:operatingTempMax_C",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "12.5"
+          ]
+        },
+        {
+          "path": "ex:operatingTempMin_C",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:double"
+          ],
+          "sampleValues": [
+            "4.0"
+          ]
+        },
+        {
+          "path": "ex:orientation",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "vertical"
+          ]
+        },
+        {
+          "path": "ex:service",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Sea Water Coarse Filter Package"
+          ]
+        },
+        {
+          "path": "ex:vesselType",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "coarse_filter"
+          ]
+        },
+        {
+          "path": "ped:accompanyingDocuments",
+          "hopCount": 1,
+          "datatypes": [
+            "iri"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "ped:accompanyingDocuments / ped:instructionsAndSafetyInformationClearAndLegible",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:accompanyingDocuments / ped:instructionsAndSafetyInformationLanguage",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "de"
+          ]
+        },
+        {
+          "path": "ped:accompanyingDocuments / ped:operatingInstructionsAccompanyEquipment",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:accompanyingDocuments / ped:requiredDocumentsAccompanyEquipment",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:accompanyingDocuments / ped:safetyInformationAccompaniesEquipment",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:assessmentDate",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:date"
+          ],
+          "sampleValues": [
+            "2026-12-04"
+          ]
+        },
+        {
+          "path": "ped:distributor",
+          "hopCount": 1,
+          "datatypes": [
+            "iri"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "ped:distributor / ped:checkedCEMarking",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:distributor / ped:checkedManufacturerAndImporterMarkings",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:distributor / ped:checkedRequiredDocumentsAndInstructions",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:distributor / ped:makingEquipmentAvailableImminent",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking",
+          "hopCount": 1,
+          "datatypes": [
+            "iri"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "ped:equipmentMarking / ped:ceMarkingAffixed",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:centralContactPoint",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Kundendienst"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:importerName",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Example Imports"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:importerPostalAddress",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:manufacturerName",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Example Vessel Works"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:manufacturerPostalAddress",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Teststrasse 1, 10115 Berlin, Germany"
+          ]
+        },
+        {
+          "path": "ped:equipmentMarking / ped:serialNumber",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "TEST-A-001"
+          ]
+        },
+        {
+          "path": "ped:fallsUnderArticle4Paragraph1",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:importer",
+          "hopCount": 1,
+          "datatypes": [
+            "iri"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "ped:importer / ped:contactDetailsOnPackagingOrAccompanyingDocuments",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:importer / ped:declarationCopyAvailableToAuthorities",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:importer / ped:declarationCopyRetentionYears",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:integer"
+          ],
+          "sampleValues": [
+            "5"
+          ]
+        },
+        {
+          "path": "ped:importer / ped:technicalFileAvailableOnRequest",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:initialMarketPlacementDate",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:date"
+          ],
+          "sampleValues": [
+            "2020-06-01"
+          ]
+        },
+        {
+          "path": "ped:manufacturer",
+          "hopCount": 1,
+          "datatypes": [
+            "iri"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "ped:manufacturer / ped:conformityAssessmentPerformedPerArticle14",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:manufacturer / ped:conformityDemonstratedByAssessment",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:manufacturer / ped:euDeclarationOfConformityIssued",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:manufacturer / ped:productionConformityProcedureInUse",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:manufacturer / ped:productionControlProcedure",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "No production conformity procedure is in place."
+          ]
+        },
+        {
+          "path": "ped:manufacturer / ped:technicalDocumentationCreatedPerAnnexIII",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:manufacturer / ped:technicalFileAndDeclarationAvailableToAuthorities",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "ped:manufacturer / ped:technicalFileAndDeclarationRetentionYears",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:integer"
+          ],
+          "sampleValues": [
+            "5"
+          ]
+        },
+        {
+          "path": "ped:marketCountry",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "DE"
+          ]
+        },
+        {
+          "path": "ped:markingOnEquipmentPossible",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:placedOnEUMarket",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        },
+        {
+          "path": "ped:seriesProduction",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "true"
+          ]
+        }
+      ],
+      "sampleEntityIri": "http://example.com/hvens/ex#50-CA50A",
+      "sampleTurtle": "@prefix ex: <http://example.com/hvens/ex#> .\n@prefix ped: <https://example.org/odos/ped-test#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\nex:50-CA50A a ped:PressureVessel ;\n    ex:contents \"Sea Water Note 2.0\" ;\n    ex:corrosionAllowance_mm 0e+00 ;\n    ex:designPressure_barg 1.5e+01 ;\n    ex:designTempMax_C 5e+01 ;\n    ex:flowMax_kgh 1.305e+03 ;\n    ex:flowNormal_kgh 1.245e+03 ;\n    ex:internalDiameter_mm 7.26e+02 ;\n    ex:lengthTanToTan_mm 1.4e+03 ;\n    ex:operatingPressureMax_barg 1.3e+01 ;\n    ex:operatingPressureMin_barg 7e+00 ;\n    ex:operatingTempMax_C 1.25e+01 ;\n    ex:operatingTempMin_C 4e+00 ;\n    ex:orientation \"vertical\" ;\n    ex:service \"Sea Water Coarse Filter Package\" ;\n    ex:vesselType \"coarse_filter\" ;\n    ped:accompanyingDocuments ped:deliveryPack ;\n    ped:assessmentDate \"2026-12-04\"^^xsd:date ;\n    ped:distributor ped:distributor ;\n    ped:equipmentMarking ped:marking ;\n    ped:fallsUnderArticle4Paragraph1 true ;\n    ped:importer ped:importer ;\n    ped:initialMarketPlacementDate \"2020-06-01\"^^xsd:date ;\n    ped:manufacturer ped:manufacturer ;\n    ped:marketCountry \"DE\" ;\n    ped:markingOnEquipmentPossible true ;\n    ped:placedOnEUMarket true ;\n    ped:seriesProduction true .\n\nped:deliveryPack a ped:EquipmentDocumentation ;\n    ped:instructionsAndSafetyInformationClearAndLegible true .",
+      "patternHash": "28a098b0db01f07d42237c83705c2c17e63ad3898c31d5c85aab762d92ef5780"
+    }
+  ],
+  "allPaths": [
+    "https://example.org/odos/ped-test#Distributor|ped:checkedCEMarking",
+    "https://example.org/odos/ped-test#Distributor|ped:checkedManufacturerAndImporterMarkings",
+    "https://example.org/odos/ped-test#Distributor|ped:checkedRequiredDocumentsAndInstructions",
+    "https://example.org/odos/ped-test#Distributor|ped:makingEquipmentAvailableImminent",
+    "https://example.org/odos/ped-test#EquipmentDocumentation|ped:instructionsAndSafetyInformationClearAndLegible",
+    "https://example.org/odos/ped-test#EquipmentDocumentation|ped:instructionsAndSafetyInformationLanguage",
+    "https://example.org/odos/ped-test#EquipmentDocumentation|ped:operatingInstructionsAccompanyEquipment",
+    "https://example.org/odos/ped-test#EquipmentDocumentation|ped:requiredDocumentsAccompanyEquipment",
+    "https://example.org/odos/ped-test#EquipmentDocumentation|ped:safetyInformationAccompaniesEquipment",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:ceMarkingAffixed",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:centralContactPoint",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:importerName",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:importerPostalAddress",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:manufacturerName",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:manufacturerPostalAddress",
+    "https://example.org/odos/ped-test#EquipmentMarking|ped:serialNumber",
+    "https://example.org/odos/ped-test#Importer|ped:contactDetailsOnPackagingOrAccompanyingDocuments",
+    "https://example.org/odos/ped-test#Importer|ped:declarationCopyAvailableToAuthorities",
+    "https://example.org/odos/ped-test#Importer|ped:declarationCopyRetentionYears",
+    "https://example.org/odos/ped-test#Importer|ped:technicalFileAvailableOnRequest",
+    "https://example.org/odos/ped-test#Manufacturer|ped:conformityAssessmentPerformedPerArticle14",
+    "https://example.org/odos/ped-test#Manufacturer|ped:conformityDemonstratedByAssessment",
+    "https://example.org/odos/ped-test#Manufacturer|ped:euDeclarationOfConformityIssued",
+    "https://example.org/odos/ped-test#Manufacturer|ped:productionConformityProcedureInUse",
+    "https://example.org/odos/ped-test#Manufacturer|ped:productionControlProcedure",
+    "https://example.org/odos/ped-test#Manufacturer|ped:technicalDocumentationCreatedPerAnnexIII",
+    "https://example.org/odos/ped-test#Manufacturer|ped:technicalFileAndDeclarationAvailableToAuthorities",
+    "https://example.org/odos/ped-test#Manufacturer|ped:technicalFileAndDeclarationRetentionYears",
+    "https://example.org/odos/ped-test#PressureVessel|ex:contents",
+    "https://example.org/odos/ped-test#PressureVessel|ex:corrosionAllowance_mm",
+    "https://example.org/odos/ped-test#PressureVessel|ex:designPressure_barg",
+    "https://example.org/odos/ped-test#PressureVessel|ex:designTempMax_C",
+    "https://example.org/odos/ped-test#PressureVessel|ex:flowMax_kgh",
+    "https://example.org/odos/ped-test#PressureVessel|ex:flowNormal_kgh",
+    "https://example.org/odos/ped-test#PressureVessel|ex:internalDiameter_mm",
+    "https://example.org/odos/ped-test#PressureVessel|ex:lengthTanToTan_mm",
+    "https://example.org/odos/ped-test#PressureVessel|ex:operatingPressureMax_barg",
+    "https://example.org/odos/ped-test#PressureVessel|ex:operatingPressureMin_barg",
+    "https://example.org/odos/ped-test#PressureVessel|ex:operatingTempMax_C",
+    "https://example.org/odos/ped-test#PressureVessel|ex:operatingTempMin_C",
+    "https://example.org/odos/ped-test#PressureVessel|ex:orientation",
+    "https://example.org/odos/ped-test#PressureVessel|ex:service",
+    "https://example.org/odos/ped-test#PressureVessel|ex:vesselType",
+    "https://example.org/odos/ped-test#PressureVessel|ped:accompanyingDocuments",
+    "https://example.org/odos/ped-test#PressureVessel|ped:accompanyingDocuments / ped:instructionsAndSafetyInformationClearAndLegible",
+    "https://example.org/odos/ped-test#PressureVessel|ped:accompanyingDocuments / ped:instructionsAndSafetyInformationLanguage",
+    "https://example.org/odos/ped-test#PressureVessel|ped:accompanyingDocuments / ped:operatingInstructionsAccompanyEquipment",
+    "https://example.org/odos/ped-test#PressureVessel|ped:accompanyingDocuments / ped:requiredDocumentsAccompanyEquipment",
+    "https://example.org/odos/ped-test#PressureVessel|ped:accompanyingDocuments / ped:safetyInformationAccompaniesEquipment",
+    "https://example.org/odos/ped-test#PressureVessel|ped:assessmentDate",
+    "https://example.org/odos/ped-test#PressureVessel|ped:distributor",
+    "https://example.org/odos/ped-test#PressureVessel|ped:distributor / ped:checkedCEMarking",
+    "https://example.org/odos/ped-test#PressureVessel|ped:distributor / ped:checkedManufacturerAndImporterMarkings",
+    "https://example.org/odos/ped-test#PressureVessel|ped:distributor / ped:checkedRequiredDocumentsAndInstructions",
+    "https://example.org/odos/ped-test#PressureVessel|ped:distributor / ped:makingEquipmentAvailableImminent",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:ceMarkingAffixed",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:centralContactPoint",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:importerName",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:importerPostalAddress",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:manufacturerName",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:manufacturerPostalAddress",
+    "https://example.org/odos/ped-test#PressureVessel|ped:equipmentMarking / ped:serialNumber",
+    "https://example.org/odos/ped-test#PressureVessel|ped:fallsUnderArticle4Paragraph1",
+    "https://example.org/odos/ped-test#PressureVessel|ped:importer",
+    "https://example.org/odos/ped-test#PressureVessel|ped:importer / ped:contactDetailsOnPackagingOrAccompanyingDocuments",
+    "https://example.org/odos/ped-test#PressureVessel|ped:importer / ped:declarationCopyAvailableToAuthorities",
+    "https://example.org/odos/ped-test#PressureVessel|ped:importer / ped:declarationCopyRetentionYears",
+    "https://example.org/odos/ped-test#PressureVessel|ped:importer / ped:technicalFileAvailableOnRequest",
+    "https://example.org/odos/ped-test#PressureVessel|ped:initialMarketPlacementDate",
+    "https://example.org/odos/ped-test#PressureVessel|ped:manufacturer",
+    "https://example.org/odos/ped-test#PressureVessel|ped:manufacturer / ped:conformityAssessmentPerformedPerArticle14",
+    "https://example.org/odos/ped-test#PressureVessel|ped:manufacturer / ped:conformityDemonstratedByAssessment",
+    "https://example.org/odos/ped-test#PressureVessel|ped:manufacturer / ped:euDeclarationOfConformityIssued",
+    "https://example.org/odos/ped-test#PressureVessel|ped:manufacturer / ped:productionConformityProcedureInUse",
+    "https://example.org/odos/ped-test#PressureVessel|ped:manufacturer / ped:productionControlProcedure",
+    "https://example.org/odos/ped-test#PressureVessel|ped:manufacturer / ped:technicalDocumentationCreatedPerAnnexIII",
+    "https://example.org/odos/ped-test#PressureVessel|ped:manufacturer / ped:technicalFileAndDeclarationAvailableToAuthorities",
+    "https://example.org/odos/ped-test#PressureVessel|ped:manufacturer / ped:technicalFileAndDeclarationRetentionYears",
+    "https://example.org/odos/ped-test#PressureVessel|ped:marketCountry",
+    "https://example.org/odos/ped-test#PressureVessel|ped:markingOnEquipmentPossible",
+    "https://example.org/odos/ped-test#PressureVessel|ped:placedOnEUMarket",
+    "https://example.org/odos/ped-test#PressureVessel|ped:seriesProduction"
+  ]
+}

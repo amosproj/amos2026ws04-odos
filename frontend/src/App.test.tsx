@@ -56,7 +56,7 @@ describe("footer and routing", () => {
 describe("Legal Notices page against the real SBOM", () => {
   const rows = () => [...host.querySelectorAll(".legal-table tbody tr")];
   const directPkgs = manifest.packages.filter((p: LicensePackage) => p.direct);
-  /** Click the "All Dependencies" toggle button so all 257 rows are visible. */
+  /** Click the "All Dependencies" toggle button so all rows are visible. */
   const showAll = async () => {
     const btn = [...host.querySelectorAll<HTMLButtonElement>(".legal-view-toggle button")].find((b) => b.textContent?.startsWith("All"));
     if (btn) await act(async () => btn.click());

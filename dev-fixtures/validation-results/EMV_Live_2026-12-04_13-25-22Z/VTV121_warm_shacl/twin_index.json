@@ -1,0 +1,300 @@
+{
+  "twinName": "EMC-ifm-VTV121.ttl",
+  "sourceFormat": "turtle",
+  "tripleCount": 132,
+  "patternCards": [
+    {
+      "classIri": "http://schema.org/PropertyValue",
+      "classLabel": "schema1:PropertyValue",
+      "instanceCount": 29,
+      "paths": [
+        {
+          "path": "schema1:name",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Max. Bürde [Ω]",
+            "Wiederholgenauigkeit"
+          ]
+        },
+        {
+          "path": "schema1:value",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "< (Ub - 9,6 V) x 50; Ub = 24 V: 720",
+            "< 0,5;  (% vom Endwert)"
+          ]
+        }
+      ],
+      "sampleEntityIri": "nf4364eb19c714bb1bf86ec30119ab817b10",
+      "sampleTurtle": "@prefix schema1: <http://schema.org/> .\n\n[] a schema1:PropertyValue ;\n    schema1:name \"Max. Bürde [Ω]\" ;\n    schema1:value \"< (Ub - 9,6 V) x 50; Ub = 24 V: 720\" .",
+      "patternHash": "e2b85c2eacd9051caf99fd36f0f1a1aa38dd73250bf03bd15bfb1ab38cd3fa67"
+    },
+    {
+      "classIri": "http://schema.org/Offer",
+      "classLabel": "schema1:Offer",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "schema1:price",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "263.40"
+          ]
+        },
+        {
+          "path": "schema1:priceCurrency",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "EUR"
+          ]
+        },
+        {
+          "path": "schema1:url",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://www.ifm.com/de/de/product/VTV121"
+          ]
+        },
+        {
+          "path": "schema1:valueAddedTaxIncluded",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        }
+      ],
+      "sampleEntityIri": "nf4364eb19c714bb1bf86ec30119ab817b32",
+      "sampleTurtle": "@prefix schema1: <http://schema.org/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\n[] a schema1:Offer ;\n    schema1:price \"263.40\" ;\n    schema1:priceCurrency \"EUR\" ;\n    schema1:url \"https://www.ifm.com/de/de/product/VTV121\" ;\n    schema1:valueAddedTaxIncluded false .",
+      "patternHash": "f5ae2a00f2bdddea9ffbe6e9c91a89d63321e685cbd45d56ce8eb582533ba749"
+    },
+    {
+      "classIri": "http://schema.org/Organization",
+      "classLabel": "schema1:Organization",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "schema1:name",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "ifm"
+          ]
+        }
+      ],
+      "sampleEntityIri": "nf4364eb19c714bb1bf86ec30119ab817b31",
+      "sampleTurtle": "@prefix schema1: <http://schema.org/> .\n\n[] a schema1:Organization ;\n    schema1:name \"ifm\" .",
+      "patternHash": "0e2f397bda0f540074cc7312275e57e070e394c3b8ce4b039acbec6ce6a4d6f0"
+    },
+    {
+      "classIri": "http://schema.org/Product",
+      "classLabel": "schema1:Product",
+      "instanceCount": 1,
+      "paths": [
+        {
+          "path": "schema1:additionalProperty",
+          "hopCount": 1,
+          "datatypes": [
+            "bnode"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "schema1:additionalProperty / schema1:name",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Betriebsspannung [V]",
+            "Frequenzbereich [Hz]"
+          ]
+        },
+        {
+          "path": "schema1:additionalProperty / schema1:value",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "9,6...32 DC",
+            "10...1000"
+          ]
+        },
+        {
+          "path": "schema1:alternateName",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Schwingungstransmitter, VIBRATION TRANSMITTER"
+          ]
+        },
+        {
+          "path": "schema1:brand",
+          "hopCount": 1,
+          "datatypes": [
+            "bnode"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "schema1:brand / schema1:name",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "ifm"
+          ]
+        },
+        {
+          "path": "schema1:description",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "Zuverlässige permanente Überwachung der Gesamtschwingung nac"
+          ]
+        },
+        {
+          "path": "schema1:gtin",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            ""
+          ]
+        },
+        {
+          "path": "schema1:image",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://media.ifm.com/dam/019ef12f-96fb-7658-abbe-2c07beb0de"
+          ]
+        },
+        {
+          "path": "schema1:name",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "VTV121"
+          ]
+        },
+        {
+          "path": "schema1:offers",
+          "hopCount": 1,
+          "datatypes": [
+            "bnode"
+          ],
+          "sampleValues": []
+        },
+        {
+          "path": "schema1:offers / schema1:price",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "263.40"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:priceCurrency",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "EUR"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:url",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "https://www.ifm.com/de/de/product/VTV121"
+          ]
+        },
+        {
+          "path": "schema1:offers / schema1:valueAddedTaxIncluded",
+          "hopCount": 2,
+          "datatypes": [
+            "xsd:boolean"
+          ],
+          "sampleValues": [
+            "false"
+          ]
+        },
+        {
+          "path": "schema1:sku",
+          "hopCount": 1,
+          "datatypes": [
+            "xsd:string"
+          ],
+          "sampleValues": [
+            "VTV121"
+          ]
+        }
+      ],
+      "sampleEntityIri": "nf4364eb19c714bb1bf86ec30119ab817b1",
+      "sampleTurtle": "@prefix schema1: <http://schema.org/> .\n\n[] schema1:additionalProperty [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ],\n        [ ] ;\n    schema1:alternateName \"Schwingungstransmitter, VIBRATION TRANSMITTER\" .",
+      "patternHash": "865ce0193376331d0ef1e6ad67568b3a4c80bd28a72f77e74a1642cc990559ee"
+    }
+  ],
+  "allPaths": [
+    "http://schema.org/Offer|schema1:price",
+    "http://schema.org/Offer|schema1:priceCurrency",
+    "http://schema.org/Offer|schema1:url",
+    "http://schema.org/Offer|schema1:valueAddedTaxIncluded",
+    "http://schema.org/Organization|schema1:name",
+    "http://schema.org/Product|schema1:additionalProperty",
+    "http://schema.org/Product|schema1:additionalProperty / schema1:name",
+    "http://schema.org/Product|schema1:additionalProperty / schema1:value",
+    "http://schema.org/Product|schema1:alternateName",
+    "http://schema.org/Product|schema1:brand",
+    "http://schema.org/Product|schema1:brand / schema1:name",
+    "http://schema.org/Product|schema1:description",
+    "http://schema.org/Product|schema1:gtin",
+    "http://schema.org/Product|schema1:image",
+    "http://schema.org/Product|schema1:name",
+    "http://schema.org/Product|schema1:offers",
+    "http://schema.org/Product|schema1:offers / schema1:price",
+    "http://schema.org/Product|schema1:offers / schema1:priceCurrency",
+    "http://schema.org/Product|schema1:offers / schema1:url",
+    "http://schema.org/Product|schema1:offers / schema1:valueAddedTaxIncluded",
+    "http://schema.org/Product|schema1:sku",
+    "http://schema.org/PropertyValue|schema1:name",
+    "http://schema.org/PropertyValue|schema1:value"
+  ]
+}

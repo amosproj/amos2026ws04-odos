@@ -1,0 +1,96 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ped:  <https://example.org/odos/ped-test#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+#############################################################
+# Shape 1 – Every PressureVessel must have an equipmentMarking
+#############################################################
+<ped:PressureVesselMarkingLinkShape>
+    a sh:NodeShape ;
+    sh:targetClass ped:PressureVessel ;
+    sh:name "PressureVessel – equipmentMarking link" ;
+
+    # Must have at least one equipmentMarking node
+    sh:property [
+        sh:path ped:equipmentMarking ;
+        sh:minCount 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 S. 1: Das Druckgerät muss über einen verknüpften ped:equipmentMarking-Knoten verfügen, der Name, Anschrift und zentrale Kontaktstelle des Herstellers enthält." ;
+    ] ;
+
+    # The marking node must itself satisfy EquipmentMarkingContentShape
+    sh:property [
+        sh:path ped:equipmentMarking ;
+        sh:node <ped:EquipmentMarkingContentShape> ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 S. 1: Der verknüpfte ped:equipmentMarking-Knoten erfüllt nicht alle Pflichtangaben (Name, Postanschrift, zentrale Kontaktstelle, Sprache)." ;
+    ] .
+
+#############################################################
+# Shape 2 – EquipmentMarking content requirements
+#############################################################
+<ped:EquipmentMarkingContentShape>
+    a sh:NodeShape ;
+
+    # Requirement 1a: manufacturerName must be present and non-empty
+    sh:property [
+        sh:path ped:manufacturerName ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 S. 1 (Req 1): ped:manufacturerName (Name/Handelsmarke des Herstellers) fehlt oder ist leer." ;
+    ] ;
+
+    # Requirement 1b: manufacturerPostalAddress must be present and non-empty
+    sh:property [
+        sh:path ped:manufacturerPostalAddress ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 S. 1 (Req 1): ped:manufacturerPostalAddress (Postanschrift des Herstellers) fehlt oder ist leer." ;
+    ] ;
+
+    # Requirement 2: centralContactPoint must be present and non-empty
+    sh:property [
+        sh:path ped:centralContactPoint ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 S. 1 (Req 2): ped:centralContactPoint (zentrale Kontaktstelle) fehlt oder ist leer." ;
+    ] .
+
+#############################################################
+# Shape 3 – SPARQL check: contact details must carry a
+#           language tag (proxy for 'easily understandable
+#           language' requirement, Req 3)
+#############################################################
+<ped:EquipmentMarkingLanguageShape>
+    a sh:NodeShape ;
+    sh:targetClass ped:EquipmentMarking ;
+    sh:name "EquipmentMarking – contact details language tag" ;
+
+    sh:sparql [
+        sh:message "[doc-94f3aa9c2651-art-6-para-6-s1] Artikel 6 Abs. 6 S. 1 (Req 3): Die Kontaktdaten (ped:manufacturerPostalAddress und/oder ped:centralContactPoint) müssen einen Sprachcode tragen, damit sie 'in einer leicht verständlichen Sprache' verfasst sind (rdf:langString erwartet)." ;
+        sh:prefixes [
+            sh:declare [
+                sh:prefix "ped" ;
+                sh:namespace "https://example.org/odos/ped-test#"^^xsd:anyURI ;
+            ] ;
+            sh:declare [
+                sh:prefix "rdf" ;
+                sh:namespace "http://www.w3.org/1999/02/22-rdf-syntax-ns#"^^xsd:anyURI ;
+            ] ;
+        ] ;
+        sh:select """
+            SELECT $this
+            WHERE {
+                {
+                    # manufacturerPostalAddress exists but has no language tag
+                    $this ped:manufacturerPostalAddress ?addr .
+                    FILTER ( lang(?addr) = "" )
+                }
+                UNION
+                {
+                    # centralContactPoint exists but has no language tag
+                    $this ped:centralContactPoint ?cp .
+                    FILTER ( lang(?cp) = "" )
+                }
+            }
+        """ ;
+    ] .

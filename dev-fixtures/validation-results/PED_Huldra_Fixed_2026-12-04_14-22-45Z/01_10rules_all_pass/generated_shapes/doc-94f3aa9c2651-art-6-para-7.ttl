@@ -1,0 +1,75 @@
+@prefix sh:  <http://www.w3.org/ns/shacl#> .
+@prefix ped: <https://example.org/odos/ped-test#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/odos/ped-test/shapes#Art6Abs7_PressureVessel_DocumentLink>
+    a sh:NodeShape ;
+    sh:name "Art6Abs7 - Accompanying documents link present" ;
+    sh:target [
+        a sh:SPARQLTarget ;
+        sh:prefixes [
+            sh:declare [
+                sh:prefix "ped" ;
+                sh:namespace "https://example.org/odos/ped-test#"^^xsd:anyURI
+            ]
+        ] ;
+        sh:select """
+            SELECT ?this WHERE {
+                ?this a ped:PressureVessel .
+                FILTER EXISTS {
+                    { ?this ped:fallsUnderArticle4Paragraph1 true }
+                    UNION
+                    { ?this ped:fallsUnderArticle4Paragraph2 true }
+                }
+            }
+        """
+    ] ;
+    sh:property [
+        sh:path ped:accompanyingDocuments ;
+        sh:minCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:class ped:EquipmentDocumentation ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7 | Artikel 6 Absatz 7] Das Druckgeraet hat kein verknuepftes ped:EquipmentDocumentation-Objekt. Hersteller muessen sicherstellen, dass Betriebsanleitung und Sicherheitsinformationen beigefu-gt sind." ;
+        sh:severity sh:Violation
+    ] .
+
+<https://example.org/odos/ped-test/shapes#Art6Abs7_EquipmentDocumentation_Requirements>
+    a sh:NodeShape ;
+    sh:name "Art6Abs7 - Documentation content requirements" ;
+    sh:targetClass ped:EquipmentDocumentation ;
+
+    sh:property [
+        sh:path ped:operatingInstructionsAccompanyEquipment ;
+        sh:minCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7 | Artikel 6 Absatz 7 Req-1a] ped:operatingInstructionsAccompanyEquipment muss true sein. Die Betriebsanleitung muss dem Druckgeraet beigefu-gt sein." ;
+        sh:severity sh:Violation
+    ] ;
+
+    sh:property [
+        sh:path ped:safetyInformationAccompaniesEquipment ;
+        sh:minCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7 | Artikel 6 Absatz 7 Req-1b] ped:safetyInformationAccompaniesEquipment muss true sein. Die Sicherheitsinformationen muessen dem Druckgeraet beigefu-gt sein." ;
+        sh:severity sh:Violation
+    ] ;
+
+    sh:property [
+        sh:path ped:instructionsAndSafetyInformationLanguage ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7 | Artikel 6 Absatz 7 Req-2] ped:instructionsAndSafetyInformationLanguage muss vorhanden und nicht leer sein. Die Sprache der Betriebsanleitung und Sicherheitsinformationen muss angegeben sein." ;
+        sh:severity sh:Violation
+    ] ;
+
+    sh:property [
+        sh:path ped:instructionsAndSafetyInformationClearAndLegible ;
+        sh:minCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7 | Artikel 6 Absatz 7 Req-3] ped:instructionsAndSafetyInformationClearAndLegible muss true sein. Die Betriebsanleitung und Sicherheitsinformationen muessen klar, verstaendlich und deutlich sein." ;
+        sh:severity sh:Violation
+    ] .

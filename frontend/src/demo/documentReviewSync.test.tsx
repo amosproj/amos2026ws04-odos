@@ -20,8 +20,8 @@ const doc = {
   elements: model.elements.map((e) => (e.id === ABS1 ? { ...e, content_text: TEXT1 } : e)),
   sentences: [{ id: `${ABS1}/satz-1`, unit_id: ABS1, number: "1", ranges: [{ element_id: ABS1, start: 0, end: 11, text_sha256: sha256Hex(TEXT1) }] }],
 };
-const A = rule("regel-a", "Regel A", ABS1, {}, {}); // two rules on the same element, one of them naming a sentence
-const B = { ...rule("regel-b", "Regel B", ABS1, {}, {}), source: { ...(rule("x", "x", ABS1) as { source: object }).source, citation: "§ 1 B", elements: [{ elementId: ABS1, sentenceId: `${ABS1}/satz-1`, role: "primary", pdfPages: [3] }] } };
+const A = rule("regel-a", "Regel A", ABS1, {}, { src: [ABS1] }); // two rules on the same element, one of them naming a sentence
+const B = rule("regel-b", "Regel B", ABS1, {}, { src: [{ element: ABS1, sentence: `${ABS1}/satz-1` }] });
 const C = rule("regel-c", "Regel C", ABS2, {});
 const FILE = rulesFile([A, B, C]);
 const EXTRACTION = String(generation.generatedAt);
@@ -182,7 +182,7 @@ describe("rules that are not valid Rule JSON in the legal structure", () => {
     expect(q(".elrule .rm-chip.invalid")?.textContent).toBe("Invalid Rule JSON");
     expect(q(".elrule-invalid")?.textContent).toContain("classification/type");
     expect(rowBtn("Accept").disabled).toBe(true);
-    expect(rowBtn("Accept").title).toContain("not valid Rule JSON 2.0");
+    expect(rowBtn("Accept").title).toContain("not valid Rule JSON 3.0");
     expect(rowBtn("Reject").disabled).toBe(false);
     await click(rowBtn("Accept"));
     expect(calls.filter((c) => c.startsWith("POST"))).toHaveLength(0);

@@ -1,0 +1,62 @@
+@prefix sh:  <http://www.w3.org/ns/shacl#> .
+@prefix ped: <https://example.org/odos/ped-test#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ped:ImporterMarkingShape
+    a sh:NodeShape ;
+    sh:targetClass ped:EquipmentMarking ;
+    sh:name "Importer name and postal address on equipment marking" ;
+    sh:property [
+        sh:path ped:importerName ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: Der Einfuehrer muss seinen Namen auf dem Druckgeraet angeben. ped:importerName fehlt oder ist leer."
+    ] ;
+    sh:property [
+        sh:path ped:importerPostalAddress ;
+        sh:minCount 1 ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: Der Einfuehrer muss seine Postanschrift auf dem Druckgeraet angeben. ped:importerPostalAddress fehlt oder ist leer."
+    ] .
+
+ped:ImporterContactDetailsShape
+    a sh:NodeShape ;
+    sh:targetClass ped:Importer ;
+    sh:name "Importer contact details on packaging or accompanying documents" ;
+    sh:property [
+        sh:path ped:contactDetailsOnPackagingOrAccompanyingDocuments ;
+        sh:minCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:message "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: Die Kontaktdaten des Einfuehrers muessen auf der Verpackung oder in den beigefuegten Unterlagen in leicht verstaendlicher Sprache angegeben sein. ped:contactDetailsOnPackagingOrAccompanyingDocuments ist nicht true."
+    ] .
+
+ped:PressureVesselImporterMarkingShape
+    a sh:NodeShape ;
+    sh:targetClass <https://example.org/odos/ped-test#PressureVessel> ;
+    sh:name "PressureVessel importer contact details completeness" ;
+    sh:sparql [
+        sh:message "[doc-94f3aa9c2651-art-8-para-3] Artikel 8 Abs. 3: Das Druckgeraet hat keinen Einfuehrer mit vollstaendigen Kontaktdaten (Name und Postanschrift auf dem Geraet ODER Kontaktdaten auf Verpackung/Unterlagen)." ;
+        sh:prefixes [
+            sh:declare [ sh:prefix "ped" ; sh:namespace "https://example.org/odos/ped-test#"^^xsd:anyURI ] ;
+            sh:declare [ sh:prefix "xsd" ; sh:namespace "http://www.w3.org/2001/XMLSchema#"^^xsd:anyURI ]
+        ] ;
+        sh:select """
+            SELECT $this WHERE {
+                $this a ped:PressureVessel .
+                OPTIONAL {
+                    $this ped:equipmentMarking ?marking .
+                    ?marking ped:importerName ?iName .
+                    ?marking ped:importerPostalAddress ?iAddr .
+                    FILTER ( STRLEN(STR(?iName)) > 0 && STRLEN(STR(?iAddr)) > 0 )
+                }
+                OPTIONAL {
+                    $this ped:importer ?imp .
+                    ?imp ped:contactDetailsOnPackagingOrAccompanyingDocuments ?cdok .
+                    FILTER ( ?cdok = true )
+                }
+                FILTER ( !BOUND(?iName) && !BOUND(?cdok) )
+            }
+        """
+    ] .

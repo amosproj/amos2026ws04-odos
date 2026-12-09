@@ -19,6 +19,18 @@ only if all of the following hold, otherwise nothing changes and the items stay 
 A repaired item is the receiving item's verbatim ``orig`` + " " + the verbatim slice of the stray item, with
 both character ranges kept as ``parts``; the stray item disappears as a separate item (its text is fully
 covered by those slices). The elements stay uncertain (``reading_order_uncertain:...``) for human review.
+
+``interleaved_pieces`` handles the groups this leaves alone because the lines of several items interleave (Phase 3
+audit: a § heading, its first numbered definition and the next § were spread over two boxes). It applies only if
+every text-layer line of the region belongs to exactly one involved item (compared as above, quotation marks
+ignored: Docling prints typographic quotes as ASCII and the text layer may set a raised closing quote apart; hyphens
+ignored: the text layer marks a printed line-end hyphen only as a division point) and
+the region is a single column (no two lines overlap vertically). Each item is then cut where its lines change
+owner, around a line set in the size of the page's Docling section headers (that line becomes a header), and
+before a line that starts with an enumeration marker after a sentence end; the pieces tile the items exactly
+and are put in text-layer order. A piece whose first line is the next line of the piece before it (that line runs to
+the right edge of the text, the new one starts at its indent at the usual line spacing) is flagged
+(``WRAPPED_LINE_FLAG``): the parser may then join it to that piece's element (``parsing.continuation``).
 """
 
 from __future__ import annotations
@@ -27,10 +39,12 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 from pydantic import BaseModel
 
+from odos.document_model import Provenance
 from odos.normalization.docling_reader import SourceItem
 from odos.artifact_names import READING_ORDER_EVIDENCE as EVIDENCE_NAME
 from odos.document_model import SourceSpan
@@ -86,6 +100,13 @@ class RegionLine(BaseModel):
     text: str
 
 
+class PageInventory(BaseModel):
+    """What a PDF page is made of: characters of its text layer (not counting whitespace) and embedded images."""
+
+    chars: int
+    images: int
+
+
 class TextLayerEvidence(BaseModel):
     pdf_sha256: str
     docling_json_sha256: str
@@ -100,6 +121,14 @@ class TextLayerEvidence(BaseModel):
     region_lines: dict[str, list[RegionLine]] = {}
     # glyph geometry of the pages where an element covers only part of a Docling item (split or repaired items)
     glyph_lines: dict[int, list[GlyphLine]] = {}
+    # full-width visual lines across the band of each contents table (Docling label "document_index"): what the page prints
+    # there even where the table recognition dropped a column or merged rows
+    contents_lines: dict[str, list[RegionLine]] = {}
+    # every page: its text-layer characters and images (an image-only page is a scan, which ODOS does not read)
+    page_inventory: dict[int, PageInventory] = {}
+    # the size of the letters each page sets most often (its body text), and of the letters inside each item's box(es)
+    letter_size: dict[int, float] = {}
+    item_letter_size: dict[str, float] = {}
 
 
 def _norm(s: str) -> str:
@@ -213,26 +242,35 @@ def extract_item_texts(pdf: Path, items: list[SourceItem]) -> dict[str, list[str
     return out
 
 
+def _page_chars(tp) -> list[tuple[str, float, tuple[float, float, float, float]]]:
+    """(character, font size, box) of every character of a text page, in content order."""
+    import pypdfium2.raw as R
+
+    chars = []
+    for i in range(tp.count_chars()):
+        u = R.FPDFText_GetUnicode(tp.raw, i)
+        chars.append((chr(u) if u > 31 else " ", R.FPDFText_GetFontSize(tp.raw, i), tp.get_charbox(i)))
+    return chars
+
+
+def _letter_size(chars) -> float | None:
+    """The size the letters among `chars` are set in most often."""
+    sizes = Counter(round(s, 1) for c, s, _ in chars if c.isalpha())
+    return sizes.most_common(1)[0][0] if sizes else None
+
+
 def extract_small_marks(pdf: Path) -> dict[int, list[SmallMark]]:
     """Runs of digits, '*' and ')' set more than 1 pt smaller than the page's most common letter size."""
-    from collections import Counter
-
     import pypdfium2 as pdfium
-    import pypdfium2.raw as R
 
     doc = pdfium.PdfDocument(str(pdf))
     out: dict[int, list[SmallMark]] = {}
     try:
         for no in range(1, len(doc) + 1):
-            tp = doc[no - 1].get_textpage()
-            chars = []
-            for i in range(tp.count_chars()):
-                u = R.FPDFText_GetUnicode(tp.raw, i)
-                chars.append((chr(u) if u > 31 else " ", R.FPDFText_GetFontSize(tp.raw, i), tp.get_charbox(i)))
-            sizes = Counter(round(s, 1) for c, s, _ in chars if c.isalpha())
-            if not sizes:
+            chars = _page_chars(doc[no - 1].get_textpage())
+            body = _letter_size(chars)
+            if body is None:
                 continue
-            body = sizes.most_common(1)[0][0]
             small = [c[0] in "0123456789*)" and c[1] < body - 1 for c in chars]
 
             def glyph(i: int, step: int, top: float, bottom: float, left: float, right: float):
@@ -275,6 +313,36 @@ def extract_small_marks(pdf: Path) -> dict[int, list[SmallMark]]:
     finally:
         doc.close()
     return out
+
+
+def extract_letter_sizes(pdf: Path, items: list[SourceItem]) -> tuple[dict[int, float], dict[str, float]]:
+    """The letter size of each page's body text and of the text inside each text item's Docling box(es)."""
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(str(pdf))
+    pages: dict[int, float] = {}
+    sized: dict[str, float] = {}
+    try:
+        by_page: dict[int, list[tuple[SourceItem, Provenance]]] = {}
+        for it in items:
+            if it.table is None and it.label != "picture" and it.provenance and all(p.bbox is not None for p in it.provenance):
+                for p in it.provenance:
+                    by_page.setdefault(p.page_no, []).append((it, p))
+        inside: dict[str, list] = {}
+        for no in range(1, len(doc) + 1):
+            chars = _page_chars(doc[no - 1].get_textpage())
+            if (body := _letter_size(chars)) is None:
+                continue
+            pages[no] = body
+            h = doc[no - 1].get_height()
+            for it, p in by_page.get(no, []):
+                left, bottom, right, top = _pdf_box(it, p, h)
+                inside.setdefault(it.ref, []).extend(
+                    c for c in chars if left - 0.5 <= (c[2][0] + c[2][2]) / 2 <= right + 0.5 and bottom - 0.5 <= (c[2][1] + c[2][3]) / 2 <= top + 0.5)  # fmt: skip
+        sized = {ref: size for ref, chars in inside.items() if (size := _letter_size(chars)) is not None}
+    finally:
+        doc.close()
+    return pages, sized
 
 
 HEADING_TOKENS = re.compile(r"§\s*\d|\bArt(?:ikel|\.)\s*\d|\b(?:Teil|TEIL|Kapitel|KAPITEL|Abschnitt|ABSCHNITT|Anlage|Anhang|ANHANG)\b")
@@ -321,6 +389,63 @@ def extract_region_lines(pdf: Path, items: list[SourceItem]) -> dict[str, list[R
     return out
 
 
+def extract_page_inventory(pdf: Path) -> dict[int, PageInventory]:
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pdfium_c
+
+    doc = pdfium.PdfDocument(str(pdf))
+    out: dict[int, PageInventory] = {}
+    try:
+        for no in range(1, len(doc) + 1):
+            page = doc[no - 1]
+            text = page.get_textpage().get_text_range()
+            images = sum(1 for _ in page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_IMAGE,), max_depth=3))
+            out[no] = PageInventory(chars=sum(1 for c in text if not c.isspace()), images=images)
+    finally:
+        doc.close()
+    return out
+
+
+def extract_contents_lines(pdf: Path, items: list[SourceItem]) -> dict[str, list[RegionLine]]:
+    """The visual lines lying across the vertical band of each contents table, over the full page width."""
+    wanted = [(it, p) for it in items if it.table is not None and it.label == "document_index" and not it.is_furniture
+              for p in it.provenance if p.bbox is not None]  # fmt: skip
+    if not wanted:
+        return {}
+    import pypdfium2 as pdfium
+
+    pages = sorted({p.page_no for _, p in wanted})
+    lines = extract_text_lines(pdf, pages)
+    out: dict[str, list[RegionLine]] = {}
+    doc = pdfium.PdfDocument(str(pdf))
+    try:
+        chars: dict[int, list[tuple[str, float, float, float]]] = {}  # page -> (char, left, right, vertical middle)
+        for no in pages:
+            tp = doc[no - 1].get_textpage()
+            for i in range(tp.count_chars()):
+                ch, (left, bottom, right, top) = tp.get_text_range(i, 1), tp.get_charbox(i)
+                if ch not in "\r\n" and right > left:
+                    chars.setdefault(no, []).append((ch, left, right, (bottom + top) / 2))
+        for it, p in wanted:
+            b = p.bbox
+            if b.coord_origin.upper().startswith("TOP"):
+                continue
+            for ln in lines.get(p.page_no, []):
+                if not (b.b - 1 <= (ln.top + ln.bottom) / 2 <= b.t + 1) or not ln.text.strip():
+                    continue
+                row = sorted((c for c in chars.get(p.page_no, []) if ln.bottom - 1 <= c[3] <= ln.top + 1), key=lambda c: c[1])
+                text, last = "", None
+                for ch, left, right, _ in row:  # a wide gap without a space character (title ... page number) reads as a space
+                    if last is not None and left - last > max(4.0, 0.6 * (ln.top - ln.bottom)) and text and not text[-1].isspace() and not ch.isspace():
+                        text += " "
+                    text, last = text + ch, right
+                out.setdefault(it.ref, []).append(RegionLine(page=p.page_no, top=ln.top, bottom=ln.bottom, left=ln.left,
+                                                             right=ln.right, text=text))  # fmt: skip
+    finally:
+        doc.close()
+    return out
+
+
 def write_evidence(pdf: Path, docling_json: Path) -> Path | None:
     """Write the PDF text-layer evidence: the text inside every item's box and the small (superscript) marks
     of every page, plus the visual lines of the pages with overlapping layout boxes. An unreadable PDF is
@@ -344,11 +469,15 @@ def write_evidence(pdf: Path, docling_json: Path) -> Path | None:
         lines, error = extract_text_lines(pdf, pages), None
         glyphs = extract_glyph_lines(pdf, glyph_pages)
         item_text, marks, region = extract_item_texts(pdf, items), extract_small_marks(pdf), extract_region_lines(pdf, items)
+        contents, inventory = extract_contents_lines(pdf, items), extract_page_inventory(pdf)
+        sizes, item_sizes = extract_letter_sizes(pdf, items)
     except Exception as exc:  # noqa: BLE001 - evidence is optional; without it the items just stay flagged
-        lines, item_text, marks, region, glyphs, error = {}, {}, {}, {}, {}, f"{type(exc).__name__}: {exc}"[:300]
+        lines, item_text, marks, region, glyphs, contents, inventory, sizes, item_sizes = {}, {}, {}, {}, {}, {}, {}, {}, {}
+        error = f"{type(exc).__name__}: {exc}"[:300]
     ev = TextLayerEvidence(pdf_sha256=_sha(pdf) if Path(pdf).is_file() else "", docling_json_sha256=_sha(docling_json),
                            extractor=f"pypdfium2 {version('pypdfium2')}", pages=lines, error=error,
-                           item_text=item_text, small_marks=marks, region_lines=region, glyph_lines=glyphs)  # fmt: skip
+                           item_text=item_text, small_marks=marks, region_lines=region, glyph_lines=glyphs,
+                           contents_lines=contents, page_inventory=inventory, letter_size=sizes, item_letter_size=item_sizes)  # fmt: skip
     path.write_text(ev.model_dump_json(indent=1), encoding="utf-8")
     return path
 
@@ -397,12 +526,12 @@ def _bbox(it: SourceItem, page: int):
     return next((p.bbox for p in it.provenance if p.page_no == page and p.bbox is not None), None)
 
 
-def _assign(lines: list[TextLine], involved: list[SourceItem]) -> list[int] | str:
+def _assign(lines: list[TextLine], involved: list[SourceItem], key=_norm) -> list[int] | str:
     """Index of the owning item for every line, or why the lines cannot be matched unambiguously."""
-    rest = [_norm(it.orig) for it in involved]
+    rest = [key(it.orig) for it in involved]
     owner = []
     for ln in lines:
-        t = _norm(ln.text)
+        t = key(ln.text)
         if not t:
             owner.append(-1)
             continue
@@ -414,6 +543,86 @@ def _assign(lines: list[TextLine], involved: list[SourceItem]) -> list[int] | st
     if any(rest):
         return "text of the involved items is not fully covered by the text layer"
     return owner
+
+
+QUOTES = "\"'„“”‟″‘’‚‛′«»"
+ENUMERATION = re.compile(r"(?:\(\d+[a-z]?\)|\d+[a-z]?\.|[a-z]{1,2}\)|§+\s*\d)\s")
+Piece = tuple[int, int, int, str | None]  # (start, end) in the item's orig, rank in reading order, new label
+WRAPPED_LINE_FLAG = "piece_starts_on_next_line_of_previous_piece"
+
+
+def _key(s: str) -> str:
+    """Quotation marks and hyphens are no evidence of which item a line belongs to: Docling prints typographic quotes
+    as ASCII, and the text layer marks a printed line-end hyphen only as a division point ("thematisch￾"), which the
+    restored item text keeps as a hyphen ("thematisch-naturwissenschaftlich")."""
+    return _norm(s).translate({ord(q): None for q in QUOTES + "-‐‑"})
+
+
+def _wraps(above: TextLine, line: TextLine, right: float, leading: float) -> bool:
+    """`line` is the next line of the paragraph `above` belongs to: `above` runs to the right edge of the text (it was
+    wrapped, the paragraph does not end there) and `line` starts at its indent, at the usual line spacing."""
+    return (above.right >= right - 3 and abs(line.left - above.left) <= 2 and above.bottom - line.top <= leading + 1
+            and not ENUMERATION.match(line.text.lstrip()))  # fmt: skip
+
+
+def interleaved_pieces(items: list[SourceItem], entries: list[dict], evidence: TextLayerEvidence | None) -> dict[str, list[Piece]]:
+    """ref -> pieces tiling the item, for the overlap groups (unrepaired `entries` of `repair_reading_order`) whose
+    lines interleave; the entries of the groups it re-orders are updated. See the module docstring for the conditions."""
+    out: dict[str, list[Piece]] = {}
+    if evidence is None:
+        return out
+    by_ref = {it.ref: it for it in items}
+    order = [it.ref for it in items]
+    for entry in entries:
+        page, refs = entry["page"], [r for r in entry["refs"] if r in by_ref]
+        lines = evidence.pages.get(page) or evidence.pages.get(str(page)) or []  # type: ignore[call-overload]
+        idx = sorted(order.index(r) for r in refs)
+        if not lines or not idx:
+            continue
+        pred = next((order[i] for i in range(idx[0] - 1, -1, -1) if not by_ref[order[i]].is_furniture), None)
+        involved = [by_ref[r] for r in ([pred] if pred and _bbox(by_ref[pred], page) else []) + [order[i] for i in idx]]
+        boxes = [_bbox(it, page) for it in involved]
+        lo, hi = min(min(b.t, b.b) for b in boxes), max(max(b.t, b.b) for b in boxes)
+        region = [ln for ln in lines if lo - 1 <= (ln.top + ln.bottom) / 2 <= hi + 1]
+        owner = _assign(region, involved, _key)
+        keys = ["".join(_key(ch) for ch in it.orig) for it in involved]
+        if isinstance(owner, str) or keys != [_key(it.orig) for it in involved]:
+            continue
+        seen = [(i, ln) for i, ln in zip(owner, region) if i >= 0]
+        runs = [i for n, (i, _) in enumerate(seen) if n == 0 or i != seen[n - 1][0]]
+        if len(runs) == len(set(runs)) or any(b.top > a.bottom + 1 for (_, a), (_, b) in zip(seen, seen[1:])):
+            continue  # nothing interleaves, or several columns
+        headers = {round(ln.top - ln.bottom, 1) for ln in lines
+                   if any(_key(ln.text) == _key(it.orig) for it in items if it.label == "section_header" and page in it.pages)}
+        body = sorted(ln.top - ln.bottom for _, ln in seen)[len(seen) // 2]
+        heading = [round(ln.top - ln.bottom, 1) in headers and ln.top - ln.bottom > body + 1 for _, ln in seen]
+        consumed = [0] * len(involved)
+        cuts: list[list[tuple[int, int, str | None]]] = [[] for _ in involved]  # per item: (normalised start, rank, label)
+        right, gaps = max(ln.right for _, ln in seen), sorted(a.bottom - b.top for (_, a), (_, b) in zip(seen, seen[1:]))
+        wrapped = set()  # ranks of the pieces that start on the next line of the piece before
+        for n, (i, ln) in enumerate(seen):
+            if n == 0 or i != seen[n - 1][0] or heading[n] or heading[n - 1] or \
+                    (ENUMERATION.match(ln.text.lstrip()) and seen[n - 1][1].text.rstrip()[-1:] in ".;:"):
+                if n and not (heading[n] or heading[n - 1]) and _wraps(seen[n - 1][1], ln, right, gaps[len(gaps) // 2]):
+                    wrapped.add(sum(map(len, cuts)))
+                cuts[i].append((consumed[i], sum(map(len, cuts)), "section_header" if heading[n] else None))
+            consumed[i] += len(_key(ln.text))
+        found: list[dict] = []
+        for it, item_cuts in zip(involved, cuts):
+            offsets = [k for k, ch in enumerate(it.orig) for _ in _key(ch)]
+            starts: list[tuple[int, int, str | None]] = []
+            for pos, r, label in item_cuts:
+                a = offsets[pos] if starts and pos < len(offsets) else 0
+                while a > 0 and it.orig[a - 1] in QUOTES:
+                    a -= 1
+                starts.append((a, r, label))
+            out[it.ref] = [(a, len(it.orig[: starts[k + 1][0]].rstrip()) if k + 1 < len(starts) else len(it.orig), r, label)
+                           for k, (a, r, label) in enumerate(starts)]
+            found += [{"ref": it.ref, "start": a, "end": b, "rank": r, "label": label, "wraps": r in wrapped} for a, b, r, label in out[it.ref]]  # fmt: skip
+        entry.update(repaired=True, method="interleaved_lines_reordered", pieces=sorted(found, key=lambda x: x["rank"]),
+                     evidence=f"{evidence.extractor}, PDF sha256 {evidence.pdf_sha256}")
+        entry.pop("reason", None)
+    return out
 
 
 def _slice(orig: str, start_norm: int, end_norm: int) -> tuple[int, int]:

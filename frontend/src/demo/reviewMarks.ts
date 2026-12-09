@@ -5,7 +5,7 @@ import type { DocElement } from "../types";
 import { invalidIssues, type RuleItem } from "./ruleResults";
 
 export type ReviewState = "accepted" | "pending" | "rejected";
-export interface ReviewMark { state: ReviewState; edited: boolean; /** The record in force is not valid Rule JSON 2.0 (a fact apart from the decision). */ invalid: boolean }
+export interface ReviewMark { state: ReviewState; edited: boolean; /** The rule in force is not valid Rule JSON 3.0 within its rule set (a fact apart from the decision). */ invalid: boolean }
 
 export const STATE_LABEL: Record<ReviewState, string> = { accepted: "Accepted", pending: "Pending", rejected: "Rejected" };
 

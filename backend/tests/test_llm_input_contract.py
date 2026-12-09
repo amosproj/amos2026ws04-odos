@@ -1,4 +1,4 @@
-"""Offline V2 -> model request -> Rule JSON schema/provenance regressions (no AWS calls)."""
+"""Offline LLM input V2 -> model request -> Rule JSON 3.0 schema/provenance regressions (no AWS calls)."""
 import copy
 import json
 import tempfile
@@ -7,9 +7,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.rule_extraction import extract_rules, prepare_request, rule_validator, InvalidScopeError
+from odos.llm.document_extraction import plan_chunks, prepare_chunk
+from odos.llm.rule_extraction import InvalidScopeError
 from odos.llm.source_checks import SourceText
 from odos.llm_input.artifacts import write_input_artifacts
+from odos.rule_json.extraction import extract_document
+from odos.rule_json.schemas import rule_validator
 
 
 def legal_document(eu):
@@ -31,64 +34,62 @@ def legal_document(eu):
 class FakeModel:
     config = BedrockConfig()
 
-    def __init__(self, rules):
-        self.rules = rules
+    def __init__(self, src):
+        self.src = src
         self.calls = []
 
     def converse(self, system, user, **kwargs):
         self.calls.append((system, user))
-        return BedrockResponse(json.dumps({"rules": self.rules}), "end_turn", 100, 50, 1, self.config.model_id)
+        answer = {"entities": {"area": {"label": "Area", "src": self.src}},
+                  "facts": {"area.clearance": {"label": "Clearance", "type": "quantity", "unit": "m", "src": self.src}},
+                  "rules": [{"id": "clearance", "type": "requirement", "modality": "must", "subject": "area",
+                             "text": "The clearance must be at least 3 m.", "src": [self.src],
+                             "require": {"op": ">=", "args": [{"fact": "area.clearance"}, {"value": 3, "unit": "m"}]}}]}
+        return BedrockResponse(json.dumps(answer), "end_turn", 100, 50, 1, self.config.model_id)
 
 
-def candidate(document):
-    element = document["structure"][0]["id"]
-    return {"schemaVersion": "2.0", "id": "clearance", "source": {"documentId": "incorrect-model-id",
-            "elements": [{"elementId": element, "sentenceId": element + "/s1", "pdfPages": [999]}]},
-            "classification": {"type": "obligation", "summary": "Clearance at least 3 m."},
-            "requirements": [{"kind": "numeric", "fact": "clearance", "operator": ">=", "value": 3, "unit": "m"}],
-            "review": {"status": "draft"}}
+def sent_target(user):
+    return json.loads(user.split("\n", 1)[1])["target"]
 
 
 class V2RuleContractTests(unittest.TestCase):
-    def test_model_gets_saved_v2_and_result_validates_with_preserved_provenance(self):
+    def test_model_gets_the_saved_v2_view_and_the_rule_keeps_its_sentence_source(self):
         for eu in (False, True):
             with self.subTest(eu=eu), tempfile.TemporaryDirectory() as temp:
                 document = legal_document(eu)
                 original = copy.deepcopy(document)
                 write_input_artifacts(document, temp)
                 saved = json.loads((Path(temp) / "llm_applicability_input_v2.json").read_text())
-                model = FakeModel([candidate(document)])
-                result = extract_rules(document, client=model)
-                sent = json.loads(model.calls[0][1].split("<legal_json>\n")[1].split("\n</legal_json>")[0])
-                self.assertEqual(sent, saved)
-                self.assertIn("Excluded material", model.calls[0][1])  # formerly excluded provision is retained
-                self.assertNotIn("nativeType", sent["structure"][0])
-                self.assertNotIn("marker", sent["structure"][0])
+                element = document["structure"][0]["id"]
+                model = FakeModel(element + "/s1")
+                result = extract_document(document, client=model, max_workers=1)
+                self.assertEqual(len(model.calls), 2)  # the formerly excluded provision is a part of its own
+                target = sent_target(model.calls[0][1])
+                self.assertEqual(target["structure"], [saved["structure"][0]])
+                self.assertEqual(target["sentences"], saved["sentences"])
+                self.assertNotIn("nativeType", target["structure"][0])
+                self.assertNotIn("marker", target["structure"][0])
                 self.assertEqual(document, original)
-                self.assertEqual(len(result.rules), 1, result.rejected)
-                rule = result.rules[0]
+                rule = next(r for r in result.rules if r["src"] == [element + "/s1"])
                 self.assertEqual(list(rule_validator().iter_errors(rule)), [])
-                self.assertEqual(rule["source"]["documentId"], document["id"])
-                self.assertEqual(rule["source"]["elements"][0]["pdfPages"], [2])
-                self.assertEqual(rule["source"]["elements"][0]["sentenceId"], document["sentences"][0]["id"])
-                source = SourceText.of(sent)
-                self.assertTrue(next(iter(source.sentences.values())).startswith("The clearance"))
+                self.assertTrue(next(iter(SourceText.of(target).sentences.values())).startswith("The clearance"))
                 self.assertEqual(result.generation["inputView"], "llm_applicability_input_v2.json")
 
     @patch("odos.llm_input.applicability.EU_ARTICLES", {"50"})
-    def test_source_cannot_point_to_an_explicitly_excluded_provision(self):
-        d = legal_document(True)
-        rule = candidate(d)
-        rule["source"]["elements"] = [{"elementId": "excluded"}]
-        result = extract_rules(d, client=FakeModel([rule]))
-        self.assertEqual(result.rules, [])
-        self.assertEqual(len(result.rejected), 1)
+    def test_an_explicitly_excluded_provision_is_neither_sent_nor_a_target(self):
+        model = FakeModel("excluded")
+        result = extract_document(legal_document(True), client=model, max_workers=1)
+        self.assertEqual(len(model.calls), 1)
+        self.assertNotIn("Excluded material", model.calls[0][1])
+        # its citation is not in the part that was read: reported as a rule without a target source
+        self.assertEqual(result.report["chunks"][0]["rulesWithoutTargetPrimarySource"], ["clearance"])
 
     def test_formerly_excluded_provision_can_be_selected_by_default(self):
-        prepared = prepare_request(legal_document(True), BedrockConfig(), ["excluded"])
-        self.assertIn("Excluded material", prepared.user)
+        legal = legal_document(True)
+        _, chunks = plan_chunks(legal, ["excluded"])
+        self.assertIn("Excluded material", prepare_chunk(legal, chunks[0], BedrockConfig())[0].user)
 
     @patch("odos.llm_input.applicability.EU_ARTICLES", {"50"})
     def test_explicit_scope_cannot_restore_excluded_text(self):
         with self.assertRaises(InvalidScopeError):
-            prepare_request(legal_document(True), BedrockConfig(), ["excluded"])
+            plan_chunks(legal_document(True), ["excluded"])

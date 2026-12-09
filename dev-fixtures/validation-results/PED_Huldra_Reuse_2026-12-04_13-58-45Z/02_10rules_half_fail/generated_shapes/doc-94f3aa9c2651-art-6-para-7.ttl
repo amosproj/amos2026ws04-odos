@@ -1,0 +1,70 @@
+@prefix sh:  <http://www.w3.org/ns/shacl#> .
+@prefix ped: <https://example.org/odos/ped-test#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/odos/shapes#Art6Para7_PressureVesselDocumentationShape>
+    a sh:NodeShape ;
+    sh:name "Art6Para7_PressureVesselDocumentationShape" ;
+    sh:target [
+        a sh:SPARQLTarget ;
+        sh:prefixes [
+            sh:declare [
+                sh:prefix "ped" ;
+                sh:namespace "https://example.org/odos/ped-test#"^^xsd:anyURI
+            ]
+        ] ;
+        sh:select """
+            SELECT ?this WHERE {
+                ?this a ped:PressureVessel .
+                ?this ped:fallsUnderArticle4Paragraph1 true .
+            }
+        """
+    ] ;
+    sh:property [
+        sh:path ped:accompanyingDocuments ;
+        sh:minCount 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7] Artikel 6 Abs. 7: Das Druckgeraet muss ueber ein verknuepftes ped:EquipmentDocumentation-Objekt verfuegen (ped:accompanyingDocuments)." ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path ped:accompanyingDocuments ;
+        sh:node <https://example.org/odos/shapes#Art6Para7_EquipmentDocumentationShape> ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7] Artikel 6 Abs. 7: Die verknuepfte Dokumentation erfuellt nicht alle Anforderungen an Betriebsanleitung und Sicherheitsinformationen." ;
+        sh:severity sh:Violation
+    ] .
+
+<https://example.org/odos/shapes#Art6Para7_EquipmentDocumentationShape>
+    a sh:NodeShape ;
+    sh:name "Art6Para7_EquipmentDocumentationShape" ;
+    sh:property [
+        sh:path ped:operatingInstructionsAccompanyEquipment ;
+        sh:minCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7] Artikel 6 Abs. 7 / Anhang I Nr. 3.3: Die Betriebsanleitung muss dem Druckgeraet beigefuegt sein (ped:operatingInstructionsAccompanyEquipment = true)." ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path ped:safetyInformationAccompaniesEquipment ;
+        sh:minCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7] Artikel 6 Abs. 7 / Anhang I Nr. 3.4: Die Sicherheitsinformationen muessen dem Druckgeraet beigefuegt sein (ped:safetyInformationAccompaniesEquipment = true)." ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path ped:instructionsAndSafetyInformationLanguage ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:minLength 1 ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7] Artikel 6 Abs. 7: Die Betriebsanleitung und Sicherheitsinformationen muessen in einer leicht verstaendlichen Sprache vorliegen (ped:instructionsAndSafetyInformationLanguage muss vorhanden und nicht leer sein)." ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path ped:instructionsAndSafetyInformationClearAndLegible ;
+        sh:minCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:hasValue true ;
+        sh:message "[doc-94f3aa9c2651-art-6-para-7] Artikel 6 Abs. 7: Die Betriebsanleitung und Sicherheitsinformationen muessen klar, verstaendlich und deutlich sein (ped:instructionsAndSafetyInformationClearAndLegible = true)." ;
+        sh:severity sh:Violation
+    ] .

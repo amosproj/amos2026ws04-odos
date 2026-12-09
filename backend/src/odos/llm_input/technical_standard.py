@@ -1,0 +1,15 @@
+"""Which text of a technical standard (Legal JSON `documentType: technical_standard`) is informative.
+
+By the drafting conventions of standards, forewords, introductions, notes, examples,
+bibliographies, indexes and annexes marked "informative" state no requirements. Other document types are not affected.
+"""
+
+
+# units that never hold a requirement and are not needed to read one: they are left out of the model input
+OMITTED_TYPES = {"foreword", "introduction", "bibliography", "index"}
+
+
+def is_technical_standard(legal_json: dict) -> bool:
+    return legal_json.get("documentType") == "technical_standard"
+
+

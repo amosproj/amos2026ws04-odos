@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PAGE_BREAK_MERGED, legalReference, TYPE_LABELS, bboxToRect, buildTree, clickAction, firstPage, fullText, hasPartialBox, highlightsOf, rectsOnPage, visibleKeys } from "./structure";
+import { BLOCK_SPLIT_MERGED, PAGE_BREAK_MERGED, legalReference, TYPE_LABELS, bboxToRect, buildTree, clickAction, firstPage, fullText, hasPartialBox, highlightsOf, rectsOnPage, visibleKeys } from "./structure";
 import { box, el, modelOf } from "./testing";
 import type { TocEntry } from "./types";
 
@@ -135,6 +135,8 @@ describe("an element whose text runs over a page break", () => {
     expect(fullText(merged)).toBe("(1) 1 Vor den Außenwänden sind Abstandsflächen von oberirdischen Gebäuden freizuhalten.");
     const heading = el("h", "paragraph", null, [], { original_text: "§ 6\nAbstandsflächen" });
     expect(fullText(heading)).toBe("§ 6\nAbstandsflächen");
+    const split = el("s", "absatz", null, [], { hygiene_flags: [BLOCK_SPLIT_MERGED], original_text: "(2) Als Kammer gilt auch eine, die an\ndemselben Ort steht." });
+    expect(fullText(split)).toBe("(2) Als Kammer gilt auch eine, die an demselben Ort steht.");
   });
 
   it("draws exact line rectangles on each of its pages, and only that page's rectangles", () => {
@@ -165,5 +167,11 @@ describe("legal reference of an element", () => {
     const ids = new Map(m.elements.map((e) => [e.id, e]));
     expect(legalReference(ids.get("pp")!, ids)).toBe("Artikel 7 · Paragraph (2)");
     expect(legalReference(ids.get("t")!, ids)).toBe("Artikel 7 · Paragraph (2) · Text");
+  });
+  it("names the units of a technical standard", () => {
+    const m = modelOf([el("d", "document", null, ["b"], { region: "document" }), el("b", "standard_annex", "d", ["c"], { marker: "Anhang B" }),
+                       el("c", "clause", "b", ["n"], { marker: "B.1" }), el("n", "note", "c", [], { marker: "ANMERKUNG 1" })]);
+    const ids = new Map(m.elements.map((e) => [e.id, e]));
+    expect(legalReference(ids.get("n")!, ids)).toBe("Anhang B · Clause B.1 · ANMERKUNG 1");
   });
 });

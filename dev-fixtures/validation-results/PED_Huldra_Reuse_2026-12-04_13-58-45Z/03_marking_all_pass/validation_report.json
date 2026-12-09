@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "1.0",
+  "source": "evaluator",
+  "twinName": "PED-Huldra-marking-all-pass.ttl",
+  "ruleSourceName": "RL_2014_68_EU_PED.rules.json",
+  "summary": {
+    "totalRules": 2,
+    "pass": 1,
+    "fail": 0,
+    "needs_data": 1,
+    "not_applicable": 0,
+    "cacheHits": 1,
+    "llmGenerated": 0
+  },
+  "findings": [
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-5-review",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "title": "Hersteller gewährleisten, dass ihre Druckgeräte oder Baugruppen eine Typen-, Chargen- oder Seriennummer oder ein anderes Kennzeichen zur Identifikation tragen; falls dies aufgrund der Größe oder Art nicht möglich ist, sind die Informationen auf der Verpackung oder in den beigefügten Unterlagen anzugeben.",
+      "citation": "Artikel 6 Absatz 5",
+      "status": "needs_data",
+      "explanation": "Near-match cached shape (60% path overlap) requires re-verification before execution.",
+      "observed": null,
+      "expected": null,
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-5"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-e1329043322f",
+        "cacheStatus": "near_match",
+        "targetCount": null
+      }
+    },
+    {
+      "id": "finding-doc-94f3aa9c2651-art-6-para-6-s1-pass",
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "title": "Hersteller geben auf dem Druckgerät bzw. der Baugruppe oder, wenn nicht möglich, auf der Verpackung oder in den beigefügten Unterlagen ihren Namen, Handelsnamen oder Handelsmarke und die Postanschrift an. Die Anschrift muss eine zentrale Kontaktstelle enthalten. Die Kontaktdaten sind in einer leicht verständlichen Sprache zu verfassen.",
+      "citation": "Artikel 6 Absatz 6 Satz 1",
+      "status": "pass",
+      "explanation": "All 4 matched Digital Twin entities satisfied the SHACL constraint.",
+      "observed": null,
+      "expected": "manufacturer_name_trademark_and_postal_address_indicated_on_equipment_or_packaging_or_documents = True",
+      "provenance": {
+        "pdfPages": [
+          15
+        ],
+        "elementIds": [
+          "doc/art-6/para-6",
+          "doc/art-6/para-6",
+          "doc/art-6/para-6"
+        ],
+        "focusNodeIri": null,
+        "resultPath": null,
+        "shapeId": "shape-fbd2580dd877",
+        "cacheStatus": "exact_hit",
+        "targetCount": 4
+      }
+    }
+  ]
+}

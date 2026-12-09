@@ -1,0 +1,178 @@
+{
+  "generatedAt": "2026-12-04T14:27:26+00:00",
+  "twinName": "PED-Huldra-10-rules-all-pass.ttl",
+  "tripleCount": 61,
+  "patternCardCount": 6,
+  "summary": {
+    "totalRules": 10,
+    "totalFindings": 10,
+    "pass": 8,
+    "fail": 0,
+    "needs_data": 2,
+    "not_applicable": 0,
+    "cacheHits": 0,
+    "llmGenerated": 8
+  },
+  "rules": [
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-32ecc657d359",
+      "attempts": 3,
+      "inputTokens": 26665,
+      "outputTokens": 4538,
+      "reasoning": "The two boolean obligations (technical documentation per Annex III, conformity assessment per Article 14) are directly modelled as properties on ped:Manufacturer instances. The multi-hop SPARQL from PressureVessel kept returning 0 rows, likely due to boolean literal matching issues with ped:fallsUnderArticle4Paragraph1. Switching to sh:targetClass ped:Manufacturer with standard sh:property / sh:hasValue constraints avoids the multi-hop path entirely and directly checks the two required boolean flags on the Manufacturer node, which is where the Twin stores these obligations.",
+      "unitCheck": "Both requirements are xsd:boolean. No numeric units or datatype casting required.",
+      "targetCount": 1,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-2-s2",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-51fc13527ca9",
+      "attempts": 3,
+      "inputTokens": 25979,
+      "outputTokens": 4560,
+      "reasoning": "Both required facts are directly available as single-hop boolean properties on their respective classes: ped:euDeclarationOfConformityIssued on ped:Manufacturer, and ped:ceMarkingAffixed on ped:EquipmentMarking. Standard sh:property constraints with sh:hasValue and sh:minCount are sufficient and avoid SPARQL body matching issues. The condition (conformity demonstrated) is modelled as an unconditional obligation on all ped:Manufacturer instances that carry ped:conformityDemonstratedByAssessment, checked via a separate property shape requiring that value to be true whenever euDeclarationOfConformityIssued is present.",
+      "unitCheck": "All relevant properties are xsd:boolean; no unit conversion required.",
+      "targetCount": 2,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-3",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-1bb348c1285b",
+      "attempts": 1,
+      "inputTokens": 6840,
+      "outputTokens": 1138,
+      "reasoning": "The rule requires manufacturers to keep technical documentation and the EU declaration of conformity available to national authorities for at least 10 years after placing the equipment on the market. The Twin's ped:Manufacturer class has exactly the predicates needed: ped:technicalFileAndDeclarationAvailableToAuthorities (xsd:boolean, must be true) and ped:technicalFileAndDeclarationRetentionYears (xsd:integer, must be >= 10). Both predicates are present in the sample data. The shape targets ped:Manufacturer directly and checks both conditions.",
+      "unitCheck": "ped:technicalFileAndDeclarationRetentionYears is xsd:integer representing years; the rule requires 10 years — direct integer comparison with sh:minInclusive 10 is correct and type-safe.",
+      "targetCount": 1,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-4-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-6b5d99067943",
+      "attempts": 1,
+      "inputTokens": 6728,
+      "outputTokens": 1117,
+      "reasoning": "The rule requires that manufacturers ensure ongoing conformity with the directive through appropriate procedures. The Twin's ped:Manufacturer class carries two directly relevant boolean properties: ped:productionConformityProcedureInUse (flags that a procedure is in use) and ped:productionControlProcedure (a non-empty string describing the procedure). Together these operationalise 'geeignete Verfahren' and 'stets Konformität sichergestellt'. Both properties are present on ped:Manufacturer instances in the Pattern Cards. The shape targets ped:Manufacturer and checks: (1) ped:productionConformityProcedureInUse = true, and (2) ped:productionControlProcedure exists and is a non-empty string (minLength 1), ensuring a concrete procedure description is recorded.",
+      "unitCheck": "Both properties are non-numeric (xsd:boolean and xsd:string respectively); no unit conversion is required.",
+      "targetCount": 1,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-5",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-a0177c84abc8",
+      "attempts": 1,
+      "inputTokens": 6932,
+      "outputTokens": 1632,
+      "reasoning": "The rule (Artikel 6 Absatz 5) requires that pressure equipment bears a type, batch, serial number or other identification marking, OR — if marking on the equipment is not possible due to size/nature — that the identification information appears on the packaging or accompanying documents. The Twin models this via: (1) ped:PressureVessel → ped:equipmentMarking → ped:EquipmentMarking with ped:serialNumber (xsd:string), covering the 'marking on equipment' branch; (2) ped:PressureVessel → ped:markingOnEquipmentPossible (xsd:boolean, seen in sample Turtle as `true`); and (3) ped:PressureVessel → ped:accompanyingDocuments → ped:EquipmentDocumentation with ped:requiredDocumentsAccompanyEquipment (xsd:boolean). The SHACL-SPARQL shape targets ped:PressureVessel and checks: either (a) markingOnEquipmentPossible=true AND an equipmentMarking node exists with a non-empty serialNumber (or any other identification string), OR (b) markingOnEquipmentPossible=false AND accompanyingDocuments exists with requiredDocumentsAccompanyEquipment=true. No invented predicates are used — all paths appear in the Pattern Cards and sample Turtle.",
+      "unitCheck": "All relevant properties are xsd:boolean or xsd:string — no numeric unit conversion required. ped:serialNumber is xsd:string; presence (non-empty) is checked via STRLEN > 0 in SPARQL.",
+      "targetCount": 1,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-6-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-0dabaf103da4",
+      "attempts": 2,
+      "inputTokens": 16150,
+      "outputTokens": 3703,
+      "reasoning": "The Digital Twin models the rule requirements via ped:PressureVessel linked to ped:EquipmentMarking through ped:equipmentMarking. The EquipmentMarking node carries ped:manufacturerName, ped:manufacturerPostalAddress, and ped:centralContactPoint covering requirements 1 and 2. Requirement 3 (easily understandable language) is checked by verifying that ped:manufacturerPostalAddress and ped:centralContactPoint carry non-empty language tags, consistent with the sample Turtle where these are language-tagged literals (@de). Three shapes are synthesized: one on ped:PressureVessel ensuring the marking link exists, and one on ped:EquipmentMarking checking all three fields plus language tags via sh:sparql.",
+      "unitCheck": "All checked properties are xsd:string or language-tagged literals. No numeric unit alignment required. Language-tag presence is verified via SPARQL lang() != ''.",
+      "targetCount": 2,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-6-para-7",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-fb240f8f8dfb",
+      "attempts": 2,
+      "inputTokens": 17281,
+      "outputTokens": 3942,
+      "reasoning": "The Twin's ped:PressureVessel class carries ped:fallsUnderArticle4Paragraph1 (xsd:boolean) to identify in-scope equipment, and links via ped:accompanyingDocuments to a ped:EquipmentDocumentation node. That documentation node exposes exactly the three boolean facts required by the rule: (1) ped:operatingInstructionsAccompanyEquipment and ped:safetyInformationAccompaniesEquipment map to 'instructions_and_safety_information_accompanying_equipment'; (2) ped:instructionsAndSafetyInformationLanguage (non-empty xsd:string) maps to 'instructions_and_safety_information_in_easily_understandable_language'; (3) ped:instructionsAndSafetyInformationClearAndLegible maps to 'instructions_and_safety_information_clear_comprehensible_and_legible'. All three requirements can be checked with standard sh:property constraints.",
+      "unitCheck": "All relevant properties are xsd:boolean or xsd:string. No numeric unit conversion required. The language property is xsd:string (e.g. 'de'); the shape checks it is present and non-empty as a proxy for an easily understandable language being recorded.",
+      "targetCount": 2,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-3",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "route": "shacl_fallback",
+      "shaclError": "Gate 4b (Anti-empty-SPARQL-body): sh:sparql WHERE clause bound 0 rows on the Twin graph even after removing FILTER. Check the exact multi-hop predicate path in sampleTurtle.",
+      "verdict": "likely_fail",
+      "confidence": "high",
+      "inputTokens": 28838,
+      "outputTokens": 5148,
+      "explanation": "The rule requires the importer to indicate their name, trade name or trademark, and postal address on the pressure equipment/assembly itself, or if not possible, on the packaging or in the accompanying documents, and that these contact details are in an easily understandable language. Two conflicting signals exist: (1) The ped:EquipmentMarking entity (iri: https://example.org/odos/ped-test#marking) records importerName='Example Imports' and importerPostalAddress='Teststrasse 2, 10115 Berlin, Germany', suggesting the importer's details are present on the equipment marking. (2) However, the ped:Importer entity (iri: https://example.org/odos/ped-test#importer) explicitly records contactDetailsOnPackagingOrAccompanyingDocuments='false', indicating that the importer's contact details are NOT present on the packaging or accompanying documents. The rule requires placement on the equipment itself OR, if not possible, on the packaging or accompanying documents. While the marking entity suggests details may be on the equipment, the importer entity's explicit 'false' for packaging/documents raises a compliance concern. Critically, there is no explicit property confirming that the importer details are affixed directly on the equipment (as opposed to merely being recorded in the digital twin's marking node). Furthermore, no language attribute is recorded for the importer contact details (neither on the marking nor on the importer entity), making it impossible to confirm compliance with the 'easily understandable language' requirement. The combination of contactDetailsOnPackagingOrAccompanyingDocuments=false and the absence of a confirmed language attribute for importer contact details leads to a likely_fail determination."
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-8-para-8",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "generated": true,
+      "cachedAs": "approved",
+      "shapeId": "shape-fc05cc11ec34",
+      "attempts": 2,
+      "inputTokens": 15843,
+      "outputTokens": 3061,
+      "reasoning": "The rule requires the Importer to keep a copy of the EU Declaration of Conformity available for at least 10 years and ensure technical documentation is available on request. The Twin's ped:Importer class has exactly the properties needed: ped:declarationCopyAvailableToAuthorities (xsd:boolean), ped:declarationCopyRetentionYears (xsd:integer), and ped:technicalFileAvailableOnRequest (xsd:boolean). The SPARQL cross-link shape is dropped because the PressureVessel-to-Importer link uses the predicate ped:importer but the sample Turtle shows the object as ped:importer (a named individual IRI), and the WHERE clause failed to bind — likely due to the blank-node/named-individual structure. Instead, all three checks are expressed as pure sh:property constraints directly on sh:targetClass ped:Importer, which binds correctly to the one ped:Importer instance in the Twin.",
+      "unitCheck": "ped:declarationCopyRetentionYears is xsd:integer representing years; rule requires >= 10 years — direct integer comparison with sh:minInclusive 10 is valid and no unit conversion is needed.",
+      "targetCount": 1,
+      "verdicts": [
+        "pass"
+      ]
+    },
+    {
+      "ruleId": "doc-94f3aa9c2651-art-9-para-2-s1",
+      "triage": "shacl_candidate",
+      "cacheStatus": "miss",
+      "route": "shacl_fallback",
+      "shaclError": "JSON parse error: Unterminated string starting at: line 20 column 18 (char 2383)",
+      "verdict": "insufficient_evidence",
+      "confidence": "low",
+      "inputTokens": 28051,
+      "outputTokens": 6144,
+      "explanation": "LLM qualitative evaluation failed safely: Expecting ',' delimiter: line 21 column 6 (char 3123)"
+    }
+  ]
+}

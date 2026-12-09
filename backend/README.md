@@ -3,7 +3,7 @@
 The Python package `odos` converts legal PDFs into structured data: Docling extracts layout and text, the backend
 parses German and EU legal structure, and the result is exported as **Custom Legal JSON 2.0**. An optional second
 step sends the Legal JSON to **Amazon Bedrock** (Claude Sonnet 4.6) and stores machine-readable compliance rules
-as **Rule JSON**, ready for human review.
+as a **Rule JSON 3.0** rule set, ready for human review.
 
 This README is the main entry point for backend setup, the Bedrock rule extraction feature, and troubleshooting.
 For the Docker + build workflow, see [../DOCKER.md](../DOCKER.md). For detailed technical internals, see
@@ -47,11 +47,11 @@ ODOS converts legal PDFs into structured legal data for downstream compliance to
 
 | Stage | What it does |
 |---|---|
-| Input preparation | The Legal JSON is filtered to the requested scope; size is checked against the context window |
-| Bedrock call | The document is sent to Claude Sonnet 4.6 together with instructions and the Rule JSON schema |
-| Validation | Each proposed rule record is checked against the schema; provenance is rewritten from the Legal JSON |
-| Quality checks | Fact identifiers, units, thresholds, actor names and coverage are checked deterministically |
-| Output | Validated `draft` rules are written to `rules.json` next to the Legal JSON |
+| Parts and context | The selection is divided into parts (§ provisions, articles, annex sections, clauses); each carries its LLM input V2 and the provisions it references, its exceptions, scope and definitions |
+| Bedrock calls | Each part is sent to Claude Sonnet 4.6 with the compact Rule JSON 3.0 prompt (one call, or up to three with a source check and one correction) |
+| Validation | The answer is read, names are written in ASCII, every rule is checked against the Rule JSON 3.0 schema within its rule set |
+| Deterministic checks | Logic, units, sources, source fidelity and coverage are checked; findings flag, they never change what a rule states |
+| Output | One Rule JSON 3.0 rule set of `draft` rules in `rules.json`, ready for human review |
 
 Both steps run independently. The PDF pipeline is not changed by the Bedrock integration.
 
@@ -69,28 +69,28 @@ Both steps run independently. The PDF pipeline is not changed by the Bedrock int
   document.json ──► POST /api/jobs/{id}/rule-extraction            │
                     │       │                                      │
                     │       ▼                                      │
-                    │  LLM Input Builder                           │
-                    │  (scope, size check, system prompt + schema) │
+                    │  Parts + LLM input V2 + context              │
+                    │  (selection, size check, 3.0 system prompt)  │
                     │       │                                      │
                     │       ▼                                      │
                     │  Amazon Bedrock (Claude Sonnet 4.6)          │
                     │  eu-central-1 / eu.anthropic.claude-sonnet-4-6│
                     │       │                                      │
                     │       ▼                                      │
-                    │  Validation, provenance rewrite,             │
-                    │  quality checks, coverage reporting          │
+                    │  Answer reading, schema, deterministic       │
+                    │  checks, optional source check + correction  │
                     │       │                                      │
                     │       ▼                                      │
-                    │   rules.json (draft records)                 │
+                    │   rules.json (Rule JSON 3.0 rule set, draft) │
                     └─────────────────────────────────────────────┘
 ```
 
 ### Key design decisions
 
-- **No chunking.** The Legal JSON is sent in one request, with an optional scope filter (`--element-id`).
-- **Schema-first validation.** Each proposed record is checked against the Rule JSON schema before being accepted.
-- **Provenance rewrite.** `source.documentId`, element pages and sentence IDs are overwritten from the Legal JSON; records citing unknown elements are rejected, not repaired.
-- **Draft-only output.** Every accepted record has `review.status: "draft"`. Human review is required before any rule is used for compliance decisions.
+- **Rule JSON 3.0 only.** One rule set per document (entities, facts, scopes, rules); the 2.0 schema is kept as a historical artifact, and a job extracted as 2.0 must be extracted again ([Documentation/rule-json-3.md](../Documentation/rule-json-3.md#6-historical-rule-json-20-jobs)).
+- **Parts, not one request.** Large documents are extracted part by part; parts share requests in groups and run on up to four workers.
+- **Checks flag, they do not rewrite.** A rule that fails the schema is rejected and kept as a candidate; deterministic findings and correction suggestions go to the reviewer.
+- **Draft-only output.** Every rule has `review.status: "draft"`. Human review is required before any rule is used for compliance decisions.
 - **Separation from live processing.** The PDF pipeline runs in its own worker. The Bedrock call runs in a separate single-worker executor, so a long extraction never blocks a PDF upload.
 
 For module-level details, see [Documentation/bedrock-rule-extraction.md](../Documentation/bedrock-rule-extraction.md).
@@ -216,8 +216,10 @@ curl -X POST http://localhost:8000/api/jobs/{id}/rule-extraction
 # Specific section only (recommended; reduces cost and response time)
 curl -X POST http://localhost:8000/api/jobs/{id}/rule-extraction \
   -H "Content-Type: application/json" \
-  -d '{"elementIds": ["doc/teil-2/par-6"]}'
+  -d '{"elementIds": ["doc/teil-2/par-6"], "maxModelCalls": 1}'
 ```
+
+`maxModelCalls: 3` adds a source check and one correction per part. `POST .../rule-extraction/preview` with the same body is free and shows the parts and estimated tokens first.
 
 Returns `202 Accepted` immediately with the initial status:
 
@@ -271,7 +273,7 @@ Returns the current extraction status. Example of a completed extraction:
   },
   "modelOutput": {
     "requests": 1,
-    "parseMode": "exact",
+    "parse": "workflow",
     "partial": false
   },
   "review": {
@@ -279,12 +281,12 @@ Returns the current extraction status. Example of a completed extraction:
     "humanReviewRequired": true
   },
   "modelId": "eu.anthropic.claude-sonnet-4-6",
-  "promptVersion": "4",
+  "promptVersion": "15",
   "rulesFile": "rules.json"
 }
 ```
 
-On failure, `status` is `"failed"` and the response includes `errorCode` (e.g. `bedrock_auth`, `bedrock_timeout`, `malformed_output`) with a fixed message. See [Troubleshooting](#9-troubleshooting) for a full list.
+On failure, `status` is `"failed"` and the response includes `errorCode` (e.g. `bedrock_auth`, `bedrock_timeout`, `too_large`) with a fixed message. See [Troubleshooting](#9-troubleshooting) for a full list.
 
 #### Retrieve the result
 
@@ -292,7 +294,7 @@ On failure, `status` is `"failed"` and the response includes `errorCode` (e.g. `
 curl http://localhost:8000/api/jobs/{id}/files/rules.json
 ```
 
-Returns the full Rule JSON file including `_generation` metadata (token counts, rejected candidates, coverage). A failed extraction never overwrites an existing `rules.json`.
+Returns the Rule JSON 3.0 rule set including `_generation` metadata (token counts, rejected candidates, coverage, per-part extraction status). A failed extraction never overwrites an existing `rules.json`.
 
 ---
 
@@ -403,34 +405,33 @@ The job ID appears in the web UI and is the directory name inside the `backend_s
 | `document_model.json` | Yes | Internal model: source coordinates, diagnostics |
 | `docling_raw.json` | Yes | Raw Docling output |
 | `validation_report.json` / `.md` | No | Parser diagnostics (not served) |
-| `rules.json` | Yes | Rule JSON: accepted rules + `_generation` metadata |
+| `rules.json` | Yes | Rule JSON 3.0 rule set + `_generation` metadata |
 | `rule_extraction.json` | No | Live extraction status (not served) |
-| `llm-diagnostics/` | No | Private: unusable model answers only (deleted with the job) |
+| `rule_extraction_report.json` | Yes | Workflow report of the last extraction |
+| `extraction-runs/` | No | Private: each run's parts and raw model answers (deleted with the job) |
 
 ### Understanding rules.json
 
 ```
 rules.json
-├── _generation          Metadata: model, tokens, counts, coverage, rejected candidates
-│   ├── counts           proposed / accepted / rejected / repaired / flagged
-│   ├── coverage         sentences and elements cited, uncited, citedOnlyByRejected
-│   ├── modelOutput      requests, parseMode, partial
-│   ├── rulesRejected    each rejected candidate with its reason and the original record
-│   └── schemaRepairs    automatic, unambiguous form-only fixes applied to records
-└── rules[]              Accepted rule records (all with review.status: "draft")
-    ├── id               Document-scoped: "<documentId>-<local>" (e.g. "mbo-par-6-abs-5")
-    ├── source           documentId, citation, elements with sentenceIds and pages
-    ├── classification   type (obligation / permission / ...), summary
-    ├── requirements     or requirementExpression — the machine-readable logic
-    ├── exceptions[]     conditions under which the main rule does not apply
-    └── review           status: "draft", humanReviewRequired: true, ambiguities[]
+├── schemaVersion        "3.0"
+├── document             id, title, version, language of the Legal JSON
+├── entities, facts      the declared vocabulary the rules use
+├── scopes[]             where the document (or a part of it) applies
+├── rules[]              requirements, definitions, derogations (all with review.status: "draft")
+│   ├── id, type, modality, subject, title, text
+│   ├── when / require / defines / means / target   the machine-readable logic
+│   ├── exceptions[]     with their own condition and effect
+│   ├── src[]            cited elements and sentences, with role (primary, context, definition, reference)
+│   └── review           status: "draft", origin, ambiguities[], notes[]
+└── _generation          model, prompt version, tokens, counts, coverage, extraction status, rejected candidates
 ```
 
-**What "draft" means.** A rule record has been accepted because it is structurally valid (passes the Rule JSON schema), correctly sourced (every element ID exists in the document, provenance has been rewritten), and passes deterministic quality checks (fact identifiers, units, thresholds, actor names). It has *not* been verified for legal correctness: an experienced reviewer must check whether the extracted logic faithfully represents the statutory text.
+**What "draft" means.** A rule is kept because it is valid Rule JSON 3.0 within its rule set and cites elements of the document. It has *not* been verified for legal correctness: the deterministic findings shown in the review flag what they can recognise, and a reviewer must check whether the logic faithfully represents the text.
 
-**Coverage reporting.** `_generation.coverage` lists every sentence that no accepted record cites as a primary source (`uncitedSentences`). An uncited sentence may be non-normative, or it may represent a genuinely missed provision. `coveredByExceptionText` is a separate unverified category: sentences whose text appears almost verbatim in an exception description, but whose sentence ID is not in `source.elements`. This flag helps reviewers find provisions that the model paraphrased rather than cited.
+**Coverage reporting.** `_generation.coverage` lists every sentence that no rule or scope cites as primary wording (`uncitedSentences`), and among them the text most likely to hold a missing rule (`uncitedNormative`, also shown as findings) and the uncited text with an explanation (`uncitedExplained`).
 
-For the full provenance rules and quality-check catalogue, see [Documentation/bedrock-rule-extraction.md](../Documentation/bedrock-rule-extraction.md).
+For the checks and the review, see [Documentation/rule-json-3.md](../Documentation/rule-json-3.md); for the pipeline, [Documentation/bedrock-rule-extraction.md](../Documentation/bedrock-rule-extraction.md).
 
 ---
 
@@ -463,10 +464,9 @@ Copy the Bedrock block from `.env.example` into `.env`, fill in the key, and sav
 | `ODOS_BEDROCK_MODEL_ID` | `eu.anthropic.claude-sonnet-4-6` | Model or inference profile ID |
 | `ODOS_BEDROCK_MAX_TOKENS` | `32000` | Output token limit per request |
 | `ODOS_BEDROCK_MAX_ATTEMPTS` | `3` | Transport-level retries (throttling, 5xx, timeouts) |
-| `ODOS_BEDROCK_OUTPUT_RETRIES` | `1` | Correction requests on a malformed JSON answer (`0` or `1`) |
 | `ODOS_RULE_EXTRACTION_MAX_QUEUED` | `3` | Maximum concurrent or waiting extractions before a 429 |
 
-For the full variable list (timeouts, context window, diagnostics directory), see the [configuration table](../Documentation/bedrock-rule-extraction.md#configuration) in the technical reference.
+For the full variable list (timeouts, context window, run directory of the CLI), see the [configuration table](../Documentation/bedrock-rule-extraction.md#configuration) in the technical reference.
 
 ---
 
@@ -494,8 +494,7 @@ For the full variable list (timeouts, context window, diagnostics directory), se
 | `bedrock_request` | Wrong model ID, invalid request, or other Bedrock error; check `ODOS_BEDROCK_MODEL_ID` |
 | `model_response` | Malformed or empty Bedrock response |
 | `too_large` | Input exceeds the context window; use `elementIds` to reduce scope |
-| `output_truncated` | The answer was cut off at `ODOS_BEDROCK_MAX_TOKENS`; increase the limit or narrow scope |
-| `malformed_output` | The answer was not valid JSON after the allowed correction request; a diagnostic file is kept in `llm-diagnostics/` |
+| `nothing_to_extract` / `invalid_scope` | The selection holds no text to extract, or names unknown elements |
 | `internal` | Unexpected backend error; check the backend log |
 
 ### Key file not found by CLI
@@ -507,15 +506,14 @@ key is not picked up, run from the repository root, or set `ODOS_ENV_FILE=/absol
 
 If rules are unexpectedly rejected or uncited sentences appear:
 
-1. Read the `_generation.rulesRejected` array: each entry includes the reason and the record as proposed.
-2. Check `_generation.coverage.uncitedSentences` for missed provisions.
-3. Use a narrower `--element-id` scope to reduce model uncertainty on large sections.
-4. Run the full Bedrock test suite to confirm the pipeline is behaving correctly:
+1. Read the rejected candidates in the extraction status (also `_generation.rulesRejected`): each entry includes the reason and the rule as proposed.
+2. Read the per-part extraction status: a part whose answer was unreadable or truncated says what to do (`actionRequired`).
+3. Check the `uncited_normative` findings (`_generation.coverage.uncitedNormative`) for missed provisions.
+4. Run the extraction tests to confirm the pipeline (no test calls Bedrock):
    ```bash
    cd backend
-   python -m pytest tests/test_bedrock_client.py tests/test_rule_extraction.py \
-     tests/test_rule_engine_v3.py tests/test_model_output.py \
-     tests/test_prompt_v4_coverage.py tests/test_rule_extraction_api.py -v
+   python -m pytest tests/test_bedrock_client.py tests/test_model_output.py tests/test_rule_extraction.py \
+     tests/test_rule_extraction_api.py tests/rule_json_v3 -v
    ```
 
 ---
@@ -526,7 +524,7 @@ If rules are unexpectedly rejected or uncited sentences appear:
 
 - The Bedrock API key lives only in `.env` (git-ignored) and in the backend container's environment.
 - boto3 reads the key automatically; it is never logged, never included in error messages, never sent to any service other than `bedrock-runtime.eu-central-1.amazonaws.com`.
-- Diagnostic files (unusable model answers) are written with file mode 0600 and directory mode 0700. They are deleted when the job is deleted.
+- Raw model answers are kept only in the job's `extraction-runs/` directory (never served) and are deleted with the job; credentials in them are masked.
 
 ### Cost
 
@@ -539,7 +537,7 @@ Each `POST /api/jobs/{id}/rule-extraction` is a paid AWS Bedrock call. Charges a
 | MBO whole document | ~200 000 estimated input |
 | EU Machinery Regulation whole document | ~230 000 estimated input |
 
-If the model's answer is not valid JSON, the client sends one correction request (`ODOS_BEDROCK_OUTPUT_RETRIES=1`), which roughly doubles the cost of that run. Use `--dry-run` to estimate costs before running.
+With `maxModelCalls: 3` (CLI `--max-model-calls 3`) a part can cost up to three calls: the extraction, a source check and one correction. The preview in the frontend and `--dry-run` estimate the size before anything is sent.
 
 ### Endpoint access
 
@@ -551,27 +549,22 @@ The rule extraction endpoint (`POST /api/jobs/{id}/rule-extraction`) has **no au
 
 ### Implemented and validated
 
-- Full rule extraction pipeline (Legal JSON 2.0 → Bedrock → Rule JSON)
-- Prompt version 4: mutual exclusivity of requirement forms, exception-sentence provenance
-- Schema validation, provenance rewrite, deterministic quality checks
-- Coverage reporting including `coveredByExceptionText`
-- One correction retry on a malformed JSON answer
-- Document-scoped rule IDs, `draft` status on all records
-- API endpoints with background execution and status polling
-- CLI `bedrock-check` and `extract-rules` commands
-- Validated live on MBO § 6: 19/19 accepted, 21/23 sentences cited, 0 schema errors
+- Rule extraction pipeline: Legal JSON 2.0 → parts with context → Bedrock → one Rule JSON 3.0 rule set (prompt 15)
+- Schema validation within the rule set, deterministic findings, source-fidelity checks, coverage
+- Optional source check and one correction per part; corrections that change a rule become suggestions for the reviewer
+- Human review with dependency-aware invalidation, scope review and a self-contained approved export
+- Offline reprocessing of stored answers (`odos reprocess-rules`) and validation (`odos validate-rules`)
+- API endpoints with background execution, preview, stop and status polling; CLI `bedrock-check`, `extract-rules`
 
 ### Known limitations
 
 | Area | Current state | Planned |
 |---|---|---|
-| DIN/EN/ISO technical standards | Extracted with generic profile; no standards-specific instructions | Add `ExtractionProfile` for technical standards |
-| Frontend trigger | No UI button; extraction must be started via API or CLI | Add a "Start rule extraction" button |
 | Endpoint authentication | None; internal use only | Add token-based auth before exposing externally |
 | Multi-process deployment | Extraction state is stored in a file, not the database; single process only | Migrate state to the `documents` table |
-| Large documents | Whole-document extraction can hit the output token limit; use `--element-id` | Chunking or incremental extraction |
-| Semantic correctness | Quality checks are deterministic; legal correctness requires human review | No planned automation |
-| Fact terminology | German and English general vocabulary only; unknown domain terms are flagged | Extend terminology lists |
+| Semantic correctness | Deterministic checks flag what they recognise; legal correctness requires human review | No planned automation |
+| Model limitations | Omissions inside a rule and missing relations of a scope are not always found ([rule-json-3.md §10](../Documentation/rule-json-3.md#10-limitations-and-decisions)) | Further measurement |
+| Historical Rule JSON 2.0 jobs | Not read; the rules must be extracted again | – |
 
 ---
 
@@ -584,17 +577,16 @@ This section is for project members and industry partners evaluating the current
 | Item | How to evaluate |
 |---|---|
 | **End-to-end extraction** | Process an MBO or EU document via the frontend, then call `POST /api/jobs/{id}/rule-extraction` with an element ID; poll until `completed` and open `rules.json` in the Rule JSON view |
-| **Result quality** | Review `rules.json`: check that rules match the statutory text, that provenance (`source.elements`) cites the right sentences, and that flagged records in `review.ambiguities` reflect genuine uncertainties |
-| **Coverage** | `_generation.coverage.uncitedSentences` lists provisions with no corresponding rule; `coveredByExceptionText` lists sentences the model paraphrased without citing |
-| **Rejected records** | `_generation.rulesRejected` shows every record the pipeline rejected, with the schema error or provenance problem as reason and the record as proposed |
-| **Test suite** | 7 test files, 0 Bedrock calls; all tests pass with `python -m pytest tests/test_bedrock_client.py tests/test_rule_extraction.py tests/test_rule_engine_v3.py tests/test_model_output.py tests/test_prompt_v4_coverage.py tests/test_rule_extraction_api.py tests/test_rule_quality.py -v` |
-| **Example results** | `dev-fixtures/bedrock-extraction-results/` contains four real extractions (MBO § 6 and EU Machinery Regulation Article 10, prompt versions 1–4) |
+| **Result quality** | Review the rules on the Rule Review page: check that they match the text, that their sources (`src`) cite the right sentences, and that the findings reflect genuine problems |
+| **Coverage** | `_generation.coverage.uncitedSentences` lists provisions no rule cites; `uncitedNormative` the ones most likely to hold a missing rule |
+| **Rejected candidates** | `_generation.rulesRejected` shows every candidate the pipeline rejected, with the schema error as reason and the rule as proposed |
+| **Test suite** | No test calls Bedrock (the test guard blocks every request): `python -m pytest tests/test_bedrock_client.py tests/test_model_output.py tests/test_rule_extraction.py tests/test_rule_extraction_api.py tests/rule_json_v3 -v` |
+| **Example results** | `dev-fixtures/bedrock-extraction-results/` holds real extractions saved by Docker; those from before 3.0 are Rule JSON 2.0 and historical |
 
 ### What is not ready for external use
 
 - **No endpoint authentication** on `POST /api/jobs/{id}/rule-extraction`.
-- **DIN-specific extraction** is not yet validated (generic profile is applied).
-- **Legal correctness** of extracted rules has not been verified against a reference; every record must be reviewed before use.
+- **Legal correctness** of extracted rules has not been verified against a reference; every rule must be reviewed before use.
 
 ---
 
@@ -609,14 +601,17 @@ This section is for project members and industry partners evaluating the current
 | `src/odos/parsing/` | Legal hierarchy, sentences, footnotes |
 | `src/odos/document_model.py` | Internal data model |
 | `src/odos/legal_json/` | Custom Legal JSON 2.0 export and validation |
-| `src/odos/llm/` | Amazon Bedrock client, rule extraction, prompt profiles, quality checks |
+| `src/odos/llm/` | Shared extraction pipeline: Bedrock client, parts and context, answer reading, source text, reprocessing |
+| `src/odos/rule_json/` | Rule JSON 3.0: prompt, extraction, validation, source fidelity, correction, review hashing |
+| `src/odos/rule_reviews.py` | Human review state and approved export |
 | `src/odos/rule_extraction_jobs.py` | Background execution and status management for API rule extraction |
 | `src/odos/cli.py` | CLI entry point (`odos` command) |
 | `schemas/odos-legal-json/2.0/` | Legal JSON 2.0 schema |
-| `schemas/rule-json/` | Rule JSON 2.0 schema |
+| `schemas/rule-json/3.0/` | Rule JSON 3.0 schema (`2.0/`: historical, not read) |
 | `pyproject.toml` | Package metadata, direct dependencies, CLI entry point |
 | `requirements.lock` | Pinned dependency set |
 | `tests/` | Automated tests (pytest); no test calls Bedrock |
+| `scripts/typecheck.py` | mypy check against `mypy-baseline.txt` ([ci.md](../Documentation/ci.md#static-type-checking)) |
 
 ---
 
@@ -624,9 +619,10 @@ This section is for project members and industry partners evaluating the current
 
 | Document | Purpose |
 |---|---|
-| [Documentation/bedrock-rule-extraction.md](../Documentation/bedrock-rule-extraction.md) | Full technical reference: prompt layers, schema repair, quality checks, error classes, provenance rules, structured-output evaluation |
+| [Documentation/bedrock-rule-extraction.md](../Documentation/bedrock-rule-extraction.md) | Extraction pipeline: configuration, parts and context, answer reading, API, errors |
+| [Documentation/rule-json-3.md](../Documentation/rule-json-3.md) | Rule JSON 3.0: model, semantics, validation, extraction, review, historical 2.0 jobs |
 | [Documentation/architecture.md](../Documentation/architecture.md) | Component overview and live-processing data flow |
-| [Documentation/rule-json.md](../Documentation/rule-json.md) | Rule JSON 2.0 schema, examples, validation |
+| [Documentation/rule-json.md](../Documentation/rule-json.md) | The retired Rule JSON 2.0 design (historical) |
 | [Documentation/legal-json.md](../Documentation/legal-json.md) | Custom Legal JSON 2.0 schema and traceability |
 | [Documentation/database-poc.md](../Documentation/database-poc.md) | Optional PostgreSQL 17 persistence: setup, tests |
 | [DOCKER.md](../DOCKER.md) | Docker Compose build, test and startup workflow |

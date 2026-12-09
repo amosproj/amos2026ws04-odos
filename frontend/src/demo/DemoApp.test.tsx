@@ -113,7 +113,7 @@ describe("result view", () => {
     expect(docbar.replace(/<[^>]+>/g, "|").split("|").filter((t) => t.trim())).toEqual(["Musterbauordnung (MBO)", "Completed", "Back to documents"]);
     expect(html).toContain("Legal structure");
     expect(html).toContain("Artifacts");
-    expect(html.match(/role="tab"/g)).toHaveLength(2); // Legal structure and Artifacts only
+    expect(html.match(/role="tab"/g)).toHaveLength(3); // Legal structure, Definitions and Artifacts only
     expect(html).toContain("Select an element to highlight its source text in the PDF.");
   });
   it("starts on page 1 without highlights; the tree shows the hierarchy", () => {

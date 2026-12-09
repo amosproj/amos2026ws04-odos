@@ -1,0 +1,30 @@
+{
+ "id": "r-2",
+ "type": "requirement",
+ "modality": "must",
+ "subject": "stair",
+ "title": "Lichte Breite",
+ "text": "Modelltreppen müssen eine lichte Breite von mindestens 900 mm haben.",
+ "src": [
+  {
+   "element": "doc/par-1/abs-2",
+   "sentence": "doc/par-1/abs-2/satz-1"
+  }
+ ],
+ "require": {
+  "op": ">=",
+  "args": [
+   {
+    "fact": "stair.clear_width"
+   },
+   {
+    "value": 950,
+    "unit": "mm"
+   }
+  ]
+ },
+ "review": {
+  "status": "draft",
+  "origin": "llm"
+ }
+}
