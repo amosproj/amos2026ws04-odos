@@ -18,7 +18,7 @@ becomes the closing mark of the open quotation (“ after „, ” after “). E
 `MAX_QUOTE_REPAIRS` per answer; valid JSON, escaped quotes and every other defect are never touched.
 
 Whatever is recovered is only a proposal: every record still goes through the checks and schema validation of
-`odos.rule_json.extraction`.
+`odos.llm.extraction.runner`.
 
 WHICH OBJECT IS THE ANSWER. A model that reasons before it answers writes prose around the JSON: a number pair like
 `[145, 195]`, a quoted snippet `{"op": "not", …}`, a first draft in a code fence and, after "let me correct that", the

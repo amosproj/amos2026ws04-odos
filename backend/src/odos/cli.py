@@ -8,7 +8,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from odos.extraction import extract_pdf
+from odos.docling_extraction import extract_pdf
 from odos.parsing import parse_document
 from odos.parsing.profiles import for_model, structured_modes
 
@@ -164,8 +164,8 @@ def run_bedrock_check() -> int:
 def run_reprocess_rules(args) -> int:
     import json
 
-    from odos.llm.reprocess import StoredRunMismatch, reprocess
-    from odos.llm.rule_extraction import _write_report
+    from odos.llm.extraction.replay import StoredRunMismatch, reprocess
+    from odos.llm.extraction.results import write_report
 
     try:
         report = json.loads(args.report.read_text(encoding="utf-8"))
@@ -184,8 +184,8 @@ def run_reprocess_rules(args) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 2
     # written beside each other under their own names: the stored run's files are never replaced or archived again
-    _write_report(result.to_json_dict(), args.output)
-    _write_report(result.report, report_path)
+    write_report(result.to_json_dict(), args.output)
+    write_report(result.report, report_path)
     g, status = result.generation, result.generation["extractionStatus"]
     print(f"rules:      {len(result.rules)} ({g['counts']['flagged']} flagged), prompt version {g['promptVersion']}, no request sent")
     print(f"parts:      {len(status['parts'])}, {status['failed']} failed, {status['partial']} partial, {status['repaired']} repaired")
@@ -221,12 +221,15 @@ def run_extract_rules(args) -> int:
 
     from odos.artifact_names import RULE_JSON
     from odos.llm.bedrock import BedrockClient, BedrockConfig, BedrockError, load_bedrock_env
-    from odos.llm.document_extraction import plan_chunks, prepare_chunk
+    from odos.llm.chunking.chunk_planner import plan_chunks
+    from odos.llm.extraction.request_context import prepare_chunk
     from odos.llm.model_output import default_runs_dir
-    from odos.llm.rule_extraction import RuleExtractionError, estimate_tokens, write_rules_json
-    from odos.rule_json import prompt
-    from odos.rule_json.extraction import extract_document
-    from odos.rule_json.vocabulary import Vocabulary
+    from odos.llm.errors import RuleExtractionError
+    from odos.llm.chunking.scope import estimate_tokens
+    from odos.llm.extraction.results import write_rules_json
+    from odos.llm.extraction import prompt
+    from odos.llm.extraction.runner import extract_document
+    from odos.llm.extraction.vocabulary import Vocabulary
 
     load_bedrock_env()
     if not args.legal_json.is_file():
@@ -236,13 +239,13 @@ def run_extract_rules(args) -> int:
         legal = json.loads(args.legal_json.read_text(encoding="utf-8"))
         seed = json.loads(args.vocabulary.read_text(encoding="utf-8")) if args.vocabulary else None
         vocabulary = Vocabulary.from_rulesets(("seed", seed))
-        from odos.llm_input.artifacts import write_input_artifacts
+        from odos.llm.inputs.artifacts import write_input_artifacts
         write_input_artifacts(legal, args.legal_json.parent)
         if args.dry_run:
             config = BedrockConfig.from_env()
             system = prompt.system_prompt(legal, vocabulary.prompt_text())
-            from odos.llm.planner import Budget
-            from odos.rule_json.extraction import MAX_RECOVERY_TARGETS
+            from odos.llm.chunking.chunk_planner import Budget
+            from odos.llm.extraction.runner import MAX_RECOVERY_TARGETS
             budget = Budget.of(config)
             _, chunks = plan_chunks(legal, args.element_id, budget)
             requests = [prepare_chunk(legal, chunk, config, system)[0] for chunk in chunks]

@@ -87,7 +87,7 @@ Elsewhere:
 
 ### 1.4 Existing code to reuse later
 
-`odos.llm.document_extraction` already contains:
+`odos.llm.extraction.request_context` already contains:
 - `DEFINITIONS_TITLE`, `QUOTED_TERM` and `STATED_TERM`;
 - `defined_terms()`;
 - a scope rule for framing units: a unit that opens the document governs the document, otherwise its top-level part.
@@ -277,9 +277,9 @@ Neither is needed for Phase 2.
 ## 8. Recommended next steps (after review)
 
 1. Implement Approach A as `odos.definitions`, with the Definitions JSON 1.0 model and the pipeline hook, as described in [definitions-json-proposal.md](definitions-json-proposal.md). *Done in Phase 2: [definitions-json.md](definitions-json.md).*
-2. Before implementing, add the five untargeted held-out phrasings to the pattern catalogue. Each pattern gets its own fictional unit test. *Done in Phase 2 (`backend/tests/test_definitions_patterns.py`).*
+2. Before implementing, add the five untargeted held-out phrasings to the pattern catalogue. Each pattern gets its own fictional unit test. *Done in Phase 2 (`backend/tests/definitions/test_definitions_patterns.py`).*
 3. Use the frozen benchmark as a regression check. The public test suite gets only invented fixtures; the real-document benchmark stays local.
-4. Later: let `odos.llm.document_extraction` and `odos.rule_json.list_coverage` read definitions from the new artifact instead of their own patterns.
+4. Later: let `odos.llm.extraction.request_context` and `odos.rule_json.list_coverage` read definitions from the new artifact instead of their own patterns.
 
 ## 9. Limitations
 

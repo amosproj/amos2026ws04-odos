@@ -8,9 +8,9 @@
 
 | Fact | Where |
 |---|---|
-| A rule's `review.status` is `draft`, `reviewed` or `approved` (`Review` has `additionalProperties: false`). The extractor always writes `draft`; nothing can change it. | `backend/schemas/rule-json/2.0/rule.schema.json`, `llm/rule_extraction.py` |
-| The result is one file per job, `rules.json` (`{ _generation, rules }`), replaced atomically by every successful extraction. Rule IDs are written by the model, so the same ID can mean a different rule in the next run. | `rule_extraction_jobs.py`, `llm/rule_extraction.py` |
-| ODOS's automated checks add `ODOS check: …` notes to `review.ambiguities`. They check form, units, duplicates, cross-rule consistency, that numbers of a cited sentence appear in the logic, and that provenance exists. They do not check meaning (operator direction, scope, exceptions, actors, modality, completeness). | `llm/rule_checks.py`, `llm/source_checks.py` |
+| A rule's `review.status` is `draft`, `reviewed` or `approved` (`Review` has `additionalProperties: false`). The extractor always writes `draft`; nothing can change it. | `backend/schemas/rule-json/2.0/rule.schema.json`, `llm/extraction/results.py` |
+| The result is one file per job, `rules.json` (`{ _generation, rules }`), replaced atomically by every successful extraction. Rule IDs are written by the model, so the same ID can mean a different rule in the next run. | `rule_extraction_jobs.py`, `llm/extraction/results.py` |
+| ODOS's automated checks add `ODOS check: …` notes to `review.ambiguities`. They check form, units, duplicates, cross-rule consistency, that numbers of a cited sentence appear in the logic, and that provenance exists. They do not check meaning (operator direction, scope, exceptions, actors, modality, completeness). | `llm/rule_checks.py`, `rule_json/source_text.py` |
 | The `documents` table holds the document library. Extraction status and `rules.json` live in the job directory, not in PostgreSQL; review decisions are the only extraction-related data in the database (`rule_reviews`). | `backend/db/001_documents.sql`, `002_rule_reviews.sql` |
 | The SQL files run only when the PostgreSQL volume is empty (compose mounts `backend/db` into `docker-entrypoint-initdb.d`). There is no migration mechanism, so `002_rule_reviews.sql` reaches an existing database only when it is applied by hand. | `compose.yaml` |
 | The API has no authentication, so the reviewer name is self-declared. | `backend/src/odos/api.py` |

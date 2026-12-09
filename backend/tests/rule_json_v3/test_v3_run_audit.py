@@ -10,11 +10,12 @@ import json
 
 from odos import rule_reviews as rv
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
-from odos.llm.reprocess import reprocess
-from odos.rule_json import model, names, schemas, semantics
-from odos.rule_json.extraction import extract_document, finalize
+from odos.llm.extraction.replay import reprocess
+from odos.rule_json import model, schemas, semantics
+from odos.llm.extraction import answer_names
+from odos.llm.extraction.runner import extract_document, finalize
 from odos.rule_json.validate import coverage, validate
-from odos.rule_json.vocabulary import Part, merge
+from odos.llm.extraction.vocabulary import Part, merge
 from rule_json_v3.test_v3_extraction import CHUNKS, LEGAL, SPEC, Fake, answers_by_part, stable
 from rule_json_v3.test_v3_review import Storage
 
@@ -34,7 +35,7 @@ def test_names_with_umlauts_become_ascii_and_every_reference_follows_while_label
     rules = [req(subject="flügel", require={"op": "<=", "args": [{"fact": "flügel.schließzeit"}, {"value": 4.5, "unit": "s"}]},
                  text="Der Flügel muss schließen.")]
     before = copy.deepcopy((data, rules))
-    out, new_rules, report = names.normalise(data, rules)
+    out, new_rules, report = answer_names.normalise(data, rules)
     assert set(out["entities"]) == {"fluegel", "tuer"} and set(out["facts"]) == {"fluegel.schliesszeit", "tuer.fluegel"}
     assert out["facts"]["tuer.fluegel"]["items"] == "fluegel" and out["entities"]["fluegel"]["label"] == "Flügel"
     assert new_rules[0]["subject"] == "fluegel" and new_rules[0]["require"]["args"][0] == {"fact": "fluegel.schliesszeit"}

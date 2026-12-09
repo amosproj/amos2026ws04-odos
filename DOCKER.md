@@ -25,7 +25,7 @@ Fonts: the backend image installs fonts-liberation. Docling's layout model works
 
 Regression tests in the backend image (tests are not copied into it):
 
-    docker compose run --rm --no-deps -v ./backend/tests:/app/backend/tests:ro backend python -m pytest -v tests/test_page_rendering.py tests/test_reference_documents.py
+    docker compose run --rm --no-deps -v ./backend/tests:/app/backend/tests:ro backend python -m pytest -v tests/integration/test_page_rendering.py tests/integration/test_reference_documents.py
 
 The MBO/EU reference tests skip without the partner PDFs; when backend/data/input/private/ holds them (see backend/data/input/SOURCE.md), add -v ./backend/data/input/private:/app/backend/data/input/private:ro (a few minutes; run nothing else Docling-heavy at the same time, 8 GB is not enough for two conversions).
 

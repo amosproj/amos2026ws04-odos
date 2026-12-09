@@ -16,11 +16,12 @@ from pathlib import Path
 import pytest
 
 from odos.llm.bedrock import BedrockConfig, BedrockResponse, BedrockThrottledError
-from odos.llm.document_extraction import plan_chunks
-from odos.rule_json import model, prompt, review, verification
-from odos.rule_json.extraction import extract_document, write_forms
+from odos.llm.chunking.chunk_planner import plan_chunks
+from odos.rule_json import model, review
+from odos.llm.extraction import prompt, verification
+from odos.llm.extraction.runner import extract_document, write_forms
 from odos.rule_json.schemas import rule_set_validator
-from odos.rule_json.vocabulary import Part, Vocabulary, merge
+from odos.llm.extraction.vocabulary import Part, Vocabulary, merge
 
 FIX = Path(__file__).parent / "fixtures"
 LEGAL = json.loads((FIX / "spec.legal.json").read_text(encoding="utf-8"))

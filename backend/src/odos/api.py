@@ -53,7 +53,7 @@ from pydantic import BaseModel, Field, computed_field
 
 from odos.artifact_names import DEFINITIONS_JSON, DOCUMENT_MODEL, LEGAL_JSON, DOCLING_RAW, RULE_JSON, LLM_INPUT_V1, LLM_INPUT_V2, LLM_INPUT_REPORT
 from odos.definitions import artifacts as definitions
-from odos.llm_input.artifacts import write_input_artifacts
+from odos.llm.inputs.artifacts import write_input_artifacts
 from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv

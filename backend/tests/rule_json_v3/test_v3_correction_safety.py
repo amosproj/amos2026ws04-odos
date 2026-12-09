@@ -14,7 +14,7 @@ import copy
 
 import pytest
 
-from odos.rule_json import correction
+from odos.llm.extraction import correction
 from odos.rule_json.fidelity import norm, qualifies
 from odos.rule_json.validate import validate
 

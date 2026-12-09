@@ -104,7 +104,7 @@ Every rule is generic. No document title, term, section number or document id ap
 }
 ```
 
-This example follows the output for the invented test act in `backend/tests/test_definitions_extraction.py`. `text` and `parts` are the source statement; `definiens` is the defining expression inside it (section 12).
+This example follows the output for the invented test act in `backend/tests/definitions/test_definitions_extraction.py`. `text` and `parts` are the source statement; `definiens` is the defining expression inside it (section 12).
 
 | Field | Rule |
 |---|---|
@@ -142,7 +142,7 @@ Rules the model and the tests enforce:
 3. **Which Legal JSON.** The *effective* Legal JSON is `document.json` with the text edits of its structure review (`legal_structure_reviews.working_document`). Recording a review decision writes no other file. Definitions follow lazily: they are extracted again on the next request.
 4. **How stale definitions are prevented.** Every read compares the stored `legalJsonSha256`, `legalJsonSource`, `extractor.version` and `$schema` with the current effective Legal JSON, the installed extractor and the published schema. If any differs, extraction runs again from the Legal JSON before the API answers. Only the current schema and extractor are supported; a stored file is never migrated or read as an older version. The same applies to the file route `GET /api/jobs/{id}/files/definitions.json`. A damaged or foreign `definitions.json` is never served. Documents processed before this feature get their definitions on the first request.
 5. **Failures.** An extraction error is logged and recorded in `definitions_status.json` (`state: failed`, error code and message). `definitions.json` is removed, so no definitions of an older text remain. The document stays `completed`. A later request tries again. If `document.json` was produced again while a structure review of the previous text exists, definitions are refused with `structure_review_outdated` (409), exactly as the structure review itself is.
-6. **Atomic writes.** Both files are written to a temporary file and renamed (`llm_input.artifacts._write`). In the API, extraction runs under the job lock, like the reviewed Legal JSON.
+6. **Atomic writes.** Both files are written to a temporary file and renamed (`llm.inputs.artifacts._write`). In the API, extraction runs under the job lock, like the reviewed Legal JSON.
 7. **Status states.** `current` (stored file matches), `stale` (a file or record exists for another text or extractor), `missing` (never extracted) and `failed` (the last extraction for this text failed).
 
 ## 5. API
@@ -175,7 +175,7 @@ Errors carry `detail` (a sentence) and `code`:
 ## 7. Quality
 
 - **Tests** (all content invented):
-  - `backend/tests/test_definitions_extraction.py`: German law, EU English and technical standards. It covers numbered, lettered and nested items; separate term and definition elements; embedded, multi-sentence and parenthetical definitions; scope, exceptions, conditions and inclusions; cross-references; external definitions and imports; duplicate terms; missing and ambiguous entries; soft hyphens; verbatim ranges; stable ids; empty documents; and schema drift and validation.
+  - `backend/tests/definitions/test_definitions_extraction.py`: German law, EU English and technical standards. It covers numbered, lettered and nested items; separate term and definition elements; embedded, multi-sentence and parenthetical definitions; scope, exceptions, conditions and inclusions; cross-references; external definitions and imports; duplicate terms; missing and ambiguous entries; soft hyphens; verbatim ranges; stable ids; empty documents; and schema drift and validation.
   - `test_definitions_patterns.py`: one invented sentence per pattern, plus look-alikes that must not match.
   - `test_definitions_lifecycle.py`: automatic extraction after processing; stale results after reviewed edits and extractor changes; regeneration of an artifact of another schema or extractor version; failure handling; the API; and persistence across an API restart with PostgreSQL.
   - `test_definitions_context.py`: the context layer and citation resolution (section 11) on an invented German act and an invented ISO-style standard (both through the real parser) and an English EU-style act.
@@ -384,7 +384,7 @@ Search, filters, JSON view and download, PDF navigation and stale protection wor
 
 ### 11.7 Example
 
-An invented act (`backend/tests/test_definitions_context.py`) contains these provisions:
+An invented act (`backend/tests/definitions/test_definitions_context.py`) contains these provisions:
 - § 2 (1) 1.: "Glimmtürme: erdachte Türme, die nachts schwach leuchten;"
 - § 2 (2) S. 1: "Leuchtsäulen aus Papier gelten nicht als Glimmtürme."
 - § 3 (1): "1 Der Schutzabstand bemisst sich nach der Glimmhöhe. 2 Glimmhöhe ist das Maß vom Boden bis zur Spitze des Glimmturms. 3 Antennen werden der Glimmhöhe hinzugerechnet. 4 Die Sätze 1 bis 3 gelten für Glimmmasten entsprechend. 5 Das sich ergebende Maß ist G."

@@ -28,8 +28,9 @@ import json
 import pytest
 
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.document_extraction import plan_chunks, prepare_chunk
-from odos.llm.source_checks import stated_quantities
+from odos.llm.chunking.chunk_planner import plan_chunks
+from odos.llm.extraction.request_context import prepare_chunk
+from odos.rule_json.source_text import stated_quantities
 from odos.rule_json.fidelity import modal_readings, norm
 from odos.rule_json.validate import validate
 

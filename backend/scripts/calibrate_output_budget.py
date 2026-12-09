@@ -1,4 +1,4 @@
-"""Calibrate the answer-size estimate of `odos.llm.output_budget` on stored Rule JSON 3.0 runs (offline, no requests).
+"""Calibrate the answer-size estimate of `odos.llm.chunking.output_budget` on stored Rule JSON 3.0 runs (offline, no requests).
 
 Reads every `rule_extraction_report.json` below the given folders, takes each first extraction answer that ended normally
 (`stopReason` end_turn) and whose owned target text can be identified (a run with an execution plan: the part's
@@ -18,15 +18,15 @@ import json
 import statistics
 from pathlib import Path
 
-from odos.llm import output_budget
-from odos.llm.rule_extraction import _walk
+from odos.llm.chunking import output_budget
+from odos.llm.inputs.common import walk
 
 
 def _subtrees(structure: list, roots: set[str], exclude: set[str] | frozenset[str] = frozenset()) -> list[dict]:
     """The first occurrence of each root's subtree (the target comes before the context in a stored input document),
     without the excluded subtrees."""
     found: dict[str, dict] = {}
-    for node in _walk(structure or []):
+    for node in walk(structure or []):
         if isinstance(node, dict) and node.get("id") in roots and node["id"] not in found:
             found[node["id"]] = node
     if len(found) != len(roots):

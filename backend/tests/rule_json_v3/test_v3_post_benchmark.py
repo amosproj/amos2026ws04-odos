@@ -16,10 +16,11 @@ from pathlib import Path
 
 import pytest
 
-from odos.rule_json import correction, review
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction import correction
+from odos.rule_json import review
+from odos.llm.extraction.runner import extract_document
 from odos.rule_json.validate import validate
-from odos.rule_json.vocabulary import Part
+from odos.llm.extraction.vocabulary import Part
 
 from .test_v3_extraction import Fake
 

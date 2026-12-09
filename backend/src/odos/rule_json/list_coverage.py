@@ -148,7 +148,7 @@ def items(legal: dict, source, defining_elements: set[str] = frozenset(), applyi
     out: list[Item] = []
 
     def normative(text: str) -> bool:
-        from odos.llm.source_checks import NORMATIVE_WORDING
+        from odos.rule_json.source_text import NORMATIVE_WORDING
         pattern = NORMATIVE_WORDING.get(language)
         if source.profile_words:
             pattern = f"{pattern}|{source.profile_words}" if pattern else source.profile_words

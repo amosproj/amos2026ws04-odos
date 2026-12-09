@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Rule JSON 3.0 contract between the backend and the frontend (contracts/rule-json-3.0/, see its README). The backend
 // writes rules.json and review-state.json; the frontend writes edited-rule.json (its simple editor) and
-// frontend-ruleset.json (the rule set its other tests are built on). backend/tests/test_rule_json_contract.py is the
+// frontend-ruleset.json (the rule set its other tests are built on). backend/tests/rule_json/test_rule_json_contract.py is the
 // other half. After an intended change: ODOS_UPDATE_CONTRACTS=1 for both, then review the diff of contracts/.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

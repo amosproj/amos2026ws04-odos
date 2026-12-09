@@ -1,7 +1,7 @@
 """The source check and the correction of a Rule JSON 3.0 extraction, with canned model answers (no request is sent).
 
-`max_model_calls` 3 is: extraction, a source check by a second reading (`odos.rule_json.verification`), and one
-correction request that names the records with problems and takes a patch (`odos.rule_json.correction`). What is tested
+`max_model_calls` 3 is: extraction, a source check by a second reading (`odos.llm.extraction.verification`), and one
+correction request that names the records with problems and takes a patch (`odos.llm.extraction.correction`). What is tested
 here: what each request contains, that a claim of the source check counts only with a quote of the source and is never
 proof, that a correction replaces a rule only where it is a technical repair that leaves what the rule states unchanged
 (a semantic correction is kept as a suggestion for the reviewer, the original rule stays with its findings), that every
@@ -19,11 +19,11 @@ import pytest
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
 from odos.artifact_names import LEGAL_JSON
-from odos.llm.reprocess import reprocess
-from odos.rule_json import correction, prompt, verification
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction.replay import reprocess
+from odos.llm.extraction import correction, prompt, verification
+from odos.llm.extraction.runner import extract_document
 from odos.rule_json.validate import validate
-from odos.rule_json.vocabulary import Part
+from odos.llm.extraction.vocabulary import Part
 
 from .test_v3_extraction import Fake, stable
 from .test_v3_fidelity import ENTITIES, FACTS, HEATED, LOGBOOK, ORDINANCE, SCOPE, WEIGHT, WINCH, changed, cmp, rule

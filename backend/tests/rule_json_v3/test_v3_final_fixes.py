@@ -16,10 +16,11 @@ import json
 import pytest
 
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.document_extraction import prepare_chunk
-from odos.llm.planner import Index, selectable_units
-from odos.llm.sampling import selected_groups
-from odos.rule_json import correction, units
+from odos.llm.extraction.request_context import prepare_chunk
+from odos.llm.chunking.chunk_planner import Index, selectable_units
+from odos.llm.chunking.selection import selected_groups
+from odos.llm.extraction import correction
+from odos.rule_json import units
 from odos.rule_json import review as review3
 from odos.rule_json.fidelity import modal_readings, norm
 from odos.rule_json.model import parent_map
