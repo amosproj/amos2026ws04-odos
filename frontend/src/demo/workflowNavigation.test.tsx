@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The four workflow steps across the whole app, clicked through against a fake backend that records every request:
+// The five workflow steps across the whole app, clicked through against a fake backend that records every request:
 // navigating keeps the document, the rules, the review decisions and the validation step's choices, and never starts work.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -43,7 +43,7 @@ const button = (name: string) => [...host.querySelectorAll("button")].find((b) =
 const press = async (el: HTMLElement) => { await act(async () => { el.click(); }); await settle(); };
 const click = async (name: string) => { const b = button(name); if (!b) throw new Error(`no button "${name}" in: ${text()}`); await press(b); };
 const steps = () => [...host.querySelectorAll<HTMLButtonElement>(".rex-step-link")];
-const go = (n: 1 | 2 | 3 | 4) => press(steps()[n - 1]);
+const go = (n: 1 | 2 | 3 | 4 | 5) => press(steps()[n - 1]);
 const current = () => host.querySelector('.rex-step[aria-current="step"] .rex-step-label')?.textContent;
 const disabled = () => steps().map((b) => b.disabled);
 const pick = async (label: string, file: File) => {
@@ -78,59 +78,76 @@ afterEach(() => {
 });
 
 describe("workflow navigation", () => {
-  it("opens each of the four steps from the others, with the same header, and starts nothing", async () => {
+  it("opens each of the five steps from the others, with the same header, and starts nothing", async () => {
     install(STORED);
     await openDocument();
-    const marker: Record<string, string> = { Document: "Back to documents", "Rule Extraction": "Open Rule Review", "Rule Review": "rules reviewed", "Compliance Validation": "Choose your digital twin data" };
+    const marker: Record<string, string> = { Document: "Back to documents", "Definition Extraction": "Choose an ontology", "Rule Extraction": "Open Rule Review", "Rule Review": "rules reviewed", "Compliance Validation": "Choose your digital twin data" };
     const labels = Object.keys(marker);
     expect(current()).toBe("Document");
-    for (const from of [1, 2, 3, 4] as const) {
-      for (const to of [1, 2, 3, 4] as const) {
+    for (const from of [1, 2, 3, 4, 5] as const) {
+      for (const to of [1, 2, 3, 4, 5] as const) {
         await go(from);
         await go(to);
         expect(current(), `${from} → ${to}`).toBe(labels[to - 1]);
         expect(text()).toContain(marker[labels[to - 1]]);
         expect(host.querySelectorAll(".rex-top")).toHaveLength(1);
-        expect(disabled()).toEqual([false, false, false, false]);
+        expect(disabled()).toEqual([false, false, false, false, false]);
       }
     }
     expect(writes()).toEqual([]);
     expect(URL.revokeObjectURL).not.toHaveBeenCalled(); // the same document stays open
   });
 
+  it("opens definitions from Document, retains the ontology across navigation and can skip without model calls", async () => {
+    install(STORED);
+    await openDocument();
+    await click("Continue to Definition Extraction");
+    expect(current()).toBe("Definition Extraction");
+    await pick("Ontology JSON file", new File(['{"classes":["Building"]}'], "enterprise.json"));
+    await go(1);
+    await go(2);
+    expect(text()).toContain("enterprise.json");
+    const skip = host.querySelector<HTMLInputElement>('input[value="skip"]')!;
+    await press(skip);
+    await click("Skip and continue to Rule Extraction");
+    expect(current()).toBe("Rule Extraction");
+    expect(writes()).toEqual([]);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  });
+
   it("keeps visited later steps coloured when returning to the document without claiming the review is complete", async () => {
     install(STORED);
     await openDocument();
-    await go(3);
     await go(4);
+    await go(5);
     await go(1);
     const nodes = [...host.querySelectorAll(".rex-step")];
-    expect(nodes[2].classList.contains("visited")).toBe(true);
     expect(nodes[3].classList.contains("visited")).toBe(true);
-    expect(nodes[2].classList.contains("done")).toBe(false); // two rules still pending
-    expect(disabled()).toEqual([false, false, false, false]);
+    expect(nodes[4].classList.contains("visited")).toBe(true);
+    expect(nodes[3].classList.contains("done")).toBe(false); // two rules still pending
+    expect(disabled()).toEqual([false, false, false, false, false]);
     expect(writes()).toEqual([]);
   });
 
   it("keeps the review decisions between steps", async () => {
     install(STORED);
     await openDocument();
-    await go(3);
-    expect(text()).toContain("1 / 3 rules reviewed");
     await go(4);
+    expect(text()).toContain("1 / 3 rules reviewed");
+    await go(5);
     await go(1);
-    await go(3);
+    await go(4);
     expect(text()).toContain("1 / 3 rules reviewed");
   });
 
   it("keeps the validation files, the example results and the demo decisions, and drops results made from other files", async () => {
     install(STORED);
     await openDocument();
-    await go(4);
+    await go(5);
     await pick("Digital twin JSON file", new File(["{}"], "school.json"));
     await pick("Upload Rule JSON source", new File(["{}"], "other.rules.json"));
     await go(1);
-    await go(4);
+    await go(5);
     expect(text()).toContain("school.json");
     expect(text()).toContain("other.rules.json");
 
@@ -142,16 +159,16 @@ describe("workflow navigation", () => {
     expect(text()).not.toContain("LH");
     await press([...host.querySelectorAll<HTMLButtonElement>(".vr-filter")][1]); // Non-compliant
     await press(host.querySelector<HTMLElement>(".vr-accept")!);
-    for (const step of [1, 2, 3] as const) {
+    for (const step of [1, 2, 3, 4] as const) {
       await go(step);
-      await go(4);
+      await go(5);
       expect(text()).toContain("Demo decision: accepted");
       expect(host.querySelector(".vr-filter-active")?.textContent).toContain("Non-compliant");
     }
 
     await click("← Back to Validation Upload");
     await go(1);
-    await go(4); // left on the upload: back to the upload, files still chosen
+    await go(5); // left on the upload: back to the upload, files still chosen
     expect(host.querySelector("h1")?.textContent).toBe("Compliance Validation");
     expect(text()).toContain("school.json");
     await click("Preview Validation Results"); // same files: the same results
@@ -168,25 +185,25 @@ describe("workflow navigation", () => {
   it("forgets the validation choices when the document is closed", async () => {
     install(STORED);
     await openDocument();
-    await go(4);
+    await go(5);
     await pick("Digital twin JSON file", new File(["{}"], "school.json"));
     await click("ODOS home");
     await click("Open Gesetz.pdf");
-    await go(4);
+    await go(5);
     expect(text()).not.toContain("school.json");
   });
 
   it("without rules, Rule Review and Compliance Validation are disabled and nothing is started", async () => {
     install(null);
     await openDocument();
-    expect(disabled()).toEqual([false, false, true, true]);
-    expect(steps()[2].title).toBe("Available once rules have been extracted");
-    await go(3);
+    expect(disabled()).toEqual([false, false, false, true, true]);
+    expect(steps()[3].title).toBe("Available once rules have been extracted");
     await go(4);
+    await go(5);
     expect(current()).toBe("Document");
-    await go(2);
+    await go(3);
     expect(current()).toBe("Rule Extraction");
-    expect(disabled()).toEqual([false, false, true, true]);
+    expect(disabled()).toEqual([false, false, false, true, true]);
     expect(writes()).toEqual([]);
   });
 
@@ -195,21 +212,21 @@ describe("workflow navigation", () => {
     await openDocument();
     backend.rules = STORED;
     backend.status = status("completed");
-    await go(2);
-    expect(disabled()).toEqual([false, false, false, false]);
+    await go(3);
+    expect(disabled()).toEqual([false, false, false, false, false]);
     await go(1);
-    expect(disabled()).toEqual([false, false, false, false]);
+    expect(disabled()).toEqual([false, false, false, false, false]);
     expect(writes()).toEqual([]);
   });
 
   it("with stored rules, a new extraction from the extraction step still asks for confirmation first", async () => {
     install(STORED);
     await openDocument();
-    await go(2);
+    await go(3);
     await click("Preview Rule Extraction");
     expect(text()).toContain("Start a new extraction?");
-    await go(3); // leaving drops the question
-    await go(2);
+    await go(4); // leaving drops the question
+    await go(3);
     expect(text()).not.toContain("Start a new extraction?");
     expect(writes()).toEqual([]);
   });

@@ -1,15 +1,16 @@
 import { Icon } from "./Icon";
 
-export type WorkflowStep = "document" | "extraction" | "review" | "validation";
+export type WorkflowStep = "document" | "definitions" | "extraction" | "review" | "validation";
 
 const STEPS: Array<{ id: WorkflowStep; label: string }> = [
   { id: "document", label: "Document" },
+  { id: "definitions", label: "Definition Extraction" },
   { id: "extraction", label: "Rule Extraction" },
   { id: "review", label: "Rule Review" },
   { id: "validation", label: "Compliance Validation" },
 ];
 
-/** The four steps of the workflow. Selecting a step only navigates; a step listed in `unavailable` is disabled and says why.
+/** The five steps of the workflow. Selecting a step only navigates; a step listed in `unavailable` is disabled and says why.
  *  The steps before the current one are done, and "Rule Extraction" is also done wherever it is seen from once rules exist
  *  (`extracted`). */
 export function WorkflowSteps({ current, onSelect, unavailable = {}, extracted = false, visited, completed }: {
