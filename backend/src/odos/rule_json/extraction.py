@@ -595,7 +595,7 @@ def _recover(scoped: dict, chunks: list, finished: dict, recovery: list, budget:
     `split_target`, within `MAX_RECOVERY_TARGETS` for the run. The part's entry stays, `superseded`, without its rules:
     a cut-off answer is never used. Returns the positions of the new targets (appended to `chunks`). One level only:
     a replacement is not divided again, and a part that cannot be divided keeps its status and says why."""
-    left, added = MAX_RECOVERY_TARGETS, []
+    left, added = MAX_RECOVERY_TARGETS, list[int]()
     for position in range(len(chunks)):
         entry = finished.get(position, (None,))[0]
         if not entry or entry.get("recoveryOf"):

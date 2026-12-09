@@ -97,16 +97,18 @@ def _envelope(user: str) -> dict | None:
 
 
 def _target_structure(user: str):
+    envelope = _envelope(user)
     try:
-        return _envelope(user)["target"]["structure"]
+        return envelope["target"]["structure"] if envelope is not None else None
     except (KeyError, TypeError):
         return None
 
 
 def _target_id(user: str) -> str | None:
     """The target a request is for: the last entry of its chapter path (the provision, group or part)."""
+    envelope = _envelope(user)
     try:
-        return _envelope(user)["context"]["chapterPath"][-1]["id"]
+        return envelope["context"]["chapterPath"][-1]["id"] if envelope is not None else None
     except (KeyError, IndexError, TypeError):
         return None
 
@@ -116,7 +118,7 @@ def stored_plan(report: dict, legal_json: dict) -> tuple[list, Budget]:
     and its planning budget. Raises `StoredRunMismatch` for a run without a plan or a plan the Legal JSON does not hold."""
     plan = report.get("plan")
     parts = plan.get("parts") if isinstance(plan, dict) else None
-    if not isinstance(parts, list) or not parts or not isinstance(plan.get("budget"), dict) \
+    if not isinstance(plan, dict) or not isinstance(parts, list) or not parts or not isinstance(plan.get("budget"), dict) \
             or any(not isinstance(p, dict) for p in parts):
         raise StoredRunMismatch("the stored run has no execution plan (it was stored before 2026-12-09); its parts "
                                 "cannot be built again, so it is not reprocessed")

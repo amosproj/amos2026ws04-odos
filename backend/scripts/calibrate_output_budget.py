@@ -22,7 +22,7 @@ from odos.llm import output_budget
 from odos.llm.rule_extraction import _walk
 
 
-def _subtrees(structure: list, roots: set[str], exclude: set[str] = frozenset()) -> list[dict]:
+def _subtrees(structure: list, roots: set[str], exclude: set[str] | frozenset[str] = frozenset()) -> list[dict]:
     """The first occurrence of each root's subtree (the target comes before the context in a stored input document),
     without the excluded subtrees."""
     found: dict[str, dict] = {}
@@ -67,7 +67,7 @@ def samples(folders: list[Path]) -> list[dict]:
                 else:
                     continue  # the owned text of this target cannot be identified from the report
                 document = part.get("inputDocument") or {}
-                nodes = _subtrees(document.get("structure"), set(roots), set(exclude))
+                nodes = _subtrees(document.get("structure") or [], set(roots), set(exclude))
                 if not nodes:
                     continue
                 actual = int(rounds[0].get("outputTokens") or 0)
