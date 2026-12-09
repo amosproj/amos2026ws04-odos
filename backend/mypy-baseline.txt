@@ -7,7 +7,7 @@ src/odos/api.py: Item "None" of "RuleExtraction | None" has no attribute "messag
 src/odos/api.py: Item "None" of "RuleExtraction | None" has no attribute "model_copy"  [union-attr]
 src/odos/api.py: Item "None" of "RuleExtraction | None" has no attribute "model_copy"  [union-attr]
 src/odos/api.py: Item "None" of "RuleExtraction | None" has no attribute "stopRequested"  [union-attr]
-src/odos/cli.py: Argument 1 to "_write_report" has incompatible type "dict[Any, Any] | None"; expected "dict[Any, Any]"  [arg-type]
+src/odos/cli.py: Argument 1 to "write_report" has incompatible type "dict[Any, Any] | None"; expected "dict[Any, Any]"  [arg-type]
 src/odos/legal_json/exporter.py: Incompatible types in assignment (expression has type "Element | None", variable has type "Element")  [assignment]
 src/odos/legal_json/exporter.py: Invalid index type "str | None" for "dict[str, Element]"; expected type "str"  [index]
 src/odos/legal_json/exporter.py: Need type annotation for "front" (hint: "front: list[<type>] = ...")  [var-annotated]

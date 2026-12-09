@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from odos.llm.bedrock import BedrockConfig, BedrockResponse, BedrockThrottledError
-from odos.llm.extraction.request_context import plan_chunks
+from odos.llm.chunking.chunk_planner import plan_chunks
 from odos.rule_json import model, review
 from odos.llm.extraction import prompt, verification
 from odos.llm.extraction.runner import extract_document, write_forms

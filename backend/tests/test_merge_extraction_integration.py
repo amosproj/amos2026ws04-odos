@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from odos import api, rule_extraction_jobs as rx
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 from odos.pipeline import Outcome, PipelineResult
 from test_extraction_controls import rule
 from test_v2_document_input import document
@@ -34,7 +34,7 @@ class Model:
         self.entered.set()
         if self.gate is not None:
             assert self.gate.wait(5), "test model was not released"
-        node = next(n for n in _walk(payload["target"]["structure"]) if n.get("text"))
+        node = next(n for n in walk(payload["target"]["structure"]) if n.get("text"))
         return BedrockResponse(json.dumps({"rules": [rule(node["id"], node["id"])]}),
                                "end_turn", 100, 50, 1, self.config.model_id)
 
@@ -116,7 +116,7 @@ class MergeIntegrationTests(unittest.TestCase):
         model = Model()
         self.start(model, articleIds=["doc/par-24"])
         self.assertEqual(self.wait()["status"], "completed")
-        target_ids = [n["id"] for n in _walk(model.calls[0]["target"]["structure"])]
+        target_ids = [n["id"] for n in walk(model.calls[0]["target"]["structure"])]
         self.assertIn("doc/par-24", target_ids)
 
     def test_cancel_discards_new_result_and_preserves_previous_file(self):

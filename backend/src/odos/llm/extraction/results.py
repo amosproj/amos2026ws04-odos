@@ -64,12 +64,12 @@ def write_rules_json(result: ExtractionResult, path: Path) -> Path:
         result.report["jobId"] = path.parent.name if re.fullmatch(r"[0-9a-f]{32}", path.parent.name) else None
         result.report["resultFile"] = path.name
         result.report["reportFile"] = "rule_extraction_report.json"
-        _write_report(result.report, path.with_name("rule_extraction_report.json"))
+        write_report(result.report, path.with_name("rule_extraction_report.json"))
     _archive_rules_json(path, result.generation.get("documentId", "document"), result.report)
     return path
 
 
-def _write_report(report: dict, path: Path) -> None:
+def write_report(report: dict, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:

@@ -48,14 +48,14 @@ from odos.llm.bedrock import API_KEY_ENV, BedrockClient, BedrockContextLimitErro
 from odos.llm.extraction.request_context import (
     RESPONSE_ACTIONS, ExtractionStopped, _chunk_status, extraction_status, prepare_chunk,
 )
-from odos.llm.chunking.chunk_planner import Budget, Index, describe, effective_input, plan_units, split_target, units
+from odos.llm.chunking.chunk_planner import Budget, Index, describe, plan_units, planned_input, split_target, units
 from odos.llm.chunking.chunk_planner import source_coverage as planned_coverage_of
-from odos.llm.chunking.scope import scope_document
 from odos.llm.model_output import OutputParseError, parse_model_output, redact
 from odos.rule_json.document_profiles import profile_for
 from odos.llm.errors import DocumentTooLargeError, InvalidScopeError, NotApplicableError
-from odos.llm.extraction.results import ExtractionResult, _write_report
-from odos.llm.chunking.scope import _walk, estimate_tokens
+from odos.llm.extraction.results import ExtractionResult, write_report
+from odos.llm.inputs.common import walk
+from odos.llm.chunking.scope import estimate_tokens
 from odos.rule_json import classification
 from odos.llm.extraction import correction, answer_names, prompt, verification
 from odos.rule_json import fidelity, model, schemas
@@ -298,7 +298,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
     if estimated + request.max_output_tokens > request.context_tokens:
         raise DocumentTooLargeError(f"Target {chunk.id} plus its context exceeds the configured context window.")
     target_structure = request.target_document["structure"]
-    target_ids = {n["id"] for n in _walk(target_structure)}
+    target_ids = {n["id"] for n in walk(target_structure)}
     header = document_header(legal)
     scope = _part_scope(chunk)
     exclude = list(getattr(chunk, "exclude", None) or [])
@@ -506,7 +506,7 @@ def defining_parts(legal: dict, chunks: list) -> list[int]:
     from odos.llm.extraction.request_context import defined_terms
     defining = {element for _, element, _ in defined_terms(legal)}
     return [i for i, chunk in enumerate(chunks)
-            if defining & {n["id"] for n in _walk(chunk.target.get("structure", []))}]
+            if defining & {n["id"] for n in walk(chunk.target.get("structure", []))}]
 
 
 def _wave_vocabulary(given: Vocabulary, parts: list[Part], keys: list[str]) -> Vocabulary:
@@ -652,7 +652,7 @@ def _processed_coverage(scoped: dict, chunks: list, entries: list[dict]) -> dict
 def link_citations(rules: list, legal: dict) -> list[dict]:
     """A reference without an element (`{"citation": "Artikel 14"}`: the cited provision was not in the part's request,
     so the model could not know its ID) gets the element of the document's own provision the whole citation names
-    (`document_extraction.own_citation`). Another act, a list or a range stays as written. Each link is reported with
+    (`request_context.own_citation`). Another act, a list or a range stays as written. Each link is reported with
     the other resolved references (`integration.ruleReferencesResolved`)."""
     from odos.llm.extraction.request_context import _citation_formats, own_citation
     formats, linked = _citation_formats(legal), []
@@ -677,8 +677,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     client = client or BedrockClient()
     vocabulary = vocabulary or Vocabulary()
     budget = budget or Budget.of(client.config)
-    effective, selected = effective_input(legal_json, element_ids)
-    scoped = scope_document(effective, selected) if selected else effective
+    scoped, selected = planned_input(legal_json, element_ids)
     if planned_chunks is not None:
         chunks = list(planned_chunks)
     else:
@@ -740,9 +739,9 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                 entry["notice"] = " ".join(notices)
             if run_dir:
                 relative = Path("chunks") / f"{position + 1:04d}"
-                _write_report({"entities": part.entities, "facts": part.facts, "scopes": part.scopes, "rules": part.rules},
+                write_report({"entities": part.entities, "facts": part.facts, "scopes": part.scopes, "rules": part.rules},
                               run_dir / relative / "rules.json")
-                _write_report(report, run_dir / relative / "report.json")
+                write_report(report, run_dir / relative / "report.json")
                 entry["artifacts"] = {"rules": str(relative / "rules.json"), "report": str(relative / "report.json")}
         except ExtractionStopped:
             entry.update({"status": "stopped", "partial": True, "ruleCount": 0})
@@ -778,7 +777,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                     finished[futures.pop(future)] = future.result()
                 dispatch()
                 if run_dir:
-                    _write_report({"runId": run_id, "status": "running", "plannedChunks": len(chunks), "completedChunks": len(finished),
+                    write_report({"runId": run_id, "status": "running", "plannedChunks": len(chunks), "completedChunks": len(finished),
                                    "chunks": [finished[i][0] for i in sorted(finished)]}, run_dir / "progress.json")
 
         for number, positions in enumerate(waves):
@@ -950,7 +949,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                              "reason": "LLM-generated drafts; no rule is a compliance decision until a person has reviewed it."}}
     report["extractionStatus"] = status
     if run_dir:
-        _write_report({"runId": run_id, "status": "completed", "integration": integration}, run_dir / "progress.json")
-        _write_report(report, run_dir / "report.json")
+        write_report({"runId": run_id, "status": "completed", "integration": integration}, run_dir / "progress.json")
+        write_report(report, run_dir / "report.json")
     return ExtractionResult(rules=merged.rules, rejected=rejected, generation=generation, report=report,
                          header={k: v for k, v in header.items()})

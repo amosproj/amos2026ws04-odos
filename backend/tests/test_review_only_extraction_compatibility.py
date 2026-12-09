@@ -8,7 +8,7 @@ from odos import legal_structure_reviews as reviews
 from odos import rule_extraction_jobs as jobs
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 
 
 def legal():
@@ -27,7 +27,7 @@ class Model:
 
     def converse(self, system, user, **kwargs):
         body = json.loads(user.split("\n", 1)[1]); self.calls.append(body)
-        nodes = [node for node in _walk(body["target"]["structure"]) if node.get("text")]
+        nodes = [node for node in walk(body["target"]["structure"]) if node.get("text")]
         rules = [{"id": node["id"].replace("/", "-"), "type": "requirement", "modality": "must", "subject": "door",
                   "text": "Die lichte Breite muss mindestens 3 m betragen.", "src": [node["id"]],
                   "require": {"op": ">=", "args": [{"fact": "door.clear_width"}, {"value": 3, "unit": "m"}]}} for node in nodes]
@@ -58,7 +58,7 @@ class ReviewOnlyExtractionCompatibilityTests(unittest.TestCase):
             directory = Path(temp)
             (directory / LEGAL_JSON).write_text(json.dumps(legal()), encoding="utf-8")
             model = self.run_selected(directory)
-            ids = {node["id"] for call in model.calls for node in _walk(call["target"]["structure"]) if node.get("text")}
+            ids = {node["id"] for call in model.calls for node in walk(call["target"]["structure"]) if node.get("text")}
             self.assertEqual(ids, {"doc/art-2", "doc/art-6"})
 
     def test_source_review_edits_stay_separate_from_extraction_and_do_not_break_saving(self):

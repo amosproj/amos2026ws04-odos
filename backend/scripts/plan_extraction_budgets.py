@@ -18,7 +18,8 @@ import json
 from pathlib import Path
 
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
+from odos.llm.chunking.chunk_planner import plan_chunks
+from odos.llm.extraction.request_context import prepare_chunk
 from odos.llm.chunking.chunk_planner import Budget, describe
 from odos.llm.errors import DocumentTooLargeError, NotApplicableError
 from odos.llm.chunking.scope import estimate_tokens

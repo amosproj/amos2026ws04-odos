@@ -4,9 +4,10 @@ import json
 import unittest
 from unittest.mock import patch
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.extraction.request_context import check_document_request, plan_chunks, prepare_chunk
+from odos.llm.extraction.request_context import check_document_request, prepare_chunk
+from odos.llm.chunking.chunk_planner import plan_chunks
 from odos.llm.errors import InvalidScopeError
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 from odos.llm.inputs.artifacts import build_inputs
 from odos.llm.extraction.runner import extract_document
 
@@ -37,7 +38,7 @@ class V2DocumentTests(unittest.TestCase):
         self.assertFalse(any(f["citation"] == "§ 24" and f["status"] == "unresolved" for f in findings))
         for doc in [body["target"], *[c["document"] for c in refs]]:
             self.assertEqual(doc.get("frontMatter", []), [])
-            for n in _walk(doc["structure"]):
+            for n in walk(doc["structure"]):
                 self.assertNotIn("germanType", n); self.assertNotIn("marker", n)
 
     @patch("odos.llm.inputs.applicability.MBO_SECTIONS", {"24"})
@@ -57,7 +58,7 @@ class V2DocumentTests(unittest.TestCase):
             def __init__(self): self.calls = []
             def converse(self, system, user, **kwargs):
                 body = json.loads(user.split("\n", 1)[1]); self.calls.append(body)
-                n = next(n for n in _walk(body["target"]["structure"]) if n.get("text"))
+                n = next(n for n in walk(body["target"]["structure"]) if n.get("text"))
                 rule = {"id": n["id"].replace("/", "-"), "type": "requirement", "modality": "must", "subject": "building",
                         "text": "Abstand mindestens 3 m.", "src": [n["id"]],
                         "require": {"op": ">=", "args": [{"fact": "building.clearance"}, {"value": 3, "unit": "m"}]}}

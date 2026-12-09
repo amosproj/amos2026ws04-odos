@@ -19,14 +19,14 @@ import statistics
 from pathlib import Path
 
 from odos.llm.chunking import output_budget
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 
 
 def _subtrees(structure: list, roots: set[str], exclude: set[str] | frozenset[str] = frozenset()) -> list[dict]:
     """The first occurrence of each root's subtree (the target comes before the context in a stored input document),
     without the excluded subtrees."""
     found: dict[str, dict] = {}
-    for node in _walk(structure or []):
+    for node in walk(structure or []):
         if isinstance(node, dict) and node.get("id") in roots and node["id"] not in found:
             found[node["id"]] = node
     if len(found) != len(roots):

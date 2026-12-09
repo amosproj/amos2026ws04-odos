@@ -6,7 +6,7 @@ from test_technical_standard_parser import Doc
 
 from odos.legal_json.exporter import to_legal_json
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 from odos.parsing import parse_document
 from odos.llm.extraction import verification
 
@@ -48,7 +48,7 @@ def standard_legal_json(directory) -> dict:
 
 
 def nodes(document: dict) -> dict:
-    return {n["id"]: n for n in _walk(document["structure"])}
+    return {n["id"]: n for n in walk(document["structure"])}
 
 
 def rule(identifier: str, element: str, value: int, modality: str = "must") -> dict:
@@ -74,7 +74,7 @@ class FakeModel:
             return BedrockResponse('{"findings": []}', "end_turn", 100, 50, 1, self.config.model_id)
         target = json.loads(user.split("\n", 1)[1])["target"]
         self.prompts.append((system, target))
-        ids = {n["id"] for n in _walk(target["structure"])}
+        ids = {n["id"] for n in walk(target["structure"])}
         found = [r for r in self.rules if primary(r) in ids]
         element = primary(found[0]) if found else target["structure"][0]["id"]
         answer = {"entities": {"glimmrad": {"label": "Glimmrad", "src": element}},

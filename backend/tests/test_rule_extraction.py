@@ -12,7 +12,8 @@ import pytest
 from odos import cli
 from odos.artifact_names import RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse, BedrockThrottledError
-from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
+from odos.llm.chunking.chunk_planner import plan_chunks
+from odos.llm.extraction.request_context import prepare_chunk
 from odos.llm.errors import DocumentTooLargeError, InvalidScopeError
 from odos.llm.chunking.scope import scope_document
 from odos.llm.extraction.results import write_rules_json

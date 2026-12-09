@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 
-from odos.llm.extraction.request_context import plan_chunks
+from odos.llm.chunking.chunk_planner import plan_chunks
 from odos.llm.extraction.replay import reprocess
 from odos.llm.chunking.selection import sample_groups
 from odos.rule_json import semantics

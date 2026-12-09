@@ -6,7 +6,7 @@ from technical_standard_synthetic import INFORMATIVE, nodes, standard_legal_json
 from odos.llm.extraction import request_context as dx
 from odos.llm.bedrock import BedrockConfig
 from odos.llm.chunking.chunk_planner import Budget
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 
 
 @pytest.fixture(scope="module")
@@ -15,7 +15,7 @@ def legal(tmp_path_factory) -> dict:
 
 
 def owned_text(chunks) -> list[str]:
-    return [n["id"] for c in chunks for n in _walk(c.target["structure"]) if n.get("text") or n.get("rows")]
+    return [n["id"] for c in chunks for n in walk(c.target["structure"]) if n.get("text") or n.get("rows")]
 
 
 def with_text(document) -> list[str]:

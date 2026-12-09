@@ -11,7 +11,7 @@ from unittest.mock import patch
 from pydantic import ValidationError
 from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
-from odos.llm.extraction.request_context import plan_chunks
+from odos.llm.chunking.chunk_planner import plan_chunks
 from odos.llm.chunking.chunk_planner import Index, units
 from odos.llm.chunking.selection import eligible_units
 from odos.llm.extraction.runner import extract_document

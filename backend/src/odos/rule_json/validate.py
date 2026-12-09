@@ -1139,7 +1139,8 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
                                        and e["category"] == "provision" and re.search(pattern, source.text_of(e["id"]))]
     # a sentence of a definitions provision defines or extends a term whatever its verb ("Einrichten ist …",
     # "… umfasst …", "includes"): uncited, a definition is missing
-    from odos.llm.extraction.request_context import DEFINITIONS_TITLE, _framing_units, _walk as _parts
+    from odos.llm.extraction.request_context import DEFINITIONS_TITLE, _framing_units
+    from odos.rule_json.source_text import _nodes as _parts
     defining = {part["id"] for unit, _ in _framing_units(legal, DEFINITIONS_TITLE) for part in _parts([unit])}
     listed = {e["id"] for e in result["uncitedNormative"]}
     definitional = {e["id"] for e in result["uncitedSentences"] if e["category"] == "provision"

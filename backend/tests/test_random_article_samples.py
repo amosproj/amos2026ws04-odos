@@ -7,7 +7,7 @@ from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.extraction.request_context import prepare_chunk
 from odos.llm.extraction.runner import extract_document
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 from test_extraction_controls import document as mbo, rule, entry
 
 
@@ -37,7 +37,7 @@ class RandomSampleTests(unittest.TestCase):
         self.assertNotIn('doc/art-12',chunk.selected_ids)  # V2 policy
         prepared,_=prepare_chunk(eu(),chunk,BedrockConfig())
         body=json.loads(prepared.user.split('\n',1)[1])
-        articles=[n['id'] for n in _walk(body['target']['structure']) if n['type']=='article']
+        articles=[n['id'] for n in walk(body['target']['structure']) if n['type']=='article']
         self.assertEqual(articles,chunk.selected_ids)
         self.assertNotIn('UNSELECTED ANCESTOR PROSE',prepared.user)
         self.assertEqual(prepared.scope,chunk.selected_ids)
@@ -96,5 +96,5 @@ class RandomSampleTests(unittest.TestCase):
         context=rx.plan_request(legal,request);model=Model()
         result=extract_document(legal,client=model,planned_chunks=context['chunks'])
         self.assertEqual(len(model.payloads),1)
-        self.assertEqual(len([n for n in _walk(model.payloads[0]['target']['structure']) if n['type']=='article']),4)
+        self.assertEqual(len([n for n in walk(model.payloads[0]['target']['structure']) if n['type']=='article']),4)
         self.assertEqual(result.generation['workflow']['plannedChunks'],1)

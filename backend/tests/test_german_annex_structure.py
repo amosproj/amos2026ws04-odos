@@ -16,9 +16,9 @@ from docling_synthetic import build, item, table
 from odos.document_model import ElementType as T
 from odos.legal_json.artifacts import build_legal_json_artifacts
 from odos.llm.extraction import request_context as de
-from odos.llm.chunking import selection as sampling
-from odos.llm.chunking.chunk_planner import Budget, Index, selectable_units
-from odos.llm.chunking.scope import _walk
+from odos.llm.chunking import selection
+from odos.llm.chunking.chunk_planner import Budget, Index, plan_chunks, selectable_units
+from odos.llm.inputs.common import walk
 from odos.rule_json.source_text import SCOPE_TITLE
 from odos.parsing import parse_document
 
@@ -147,7 +147,7 @@ def test_ids_are_unique_and_stable(parsed, tmp_path):
 def test_legal_json_is_valid_and_types_annex_sections_as_headings(parsed):
     _, legal, report, _ = parsed
     assert report["schema_valid"] and report["structure_valid"], report
-    nodes = {n["id"]: n for n in _walk(legal["structure"])}
+    nodes = {n["id"]: n for n in walk(legal["structure"])}
     assert nodes["doc/anhang"]["type"] == "annex" and nodes["doc/anhang/h-2/h-2.1"]["type"] == "heading"
     assert nodes["doc/anhang/h-2/h-2.1/abs-1"]["type"] == "subsection"
     assert [t["id"] for t in legal["tableOfContents"]] == ["doc/toc", "doc/anhang-toc"]
@@ -162,7 +162,7 @@ def test_sentences_of_a_section_do_not_repeat_its_sub_sections(parsed):
 
 def resolved(legal) -> dict[str, tuple[str | None, str | None]]:
     out = {}
-    for n in _walk(legal["structure"]):
+    for n in walk(legal["structure"]):
         for pattern, resolve in de._citation_formats(legal):
             for m in pattern.finditer(n.get("text") or ""):
                 node, why = resolve(m, n["text"])
@@ -185,18 +185,18 @@ def test_annex_section_citations_resolve_in_both_word_orders(parsed):
 def test_a_large_annex_is_divided_into_parts_that_cover_each_text_once(parsed):
     _, legal, *_ = parsed
     assert [u.id for u in selectable_units(Index(legal))][-1] == "doc/anhang"  # the annex is one provision
-    assert "doc/anhang" in [c.id for c in de.plan_chunks(legal)[1]]  # small: one target
-    scoped, chunks = de.plan_chunks(legal, None, Budget(2_600))
+    assert "doc/anhang" in [c.id for c in plan_chunks(legal)[1]]  # small: one target
+    scoped, chunks = plan_chunks(legal, None, Budget(2_600))
     annex = [c for c in chunks if all(r.startswith("doc/anhang") for r in c.roots())]
     assert len(annex) > 1 and {c.kind for c in annex} == {"provision_part"}
-    owned = [n["id"] for c in annex for n in _walk(c.target["structure"]) if n.get("text")]
-    texts = [n["id"] for n in _walk(scoped["structure"]) if n["id"].startswith("doc/anhang") and n.get("text")]
+    owned = [n["id"] for c in annex for n in walk(c.target["structure"]) if n.get("text")]
+    texts = [n["id"] for n in walk(scoped["structure"]) if n["id"].startswith("doc/anhang") and n.get("text")]
     assert owned == texts  # every annex text in exactly one part, in source order
     everything = [u.id for u in selectable_units(Index(legal))]
-    groups = sampling.selected_groups(legal, {}, {}, everything, Budget(2_600))[0]
+    groups = selection.selected_groups(legal, {}, {}, everything, Budget(2_600))[0]
     for g in groups:
         assert len({r.startswith("doc/anhang") for r in g.roots()}) == 1  # §§ and annex parts never share a target
-    labels = sampling.selected_groups(legal, {}, {}, [])[4]
+    labels = selection.selected_groups(legal, {}, {}, [])[4]
     assert all(lab["number"] != "None" for lab in labels)
 
 

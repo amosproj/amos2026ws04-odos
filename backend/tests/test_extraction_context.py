@@ -8,8 +8,10 @@ import json
 import pytest
 
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.extraction.request_context import defined_terms, plan_chunks, prepare_chunk, scope_provisions
-from odos.llm.chunking.scope import _walk, estimate_tokens, scope_document
+from odos.llm.extraction.request_context import defined_terms, prepare_chunk, scope_provisions
+from odos.llm.chunking.chunk_planner import plan_chunks
+from odos.llm.inputs.common import walk
+from odos.llm.chunking.scope import estimate_tokens, scope_document
 from odos.llm.extraction import prompt
 from odos.llm.extraction.runner import finalize, link_citations
 from odos.llm.inputs.artifacts import build_inputs
@@ -74,11 +76,11 @@ def test_context_items_carry_only_structure_and_keep_source_ids_so_a_record_can_
     body, _, request = chunk_body(GERMAN, "doc/teil-2/par-5")
     scope = body["context"]["applicability"][0]["document"]
     assert set(scope) <= {"structure", "sentences", "footnotes"}
-    assert "doc/teil-1/par-1/abs-2" in {n["id"] for n in _walk(scope["structure"])}
+    assert "doc/teil-1/par-1/abs-2" in {n["id"] for n in walk(scope["structure"])}
     rule = {"id": "r", "type": "requirement", "modality": "must", "subject": "building", "text": "Abstand.",
             "src": ["doc/teil-2/par-5/abs-1", {"element": "doc/teil-1/par-1", "role": "context"}],
             "require": {"op": ">=", "args": [{"fact": "building.distance_to_path"}, {"value": 3, "unit": "m"}]}}
-    targets = {n["id"] for n in _walk(body["target"]["structure"])}
+    targets = {n["id"] for n in walk(body["target"]["structure"])}
     part, rejected, notes = finalize({}, [rule], "doc/teil-2/par-5", 0, targets)
     assert rejected == [] and notes["contextOnlyRules"] == [] and part.rules[0]["src"] == rule["src"]
 

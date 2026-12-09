@@ -11,10 +11,11 @@ import pytest
 from odos import rule_extraction_jobs as rx
 from odos.llm.chunking import output_budget
 from odos.llm.bedrock import BedrockConfig, BedrockConfigError, BedrockContextLimitError
-from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
+from odos.llm.chunking.chunk_planner import plan_chunks
+from odos.llm.extraction.request_context import prepare_chunk
 from odos.llm.chunking.chunk_planner import Budget, describe, source_coverage, split_target
 from odos.llm.extraction.replay import StoredRunMismatch, reprocess
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 from odos.llm.chunking.selection import sample_groups, selected_groups
 from odos.llm.extraction.runner import extract_document
 from test_document_extraction import PAR1, SequenceClient
@@ -54,7 +55,7 @@ def eu_nested(points: int = 30) -> dict:
 
 
 def text_ids(chunk) -> list[str]:
-    return [n["id"] for n in _walk(chunk.target["structure"]) if n.get("text") or n.get("rows")]
+    return [n["id"] for n in walk(chunk.target["structure"]) if n.get("text") or n.get("rows")]
 
 
 def envelope(legal, chunk) -> tuple[dict, list[dict]]:
@@ -102,17 +103,17 @@ def test_a_large_annex_is_divided_and_every_part_receives_its_lead_in_and_the_de
     parts = [c for c in chunks if c.kind == "provision_part"]
     assert len(parts) > 2 and all(c.estimate["outputTokens"] <= 6_000 for c in parts)
     owned = [i for c in parts for i in text_ids(c)]
-    assert owned == [n["id"] for n in _walk(scoped["structure"]) if n["id"].startswith("doc/annex-1") and n.get("text")]
+    assert owned == [n["id"] for n in walk(scoped["structure"]) if n["id"].startswith("doc/annex-1") and n.get("text")]
     assert source_coverage(scoped, chunks)["overlapping"] == []
     assert parts[0].roots()[0] == "doc/annex-1" and parts[0].governing == []  # the first part owns the lead-in
     for part in parts[1:]:
         assert part.governing == ["doc/annex-1"] and "doc/annex-1" not in text_ids(part)
         body, findings = envelope(legal, part)
         (governing,) = body["context"]["governingText"]
-        assert [n["text"] for n in _walk(governing["document"]["structure"]) if n.get("text")] == [LEAD]
+        assert [n["text"] for n in walk(governing["document"]["structure"]) if n.get("text")] == [LEAD]
         assert {"context": "governing", "elementId": "doc/annex-1", "status": "included"} in findings
         assert [d["elementId"] for d in body["context"]["definitions"]] == ["doc/chp-1/art-1/pt-1"]  # "Leiter"
-        assert "doc/annex-1" not in {n["id"] for n in _walk(body["target"]["structure"]) if n.get("text")}
+        assert "doc/annex-1" not in {n["id"] for n in walk(body["target"]["structure"]) if n.get("text")}
 
 
 def test_the_lead_in_of_a_divided_article_stored_as_an_element_of_its_own_reaches_every_part():

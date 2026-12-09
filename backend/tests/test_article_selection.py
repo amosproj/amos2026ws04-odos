@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from odos import rule_extraction_jobs as rx
 from odos.llm.bedrock import BedrockConfig
 from odos.llm.extraction.request_context import prepare_chunk
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 from odos.llm.chunking.selection import selected_groups
 from odos.llm.inputs.artifacts import build_inputs
 from test_random_article_samples import eu
@@ -38,7 +38,7 @@ class ArticleSelectionTests(unittest.TestCase):
         plan=rx.plan_request(eu(),rx.RuleExtractionRequest(articleIds=ids))
         prepared,_=prepare_chunk(eu(),plan['chunks'][0],BedrockConfig())
         payload=json.loads(prepared.user.split('\n',1)[1])
-        actual=[n['id'] for n in _walk(payload['target']['structure']) if n['type']=='article']
+        actual=[n['id'] for n in walk(payload['target']['structure']) if n['type']=='article']
         self.assertEqual(actual,ids)
         self.assertNotIn('UNSELECTED ANCESTOR PROSE',prepared.user)
 
@@ -55,7 +55,7 @@ class ArticleSelectionTests(unittest.TestCase):
         selected=rx.plan_request(legal,rx.RuleExtractionRequest(articleIds=['doc/art-3']))
         self.assertTrue(any(c.id=='annex' for c in whole['chunks']))
         self.assertEqual(selected['chunks'][0].selected_ids,['doc/art-3'])
-        self.assertNotIn('annex',{n['id'] for n in _walk(selected['chunks'][0].target['structure'])})
+        self.assertNotIn('annex',{n['id'] for n in walk(selected['chunks'][0].target['structure'])})
 
     def test_protected_entries_are_listed_disabled_and_cannot_be_selected(self):
         scoped=build_inputs(eu())[1];original=rule('accepted','doc/art-3')
@@ -106,7 +106,7 @@ class ArticleSelectionTests(unittest.TestCase):
             def __init__(self):self.payloads=[]
             def converse(self,system,user,**kwargs):
                 payload=json.loads(user.split('\n',1)[1]);self.payloads.append(payload)
-                identifier=next(n['id'] for n in _walk(payload['target']['structure']) if n['type']=='article')
+                identifier=next(n['id'] for n in walk(payload['target']['structure']) if n['type']=='article')
                 return BedrockResponse(json.dumps({'rules':[rule('new',identifier)]}),'end_turn',100,50,1,self.config.model_id)
         ids=['doc/art-3','doc/art-8']
         with tempfile.TemporaryDirectory() as tmp:
@@ -119,7 +119,7 @@ class ArticleSelectionTests(unittest.TestCase):
                 self.assertFalse((directory/RULE_JSON).exists())
                 rx.save_rules(result,directory)
             self.assertEqual(finished.status,'completed');self.assertEqual(len(model.payloads),1)
-            actual=[n['id'] for n in _walk(model.payloads[0]['target']['structure']) if n['type']=='article']
+            actual=[n['id'] for n in walk(model.payloads[0]['target']['structure']) if n['type']=='article']
             self.assertEqual(actual,ids)
             saved=json.loads((directory/RULE_JSON).read_text())
             self.assertEqual(saved['_generation']['selection']['articleIds'],ids)

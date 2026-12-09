@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 
 from odos.llm.errors import InvalidScopeError, NotApplicableError
+from odos.llm.inputs.common import walk
 
 CHARS_PER_TOKEN = 3  # deliberately low (German legal text and JSON syntax run at about 3 to 4): the check errs towards "too large"
 
@@ -18,12 +19,6 @@ def estimate_tokens(text: str) -> int:
 # the document-level fields kept when only selected provisions are sent (front matter and table of contents are left out)
 METADATA_KEYS = ("schemaVersion", "id", "title", "shortTitle", "documentType", "nativeDocumentType", "legalSystem", "language",
                  "version", "publicationDate", "adoptionDate", "subject", "identifiers", "pageCount")
-
-
-def _walk(nodes: list[dict]):
-    for node in nodes:
-        yield node
-        yield from _walk(node.get("children", []))
 
 
 def _prune(node: dict, selected: set[str], inside: bool = False) -> dict | None:
@@ -42,12 +37,12 @@ def scope_document(legal_json: dict, element_ids: list[str]) -> dict:
     """The Legal JSON reduced to the given elements (each with its whole subtree) and their ancestors. Structure, IDs and
     page numbers of the kept nodes are unchanged; sentences and footnotes are kept where they belong to kept nodes."""
     structure = legal_json.get("structure") or []
-    known = {n["id"] for n in _walk(structure)}
+    known = {n["id"] for n in walk(structure)}
     unknown = [i for i in element_ids if i not in known]
     if unknown:
         raise InvalidScopeError(f"Not an element ID of this document: {', '.join(unknown)}")
     pruned = [p for top in structure if (p := _prune(top, set(element_ids)))]
-    kept = {n["id"] for n in _walk(pruned)}
+    kept = {n["id"] for n in walk(pruned)}
     scoped = {k: legal_json[k] for k in METADATA_KEYS if k in legal_json}
     scoped["structure"] = pruned
     scoped["sentences"] = [s for s in legal_json.get("sentences", []) if s.get("ranges") and all(r["elementId"] in kept for r in s["ranges"])]
@@ -63,7 +58,7 @@ def target_input(legal_json: dict, element_ids: list[str] | None = None) -> tupl
         raise InvalidScopeError("The Legal JSON has no structure to extract rules from.")
     from odos.llm.inputs.artifacts import build_inputs
     if element_ids:  # strict: an ID that is not in the document is refused before anything is filtered
-        known = {n["id"] for n in _walk(legal_json["structure"])}
+        known = {n["id"] for n in walk(legal_json["structure"])}
         unknown = [i for i in element_ids if i not in known]
         if unknown:
             raise InvalidScopeError(f"Not an element ID of this document: {', '.join(unknown)}")
@@ -72,7 +67,7 @@ def target_input(legal_json: dict, element_ids: list[str] | None = None) -> tupl
         raise NotApplicableError("No provisions remain after LLM input reduction and applicability filtering.")
     if element_ids:
         # known IDs that the applicability filter removed are not applicable, not unknown
-        remaining = {n["id"] for n in _walk(effective["structure"])}
+        remaining = {n["id"] for n in walk(effective["structure"])}
         element_ids = [i for i in element_ids if i in remaining]
         if not element_ids:
             raise NotApplicableError("The selected provisions were removed by applicability filtering.")

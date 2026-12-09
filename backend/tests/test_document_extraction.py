@@ -9,8 +9,9 @@ from dataclasses import replace
 import pytest
 
 from odos.llm.bedrock import BedrockConfig, BedrockUnavailableError
-from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
-from odos.llm.chunking.scope import _walk
+from odos.llm.chunking.chunk_planner import plan_chunks
+from odos.llm.extraction.request_context import prepare_chunk
+from odos.llm.inputs.common import walk
 from odos.llm.extraction.runner import extract_document
 from test_rule_extraction import ABS1, LEGAL, answer, model_rule
 
@@ -41,8 +42,8 @@ def test_plan_is_ordered_collapses_overlap_and_preserves_a_narrow_selection():
     assert [c.id for c in chunks] == [PAR1, PAR2]
     _, narrow = plan_chunks(LEGAL, [ABS1])
     assert [c.id for c in narrow] == [PAR1]
-    assert ABS1 in {n["id"] for n in _walk(narrow[0].target["structure"])}
-    assert PAR1 + "/abs-2" not in {n["id"] for n in _walk(narrow[0].target["structure"])}
+    assert ABS1 in {n["id"] for n in walk(narrow[0].target["structure"])}
+    assert PAR1 + "/abs-2" not in {n["id"] for n in walk(narrow[0].target["structure"])}
 
 
 def test_annex_and_container_text_are_not_silently_skipped():
@@ -52,7 +53,7 @@ def test_annex_and_container_text_are_not_silently_skipped():
     _, chunks = plan_chunks(legal)
     assert [c.id for c in chunks] == ["doc/teil-1", PAR1, PAR2, "doc/annex"]
     assert chunks[0].kind == chunks[-1].kind == "non_provision"
-    assert len(list(_walk(chunks[0].target["structure"]))) == 1
+    assert len(list(walk(chunks[0].target["structure"]))) == 1
 
 
 def referenced_legal():
@@ -71,7 +72,7 @@ def test_only_direct_references_are_context_not_extraction_targets():
     assert [r["elementId"] for r in refs] == [PAR2 + "/abs-1"]
     assert any(f["citation"] == "§ 99" and f["status"] == "unresolved" for f in findings)
     assert not any("88" in f.get("citation", "") for f in findings)
-    assert PAR2 not in {n["id"] for n in _walk(req.target_document["structure"])}
+    assert PAR2 not in {n["id"] for n in walk(req.target_document["structure"])}
 
 
 def test_external_references_and_context_over_budget_are_reported(monkeypatch):
@@ -133,7 +134,7 @@ def test_a_truncated_answer_is_never_used_and_its_part_is_extracted_again_divide
     assert [c["status"] for c in replacements] == ["completed", "completed"]
     # the parts own disjoint text: the first § 1 with Absatz 1, the second Absatz 2
     assert [(c["plan"]["roots"], c["plan"]["exclude"]) for c in replacements] == [([PAR1], [PAR1 + "/abs-2"]), ([PAR1 + "/abs-2"], [])]
-    targets = [{n["id"] for n in _walk(json.loads(call.split("\n", 1)[1])["target"]["structure"])} for call in client.calls[1:]]
+    targets = [{n["id"] for n in walk(json.loads(call.split("\n", 1)[1])["target"]["structure"])} for call in client.calls[1:]]
     assert ABS1 in targets[0] and PAR1 + "/abs-2" not in targets[0] and ABS1 not in targets[1]
     assert sorted(r["id"] for r in result.rules) == ["par-1-abs-1", "par-1-abs-2"]  # the cut-off answer added nothing
     integration = result.report["integration"]

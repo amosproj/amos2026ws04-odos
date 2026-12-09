@@ -13,7 +13,7 @@ from odos import legal_structure_reviews as source, rule_reviews as review
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos import rule_extraction_jobs as jobs
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 from odos.llm.inputs.artifacts import write_input_artifacts
 
 
@@ -161,7 +161,7 @@ class SourceReviewTests(unittest.TestCase):
         self.assertEqual(state.status, "completed")
         self.assertEqual(result.generation["inputView"], "llm_applicability_input_v2.json")
         payload = json.loads(calls[0].split("\n", 1)[1])
-        texts = [n.get("text") for n in _walk(payload["target"]["structure"])]
+        texts = [n.get("text") for n in walk(payload["target"]["structure"])]
         self.assertIn("Abstand mindestens 3 m.", texts)
         self.assertNotIn("Abstand mindestens 4 m.", texts)
         jobs.save_rules(result, self.path)

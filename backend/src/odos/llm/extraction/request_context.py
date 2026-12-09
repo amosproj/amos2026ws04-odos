@@ -21,11 +21,12 @@ import re
 from dataclasses import replace
 
 from odos.llm.inputs.artifacts import build_inputs
-from odos.llm.chunking.chunk_planner import Budget, Chunk, _is_provision, plan_chunks  # noqa: F401 - the planner of the parts
+from odos.llm.chunking.chunk_planner import Budget, Chunk, _is_provision, plan_chunks
 from odos.rule_json.source_text import SCOPE_TITLE
 from odos.llm.errors import DocumentTooLargeError, NotApplicableError
 from odos.llm.extraction.results import PreparedRequest
-from odos.llm.chunking.scope import _walk, estimate_tokens, scope_document, target_input
+from odos.llm.inputs.common import walk
+from odos.llm.chunking.scope import estimate_tokens, scope_document, target_input
 
 
 class ExtractionStopped(Exception):
@@ -144,7 +145,7 @@ def _own_scope(document: dict, ids: set[str]) -> dict:
         return out
     out = {k: v for k, v in document.items() if k in ("structure", "sentences", "footnotes")}
     out["structure"] = [p for n in document["structure"] if (p := prune(n))]
-    kept = {n["id"] for n in _walk(out["structure"]) if n["id"] in ids}
+    kept = {n["id"] for n in walk(out["structure"]) if n["id"] in ids}
     out["sentences"] = [s for s in document.get("sentences", []) if s.get("ranges")
                         and all(r["elementId"] in kept for r in s["ranges"])]
     out["footnotes"] = [f for f in document.get("footnotes", [])
@@ -169,7 +170,7 @@ def _resolve_section(match: re.Match, text: str, provisions: dict[str, list[dict
         return None, "Referenced § is missing or ambiguous"
     if not subsection:
         return options[0], None
-    options = [n for n in _walk([options[0]]) if n.get("type") == "subsection"
+    options = [n for n in walk([options[0]]) if n.get("type") == "subsection"
                and (str(n.get("number", "")) == subsection or n.get("marker") == f"({subsection})" or n["id"].endswith(f"/abs-{subsection}"))]
     return (options[0], None) if len(options) == 1 else (None, "Referenced Absatz is missing or ambiguous")
 
@@ -219,7 +220,7 @@ def _resolve_annex_section(match: re.Match, text: str, annexes: list[dict]) -> t
         return None, None  # "Anhang Nummer 1.3", "Nummer 4.2 Absatz 1 des Anhangs": cited with the annex
     if re.match(r"(?:\s+(?:Absatz|Abs\.)\s*\d+)?(?:\s+(?:Satz|S\.)\s*\d+)?\s+(?:des|der)\s", text[match.end():]):
         return None, None  # a Nummer of another act or provision
-    found = [n for a in annexes for n in _walk(a.get("children") or []) if n.get("type") == "heading" and str(n.get("number")) == item]
+    found = [n for a in annexes for n in walk(a.get("children") or []) if n.get("type") == "heading" and str(n.get("number")) == item]
     if not found:
         return None, None
     if len(found) > 1:
@@ -243,7 +244,7 @@ def _annex_item(annexes: list[dict], number: str | None, item: str | None, parag
         return None, "Referenced annex is missing or ambiguous"
     if not item:
         return options[0], None
-    found = [n for n in _walk(options[0].get("children") or []) if str(n.get("number", "")).rstrip(".") == item]
+    found = [n for n in walk(options[0].get("children") or []) if str(n.get("number", "")).rstrip(".") == item]
     if len(found) > 1:  # a numbered section "1" and a Nummer "1." of a list inside the annex: the section
         found = [n for n in found if n.get("type") == "heading"]
     if len(found) != 1:
@@ -257,7 +258,7 @@ def _citation_formats(legal: dict) -> list[tuple[re.Pattern, object]]:
     recognition; the parser's `crossReferences` are already resolved and are used as they are."""
     provisions: dict[str, list[dict]] = {}
     units: dict[tuple[str, str], dict] = {}
-    for node in _walk(legal["structure"]):
+    for node in walk(legal["structure"]):
         if _is_provision(node) and (number := _number(node)):
             provisions.setdefault(number, []).append(node)
         if node.get("type") in ("article", "annex") and node.get("number"):
@@ -266,10 +267,10 @@ def _citation_formats(legal: dict) -> list[tuple[re.Pattern, object]]:
     if legal.get("legalSystem") == "eu" or str(legal.get("documentType", "")).startswith("eu_"):
         formats.append((EU_REFERENCE, lambda match, text: _resolve_eu(match, text, units)))
     elif ((legal.get("legalSystem") == "de" or str(legal.get("documentType", "")).startswith("de_"))  # a standard's parser resolves its own
-          and (annexes := [n for n in _walk(legal["structure"]) if n.get("type") == "annex"])):
+          and (annexes := [n for n in walk(legal["structure"]) if n.get("type") == "annex"])):
         formats.append((NATIONAL_ANNEX, lambda match, text: _resolve_national_annex(match, text, annexes)))
         formats.append((NATIONAL_ANNEX_ITEM, lambda match, text: _resolve_national_annex_item(match, text, annexes)))
-        if any(n.get("type") == "heading" for a in annexes for n in _walk(a.get("children") or [])):
+        if any(n.get("type") == "heading" for a in annexes for n in walk(a.get("children") or [])):
             formats.append((ANNEX_SECTION, lambda match, text: _resolve_annex_section(match, text, annexes)))
     return formats
 
@@ -293,7 +294,7 @@ def _incoming_exceptions(legal: dict, formats: list, owned: set[str]) -> tuple[l
     {elementId, excepts, citation}. A citation concerns the target when the cited element contains target text (an
     exception to "§ 5" also concerns a target "§ 5 Abs. 2"). Only the wording around the citation decides; the cited
     direction matters ("§ 6 gilt nicht für Anlagen nach § 2" excepts § 6, not § 2)."""
-    nodes = {n["id"]: n for n in _walk(legal["structure"])}
+    nodes = {n["id"]: n for n in walk(legal["structure"])}
     by_source: dict[str, list[dict]] = {}
     for ref in legal.get("crossReferences", []):
         if ref.get("status") == "resolved" and ref.get("targetElementId") in nodes and "start" in ref:
@@ -320,7 +321,7 @@ def _incoming_exceptions(legal: dict, formats: list, owned: set[str]) -> tuple[l
                  for m in pattern.finditer(text) if (selected := resolve(m, text)[0])]
         cited += [(r["start"], r["end"], r["text"], nodes[r["targetElementId"]]) for r in by_source.get(node["id"], [])]
         for start, end, citation, selected in cited:
-            if not owned & {n["id"] for n in _walk([selected])} or (node["id"], selected["id"]) in seen:
+            if not owned & {n["id"] for n in walk([selected])} or (node["id"], selected["id"]) in seen:
                 continue
             seen.add((node["id"], selected["id"]))
             item = {"elementId": node["id"], "excepts": selected["id"], "citation": citation}
@@ -335,7 +336,7 @@ def _incoming_exceptions(legal: dict, formats: list, owned: set[str]) -> tuple[l
 
 def _attach(legal: dict, selected: dict, finding: dict, target_ids: set[str], context: list, findings: list, used_tokens: int) -> int:
     """Add one directly referenced element as context unless it is already in the target or over the shared budget."""
-    if {n["id"] for n in _walk([selected])} <= target_ids:
+    if {n["id"] for n in walk([selected])} <= target_ids:
         findings.append({**finding, "status": "in_target", "elementId": selected["id"]})
         return used_tokens
     if any(c["elementId"] == selected["id"] for c in context):
@@ -393,13 +394,13 @@ def _attach_cross_references(legal: dict, target: dict, context: list, findings:
     reported. Only those printed in the target are followed, once each and not recursively, under the same budget as cited
     § provisions. The references themselves go into the target (a few short entries), so the model sees which wording
     points where."""
-    nodes = {n["id"]: n for n in _walk(legal["structure"])}
+    nodes = {n["id"]: n for n in walk(legal["structure"])}
     # an ancestor of the target is only a path: its own text was removed, so its references are not printed in the target and
     # a reference to it is not satisfied by the target
-    present = {n["id"] for n in _walk(target["structure"]) if n.get("text") or not nodes.get(n["id"], {}).get("text")}
-    printing = {n["id"] for n in _walk(target["structure"]) if n.get("text")}
+    present = {n["id"] for n in walk(target["structure"]) if n.get("text") or not nodes.get(n["id"], {}).get("text")}
+    printing = {n["id"] for n in walk(target["structure"]) if n.get("text")}
     for note in target.get("footnotes", []):
-        printing |= {n["id"] for n in [note, *_walk(note.get("content", []))] if n.get("text")}
+        printing |= {n["id"] for n in [note, *walk(note.get("content", []))] if n.get("text")}
     own = [r for r in legal.get("crossReferences", []) if r.get("sourceElementId") in printing]
     if own:
         target["crossReferences"] = copy.deepcopy(own)
@@ -431,7 +432,7 @@ def _framing_units(legal: dict, title: re.Pattern) -> list[tuple[dict, str | Non
     found: list[tuple[dict, str | None]] = []
 
     def visit(node: dict, top: str | None) -> None:
-        if title.search(node.get("title") or "") and not any(title.search(n.get("title") or "") for n in _walk(node.get("children", []))):
+        if title.search(node.get("title") or "") and not any(title.search(n.get("title") or "") for n in walk(node.get("children", []))):
             found.append((node, None if top in (None, first) else top))
             return
         for child in node.get("children", []):
@@ -455,7 +456,7 @@ def defined_terms(legal: dict) -> list[tuple[str, str, str | None]]:
     terms: list[tuple[str, str, str | None]] = []
     inside: set[str] = set()
     for node, governs in _framing_units(legal, DEFINITIONS_TITLE):
-        for part in _walk([node]):
+        for part in walk([node]):
             inside.add(part["id"])
             match = part.get("type") != "definition" and (QUOTED_TERM.match(part.get("text") or "")
                                                           or STATED_TERM.match(part.get("text") or ""))
@@ -463,7 +464,7 @@ def defined_terms(legal: dict) -> list[tuple[str, str, str | None]]:
                 terms.append((part["title"], part["id"], governs))
             elif match:
                 terms.append((match.group(1).strip(), part["id"], governs))
-    terms += [(n["title"], n["id"], None) for n in _walk(legal.get("structure", []))
+    terms += [(n["title"], n["id"], None) for n in walk(legal.get("structure", []))
               if n.get("type") == "definition" and n.get("title") and n["id"] not in inside]
     return terms
 
@@ -499,13 +500,13 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
     _, legal, _ = build_inputs(legal)
     chunk = replace(chunk, target=target,
                     path=[{k: v for k, v in part.items() if k in ("id", "type", "number", "title")} for part in chunk.path])
-    target_ids = {n["id"] for n in _walk(chunk.target["structure"])}
+    target_ids = {n["id"] for n in walk(chunk.target["structure"])}
     context, findings, seen = [], [], set()
     used_tokens = 0
     # the text of the elements this part was divided from: its conditions and exceptions govern every part, so it is
     # given whole and never waits for the budget
     governing = []
-    known = {n["id"] for n in _walk(legal["structure"])}
+    known = {n["id"] for n in walk(legal["structure"])}
     for element_id in chunk.governing:
         if element_id not in known:
             findings.append({"context": "governing", "elementId": element_id, "status": "omitted",
@@ -515,7 +516,7 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
         governing.append({"elementId": element_id, "document": document})
         findings.append({"context": "governing", "elementId": element_id, "status": "included"})
         used_tokens += estimate_tokens(json.dumps(document, ensure_ascii=False))
-    texts = [n.get("text", "") for n in _walk(chunk.target["structure"])]
+    texts = [n.get("text", "") for n in walk(chunk.target["structure"])]
     texts += [f.get("text", "") for f in chunk.target.get("footnotes", [])]
     for text in texts:
         if "§§" in text:
@@ -525,7 +526,7 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
     # provisions it cites (a long annex), which follow with what is left.
     formats = _citation_formats(legal)
     framing = target_ids | {part["id"] for part in chunk.path}
-    nodes = {n["id"]: n for n in _walk(legal["structure"])}
+    nodes = {n["id"]: n for n in walk(legal["structure"])}
     exceptions, applicability, definitions = [], [], []
 
     def wanted(element_id: str, governs: str | None) -> bool:
@@ -535,12 +536,12 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
             return False
         supplied = set(target_ids)
         for item in [*governing, *context, *exceptions, *applicability, *definitions]:
-            root = next(n for n in _walk(item["document"]["structure"]) if n["id"] == item["elementId"])
-            supplied |= {n["id"] for n in _walk([root])}
-        own = [n["id"] for n in _walk([nodes[element_id]]) if n.get("text") or n.get("rows")]
+            root = next(n for n in walk(item["document"]["structure"]) if n["id"] == item["elementId"])
+            supplied |= {n["id"] for n in walk([root])}
+        own = [n["id"] for n in walk([nodes[element_id]]) if n.get("text") or n.get("rows")]
         return element_id not in supplied | framing and not (own and set(own) <= supplied)
 
-    owned = {n["id"] for n in _walk(chunk.target["structure"]) if n.get("text") or n.get("rows")}
+    owned = {n["id"] for n in walk(chunk.target["structure"]) if n.get("text") or n.get("rows")}
     incoming, uncertain = _incoming_exceptions(legal, formats, owned)
     for item in incoming:
         if wanted(item["elementId"], None):
@@ -555,7 +556,7 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
                                           appliesTo=governs or "document")
     # a term is used by the target also when only a heading names it: a selected subdivision "Anforderungen an
     # Bildschirmgeräte" is about them, whatever its sentences call them
-    headings = [n.get("title") or "" for n in _walk(chunk.target["structure"])] + [part.get("title") or "" for part in chunk.path]
+    headings = [n.get("title") or "" for n in walk(chunk.target["structure"])] + [part.get("title") or "" for part in chunk.path]
     wording = "\n".join([*texts, *headings])
     for term, element_id, governs in defined_terms(legal):
         if wanted(element_id, governs) and _term_pattern(term).search(wording):
@@ -563,7 +564,7 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
     # then the provisions the target cites, with the budget the framing left (an outline when one is too long); an
     # element already given as framing is not given twice
     framed = {n["id"] for item in [*exceptions, *applicability, *definitions]  # the given element, not its path
-              for root in _walk(item["document"]["structure"]) if root["id"] == item["elementId"] for n in _walk([root])}
+              for root in walk(item["document"]["structure"]) if root["id"] == item["elementId"] for n in walk([root])}
     for pattern, resolve in formats:
         for text in texts:
             for match in pattern.finditer(text):

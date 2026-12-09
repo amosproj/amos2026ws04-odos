@@ -24,7 +24,8 @@ from odos.document_model import ElementType as T
 from odos.legal_json.artifacts import build_legal_json_artifacts, published_schema
 from odos.parsing import parse_document
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
+from odos.llm.chunking.chunk_planner import plan_chunks
+from odos.llm.extraction.request_context import prepare_chunk
 from odos.llm.inputs.common import prune_document
 from odos.normalization.reading_order import PageInventory, RegionLine, TextLayerEvidence
 from odos.parsing.profiles import get

@@ -17,10 +17,10 @@ from __future__ import annotations
 import json
 
 from odos.llm.bedrock import BedrockConfig, BedrockRequestError, BedrockResponse
-from odos.llm.chunking.chunk_planner import Budget, chunk_from_plan, effective_input
+from odos.llm.chunking.chunk_planner import Budget, chunk_from_plan, planned_input
 from odos.llm.extraction.results import ExtractionResult
 from odos.llm.errors import InvalidScopeError, NotApplicableError
-from odos.llm.chunking.scope import _walk, scope_document
+from odos.llm.inputs.common import walk
 
 
 class StoredRunMismatch(ValueError):
@@ -87,7 +87,7 @@ def _texts(structure) -> set[tuple] | None:
     """(element ID, type, text, table rows) of every node of `structure`."""
     if not isinstance(structure, list):
         return None
-    return {(n.get("id"), n.get("type"), n.get("text"), json.dumps(n.get("rows"), ensure_ascii=False)) for n in _walk(structure)}
+    return {(n.get("id"), n.get("type"), n.get("text"), json.dumps(n.get("rows"), ensure_ascii=False)) for n in walk(structure)}
 
 
 def _envelope(user: str) -> dict | None:
@@ -126,8 +126,7 @@ def stored_plan(report: dict, legal_json: dict) -> tuple[list, Budget]:
                                 "cannot be built again, so it is not reprocessed")
     scope = report.get("scope")
     try:
-        effective, selected = effective_input(legal_json, scope if isinstance(scope, list) else None)
-        scoped = scope_document(effective, selected) if selected else effective
+        scoped, _ = planned_input(legal_json, scope if isinstance(scope, list) else None)
         chunks = [chunk_from_plan(scoped, p) for p in parts]
     except (InvalidScopeError, NotApplicableError, KeyError, TypeError) as error:
         raise StoredRunMismatch(f"the Legal JSON does not contain the parts of the stored run: {error}") from None

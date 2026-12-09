@@ -235,8 +235,7 @@ VOCABULARY_ENV = "ODOS_RULE_JSON_VOCABULARY"  # optional: a 3.0 rule set whose e
 def plan_request(legal, request, directory=None, budget=None):
     """The targets of a request: the selection (checked provisions, a sample, elements or the whole document) planned
     by `odos.llm.chunking.chunk_planner` within `budget` (default: from the configured answer limit)."""
-    from odos.llm.chunking.chunk_planner import Budget, effective_input
-    from odos.llm.chunking.scope import scope_document
+    from odos.llm.chunking.chunk_planner import Budget, planned_input
     from odos.llm.chunking.selection import document_targets
     if request._context is not None:
         return request._context
@@ -249,8 +248,7 @@ def plan_request(legal, request, directory=None, budget=None):
             raise HTTPException(503, "Amazon Bedrock is not configured correctly on the server.",
                                 headers=_code("not_configured")) from None
     try:
-        effective, selected = effective_input(legal, request.elementIds)
-        scoped = scope_document(effective, selected) if selected else effective
+        scoped, selected = planned_input(legal, request.elementIds)
     except NotApplicableError as error:
         log.warning("rule extraction refused, nothing to extract: %s", error)
         raise HTTPException(422, "This document has no provisions left to find rules in after filtering.", headers=_code("nothing_to_extract")) from None
@@ -410,8 +408,8 @@ def bedrock_client() -> BedrockClient:
 def _snapshot_replaced(directory: Path, result: ExtractionResult, context: dict) -> None:
     """Rules of an earlier format (Rule JSON 2.0) are replaced, never merged: keep a copy with the run first."""
     if context.get("replaced") is not None:
-        from odos.llm.extraction.results import _write_report
-        _write_report(context["replaced"], directory / "extraction-runs" / result.generation["runId"] / "replaced-rules.json")
+        from odos.llm.extraction.results import write_report
+        write_report(context["replaced"], directory / "extraction-runs" / result.generation["runId"] / "replaced-rules.json")
         result.generation["replacedRules"] = result.report["replacedRules"] = {
             "ruleJsonVersion": file_version(context["replaced"]) or "unknown",
             "snapshot": f"extraction-runs/{result.generation['runId']}/replaced-rules.json",
@@ -438,7 +436,7 @@ def _vocabulary(context: dict | None):
 def _extract(directory: Path, legal: dict, request: RuleExtractionRequest, context: dict, client, stopped, on_stage,
              on_request) -> ExtractionResult:
     """Extract with the shared vocabulary, then merge additively with the previous rule set of the job."""
-    from odos.llm.extraction.results import _write_report
+    from odos.llm.extraction.results import write_report
     from odos.llm.extraction.runner import extract_document as extract_rule_set
     from odos.llm.extraction.incremental import merge_previous
     vocabulary = _vocabulary(context)
@@ -449,8 +447,8 @@ def _extract(directory: Path, legal: dict, request: RuleExtractionRequest, conte
                               on_stage=on_stage, on_request=on_request)
     if context["previous"]:
         snapshot = directory / "extraction-runs" / result.generation["runId"]
-        _write_report(context["previous"], snapshot / "previous-rules.json")
-        _write_report(context["reviews"], snapshot / "previous-reviews.json")
+        write_report(context["previous"], snapshot / "previous-rules.json")
+        write_report(context["reviews"], snapshot / "previous-reviews.json")
         result = merge_previous(result, context["previous"], context["reviews"], legal)
     _snapshot_replaced(directory, result, context)
     return result

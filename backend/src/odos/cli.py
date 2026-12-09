@@ -8,7 +8,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from odos.extraction import extract_pdf
+from odos.docling_extraction import extract_pdf
 from odos.parsing import parse_document
 from odos.parsing.profiles import for_model, structured_modes
 
@@ -165,7 +165,7 @@ def run_reprocess_rules(args) -> int:
     import json
 
     from odos.llm.extraction.replay import StoredRunMismatch, reprocess
-    from odos.llm.extraction.results import _write_report
+    from odos.llm.extraction.results import write_report
 
     try:
         report = json.loads(args.report.read_text(encoding="utf-8"))
@@ -184,8 +184,8 @@ def run_reprocess_rules(args) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 2
     # written beside each other under their own names: the stored run's files are never replaced or archived again
-    _write_report(result.to_json_dict(), args.output)
-    _write_report(result.report, report_path)
+    write_report(result.to_json_dict(), args.output)
+    write_report(result.report, report_path)
     g, status = result.generation, result.generation["extractionStatus"]
     print(f"rules:      {len(result.rules)} ({g['counts']['flagged']} flagged), prompt version {g['promptVersion']}, no request sent")
     print(f"parts:      {len(status['parts'])}, {status['failed']} failed, {status['partial']} partial, {status['repaired']} repaired")
@@ -221,7 +221,8 @@ def run_extract_rules(args) -> int:
 
     from odos.artifact_names import RULE_JSON
     from odos.llm.bedrock import BedrockClient, BedrockConfig, BedrockError, load_bedrock_env
-    from odos.llm.extraction.request_context import plan_chunks, prepare_chunk
+    from odos.llm.chunking.chunk_planner import plan_chunks
+    from odos.llm.extraction.request_context import prepare_chunk
     from odos.llm.model_output import default_runs_dir
     from odos.llm.errors import RuleExtractionError
     from odos.llm.chunking.scope import estimate_tokens

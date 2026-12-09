@@ -41,7 +41,8 @@ from typing import Mapping
 
 from odos.llm.chunking import output_budget
 from odos.llm.errors import InvalidScopeError, NotApplicableError
-from odos.llm.chunking.scope import _walk, estimate_tokens, scope_document
+from odos.llm.inputs.common import walk
+from odos.llm.chunking.scope import estimate_tokens, scope_document
 from odos.llm.inputs.artifacts import build_inputs
 from odos.llm.inputs.technical_standard import is_technical_standard
 
@@ -174,7 +175,7 @@ class Index:
 
     def subtree(self, nid: str) -> frozenset[str]:
         if nid not in self._subtree:
-            self._subtree[nid] = frozenset(n["id"] for n in _walk([self.nodes[nid]]))
+            self._subtree[nid] = frozenset(n["id"] for n in walk([self.nodes[nid]]))
         return self._subtree[nid]
 
     def ancestors(self, nid: str) -> list[str]:
@@ -473,7 +474,7 @@ def effective_input(legal: dict, element_ids: list[str] | None = None) -> tuple[
     if not legal.get("structure"):
         raise InvalidScopeError("The Legal JSON has no structure to extract rules from.")
     if element_ids:
-        known = {n["id"] for n in _walk(legal["structure"])}
+        known = {n["id"] for n in walk(legal["structure"])}
         unknown = [i for i in element_ids if i not in known]
         if unknown:
             raise InvalidScopeError(f"Not an element ID of this document: {', '.join(unknown)}")
@@ -481,18 +482,24 @@ def effective_input(legal: dict, element_ids: list[str] | None = None) -> tuple[
     if not effective.get("structure"):
         raise NotApplicableError("No provisions remain in LLM input V2.")
     if element_ids:
-        remaining = {n["id"] for n in _walk(effective["structure"])}
+        remaining = {n["id"] for n in walk(effective["structure"])}
         element_ids = [i for i in element_ids if i in remaining]
         if not element_ids:
             raise NotApplicableError("The selected provisions were removed by applicability filtering.")
     return effective, element_ids or None
 
 
+def planned_input(legal: dict, element_ids: list[str] | None = None) -> tuple[dict, list[str] | None]:
+    """The input a run plans its targets on: the effective input (`effective_input`), reduced to the selected elements
+    with their ancestors when there is a selection, and the selected IDs it still holds. Raises like `effective_input`."""
+    effective, selected = effective_input(legal, element_ids)
+    return (scope_document(effective, selected) if selected else effective), selected
+
+
 def plan_chunks(legal: dict, element_ids: list[str] | None = None, budget: Budget | None = None) -> tuple[dict, list[Chunk]]:
     """The targets of the whole document or of the selected elements (a narrower selection, an Absatz, stays narrow),
     in source order. Returns the planned LLM input and the targets."""
-    effective, element_ids = effective_input(legal, element_ids)
-    scoped = scope_document(effective, element_ids) if element_ids else effective
+    scoped, element_ids = planned_input(legal, element_ids)
     budget = budget or Budget.of()
     index = Index(scoped)
     chunks = plan_units(index, units(index, element_ids), budget)

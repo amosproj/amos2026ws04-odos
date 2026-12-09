@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
-from odos.llm.chunking.scope import _walk
+from odos.llm.inputs.common import walk
 
 BASE = 2_000  # the answer object, declarations and scopes of a target, whatever its size
 UNIT = 300  # per text-bearing element or table row
@@ -38,7 +38,7 @@ class Estimate:
 def estimate(structure: list) -> Estimate:
     """The expected answer, in tokens, to a target holding `structure` (Legal JSON nodes with their children)."""
     characters = units = 0
-    for node in _walk(structure or []):
+    for node in walk(structure or []):
         if not isinstance(node, dict):
             continue
         text = node["text"] if isinstance(node.get("text"), str) else ""
