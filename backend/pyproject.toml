@@ -44,7 +44,7 @@ testpaths = ["tests"]
 # tests/private/ imports conftest and golden_outputs like the tests next to it. The test directories are on the path too:
 # tests share helpers by module name (`from test_rule_extraction_api import ...`), so every test file name stays unique.
 pythonpath = ["tests", "tests/api", "tests/definitions", "tests/integration", "tests/legal_json", "tests/llm",
-              "tests/llm/chunking", "tests/llm/extraction", "tests/llm/inputs", "tests/normalization", "tests/parsing",
+              "tests/ci", "tests/llm/chunking", "tests/llm/extraction", "tests/llm/inputs", "tests/normalization", "tests/parsing",
               "tests/rule_json", "tests/validation"]
 addopts = "-rs"  # always show why a test was skipped (missing fixtures are reported, never silent)
 markers = [
