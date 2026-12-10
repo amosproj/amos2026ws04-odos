@@ -15,6 +15,7 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+  workflow_dispatch:  # a manual run always checks everything (see the `changes` job)
 
 # Cancel in-progress runs for the same branch when new commits arrive.
 # On PRs this keeps the queue short; on direct pushes to develop/main
@@ -24,9 +25,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether the checks of the application can be skipped: only for a run that changes nothing but Deliverables/
+  # (what the Product Owners upload to main). Everything else, and every doubt, runs the complete pipeline. Job-level
+  # conditions, not `paths-ignore`: the workflow always runs, so the `CI gate` below always reports. The jobs that depend
+  # on this one still run when it fails (its output is then empty, not "true"); the gate turns that failure red.
+  changes:
+    name: Change detection
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deliverables_only: ${{ steps.detect.outputs.deliverables_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the previous commit of a push, whatever the number of commits
+          filter: blob:none  # only the file lists are needed, not the contents
+
+      - name: Detect what changed
+        id: detect
+        run: python3 .github/scripts/detect_changes.py
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          REF_NAME: ${{ github.ref_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
   frontend:
     # includes the frontend half of the Rule JSON 3.0 contract (contracts/) and the SBOM and license-notice checks
     name: Frontend (typecheck · test · build)
+    # skipped only for a proven Deliverables/-only run; without an answer from `changes` it runs (see job `changes`)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.deliverables_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -65,6 +98,9 @@ jobs:
 
   lint:
     name: Python Lint (ruff)
+    # skipped only for a proven Deliverables/-only run; without an answer from `changes` it runs (see job `changes`)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.deliverables_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -90,6 +126,9 @@ jobs:
 
   backend:
     name: Backend (pytest, no slow tests)
+    # skipped only for a proven Deliverables/-only run; without an answer from `changes` it runs (see job `changes`)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.deliverables_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -159,6 +198,9 @@ jobs:
 
   e2e:
     name: Browser End-to-End (Playwright, offline)
+    # skipped only for a proven Deliverables/-only run; without an answer from `changes` it runs (see job `changes`)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.deliverables_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -245,6 +287,9 @@ jobs:
 
   docker-build:
     name: Docker Build
+    # skipped only for a proven Deliverables/-only run; without an answer from `changes` it runs (see job `changes`)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.deliverables_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -287,7 +332,9 @@ jobs:
     # first run after a Dockerfile change takes ~10–15 min.  GHA caches are
     # shared across branches, so a PR that does not touch the Dockerfiles will
     # almost always hit the cache populated by the most recent push to develop.
-    needs: [docker-build]
+    needs: [changes, docker-build]
+    # not after a failed or skipped Docker Build, and not for a Deliverables/-only run
+    if: ${{ !cancelled() && needs.changes.outputs.deliverables_only != 'true' && needs.docker-build.result == 'success' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -455,3 +502,32 @@ jobs:
         # fails if any vulnerability is found in the locked dependency tree.
         run: npm audit --package-lock-only
         working-directory: frontend
+
+  # The one check to require in a branch protection rule (do not require the single jobs: a skipped job looks like a
+  # passed one, and a Deliverables/-only run skips several). Passes when every job passed, or was skipped for a proven
+  # Deliverables/-only change; see .github/scripts/ci_gate.py.
+  ci-gate:
+    name: CI gate
+    if: ${{ always() }}  # also in a cancelled run: a skipped gate would count as a pass, a cancelled job fails it
+    needs:
+      - changes
+      - frontend
+      - lint
+      - backend
+      - e2e
+      - secret-scan
+      - docker-build
+      - smoke-test
+      - sbom-validate
+      - dependency-security
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Check the results of all jobs
+        run: python3 .github/scripts/ci_gate.py
+        env:
+          NEEDS: ${{ toJSON(needs) }}

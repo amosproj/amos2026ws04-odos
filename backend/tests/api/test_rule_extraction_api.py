@@ -2,9 +2,11 @@
 
 The Bedrock client is replaced by a fake in every test: no request reaches AWS, and no .env is read (conftest)."""
 
+import itertools
 import json
 import threading
 import time
+import types
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -15,7 +17,7 @@ import odos.api
 import odos.rule_extraction_jobs as rx
 from odos.api import app
 from odos.artifact_names import RULE_JSON
-from odos.llm.bedrock import BedrockConfig, BedrockRequestError, BedrockResponse, BedrockThrottledError, BedrockUnavailableError
+from odos.llm.bedrock import BedrockConfig, BedrockError, BedrockRequestError, BedrockResponse, BedrockThrottledError, BedrockUnavailableError
 from odos.pipeline import Outcome
 from odos.llm.extraction import verification
 
@@ -170,24 +172,47 @@ def test_paid_extractions_waiting_at_once_are_limited(api, monkeypatch):
 # ── failures ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_a_bedrock_failure_is_a_failed_status_with_a_fixed_message_and_the_old_rules_stay(api, monkeypatch):
-    client, job_id = api
+# The texts of the fake errors carry a marker that cannot occur in a generated ID. Job and run IDs are random lowercase
+# hex strings (`uuid4().hex`): a bare `123` or `4711` as the "secret" would sometimes appear in one of them by chance
+# (about 0.5 % of the runs) and fail a leak check that found nothing. `ACCT-` and `DOC-` contain characters that a
+# hex string never has, so a hit always is a leak. The digits stay in the marker to keep the texts recognisable.
+THROTTLE_SECRET = "ACCT-123"
+REQUEST_SECRET = "DOC-4711"
+
+
+def assert_no_leak(secret: str, **places: str) -> None:
+    """Fails, naming the place, when `secret` (text of an error or of the document) appears in one of the `places`."""
+    leaked = [name for name, text in places.items() if secret in text]
+    assert not leaked, f"{secret!r} leaked into {', '.join(leaked)}"
+
+
+@pytest.fixture
+def colliding_ids(monkeypatch):
+    """Job and run IDs that contain `123` and `4711` (and stay unique), as random IDs sometimes do: the leak checks
+    must not take them for a leak. Request this fixture before `api`, which creates the job."""
+    counter = itertools.count(1)
+    ids = lambda: types.SimpleNamespace(hex=f"4711123{next(counter):025x}")
+    monkeypatch.setattr(rx, "uuid4", ids)
+    monkeypatch.setattr(odos.api, "uuid", types.SimpleNamespace(uuid4=ids))
+
+
+def check_a_bedrock_failure_is_reported_without_the_error_text(client, job_id, monkeypatch):
     use(monkeypatch, FakeBedrock(answer(RULE)))
     start(client, job_id)
     first = wait_for_extraction(client, job_id)
     before = client.get(f"/api/jobs/{job_id}/files/{RULE_JSON}").json()
-    use(monkeypatch, FakeBedrock(BedrockThrottledError("Bedrock ThrottlingException: rate exceeded for account 123")))
+    use(monkeypatch, FakeBedrock(BedrockThrottledError(f"Bedrock ThrottlingException: rate exceeded for account {THROTTLE_SECRET}")))
     assert start(client, job_id).status_code == 202
     failed = wait_for_extraction(client, job_id)
     assert (failed["status"], failed["errorCode"]) == ("failed", "bedrock_throttled")
-    assert failed["message"] == "Amazon Bedrock is busy. Try again later." and "123" not in json.dumps(failed)
+    assert failed["message"] == "Amazon Bedrock is busy. Try again later."
+    assert_no_leak(THROTTLE_SECRET, status=json.dumps(failed))
     assert failed["counts"] == {} and failed["rulesFile"] is None and first["status"] == "completed"
     assert client.get(f"/api/jobs/{job_id}/files/{RULE_JSON}").json() == before  # a failed run never replaces the result
 
 
-def test_a_failed_extraction_reports_the_aws_facts_in_status_and_log_but_no_content(api, monkeypatch, caplog):
-    client, job_id = api
-    error = BedrockRequestError("Bedrock ValidationException: text of the document 4711", code="ValidationException",
+def check_a_failed_extraction_reports_the_aws_facts_but_no_content(client, job_id, monkeypatch, caplog):
+    error = BedrockRequestError(f"Bedrock ValidationException: text of the document {REQUEST_SECRET}", code="ValidationException",
                                 http_status=400, retry_attempts=1)
     use(monkeypatch, FakeBedrock(error))
     with caplog.at_level("WARNING"):
@@ -199,7 +224,44 @@ def test_a_failed_extraction_reports_the_aws_facts_in_status_and_log_but_no_cont
     assert isinstance(detail["elapsedSeconds"], int)
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert "awsCode=ValidationException" in logged and "httpStatus=400" in logged
-    assert "4711" not in logged and "4711" not in json.dumps(failed)
+    assert_no_leak(REQUEST_SECRET, log=logged, status=json.dumps(failed))
+
+
+def test_a_bedrock_failure_is_a_failed_status_with_a_fixed_message_and_the_old_rules_stay(api, monkeypatch):
+    check_a_bedrock_failure_is_reported_without_the_error_text(*api, monkeypatch)
+
+
+def test_a_failed_extraction_reports_the_aws_facts_in_status_and_log_but_no_content(api, monkeypatch, caplog):
+    check_a_failed_extraction_reports_the_aws_facts_but_no_content(*api, monkeypatch, caplog)
+
+
+def test_ids_that_contain_the_digits_of_a_secret_are_no_leak(colliding_ids, api, monkeypatch, caplog):
+    client, job_id = api
+    assert "123" in job_id and "4711" in job_id
+    check_a_bedrock_failure_is_reported_without_the_error_text(client, job_id, monkeypatch)
+    assert "123" in client.get(f"/api/jobs/{job_id}/rule-extraction").json()["runId"]
+    caplog.clear()
+    check_a_failed_extraction_reports_the_aws_facts_but_no_content(client, job_id, monkeypatch, caplog)
+    assert "4711" in caplog.text  # the job ID is in the log line: the old bare-digit check would have failed here
+
+
+@pytest.mark.parametrize("check", ["throttled", "request"])
+def test_a_leaked_error_text_still_fails_the_checks(api, monkeypatch, caplog, check):
+    """The checks are not weakened: when the facts reported for a failure start to carry the text of the error, they fail."""
+    client, job_id = api
+    facts = BedrockError.diagnostics
+    monkeypatch.setattr(BedrockError, "diagnostics", lambda self: {**facts(self), "cause": str(self)})
+    with pytest.raises(AssertionError, match="leaked into"):
+        if check == "throttled":
+            check_a_bedrock_failure_is_reported_without_the_error_text(client, job_id, monkeypatch)
+        else:
+            check_a_failed_extraction_reports_the_aws_facts_but_no_content(client, job_id, monkeypatch, caplog)
+
+
+def test_the_leak_check_finds_a_secret_and_ignores_hex_ids():
+    assert_no_leak(THROTTLE_SECRET, status='{"runId": "4711123abc", "message": "busy"}')
+    with pytest.raises(AssertionError, match="leaked into log, status"):
+        assert_no_leak(REQUEST_SECRET, log=f"failed: {REQUEST_SECRET}", status=f'{{"detail": "{REQUEST_SECRET}"}}')
 
 
 def test_a_failure_without_a_response_reports_the_client_side_cause(api, monkeypatch):
