@@ -75,6 +75,10 @@ def preprocess(s: ParseState) -> None:
 
 
 def parse_structure(s: ParseState) -> None:
+    if s.profile.mode == "technical_standard" and s.evidence is not None:
+        for item in s.items:
+            if item.label == "formula":
+                item.image_formula_text = s.evidence.image_formulas.get(item.ref)
     s.model = s.profile.recognize(s.info, s.items, s.page_sizes)
 
 

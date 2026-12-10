@@ -37,6 +37,7 @@ class SourceItem(BaseModel):
     # set by odos.normalization.reading_order: `orig` is these verbatim slices of Docling items, joined by " "
     parts: list[SourceSpan] = Field(default_factory=list)
     search_text: str | None = None
+    image_formula_text: str | None = None  # optional OCR evidence, separate from Docling text
     hygiene_flags: list[str] = Field(default_factory=list)
     # set by odos.normalization.source_text: `orig`/`text` hold the PDF-faithful text, Docling's own `orig` is kept here
     docling_orig: str | None = None

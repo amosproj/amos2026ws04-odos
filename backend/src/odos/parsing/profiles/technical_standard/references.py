@@ -64,11 +64,11 @@ _PATTERNS = [
                           r"(?=\s+(?:(?:still|also|shall)\s+)?(?:appl(?:y|ies)|remains?\s+applicable)\b)"), _DEEP),
 ]
 # the identifier of another document just before the reference: "DIN EN 9900001:2091-03, " / "ISO 9900002, "
-_EXTERNAL_BEFORE_RX = re.compile(r"(?:\b(?:DIN|EN|ISO|IEC|VDE|ETSI|CEN|CENELEC|IEEE|VDI)\b(?:[ /][A-Z]+)*\s+[\d][\d\- ]*(?::\d{4}(?:-\d{2})?)?"
+_EXTERNAL_BEFORE_RX = re.compile(r"(?:\b(?:DIN|EN|ISO|IEC|VDE|ETSI|CEN|CENELEC|IEEE|VDI|UNI)\b(?:[ /][A-Z]+)*\s+[\d][\d\- ]*(?::\d{4}(?:-\d{2})?)?"
                                  r"(?:\s*\([^)]{0,30}\))?\s*[,:]?\s*(?:(?:in|im|der|des|of|the)\s+)?)$")
 # or just after it: "5.1 der DIN EN 9900001", "Clause 4 of ISO 9900002"
 _EXTERNAL_AFTER_RX = re.compile(r"\s*(?:in\s+der|of\s+the|in\s+the|der|des|von|in|of)\s+(?:Norm\s+)?(?:E\s+)?"
-                                r"(?:DIN|EN|ISO|IEC|VDE|ETSI|CEN|CENELEC|IEEE|VDI)\b(?:[ /-][A-Z]+)*[ -]+\d")  # fmt: skip
+                                r"(?:DIN|EN|ISO|IEC|VDE|ETSI|CEN|CENELEC|IEEE|VDI|UNI)\b(?:[ /-][A-Z]+)*[ -]+\d")  # fmt: skip
 # Synthetic ODOS documents are external too. Keep existing DIN/EN/ISO guards unchanged.
 _ODOS_ID = r"ODOS-TEST-[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+(?::\d{4}-\d{2})?(?![\w:-])"
 _ODOS_BEFORE_RX = re.compile(rf"\b{_ODOS_ID}\s*[,:]?\s*(?:(?:in|im|der|des|of|the)\s+)?$")
