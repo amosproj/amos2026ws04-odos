@@ -58,6 +58,9 @@ from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
 from odos import legal_structure_reviews as lsr
+from odos.validation.ruml.router import create_router as create_ruml_router
+from odos.validation.twin_mapping.router import create_router as create_twin_mapping_router
+from odos.validation.ruml.service import RumlInputError
 from odos.document_repository import (
     create_document,
     delete_document,
@@ -631,6 +634,46 @@ def delete_job(job_id: str) -> Response:
             log.exception("could not delete job %s", job.id)
             raise HTTPException(503, DATABASE_UNAVAILABLE) from e
     return Response(status_code=204)
+
+
+def _job_rules(job_id: str, rule_set: str) -> tuple[bytes, str]:
+    """A completed job's rules for the optional RUML validation (read only; see odos.validation.ruml.router). "approved":
+    the rule review's approved export (accepted rules and edits; rejected and pending rules are left out), which needs the
+    database like the review itself; "draft": the extraction's `rules.json` as it is. One never stands in for the other."""
+    job = _job(job_id)
+    path = _storage / job.id / RULE_JSON
+    if job.status != "completed" or not path.is_file():
+        raise HTTPException(409, "This document has no extracted rules. Run the rule extraction first or choose a Rule JSON 3.0 file.")
+    stem = Path(job.filename).stem
+    if rule_set == "draft":
+        return path.read_bytes(), f"{stem}.draft.rules.json"
+    job, directory = _review_job(job_id)
+    try:
+        approved = _review_db(lambda: rv.approved_export(job.id, directory))
+    except rv.ExportBlocked as blocked:
+        raise RumlInputError("approved_export_blocked", "The approved rules of this document cannot be exported yet, so nothing was "
+                             "validated. Resolve the problems in Rule Review, or choose the draft rules (experimental, unreviewed).",
+                             issues=[{"severity": "error", "where": b["id"], "message": str(b["issues"][0]) if b.get("issues") else ""}
+                                     for b in blocked.invalid[:10]]) from None
+    return json.dumps(approved, ensure_ascii=False).encode("utf-8"), f"{stem}.approved.rules.json"
+
+
+def _rule_decisions(job_id: str) -> dict[str, str] | None:
+    """Rule Review's decision per rule of a completed job (read only), shown next to draft rules; None when it cannot be
+    read (no database): a draft run does not need it, it only cannot count the decisions then."""
+    try:
+        job, directory = _review_job(job_id)
+        state = _review_db(lambda: rv.review_state(job.id, directory))
+    except Exception:  # noqa: BLE001 - optional information
+        log.warning("rule review decisions of job %s could not be read", job_id, exc_info=True)
+        return None
+    return {rid: entry["state"] for rid, entry in (state.get("rules") or {}).items()}
+
+
+# Optional, experimental RUML validation (Issue #145): its own endpoints under /api/ruml, independent of the rest of the
+# API. Without a configured engine (the standard setup) they only report it as disabled.
+app.include_router(create_ruml_router(_job_rules, review_decisions=_rule_decisions))
+app.include_router(create_twin_mapping_router(_job_rules))
 
 
 def _job(job_id: str) -> Job:
