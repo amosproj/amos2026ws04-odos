@@ -20,7 +20,7 @@ from uuid import uuid4
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, field_validator, PrivateAttr
@@ -288,9 +288,12 @@ def plan_request(legal, request, directory=None, budget=None):
         chunks, skipped, eligible = document_targets(scoped, selected, previous, reviews, budget)
         if not chunks and not skipped:
             raise HTTPException(422, "The requested parts are not part of this document.", headers=_code("invalid_scope"))
+    from odos.ontology_mapping.llm_context import load as load_mappings
     return {"chunks": chunks, "previous": previous, "reviews": reviews, "skipped": skipped, "replaced": replaced,
             "eligible": eligible, "sampleArticles": sample_articles, "availableArticles": available_articles,
-            "budget": budget, "scoped": scoped}
+            "budget": budget, "scoped": scoped,
+            # reviewer-approved ontology mappings that still apply (None without an uploaded ontology)
+            "ontology": load_mappings(directory)}
 
 
 def preview_request(legal: dict, request: RuleExtractionRequest, directory=None) -> dict:
@@ -301,13 +304,16 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
         config = BedrockConfig.from_env()
         context = plan_request(legal, request, directory, Budget.of(config))
         chunks = context["chunks"]
-        system = prompt.system_prompt(legal, _vocabulary(context).prompt_text())  # the same for every part
+        ontology = context.get("ontology")
+        system = prompt.system_prompt(legal, _vocabulary(context).prompt_text(), ontology_note=bool(ontology))  # the same for every part
         details = []
         for chunk in chunks:
             planned = {"kind": chunk.kind, "estimatedOutputTokens": chunk.estimate.get("outputTokens"),
                        **({"overBudget": chunk.over_budget} if chunk.over_budget else {})}
             try:
-                prepared, _ = prepare_chunk(legal, chunk, config, system)
+                prepared, found = prepare_chunk(legal, chunk, config, system, ontology=ontology)
+                sent = [f for f in found if f.get("context") == "ontology" and f["status"] == "included"]
+                planned["ontologyMappings"] = len(sent)
                 estimate = estimate_tokens(system) + estimate_tokens(prompt.user_message(prepared.user))
                 details.append({"elementId": chunk.id, "estimatedInputTokens": estimate, "ready": True, **planned})
             except DocumentTooLargeError:
@@ -344,6 +350,7 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
             "recovery": {"maximumTargets": MAX_RECOVERY_TARGETS if chunks else 0, "maximumModelCalls": recovery_calls,
                          "maximumOutputTokens": recovery_calls * config.max_tokens},
             "worstCaseModelCalls": ready * request.maxModelCalls + recovery_calls,
+            "ontologyContext": context["ontology"].summary() if context.get("ontology") is not None else None,
             "worstCaseOutputTokens": (ready * request.maxModelCalls + recovery_calls) * config.max_tokens,
             "estimateNote": "Input is an estimate for initial requests, including repeated prompts and reference context. "
                             "Correction input and generated output are unknown. The worst case adds the bounded recovery "
@@ -360,12 +367,13 @@ def check_request(legal: dict, request: RuleExtractionRequest) -> None:
             check_document_request(legal, config, request.elementIds, prompt.system_prompt(legal, _vocabulary(None).prompt_text()))
         else:
             chunks = request._context["chunks"]
-            system = prompt.system_prompt(legal, _vocabulary(request._context).prompt_text())
+            ontology = cast(dict, request._context).get("ontology")
+            system = prompt.system_prompt(legal, _vocabulary(request._context).prompt_text(), ontology_note=bool(ontology))
             ready = 0
             oversized = []
             for chunk in chunks:
                 try:
-                    prepare_chunk(legal, chunk, config, system)
+                    prepare_chunk(legal, chunk, config, system, ontology=ontology)
                     ready += 1
                 except DocumentTooLargeError as error:
                     oversized.append(error)
@@ -440,18 +448,39 @@ def _extract(directory: Path, legal: dict, request: RuleExtractionRequest, conte
     from odos.llm.extraction.runner import extract_document as extract_rule_set
     from odos.llm.extraction.incremental import merge_previous
     vocabulary = _vocabulary(context)
+    ontology = context.get("ontology")
     result = extract_rule_set(legal, client=client, element_ids=request.elementIds, vocabulary=vocabulary,
                               planned_chunks=context["chunks"], should_stop=stopped, budget=context.get("budget"),
                               runs_dir=directory / "extraction-runs", max_model_calls=request.maxModelCalls,
                               accept_partial=os.environ.get("ODOS_RULE_EXTRACTION_ACCEPT_PARTIAL") == "1",
-                              on_stage=on_stage, on_request=on_request)
+                              on_stage=on_stage, on_request=on_request, ontology=ontology)
     if context["previous"]:
         snapshot = directory / "extraction-runs" / result.generation["runId"]
         write_report(context["previous"], snapshot / "previous-rules.json")
         write_report(context["reviews"], snapshot / "previous-reviews.json")
         result = merge_previous(result, context["previous"], context["reviews"], legal)
     _snapshot_replaced(directory, result, context)
+    from odos.ontology_mapping.llm_context import annotate
+    record = annotate(result.header, result.rules, ontology)  # without an ontology: empty, rules.json exactly as before
+    if record:
+        if ontology is not None:
+            record["requests"] = _mapping_usage(result.report or {})
+        for target in (result.generation, result.report):
+            if target is not None:
+                target["ontologyMapping"] = record
     return result
+
+
+def _mapping_usage(report: dict) -> list[dict]:
+    """Per part: which approved mappings its request carried (from the context findings of the run report)."""
+    usage = []
+    for entry in report.get("parts") or report.get("chunks") or []:
+        findings = (entry.get("report") or {}).get("contextFindings") or entry.get("contextFindings") or []
+        sent = [f for f in findings if f.get("context") == "ontology" and f.get("status") == "included"]
+        if sent:
+            usage.append({"targetId": entry.get("targetId"), "definitionIds": [f["definitionId"] for f in sent],
+                          "objectIds": sorted({o for f in sent for o in f["objectIds"]})})
+    return usage
 
 
 def run(directory: Path, request: RuleExtractionRequest, extraction: RuleExtraction, *,

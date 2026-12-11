@@ -490,10 +490,12 @@ def _attach_element(legal: dict, element_id: str, kind: str, items: list, findin
     return used_tokens + size
 
 
-def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[PreparedRequest, list[dict]]:
+def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "", ontology=None) -> tuple[PreparedRequest, list[dict]]:
     """The request of one target with its context (see the module docstring) and the context findings for the report.
     Nothing is followed recursively, and all context shares `CONTEXT_TOKEN_BUDGET`. `system` is the system prompt the
-    request will be sent with: the request must fit the context window together with it (`DocumentTooLargeError`)."""
+    request will be sent with: the request must fit the context window together with it (`DocumentTooLargeError`).
+    `ontology` (`odos.ontology_mapping.llm_context.OntologyContext`): the reviewer-approved mappings of the terms the
+    target uses, under their own budget (`ontologyMappings`); without it the request is unchanged."""
     # Build against the already pruned target, preserving a selected Absatz boundary.
     target, scope = target_input(chunk.target, chunk.selected_ids or [chunk.id])
     # The request target is authoritative: never put the original unfiltered chunk back.
@@ -585,16 +587,27 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
                 used_tokens = _attach(legal, selected, finding, target_ids, context, findings, used_tokens)
     if legal.get("crossReferences"):
         used_tokens = _attach_cross_references(legal, chunk.target, context, findings, used_tokens)
-    envelope = {"target": chunk.target, "context": {"chapterPath": chunk.path,
-                                                    **({"governingText": governing} if governing else {}),
-                                                    "referencedProvisions": context,
-                                                    **({"incomingExceptions": exceptions} if exceptions else {}),
-                                                    **({"applicability": applicability} if applicability else {}),
-                                                    **({"definitions": definitions} if definitions else {})},
-                # the report keeps every finding; the model needs neither those that repeat a supplied item nor the
-                # uncertain relations it was not given
-                "contextFindings": [f for f in findings if not ("context" in f and f["status"] in ("included", "uncertain"))]}
-    user = "Extract only the target provision from this input:\n" + json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
+    supplied_ids = set(target_ids)
+    for item in [*governing, *context, *exceptions, *applicability, *definitions]:
+        supplied_ids |= {n["id"] for n in walk(item["document"]["structure"])}
+    from odos.ontology_mapping.llm_context import select as select_mappings
+    mappings, mapping_findings = select_mappings(ontology, wording, framing, target_ids, supplied_ids, estimate_tokens)
+    findings += mapping_findings
+
+    def message(with_mappings: bool) -> str:
+        envelope = {"target": chunk.target, "context": {"chapterPath": chunk.path,
+                                                        **({"governingText": governing} if governing else {}),
+                                                        "referencedProvisions": context,
+                                                        **({"incomingExceptions": exceptions} if exceptions else {}),
+                                                        **({"applicability": applicability} if applicability else {}),
+                                                        **({"definitions": definitions} if definitions else {}),
+                                                        **({"ontologyMappings": mappings} if mappings and with_mappings else {})},
+                    # the report keeps every finding; the model needs neither those that repeat a supplied item nor the
+                    # uncertain relations it was not given, nor how the ontology mappings were selected
+                    "contextFindings": [f for f in findings if not ("context" in f and (f["status"] in ("included", "uncertain")
+                                                                                         or f["context"] == "ontology"))]}
+        return "Extract only the target provision from this input:\n" + json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
+    user = message(True)
     # Citation normalization may see context; coverage must continue to use target only.
     supplied = copy.deepcopy(chunk.target)
     sentence_ids = {s["id"] for s in supplied.get("sentences", [])}
@@ -608,6 +621,12 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
                               estimated_input_tokens=estimate_tokens(system) + estimate_tokens(user),
                               max_output_tokens=config.max_tokens, context_tokens=config.context_tokens,
                               target_document=chunk.target)
+    if not request.fits and mappings:  # the mappings never make a request too large: it is sent without them
+        user = message(False)
+        request = replace(request, user=user, estimated_input_tokens=estimate_tokens(system) + estimate_tokens(user))
+        for f in mapping_findings:
+            if f["status"] == "included":
+                f["status"], f["reason"] = "omitted", "The request is too large for the context window with the mappings"
     if not request.fits:
         raise DocumentTooLargeError(f"Target {chunk.id} plus direct-reference context exceeds the configured context window.")
     return request, findings
