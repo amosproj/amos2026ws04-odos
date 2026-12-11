@@ -295,7 +295,7 @@ The three requests of the run above were built again from the stored job, once w
 
 ## 9. Tests
 
-`backend/tests/ontology_mapping/` (93 tests; `test_rule_alignment.py` (20) is described in [ontology-alignment-after-extraction.md](ontology-alignment-after-extraction.md) and [ontology-anchor-handover.md](ontology-anchor-handover.md)):
+`backend/tests/ontology_mapping/` (115 tests; `test_rule_alignment.py` (20) and `test_rule_alignment_identity.py` (22) are described in [ontology-alignment-after-extraction.md](ontology-alignment-after-extraction.md) and [ontology-anchor-handover.md](ontology-anchor-handover.md)):
 
 | Test file | Tests | What it covers |
 |---|---|---|

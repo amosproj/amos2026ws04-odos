@@ -1,8 +1,9 @@
 # Handover: reviewed entity anchors for the twin-mapping generator
 
 Status: contract and producer on `feature/semantic-ontology-mapping` (11 December 2026). The consumer, the
-`odos-twin-mapping` generator (`odos.validation.twin_mapping`) of the RUML work, was only read, never modified. Nothing
-below has been built on its side yet.
+`odos-twin-mapping` generator (`odos.validation.twin_mapping`) of the RUML work, was only read, never modified. Version
+0.2 of the document (section 1, *Identity*) is the producer change the consumer asked for (its requirement P-1); the
+consumer is built (`Documentation/twin-mapping-anchors.md` of the RUML work) and confirms anchors of a 0.2 document.
 
 **What is handed over.** For each entity of an extracted Rule JSON 3.0 rule set, the ontology class that a reviewer
 accepted for the legal definition of the same term, with the relation, where it applies, who reviewed it, and on which
@@ -26,7 +27,8 @@ from odos.ontology_mapping.rule_alignment import align, twin_entity_classes
 context = load(job_dir)                      # applicable accepted mappings; None without an ontology
 state, ontology = store.read(job_dir)
 decisions = [Decision.model_validate(d) for d in state["decisions"]]
-alignment = align(rules_json, context.entries, ontology, decisions)   # format "odos-rule-alignment" 0.1
+alignment = align(rules_json, context.entries, ontology, decisions,
+                  mapping_set_id=context.mappingSetId)   # format "odos-rule-alignment" 0.2
 classes = twin_entity_classes(alignment, ontology, instantiated=None)  # {entity: [twin class names]}
 ```
 
@@ -37,14 +39,43 @@ unmappable, outdated, and those whose definitions are no longer current are excl
 
 | Field | Meaning |
 |---|---|
-| `format`, `version` | `odos-rule-alignment`, `0.1`. A consumer refuses any other format and any other major version |
+| `format`, `version` | `odos-rule-alignment`, `0.2`. A consumer refuses any other format and any other major version; 0.2 only adds `ruleSet` and `mappingSetId` to 0.1 |
 | `ontology` | `id`, `version`, `sha256` of the ontology file the reviewer decided on |
+| `ruleSet` | `document` (the rule set's `document.id`) and `sha256` (hash of the rule set as given to `align`, see *Identity*) |
+| `mappingSetId` | the mapping set of the reviewed decisions; only when `align` was given `mapping_set_id` |
 | `entities.<name>.definitions[]` | one record per legal definition that reaches the entity (below) |
 | `entities.<name>.reuse` | `{termId, reuse, relation}` when the entity has exactly one reusable ontology class, else `null` |
 | `entities.<name>.conflicts[]` | `several_terms`, `concept_disagrees` or `hierarchy`; with a conflict `reuse` is `null` |
 | `entities.<name>.sharedWith` | other entities that reuse the same class |
 | `facts.<name>` | the same records for facts; a `path` is present only for a reusable property of the entity's class |
 | `summary` | counts |
+
+### Identity (0.2)
+
+The consumer confirms an anchor, and spares the person a second review, only when it can show that the alignment belongs
+to the rule set and the ontology file in front of it. The conventions are the consumer's own
+(`odos.validation.shared.anchors`), not new ones:
+
+| Field | Convention | Consumer's check |
+|---|---|---|
+| `ruleSet.document` | `document.id` of the rule set (`document` itself when it is a plain string); a missing or blank id has no identity | equal to the rule set's document id, else every anchor is `wrong_document` |
+| `ruleSet.sha256` | SHA-256 of `json.dumps(rules, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()` (UTF-8, canonical JSON, no spaces, whole rule set including `_generation`) | equal to the hash of the rule set it is given, else `stale` |
+| `mappingSetId` | `OntologyContext.mappingSetId` = `state["mappingSetId"]` = the SSSOM export's `mapping_set_id` (`urn:odos:mapping-set:<job>:<first 16 hex of the ontology sha256>`) | compared with `_generation.ontologyMapping.mappingSetId` of the rules; a difference only keeps the anchors `proposed` (warning), since a newer ontology upload legitimately changes it |
+
+What this means for users of the alignment:
+
+* **Hash the same bytes' worth of content.** `ruleSet.sha256` is computed from the rule set object passed to `align` and
+  verified by the consumer against the rule set it is handed. Align the exact rule set that goes to the generator (the
+  reviewed `rules.json` as exported), not an earlier copy. Re-exporting, reviewing or re-extracting changes the hash and
+  makes an older alignment `stale` (it must be made again, which is cheap: `align` is pure).
+* **`align` refuses** (`RuleSetIdentityError`) a rule set without `document.id`, and a `mapping_set_id` of the
+  `urn:odos:mapping-set:` scheme whose ontology part is not the given ontology's hash (decisions of one ontology file and
+  an ontology of another must not be mixed). Another scheme is kept as given. Without `mapping_set_id` the field is
+  omitted and the consumer cannot compare mapping sets.
+* **Deterministic.** Same rule set, same entries, same ontology: same document. The hash does not depend on key order.
+* **Not changed.** Entities, facts, mappings and their `review` references are exactly as in 0.1.
+* **Compatibility.** A 0.1 consumer reads a 0.2 document (additive fields, same major version). A 0.1 document, which has
+  no `ruleSet`, is still read by the consumer, but its anchors stay `proposed`, never confirmed.
 
 A definition record: `definitionId`, `term`, `citation`, `elementId` (the legal element that defines it), `scope`
 (`kind`, `governsElementId`), `link` (`"same name"` or `"definition rule <id>"`), and `mappings[]`.
@@ -110,7 +141,8 @@ back to the legal definition that justifies it.
 
 **Review references.** Keep `reviewer`, `decidedAt`, both fingerprints and `carriedFrom` as given. The job's
 `rules.json` holds the mapping set in `_generation.ontologyMapping.mappingSetId`; the SSSOM export holds the same
-`mapping_set_id`. A consumer that sees a different set than the one the rules were extracted with must say so.
+`mapping_set_id`, and the alignment names it in `mappingSetId`. A consumer that sees a different set than the one the
+rules were extracted with must say so (the RUML consumer does, and keeps the anchors `proposed`).
 
 **Ontology versions.** `ontology.sha256` identifies the ontology the reviewer saw. If the twin schema is not that file
 (another hash), classes may differ. The consumer then warns and lets a person decide. It must not silently apply the
@@ -119,7 +151,9 @@ anchors.
 **Conflicts and sharing.** Entities with a conflict have no anchor. Entities that share a class (`sharedWith`) are
 passed only when a person declared the class shared (`shared_classes`); otherwise the generator's own refusal stands.
 
-## 3. The consumer today (read from the RUML snapshot of 11 December 2026)
+## 3. The consumer as read before it was built (RUML snapshot of 11 December 2026)
+
+Superseded: the consumer now takes the alignment itself (`generate(…, alignment=…, schema_sha256=…)` and the optional `alignment` upload), see `Documentation/twin-mapping-anchors.md` of the RUML work. What follows is the state this handover was written against.
 
 `generate(ruleset, objects, schema_documents, *, entity_classes: dict[str, list[str]] | None, shared_classes: bool, …)`
 and the API form fields `entityClasses` (JSON object, entity → non-empty list of class names) and `sharedClasses`
@@ -173,5 +207,6 @@ entities on one class need `shared_classes`; a different `format` is refused; th
 | Subclass lists depend on the twin | `instantiated` shrinks the list to what the twin has; a class with no instances falls back to the root class | pass the twin's instantiated classes |
 | Decisions made on an older ontology | `carriedFrom` marks decisions carried to a new version; the mapping set can differ from the one the rules were extracted with | criteria 4 and 6; compare `mappingSetId` |
 | Reviewers in the evidence were simulated | The measurements used a written key, not people | re-measure with real review |
-| The snapshot may be outdated | The consumer was read as of 11 December 2026 | re-check `generate()` and the router before building |
+| The snapshot may be outdated | The consumer was read as of 11 December 2026 and has since been built | the contract tests (`test_rule_alignment_identity.py`) run the real consumer when its worktree is present |
+| An alignment goes stale silently | `ruleSet.sha256` covers the whole rule set, `_generation` included: any new export of the rules is another rule set | align the exact rules that go to the generator, at the time they go; the consumer reports `stale` |
 | Fact semantics are not bindings | An exact match of a property says nothing about path, unit or value table | criterion 8 |

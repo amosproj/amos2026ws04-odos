@@ -155,8 +155,14 @@ Name linking is necessary in practice. The UAT extraction (§§ 33–47) contain
 therefore links nothing there. Legally, a defined term means the defined thing throughout the definition's scope, and
 only document-wide definitions are linked by name.
 
+The document (`odos-rule-alignment` 0.2) names the rule set it was computed for (`ruleSet.document`, `ruleSet.sha256`) and
+the mapping set (`mappingSetId`), so that the consumer can confirm the reviewed anchors instead of only proposing them.
+Conventions and refusals: [ontology-anchor-handover.md](ontology-anchor-handover.md), *Identity*.
+
 Tests: `backend/tests/ontology_mapping/test_rule_alignment.py` (20, including one through the API with an accepted and a
-rejected decision).
+rejected decision) and `test_rule_alignment_identity.py` (22: golden hashes of the consumer's canonical form, determinism,
+refusals, and, when the RUML worktree is present, the real consumer confirming authentic output for the fictional FTS-1
+rule set).
 
 ## 6. Measurements
 

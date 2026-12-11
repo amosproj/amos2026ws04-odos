@@ -41,7 +41,8 @@ def entry(term, *mappings, governs=None, uncertainty=None, validation=None, elem
 
 
 def rules(entities, facts=None, rule_list=None):
-    return {"schemaVersion": "3.0", "entities": entities, "facts": facts or {}, "rules": rule_list or []}
+    return {"schemaVersion": "3.0", "document": {"id": "plant-doc-2026"}, "entities": entities, "facts": facts or {},
+            "rules": rule_list or []}
 
 
 def test_an_exact_match_is_reused_and_names_the_instantiated_subclasses():
@@ -171,7 +172,8 @@ def test_only_accepted_current_decisions_reach_the_alignment(api):  # noqa: F811
     assert result["entities"]["aufenthaltsraum"]["reuse"]["termId"] == BASE + "OccupiedRoom"
     anchor = result["entities"]["aufenthaltsraum"]["definitions"][0]
     # the handover keeps who decided what on which ontology version, and where the definition applies
-    assert (result["format"], result["version"]) == ("odos-rule-alignment", "0.1")
+    assert (result["format"], result["version"]) == ("odos-rule-alignment", "0.2")
+    assert result["ruleSet"]["document"] == "plant-doc-2026" and "mappingSetId" not in result  # identity: see test_rule_alignment_identity.py
     assert result["ontology"] == {"id": ontology.id, "version": ontology.version, "sha256": ontology.sha256}
     review = anchor["mappings"][0]["review"]
     reviewed = next(d for d in decisions if d.definitionId == anchor["definitionId"] and d.status == "accepted")

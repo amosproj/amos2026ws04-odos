@@ -31,19 +31,70 @@ The result names ontology terms. `twin_entity_classes` turns the reusable ones i
 binding: for TerminusDB, local class names, with subclasses included because an object has exactly one type. Paths,
 units, filters and aggregations are not decided here. The contract with the consumer, the twin-mapping generator, is
 Documentation/ontology-anchor-handover.md.
+
+Identity (version 0.2). The document names the rule set it was computed for, so that the consumer can confirm the
+reviewed anchors instead of only proposing them (conventions fixed by the consumer, `validation/shared/anchors.py` of the
+RUML work):
+* `ruleSet.document`: the rule set's `document.id` (`rule_set_document`);
+* `ruleSet.sha256`: SHA-256 of the rule set exactly as given to `align`, as canonical JSON: sorted keys, separators `,`
+  and `:` without spaces, UTF-8 without ASCII escaping (`canonical_sha256`). The rule set is hashed as a whole,
+  `_generation` included: another export of the rules is another rule set;
+* `mappingSetId`: the mapping set the reviewed decisions belong to, as the SSSOM export and
+  `_generation.ontologyMapping.mappingSetId` of the rules name it. The consumer compares it with the one the rules were
+  extracted with.
+A rule set without a document id has no identity and is refused; a mapping set that does not belong to the ontology is
+refused too (`RuleSetIdentityError`).
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import defaultdict
 
 from odos.ontology_mapping.llm_context import MEANING_UNCERTAINTY, _defined_by, _same_name
 from odos.ontology_mapping.model import Decision, Ontology
 
-FORMAT, VERSION = "odos-rule-alignment", "0.1"  # the handover to the twin-mapping generator: Documentation/ontology-anchor-handover.md
+FORMAT, VERSION = "odos-rule-alignment", "0.2"  # 0.2 adds `ruleSet` and `mappingSetId` to 0.1; the handover to the twin-mapping generator: Documentation/ontology-anchor-handover.md
 REUSABLE = {"skos:exactMatch": "equivalent", "skos:narrowMatch": "subset"}
 CLASS_KINDS = ("class", "concept")
 FACT_KINDS = ("property", "enum", "enum_value")
+MAPPING_SET_PREFIX = "urn:odos:mapping-set:"  # `store._mapping_set_id`: urn:odos:mapping-set:<job>:<first 16 hex of the ontology sha256>
+
+
+class RuleSetIdentityError(ValueError):
+    """The rule set or the mapping set cannot be named consistently, so no alignment is made for them."""
+
+
+def canonical_sha256(value: object) -> str:
+    """SHA-256 of a JSON value in the canonical form the consumer expects for `ruleSet.sha256`."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def rule_set_document(rules: dict) -> str | None:
+    """The rule set's document id (`document.id`, or `document` when it is a plain string)."""
+    document = rules.get("document")
+    value = document.get("id") if isinstance(document, dict) else document
+    return str(value) if isinstance(value, str) and value.strip() else None
+
+
+def rule_set_identity(rules: dict) -> dict:
+    """`{document, sha256}` of `rules`: what the consumer compares with the rule set it is given. Raises
+    RuleSetIdentityError when the rule set names no document."""
+    document = rule_set_document(rules)
+    if document is None:
+        raise RuleSetIdentityError("the rule set names no document (document.id); an alignment can only be confirmed for a "
+                                   "rule set it identifies")
+    return {"document": document, "sha256": canonical_sha256(rules)}
+
+
+def _check_mapping_set(mapping_set_id: str, ontology: Ontology) -> None:
+    if not isinstance(mapping_set_id, str) or not mapping_set_id.strip():
+        raise RuleSetIdentityError("mapping_set_id must be a non-empty string")
+    if mapping_set_id.startswith(MAPPING_SET_PREFIX) and mapping_set_id.rsplit(":", 1)[-1] != ontology.sha256[:16]:
+        raise RuleSetIdentityError(
+            f"the mapping set {mapping_set_id} was made for another ontology file than the one given "
+            f"(sha256 {ontology.sha256[:16]}…): its decisions do not belong to this ontology")
 
 
 def _facts_in(node, out: set[str]) -> set[str]:
@@ -94,8 +145,15 @@ def _ancestors(ontology: Ontology) -> dict[str, set[str]]:
     return {t: up(t) for t in parents}
 
 
-def align(rules: dict, entries: list[dict], ontology: Ontology, decisions: list[Decision] | None = None) -> dict:
-    """The reviewed definition mappings each entity and fact of `rules` can reuse (see the module docstring)."""
+def align(rules: dict, entries: list[dict], ontology: Ontology, decisions: list[Decision] | None = None, *,
+          mapping_set_id: str | None = None) -> dict:
+    """The reviewed definition mappings each entity and fact of `rules` can reuse (see the module docstring).
+    `rules` is hashed as given (it is not changed): pass exactly the rule set the consumer will receive. `mapping_set_id`:
+    the mapping set of the decisions (`OntologyContext.mappingSetId`); without it the document has no `mappingSetId`.
+    Raises RuleSetIdentityError for a rule set without a document id and for a mapping set of another ontology."""
+    identity = rule_set_identity(rules)
+    if mapping_set_id is not None:
+        _check_mapping_set(mapping_set_id, ontology)
     terms = ontology.by_id()
     above = _ancestors(ontology)
     reviewed = {(d.definitionId, d.objectId): d for d in decisions or [] if d.status == "accepted"}
@@ -129,6 +187,7 @@ def align(rules: dict, entries: list[dict], ontology: Ontology, decisions: list[
 
     result: dict = {"format": FORMAT, "version": VERSION,
                     "ontology": {"id": ontology.id, "version": ontology.version, "sha256": ontology.sha256},
+                    "ruleSet": identity, **({"mappingSetId": mapping_set_id} if mapping_set_id is not None else {}),
                     "entities": {}, "facts": {}}
     for name, entity in sorted(entities.items()):
         definitions = linked([name, entity.get("label", "")], name, CLASS_KINDS)
