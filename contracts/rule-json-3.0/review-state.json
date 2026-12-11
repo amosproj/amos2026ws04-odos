@@ -18,6 +18,7 @@
    "reviewer": "Contract Reviewer",
    "reason": null,
    "at": "2026-01-01T00:00:00+00:00",
+   "rejection": null,
    "effectiveRule": null,
    "validity": {
     "valid": true,
@@ -32,7 +33,8 @@
    "findings": [],
    "classification": "no_issues",
    "reasons": [],
-   "suggestion": null
+   "suggestion": null,
+   "blockedByDependency": []
   },
   "r-2": {
    "ruleSha256": "49ac62d62bf8e15ad99c3687da92f7edef0e735bd397e5b0e236e0de868b54e3",
@@ -42,6 +44,7 @@
    "reviewer": "Contract Reviewer",
    "reason": null,
    "at": "2026-01-01T00:00:00+00:00",
+   "rejection": null,
    "effectiveRule": {
     "id": "r-2",
     "src": [
@@ -102,7 +105,8 @@
      "element": "doc/par-1/abs-2"
     }
    ],
-   "suggestion": null
+   "suggestion": null,
+   "blockedByDependency": []
   },
   "x-3": {
    "ruleSha256": "fe9ff0aafb35a088ba9d22f47017c3afa2748e0d9c7e18cf42149a1b4c042ad9",
@@ -112,6 +116,7 @@
    "reviewer": "Contract Reviewer",
    "reason": "Fictional reason of the contract test",
    "at": "2026-01-01T00:00:00+00:00",
+   "rejection": "extraction_error",
    "effectiveRule": null,
    "validity": {
     "valid": true,
@@ -126,7 +131,8 @@
    "findings": [],
    "classification": "no_issues",
    "reasons": [],
-   "suggestion": null
+   "suggestion": null,
+   "blockedByDependency": []
   }
  },
  "setIssues": [],
@@ -139,6 +145,7 @@
    "reviewer": "Contract Reviewer",
    "reason": null,
    "at": "2026-01-01T00:00:00+00:00",
+   "rejection": null,
    "effectiveRule": null,
    "validity": {
     "valid": true,
@@ -191,7 +198,21 @@
   "invalid": 0,
   "blockedBy": [],
   "blockedByScopes": [],
-  "ready": true
+  "status": "complete",
+  "ready": true,
+  "needsAcknowledgement": false,
+  "planSha256": "<plan>",
+  "message": "The accepted rule will be exported.",
+  "acceptedCount": 1,
+  "exportableCount": 1,
+  "exportable": [
+   "d-1"
+  ],
+  "excluded": [],
+  "omittedDerogations": [],
+  "projectedDerogations": [],
+  "exportIssues": [],
+  "exportSha256": "<export>"
  },
  "earlierExtractionEvents": 0
 }

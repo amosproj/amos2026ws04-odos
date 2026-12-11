@@ -9,6 +9,9 @@ its own record is not enough: an approval must lapse when anything its meaning d
   changes) and how each derogation's target resolves.
 - `dependency_sha256` hashes the canonical JSON of that closure. Dependent rules contribute without `review`, `text` and
   `title`: their wording is the reviewer's business when they are reviewed, not a change of this rule's meaning.
+- `Needs` is what a rule needs in the same export (definitions, referenced rules, the derogations that change it; for a
+  derogation one of its targets). It is narrower than the closure: the closure binds decisions, `Needs` decides exports.
+  `consistent_subset` finds the largest set of rules that have what they need (the export plan, `export_plan`).
 - `export` builds the accepted rules into a rule set that carries every fact, entity and scope they use and refers
   only to rules it contains; it refuses (with reasons) instead of exporting something incomplete.
 
@@ -210,7 +213,10 @@ class Context:
         self.defined = model.derived_facts(self.ruleset)
 
 
-def closure(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, context: Context | None = None) -> Closure:
+def closure(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, context: Context | None = None,
+            within: set[str] | frozenset[str] | None = None) -> Closure:
+    """`within` (the export): a rule outside it is recorded in `rules` but not followed, so that the declarations an
+    export carries come only from the rules it contains. Without `within` (the hash) every dependency is followed."""
     ctx = context or Context(ruleset, parent_of)
     entities = ruleset.get("entities", {}) or {}
     facts = ruleset.get("facts", {}) or {}
@@ -227,6 +233,8 @@ def closure(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, c
             continue
         if current != rule_id:
             out.rules.add(current)
+            if within is not None and current not in within:
+                continue
         deps = model.dependencies(ruleset, rule, ctx.targets, ctx.parent_of)
         scopes = model.governing_scopes(ruleset, rule, ctx.parent_of)
         body = {k: v for k, v in rule.items() if k not in ("review", "text", "title", "src", "references")}
@@ -257,6 +265,100 @@ def _reaching(subject, read: set[str], entities: dict, facts: dict) -> set[str]:
     owners = {n.split(".", 1)[0] for n in read} - {o for o in {n.split(".", 1)[0] for n in read} if model.related(entities, subject, o)}
     return {fname for fname, decl in facts.items() if isinstance(decl, dict) and decl.get("type") in ("relation", "collection")
             and model.related(entities, subject, fname.split(".", 1)[0]) and any(model.is_a(entities, decl.get("items"), o) for o in owners)}
+
+
+# ── what an exported rule needs in the export ─────────────────────────────────────────────────────────────────────────
+@dataclass
+class Needs:
+    """What a rule needs in the same export to keep its meaning (the export relation; `closure` is the hash relation).
+
+    - `all`: the definitions of the derived facts it reads (directly, through `$item.property` or a relation, or in a
+      scope that governs it) and the rules it refers to (`{rule, is}`). Every one must be exported.
+    - `derogations` (a requirement): the derogations that change it, ambiguous ones included. Every one must be exported:
+      a requirement is never exported without an exception that applies to it. The one exception is a derogation a
+      reviewer decided does not apply (`waived`; a derogation rejected as incorrectly extracted is not waived).
+    - `targets` (a derogation): the requirements it changes. One exported target is enough: a derogation of several
+      requirements does not make them depend on each other. Its other targets are simply not in the export.
+    - `missing`: rule IDs it needs that the rule set does not contain."""
+    all: set[str] = field(default_factory=set)
+    derogations: set[str] = field(default_factory=set)
+    targets: set[str] = field(default_factory=set)
+    missing: set[str] = field(default_factory=set)
+
+    def edges(self) -> set[str]:
+        return self.all | self.derogations | self.targets
+
+    def unmet(self, kept: set[str] | frozenset[str], waived: set[str] | frozenset[str] = frozenset()) -> set[str]:
+        """The rules this rule needs that are not in `kept` (a derogation: all of its targets, when none is kept)."""
+        out = {d for d in self.all if d not in kept} | set(self.missing)
+        out |= {d for d in self.derogations if d not in kept and d not in waived}
+        if self.targets and not (self.targets & kept):
+            out |= self.targets
+        return out
+
+
+def export_needs(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, context: Context | None = None) -> Needs:
+    ctx = context or Context(ruleset, parent_of)
+    rule = ctx.by_id.get(rule_id)
+    if rule is None:
+        return Needs(missing={rule_id})
+    entities = ruleset.get("entities", {}) or {}
+    facts = ruleset.get("facts", {}) or {}
+    deps = model.dependencies(ruleset, rule, ctx.targets, ctx.parent_of)
+    scopes = model.governing_scopes(ruleset, rule, ctx.parent_of)
+    body = {k: v for k, v in rule.items() if k not in ("review", "text", "title", "src", "references")}
+    read = deps.facts | read_facts(body, ruleset) | set().union(set(), *(read_facts(s, ruleset) for s in scopes))
+    read |= _reaching(rule.get("subject"), read, entities, facts)
+    wanted = (deps.definitions | {ctx.defined[n] for n in read if n in ctx.defined} | model.rules_referenced(body)) - {rule_id}
+    out = Needs()
+    if rule.get("type") == "requirement":
+        out.derogations = {r.derogation for r in ctx.targets.incoming(rule_id)} - {rule_id}
+    elif rule.get("type") == "derogation":
+        out.targets = {r.rule for r in ctx.targets.of(rule_id) if r.rule and r.rule != rule_id}
+    for rid in wanted | out.derogations | out.targets:
+        if rid not in ctx.by_id:
+            out.missing.add(rid)
+    out.all = {d for d in wanted if d in ctx.by_id}
+    out.derogations &= set(ctx.by_id)
+    out.targets &= set(ctx.by_id)
+    return out
+
+
+def needs_graph(ruleset: dict, parent_of: ParentOf = default_parent, context: Context | None = None) -> dict[str, Needs]:
+    ctx = context or Context(ruleset, parent_of)
+    return {rid: export_needs(ruleset, rid, parent_of, ctx) for rid in ctx.by_id}
+
+
+def dependents(graph: dict[str, Needs]) -> dict[str, set[str]]:
+    """Rule ID -> the rules that need it (the reverse of `graph`)."""
+    out: dict[str, set[str]] = {}
+    for rid, needs in graph.items():
+        for dep in needs.edges() | needs.missing:
+            out.setdefault(dep, set()).add(rid)
+    return out
+
+
+def consistent_subset(candidates: set[str], graph: dict[str, Needs], waived: set[str] | frozenset[str] = frozenset(),
+                      reverse: dict[str, set[str]] | None = None) -> tuple[set[str], dict[str, set[str]]]:
+    """The largest subset of `candidates` in which every rule has what it needs (`Needs.unmet` is empty), and for every
+    candidate left out the rules it needs that are not in that subset.
+
+    The constraints are monotone (a rule that lacks something in a set lacks it in every smaller set), so the largest
+    such subset is unique and removing rules until nothing changes finds it, whatever the order. A cycle of candidates
+    that need each other stays in as a whole, or goes out as a whole when one member goes."""
+    reverse = reverse if reverse is not None else dependents(graph)
+    keep = set(candidates)
+    queue = sorted(keep, reverse=True)
+    while queue:
+        rid = queue.pop()
+        if rid not in keep:
+            continue
+        needs = graph.get(rid) or Needs(missing={rid})
+        if needs.unmet(keep, waived):
+            keep.discard(rid)
+            queue.extend(sorted((reverse.get(rid) or set()) & keep, reverse=True))
+    excluded = {rid: (graph.get(rid) or Needs(missing={rid})).unmet(keep, waived) for rid in candidates - keep}
+    return keep, excluded
 
 
 def dependency_payload(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, context: Context | None = None) -> dict:
@@ -333,30 +435,38 @@ def _refusal(finding: dict, ruleset: dict, parent_of: ParentOf) -> str:
             "governs) and accept it.")
 
 
-def export(ruleset: dict, accepted: dict[str, dict], rejected: set[str] = frozenset(),
-           parent_of: ParentOf = default_parent, legal: dict | None = None) -> dict:
+def export(ruleset: dict, accepted: dict[str, dict], waived: set[str] | frozenset[str] = frozenset(),
+           parent_of: ParentOf = default_parent, legal: dict | None = None, *, hashes: dict[str, str] | None = None,
+           context: Context | None = None) -> dict:
     """The accepted records (`accepted`: rule ID -> the record to export) as a self-contained 3.0 rule set.
 
-    `ruleset` is the effective set the decisions were made on. Every rule an accepted rule depends on must itself be
-    accepted; the one exception is an incoming derogation a reviewer rejected, which is left out deliberately. A
-    derogation whose target is ambiguous or unresolved is not exported. References to rules outside the export keep
-    their citation and lose the `rule` link. Raises `Incomplete` when anything would dangle."""
+    `ruleset` is the effective set the decisions were made on. Every rule an accepted rule needs (`Needs`) must itself be
+    accepted; the one exception is an incoming derogation in `waived` (a reviewer decided that the exception does not
+    apply), which is left out deliberately and named in `omittedDerogations`. A derogation needs one accepted target, not all of them: it is exported for the targets
+    the export contains (`projectedDerogations`), and only if its target resolves inside the export exactly as in the
+    rule set. A derogation whose target is ambiguous or unresolved is not exported. References to rules outside the
+    export keep their citation and lose the `rule` link. Raises `Incomplete` when anything would dangle. `hashes`
+    (`dependency_hashes`) and `context` of the same `ruleset` and `parent_of` may be passed so they are not recomputed."""
     from odos.rule_json.validate import validate
 
-    ctx = Context(ruleset, parent_of)
+    ctx = context or Context(ruleset, parent_of)
+    graph = {rid: export_needs(ruleset, rid, parent_of, ctx) for rid in accepted}
+    kept = set(accepted)
+    waived = {d for rid in accepted for d in graph[rid].derogations if d in waived and d not in kept}
     problems, keep_facts, keep_entities, keep_scopes = [], set(), set(), set()
     for rid in accepted:
-        c = closure(ruleset, rid, parent_of, ctx)
-        incoming = {r.derogation for r in ctx.targets.incoming(rid)}
-        needed = sorted(d for d in c.rules if d not in accepted and not (d in rejected and d in incoming))
-        if needed or c.missing:
+        needs = graph[rid]
+        unmet = needs.unmet(kept, waived)
+        needed, missing = sorted(unmet - needs.missing), sorted(needs.missing)
+        if needed or missing:
             problems.append({"id": rid, "issues": [f"depends on rule {d}, which is not accepted" for d in needed]
-                                                  + [f"depends on rule {d}, which does not exist" for d in sorted(c.missing)]})
+                                                  + [f"depends on rule {d}, which does not exist" for d in missing]})
         rule = ctx.by_id.get(rid) or {}
         if rule.get("type") == "derogation":
             bad = [r for r in ctx.targets.of(rid) if r.status in ("ambiguous", "unresolved")]
             if bad:
                 problems.append({"id": rid, "issues": [f"its target is {r.status}: {r.reason}" for r in bad]})
+        c = closure(ruleset, rid, parent_of, ctx, within=kept | waived)
         keep_facts |= c.facts
         keep_entities |= c.entities
         keep_scopes |= c.scopes
@@ -392,6 +502,14 @@ def export(ruleset: dict, accepted: dict[str, dict], rejected: set[str] = frozen
     findings = [f for f in checked if f["category"] == "invalid_logic" and not _scope_elsewhere(f, ruleset, out["rules"], parent_of)]
     if findings:
         raise Incomplete([{"id": f["rule"] or "(rule set)", "issues": [_refusal(f, ruleset, parent_of)]} for f in findings])
+    # A derogation must change in the export exactly what it changes in the rule set, restricted to the exported rules: a
+    # derogation that was ambiguous because it reached several requirements must not become precise because some of them
+    # were left out (and an exception never moves to another requirement).
+    projected, moved = _projection(ruleset, out, ctx, parent_of)
+    if moved:
+        raise Incomplete(moved)
+    omitted = [{"rule": rid, "derogation": d, "reason": "a reviewer decided that the exception does not apply"}
+               for rid in order if isinstance(rid, str) for d in sorted(graph[rid].derogations & waived)]
     # rules of a selection that left out the provision saying where the document applies carry no scope: the export
     # says so, so that nobody takes "no scope" for "applies everywhere"
     unselected = sorted({f["element"] for f in checked if f["code"] == "applicability_not_selected" and f.get("element")})
@@ -402,4 +520,51 @@ def export(ruleset: dict, accepted: dict[str, dict], rejected: set[str] = frozen
                  if isinstance(sc, dict) and isinstance(sc.get("id"), str) and model.scope_restricts(sc)
                  and (ids := [r["id"] for r in model.unlinked_requirements(exported, sc, parent_of)])}
     return {"ruleset": out, "droppedReferences": dropped, "applicabilityNotSelected": unselected, "scopeUnreached": unreached,
-            "dependencySha256": {rid: dependency_sha256(ruleset, rid, parent_of, ctx) for rid in order}}
+            "dependencySha256": {rid: (hashes or {}).get(str(rid)) or dependency_sha256(ruleset, rid, parent_of, ctx) for rid in order},
+            "projectedDerogations": projected, "omittedDerogations": omitted}
+
+
+def _projection(ruleset: dict, exported: dict, ctx: Context, parent_of: ParentOf) -> tuple[list[dict], list[dict]]:
+    """For each exported derogation: what it changes in the rule set, what it changes in the export, and the targets it
+    keeps outside the export. Returns (`projected`: derogations with a target outside the export, `moved`: problems of
+    derogations whose resolution in the export is not the rule set's restricted to the export)."""
+    inside = {r["id"] for r in exported["rules"]}
+    again = model.resolve_targets(exported, parent_of)
+    projected, moved = [], []
+    for record in exported["rules"]:
+        if record.get("type") != "derogation":
+            continue
+        did = record["id"]
+        full = {(r.status, r.rule, r.node) for r in ctx.targets.of(did) if r.rule}
+        want = {x for x in full if x[1] in inside}
+        got = {(r.status, r.rule, r.node) for r in again.of(did) if r.rule}
+        if got != want:
+            moved.append({"id": did, "issues": [
+                f"its target would resolve differently in the export ({_targets(got) or 'nothing'} instead of "
+                f"{_targets(want) or 'nothing'}): it is not exported on its own, nor are the requirements it changes"]})
+        elif outside := sorted({x[1] for x in full} - inside):
+            projected.append({"derogation": did, "exportedTargets": sorted({x[1] for x in want}), "notExported": outside})
+    return projected, moved
+
+
+def _targets(resolved: set[tuple]) -> str:
+    return ", ".join(f"{rule}{'#' + node if node else ''} ({status})" for status, rule, node in sorted(resolved, key=lambda x: tuple(map(str, x))))
+
+
+def dropped_without(kept: set[str], removed: str, graph: dict[str, Needs], waived: set[str] | frozenset[str] = frozenset(),
+                    reverse: dict[str, set[str]] | None = None) -> set[str]:
+    """The rules of the consistent set `kept` that would have to leave it if `removed` left (with `waived` derogations
+    no longer needed): only the rules that need it are looked at again, then theirs."""
+    reverse = reverse if reverse is not None else dependents(graph)
+    keep = set(kept) - {removed}
+    queue = sorted((reverse.get(removed) or set()) & keep, reverse=True)
+    dropped: set[str] = set()
+    while queue:
+        rid = queue.pop()
+        if rid not in keep:
+            continue
+        if (graph.get(rid) or Needs(missing={rid})).unmet(keep, waived):
+            keep.discard(rid)
+            dropped.add(rid)
+            queue.extend(sorted((reverse.get(rid) or set()) & keep, reverse=True))
+    return dropped

@@ -49,7 +49,13 @@ test("a processed document is extracted, reviewed, exported and still there afte
   await expect(page.getByRole("article", { name: "Breite des Glimmrads" })).toContainText("37 mm");
   await decide.getByRole("button", { name: "Accept", exact: true }).click();
   await expect(decide.getByRole("status")).toContainText("Accepted");
-  await expect(page.getByText(/Export blocked: 1 scope/)).toBeVisible();
+  // the backend's export plan says why nothing can be exported; the download stays off and the server refuses the export
+  await expect(page.getByText("The accepted rule cannot be exported: it is waiting for scope s-law, which is not accepted.").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download approved rules (0 of 1)" })).toBeDisabled();
+  const original = await page.getByRole("link", { name: /Download Rule JSON \(original\)/ }).getAttribute("href");
+  const refused = await page.request.get(original!.replace(/files\/rules\.json.*$/, "rule-reviews/approved-export"));
+  expect(refused.status()).toBe(422);
+  expect((await refused.json()).exportPlan).toMatchObject({ status: "blocked", needsAcknowledgement: false });
 
   await next.click();
   await expect(page.getByRole("article", { name: "Taschenquirlophone" })).toContainText("20 mm");
@@ -63,13 +69,39 @@ test("a processed document is extracted, reviewed, exported and still there afte
   await previous.click();
   await decide.getByRole("button", { name: "Accept", exact: true }).click();
   await expect(decide.getByRole("status")).toContainText("Accepted");
+
+  // the rejected rule is an exception (a derogation) of the width rule. Rejected as incorrectly extracted, the exception
+  // still applies: the width rule is not exported without it, and the server refuses the export
+  const plan = async () => {
+    const response = await page.request.get(original!.replace(/files\/rules\.json.*$/, "rule-reviews/approved-export"));
+    return { status: response.status(), body: await response.json() };
+  };
+  await expect(page.getByText("The accepted rule cannot be exported: it is waiting for rejected derogation (exception unresolved) x-pocket.").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download approved rules (0 of 1)" })).toBeDisabled();
+  const stillRefused = await plan();
+  expect(stillRefused.status).toBe(422);
+  expect(stillRefused.body.exportPlan).toMatchObject({ status: "blocked", needsAcknowledgement: false });
+
+  // only an explicit, justified decision that the exception does not apply lets the width rule be exported without it
+  await next.click();
+  await next.click();
+  await expect(page.getByRole("article", { name: "Taschenquirlophone" })).toContainText("20 mm");
+  await decide.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(decide.getByRole("status")).toContainText("Accepted");
+  await decide.getByRole("button", { name: "Reject" }).click();
+  await decide.getByRole("radio", { name: /The exception does not apply/ }).check();
+  await decide.getByLabel(/Why does the exception not apply/).fill("Fictional justification");
+  await decide.getByRole("button", { name: "Record: exception does not apply" }).click();
+  await expect(decide.getByRole("status")).toContainText("the exception does not apply");
   await expect(page.getByText(/Export blocked/)).toHaveCount(0);
+  await expect(page.getByText(/exported without derogation x-pocket/).first()).toBeVisible();
 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download approved rules (1)" }).click();
   const exported = JSON.parse(readFileSync(await (await download).path(), "utf-8"));
   expect(exported.schemaVersion).toBe("3.0");
   expect(exported.rules.map((r: { id: string; review: { status: string } }) => [r.id, r.review.status])).toEqual([["r-width", "approved"]]);
+  expect(exported._generation.review.omittedDerogations).toMatchObject([{ rule: "r-width", derogation: "x-pocket", justification: "Fictional justification" }]);
 
   // a reload forgets the page's state: the document and the decisions come back from the API and the database
   await page.reload();

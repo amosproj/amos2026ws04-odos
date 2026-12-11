@@ -13,7 +13,7 @@ import type { RuleReviewEntry } from "./live";
 import { useReviewActions } from "./ReviewControls";
 import { RuleQueue } from "./RuleQueue";
 import { ExtractionStatusPanel } from "./ExtractionStatus";
-import { Dialog, MoreMenu, ReviewMain, ReviewSidebar, STATUS_LABEL, ScopeWarning, ValidationFooter, ValidationHeader, reviewProgress } from "./RuleReview";
+import { Dialog, MoreMenu, PartialExportConfirm, ReviewMain, ReviewSidebar, STATUS_LABEL, ScopeWarning, ValidationFooter, ValidationHeader, reviewProgress } from "./RuleReview";
 import { RuleContextPanel, type ContextTab } from "./RuleContext";
 import { planHighlights, type SourceHighlight } from "./sourceMap";
 import type { HighlightGroup } from "../components/PdfViewer";
@@ -592,6 +592,7 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
   /** Opens a rule the current one names (3.0): kept on screen even when the filters would hide it. */
   const openRule = useCallback((id: string) => { setSearch(""); setPinned(id); setSelectedId(id); setOverview(false); }, []);
   const [exportState, setExportState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const [confirmPartial, setConfirmPartial] = useState(false); // an export that leaves out accepted rules is confirmed first
   // the review state is bound to the extraction of the rules on screen (`_generation.generatedAt`), never to rule IDs alone
   const { api, reload, setEntry } = useRuleReviews(jobId, results.generation?.generatedAt ?? null);
   const [reviewer, setReviewer] = useReviewerName();
@@ -700,11 +701,19 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
     if (saved) window.scrollTo?.(0, saved.pageScroll);
   }, [api.kind, saved]);
 
-  const download = async () => {
+  /** Downloads the approved export. When the backend's plan leaves out accepted rules, the reviewer confirms that plan first
+   *  (`acknowledge`: its planSha256); a plan that changed meanwhile is refused (409) and the review state is loaded again. */
+  const download = async (acknowledge?: string) => {
     if (!jobId || exportState.busy) return;
+    const exportPlan = api.kind === "ready" ? api.data.export : undefined;
+    if (!acknowledge && exportPlan?.status === "partial") { setConfirmPartial(true); return; }
+    setConfirmPartial(false);
     setExportState({ busy: true, error: null });
-    try { await downloadApprovedRules(jobId); setExportState({ busy: false, error: null }); }
-    catch (e) { setExportState({ busy: false, error: e instanceof Error ? e.message : String(e) }); }
+    try { await downloadApprovedRules(jobId, acknowledge); setExportState({ busy: false, error: null }); }
+    catch (e) {
+      setExportState({ busy: false, error: e instanceof Error ? e.message : String(e) });
+      if (e instanceof HttpError && (e.status === 409 || e.status === 422)) void reload();
+    }
   };
 
   const countOf = (f: ReviewFilter) => view.items.filter((r) => matchesFilter(r, f) && matchesCategory(r, category)).length;
@@ -721,6 +730,9 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
     <section className="rex-results rv" aria-label="Extracted rules">
       <ValidationHeader filename={filename} numPages={numPages} total={ov.total} decided={progress.decided} tally={api.kind === "ready" ? { accepted: ov.accepted, pending: ov.pending, rejected: ov.rejected } : null} />
       {confirmRestart && <RestartConfirm onConfirm={onRestart} onCancel={onCancelRestart} />}
+      {confirmPartial && api.kind === "ready" && api.data.export?.status === "partial" && !api.data.export.outdated && (
+        <PartialExportConfirm plan={api.data.export} onConfirm={(sha) => void download(sha)} onCancel={() => setConfirmPartial(false)} />
+      )}
       {exportState.error && <div className="alert error" role="alert">The approved rules were not downloaded: {exportState.error}{ov.invalid > 0 && <> <button type="button" className="btn small" onClick={() => { setPinned(null); setFilter("invalid"); }}>Show the invalid rules</button></>}</div>}
       {api.kind === "stale" && !api.unidentified && <StaleBanner onReload={onReloadRules} />}
       {notice && <div className="alert warn" role="status"><Icon name="info" size={14} />{notice}</div>}

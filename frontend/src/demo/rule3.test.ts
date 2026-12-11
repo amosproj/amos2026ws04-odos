@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { ruleEntries, rulesForElement, type RuleReviewEntry } from "./live";
 import {
-  classify3, dependencies3, durationText, facets3, factLabel, incomingDerogations, kind3, literalText, mathTokens3, ruleSet3Context, targetProblem,
+  classify3, dependencies3, durationText, facets3, factLabel, incomingDerogations, targetedRules, kind3, literalText, mathTokens3, ruleSet3Context, targetProblem,
 } from "./rule3";
 import { applyFields, editableFields, pathKey } from "./ruleEdit";
 import { applyReview, exceptionSources3, matchesCategory, matchesFilter, ruleFacets, toRuleResults, typeCounts } from "./ruleResults";
@@ -92,6 +92,15 @@ describe("classification and structure", () => {
     expect(targetProblem(D_SIDE, ctx)).toBeNull();
     expect(targetProblem({ ...D_SIDE, target: { rule: "r-404" } }, ctx)).toContain("not in this rule set");
     expect(targetProblem({ ...D_SIDE, target: { element: "doc/none" } }, ctx)).toContain("No rule of this set");
+  });
+
+  it("resolves an element target to rules whose wording lies inside it, as the export plan does", () => {
+    const parent = P1.split("/").slice(0, -1).join("/");
+    const set = ruleSet3Context({ ...RULESET3, rules: [R_WIDTH, { ...D_SIDE, target: { element: parent } }] })!;
+    expect(targetProblem({ ...D_SIDE, target: { element: parent } }, set)).toBeNull();
+    expect(targetedRules(parent, set).map((r) => r.id)).toContain("r-1.1");
+    expect(incomingDerogations("r-1.1", set).map((d) => d.id)).toEqual(["d-2.1"]);
+    expect(targetedRules(`${P1}-other`, set)).toEqual([]); // a sibling with a common prefix is not inside it
   });
 
   it("collects the passages only exceptions cite", () => {

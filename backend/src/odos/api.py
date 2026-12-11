@@ -20,7 +20,7 @@ job's `rules.json` artifact, served like the other result files. Each run's repo
 the job directory (`extraction-runs/<run>/`, never served).
 
 Human review of the extracted rules (needs the database and `backend/db/002_rule_reviews.sql`): `GET/POST /api/jobs/{id}/rule-reviews`,
-`GET .../rule-reviews/history` and `GET .../rule-reviews/approved-export`. Decisions are append-only events in PostgreSQL bound to one
+`GET .../rule-reviews/history` and `GET .../rule-reviews/approved-export` (a partial export only with `acknowledgeExclusions`). Decisions are append-only events in PostgreSQL bound to one
 extraction and one record hash; `rules.json` is never modified (Documentation/review-state-design.md).
 
 Definitions (deterministic, from the Legal JSON; no model call): processing writes the job's `definitions.json` right
@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Literal
 
 import psycopg
-from fastapi import Body, FastAPI, File, HTTPException, Response, UploadFile
+from fastapi import Body, FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, computed_field
 
@@ -597,22 +597,39 @@ def get_rule_review_history(job_id: str, ruleId: str) -> list[dict]:
 
 
 @app.get("/api/jobs/{job_id}/rule-reviews/approved-export")
-def get_approved_rules(job_id: str, download: bool = False) -> JSONResponse:
+def get_approved_rules(job_id: str, download: bool = False,
+                       acknowledgeExclusions: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$")) -> JSONResponse:  # noqa: N803
     """The accepted rules (`review.status: approved`) as a self-contained Rule JSON 3.0 rule set; rejected, pending and
-    stale rules are not included."""
+    stale rules are not included. When some accepted rules cannot be exported (the review state's `export` plan says
+    which and why), the export is made only with `acknowledgeExclusions=<planSha256>` of the current plan."""
     job, directory = _review_job(job_id)
     try:
-        body = _review_db(lambda: rv.approved_export(job.id, directory))
+        body = _review_db(lambda: rv.approved_export(job.id, directory, acknowledgeExclusions))
     except rv.ExportBlocked as blocked:  # a validation failure the reviewer can fix, not a server error
         shown = "; ".join(f"{b['id']}: {b['issues'][0]}" for b in blocked.invalid[:5])
         more = f" (and {len(blocked.invalid) - 5} more)" if len(blocked.invalid) > 5 else ""
-        # accepted rules, the rule set itself, or scopes (`scope:<id>`) that govern accepted rules and are not accepted
-        detail = (f"{len(blocked.invalid)} problem(s) stop the export of the accepted rules as a self-contained Rule JSON 3.0 "
-                  "rule set, so nothing was exported. Resolve them first")
-        return JSONResponse({"detail": f"{detail}: {shown}{more}", "invalidRules": blocked.invalid}, status_code=422)
-    headers = {}
+        plan = blocked.plan.summary() if blocked.plan else None
+        if blocked.needs_acknowledgement and plan:
+            detail = (f"Only {plan['exportableCount']} of {plan['acceptedCount']} accepted rules can be exported as a self-contained "
+                      "Rule JSON 3.0 rule set, so nothing was exported. Confirm the partial export (it leaves out the rules "
+                      "named here), or resolve them first")
+        else:
+            # accepted rules, the rule set itself, or scopes (`scope:<id>`) that govern accepted rules and are not accepted
+            detail = (f"{len(blocked.invalid)} problem(s) stop the export of the accepted rules as a self-contained Rule JSON 3.0 "
+                      "rule set, so nothing was exported. Resolve them first")
+        return JSONResponse({"detail": f"{detail}: {shown}{more}", "invalidRules": blocked.invalid, "exportPlan": plan,
+                             "needsAcknowledgement": blocked.needs_acknowledgement}, status_code=422)
+    except rv.PlanChanged as changed:
+        return JSONResponse({"detail": "The export plan changed since it was confirmed (a decision or the rules changed). "
+                                       "Nothing was exported: check which rules will be left out and confirm again.",
+                             "exportPlan": changed.plan.summary()}, status_code=409)
+    # the export's identity (canonical JSON SHA-256 of the whole document): equal for every export of the same rules and
+    # review state, and what the rule alignment names as `ruleSet.sha256`
+    identity = rv.export_sha256(body)
+    headers = {"X-ODOS-Rules-SHA256": identity, "ETag": f'"{identity}"'}
     if download:
-        name = urllib.parse.quote(f"{Path(job.filename).stem}.approved.rules.json")
+        partial = ((body.get("_generation") or {}).get("review") or {}).get("coverage", {}).get("status") == "partial"
+        name = urllib.parse.quote(f"{Path(job.filename).stem}.approved{'.partial' if partial else ''}.rules.json")
         headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{name}"
     return JSONResponse(body, headers=headers)
 
