@@ -28,6 +28,13 @@ after `document.json`. `GET /api/jobs/{id}/definitions` serves the Definitions J
 text edits of its structure review) and extracts it again first when that text or the extractor changed;
 `GET .../definitions/status` says whether the stored file is current, and `POST .../definitions/regenerate` extracts
 again (Documentation/definitions-json.md).
+
+Ontology mapping (deterministic; no model call): `POST /api/jobs/{id}/ontology-mapping/ontology` uploads an ontology
+(TerminusDB schema JSON, JSON-LD, Turtle, RDF/XML, N-Triples) and ranks candidate terms for every current definition;
+`GET .../ontology-mapping` is the review state, `POST .../ontology-mapping/decisions` records a decision,
+`GET .../ontology-mapping/export.json` and `.../export.sssom.tsv` export it, and `GET .../ontology-mapping/llm-context`
+shows the accepted mappings that rule extraction will give the model. The state is kept in the job directory
+(`ontology_mapping/`, Documentation/ontology-mapping.md).
 """
 
 from __future__ import annotations
@@ -47,13 +54,18 @@ from pathlib import Path
 from typing import Literal
 
 import psycopg
-from fastapi import Body, FastAPI, File, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import Body, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, computed_field
 
 from odos.artifact_names import DEFINITIONS_JSON, DOCUMENT_MODEL, LEGAL_JSON, DOCLING_RAW, RULE_JSON, LLM_INPUT_V1, LLM_INPUT_V2, LLM_INPUT_REPORT
 from odos.definitions import artifacts as definitions
 from odos.llm.inputs.artifacts import write_input_artifacts
+from odos.ontology_mapping import llm_context as om_context
+from odos.ontology_mapping import sssom as om_sssom
+from odos.ontology_mapping import store as om
+from odos.ontology_mapping.model import DecisionRequest as MappingDecisionRequest
+from odos.ontology_mapping.parsers import MAX_BYTES as MAX_ONTOLOGY_BYTES
 from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
@@ -547,6 +559,126 @@ def regenerate_definitions(job_id: str, force: bool = False) -> dict:
         directory = _definitions_directory(job_id)
         _definitions(lambda: definitions.current_definitions(directory, force=force))
         return _definitions(lambda: definitions.definitions_status(directory))
+
+
+# ── ontology mapping (job directory; decisions are appended to an event log; nothing calls a model) ───────────────────
+
+
+def _mapping(call):
+    try:
+        return call()
+    except om.MappingError as error:
+        raise HTTPException(error.status_code, error.message, headers={"X-ODOS-Error": error.code}) from None
+
+
+def _mapping_directory(job_id: str) -> tuple[Path, dict]:
+    """The job directory and its current definitions (extracted again when the legal text changed). Hold `_lock`."""
+    directory = _definitions_directory(job_id)
+    return directory, _definitions(lambda: definitions.current_definitions(directory))
+
+
+@app.post("/api/jobs/{job_id}/ontology-mapping/ontology")
+def upload_ontology(job_id: str, file: UploadFile = File(...), source: Literal["enterprise", "industry"] = Form("enterprise")) -> dict:
+    """Upload (or replace with a new version) the ontology of a document and rank candidates for its definitions.
+    Decisions on terms that are unchanged in the new version are kept."""
+    data = file.file.read(MAX_ONTOLOGY_BYTES + 1)
+    if len(data) > MAX_ONTOLOGY_BYTES:
+        raise HTTPException(413, f"The ontology file is larger than {MAX_ONTOLOGY_BYTES // (1024 * 1024)} MB.")
+    ontology = _mapping(lambda: om.parse(data, Path(file.filename or "ontology").name[:200]))  # outside the lock: may take seconds
+    with _lock:
+        directory, defs = _mapping_directory(job_id)
+        _mapping(lambda: om.upload(directory, ontology, data, source, defs))
+        return _mapping(lambda: om.view(directory, defs))
+
+
+@app.get("/api/jobs/{job_id}/ontology-mapping")
+def get_ontology_mapping(job_id: str) -> dict:
+    """Every definition with its ranked candidates, evidence, warnings and decisions (`ontology: null` without one)."""
+    with _lock:
+        directory, defs = _mapping_directory(job_id)
+        return _mapping(lambda: om.view(directory, defs))
+
+
+@app.post("/api/jobs/{job_id}/ontology-mapping/regenerate")
+def regenerate_ontology_mapping(job_id: str) -> dict:
+    with _lock:
+        directory, defs = _mapping_directory(job_id)
+        _mapping(lambda: om.regenerate(directory, defs))
+        return _mapping(lambda: om.view(directory, defs))
+
+
+@app.post("/api/jobs/{job_id}/ontology-mapping/decisions")
+def post_ontology_mapping_decision(job_id: str, request: MappingDecisionRequest) -> dict:
+    """Accept (with a SKOS relation), reject, mark as having no fitting term, or reset one mapping."""
+    with _lock:
+        directory, defs = _mapping_directory(job_id)
+        _mapping(lambda: om.decide(directory, request, defs))
+        return _mapping(lambda: om.view(directory, defs))
+
+
+@app.delete("/api/jobs/{job_id}/ontology-mapping", status_code=204)
+def delete_ontology_mapping(job_id: str) -> Response:
+    with _lock:
+        om.remove(_definitions_directory(job_id))
+    return Response(status_code=204)
+
+
+@app.get("/api/jobs/{job_id}/ontology-mapping/terms")
+def search_ontology_terms(job_id: str, q: str = "", limit: int = 25) -> list[dict]:
+    with _lock:
+        directory = _definitions_directory(job_id)
+        return _mapping(lambda: om.search_terms(directory, q[:200], limit))
+
+
+@app.get("/api/jobs/{job_id}/ontology-mapping/history")
+def get_ontology_mapping_history(job_id: str) -> list[dict]:
+    with _lock:
+        return om.history(_definitions_directory(job_id))
+
+
+def _attachment(job: Job, suffix: str) -> dict[str, str]:
+    name = urllib.parse.quote(f"{Path(job.filename).stem}.{suffix}")
+    return {"Content-Disposition": f"attachment; filename*=UTF-8''{name}"}
+
+
+@app.get("/api/jobs/{job_id}/ontology-mapping/export.json")
+def export_ontology_mapping(job_id: str, download: bool = False) -> JSONResponse:
+    """The internal mapping document: the SSSOM-relevant fields plus the ODOS facts SSSOM does not carry (legal
+    citation, scope, ambiguity, review comments and history, ontology versions)."""
+    with _lock:
+        directory, defs = _mapping_directory(job_id)
+        body = _mapping(lambda: om.view(directory, defs))
+        if body.get("ontology") is None:
+            raise HTTPException(404, "No ontology has been uploaded for this document.")
+        body = {"artifactType": "odos-ontology-mapping", "version": "1.0", **body, "history": om.history(directory)}
+        job = _job(job_id)
+    return JSONResponse(body, headers=_attachment(job, "ontology-mapping.json") if download else {})
+
+
+@app.get("/api/jobs/{job_id}/ontology-mapping/export.sssom.tsv")
+def export_ontology_mapping_sssom(job_id: str, candidates: bool = False, download: bool = False) -> PlainTextResponse:
+    """SSSOM TSV of the reviewed mappings (rejected ones as `predicate_modifier: Not`); `candidates`: also the pending
+    machine candidates."""
+    with _lock:
+        directory, defs = _mapping_directory(job_id)
+        state, ontology = _mapping(lambda: om.read(directory))
+        if state is None or ontology is None:
+            raise HTTPException(404, "No ontology has been uploaded for this document.")
+        text = om_sssom.export(state, ontology, defs, include_candidates=candidates)
+        job = _job(job_id)
+    return PlainTextResponse(text, media_type="text/tab-separated-values; charset=utf-8",
+                             headers=_attachment(job, "sssom.tsv") if download else {})
+
+
+@app.get("/api/jobs/{job_id}/ontology-mapping/llm-context")
+def get_ontology_mapping_llm_context(job_id: str) -> dict:
+    """What rule extraction will receive: the accepted mappings that apply, and why others are left out."""
+    with _lock:
+        directory = _definitions_directory(job_id)
+        context = om_context.load(directory)
+    if context is None:
+        return {"ontology": None, "entries": []}
+    return {**context.summary(), "entries": context.entries}
 
 
 # ── human review of the extracted rules (decisions are events in PostgreSQL; rules.json is never modified) ──────────────
