@@ -1,0 +1,540 @@
+{
+  "rules": {
+    "schemaVersion": "3.0",
+    "document": {
+      "id": "odos-test-records-synthetic-2026-12",
+      "title": "Synthetic RUML generality rules: fictional Records Retention Act (hand-written, not extracted from any document)",
+      "version": "converter 0.4.0 test fixture",
+      "language": "en",
+      "type": "eu_regulation"
+    },
+    "entities": {
+      "record": {"label": "record (synthetic)"},
+      "controller": {"label": "controller (synthetic)"},
+      "archive": {"label": "archive room (synthetic)"}
+    },
+    "facts": {
+      "record.category": {"label": "record category", "type": "enum", "values": ["invoice", "contract", "applicant", "log"]},
+      "record.age_days": {"label": "age in days", "type": "integer"},
+      "record.anonymised": {"label": "anonymised", "type": "boolean"},
+      "record.legal_hold": {"label": "under legal hold", "type": "boolean"},
+      "record.controller": {"label": "controller of the record", "type": "relation", "items": "controller"},
+      "record.personal": {"label": "personal data", "type": "boolean"},
+      "record.retention_limit_days": {"label": "retention limit in days", "type": "integer"},
+      "controller.public_body": {"label": "public body", "type": "boolean"},
+      "controller.certified": {"label": "certified records management", "type": "boolean"},
+      "archive.floor_area": {"label": "floor area", "type": "quantity", "unit": "m²"},
+      "archive.records": {"label": "records kept", "type": "collection", "items": "record"}
+    },
+    "rules": [
+      {
+        "id": "def-d-personal", "type": "definition", "defines": "record.personal",
+        "text": "A record that is not anonymised holds personal data (synthetic).",
+        "means": {"op": "not", "args": [{"fact": "record.anonymised"}]},
+        "src": ["synthetic/rra/d-1"]
+      },
+      {
+        "id": "def-d-limit", "type": "definition", "defines": "record.retention_limit_days",
+        "text": "Invoices are kept 3650 days, contracts 2190 days and applications 180 days; logs have no limit here (synthetic).",
+        "means": {"cases": [{"when": {"op": "==", "args": [{"fact": "record.category"}, "invoice"]}, "then": 3650},
+                            {"when": {"op": "==", "args": [{"fact": "record.category"}, "contract"]}, "then": 2190},
+                            {"when": {"op": "==", "args": [{"fact": "record.category"}, "applicant"]}, "then": 180}]},
+        "src": ["synthetic/rra/d-2"]
+      },
+      {
+        "id": "r-d1", "type": "requirement", "modality": "must_not", "subject": "record",
+        "text": "A personal record that is not under legal hold must not be older than the limit of its category (synthetic).",
+        "when": {"op": "and", "args": [{"fact": "record.personal"}, {"op": "not", "args": [{"fact": "record.legal_hold"}]}]},
+        "require": {"op": ">", "args": [{"fact": "record.age_days"}, {"cases": [
+          {"when": {"op": "==", "args": [{"fact": "record.category"}, "invoice"]}, "then": 3650},
+          {"when": {"op": "==", "args": [{"fact": "record.category"}, "contract"]}, "then": 2190},
+          {"when": {"op": "==", "args": [{"fact": "record.category"}, "applicant"]}, "then": 180}]}]},
+        "src": ["synthetic/rra/1"]
+      },
+      {
+        "id": "r-d2", "type": "requirement", "modality": "must", "subject": "record",
+        "text": "A record is deleted at the latest 30 days after its retention limit (synthetic).",
+        "require": {"op": "<=", "args": [{"fact": "record.age_days"}, {"op": "+", "args": [{"fact": "record.retention_limit_days"}, 30]}]},
+        "src": ["synthetic/rra/2"]
+      },
+      {
+        "id": "r-d3", "type": "requirement", "modality": "must", "subject": "record",
+        "text": "Records of controllers that are not public bodies are anonymised or under legal hold (synthetic).",
+        "when": {"op": "none", "over": "record.controller", "as": "$c", "args": [{"fact": "$c.public_body"}]},
+        "require": {"op": "or", "args": [{"fact": "record.anonymised"}, {"fact": "record.legal_hold"}]},
+        "src": ["synthetic/rra/3"]
+      },
+      {
+        "id": "r-d4", "type": "requirement", "modality": "must", "subject": "record",
+        "text": "The controller of a record, if there is one, has certified records management (synthetic).",
+        "require": {"op": "all", "over": "record.controller", "as": "$c", "args": [{"fact": "$c.certified"}]},
+        "src": ["synthetic/rra/4"]
+      },
+      {
+        "id": "r-d5", "type": "requirement", "modality": "must", "subject": "archive",
+        "text": "An archive room that keeps records has at least 12.5 m² of floor area (synthetic).",
+        "when": {"op": ">=", "args": [{"op": "count", "over": "archive.records", "as": "$r", "args": [true]}, 1]},
+        "require": {"op": ">=", "args": [{"fact": "archive.floor_area"}, {"value": 12.5, "unit": "m²"}]},
+        "src": ["synthetic/rra/5"]
+      },
+      {
+        "id": "r-d6", "type": "requirement", "modality": "must", "subject": "record",
+        "text": "A record under legal hold is kept; otherwise an anonymised record is kept; otherwise it is at most 3650 days old (synthetic).",
+        "require": {"cases": [{"when": {"fact": "record.legal_hold"}, "then": true},
+                              {"when": {"fact": "record.anonymised"}, "then": true}],
+                    "else": {"op": "<=", "args": [{"fact": "record.age_days"}, 3650]}},
+        "src": ["synthetic/rra/6"]
+      },
+      {
+        "id": "r-d7", "type": "requirement", "modality": "must", "subject": "archive",
+        "text": "No record kept in an archive exceeds a category-dependent age (synthetic; cases inside an aggregate: refused).",
+        "require": {"op": "all", "over": "archive.records", "as": "$r", "args": [{"op": "<=", "args": [{"fact": "$r.age_days"},
+          {"cases": [{"when": {"op": "==", "args": [{"fact": "$r.category"}, "invoice"]}, "then": 3650}], "else": 180}]}]},
+        "src": ["synthetic/rra/7"]
+      }
+    ]
+  },
+  "twin": [
+   {
+    "@type": "Responsable",
+    "@id": "Responsable/mairie",
+    "identifier": "mairie",
+    "raison_sociale": "Mairie",
+    "organisme_public": true,
+    "audit_externe": false
+   },
+   {
+    "@type": "Responsable",
+    "@id": "Responsable/societe",
+    "identifier": "societe",
+    "raison_sociale": "Société SA",
+    "organisme_public": false,
+    "audit_externe": true
+   },
+   {
+    "@type": "Dossier",
+    "@id": "Dossier/d-1",
+    "identifier": "d-1",
+    "categorie": "facture",
+    "anciennete_jours": 3900,
+    "anonymise": false,
+    "gel_contentieux": false,
+    "responsable": "Responsable/societe",
+    "date_creation": "2016-02-11"
+   },
+   {
+    "@type": "Dossier",
+    "@id": "Dossier/d-2",
+    "identifier": "d-2",
+    "categorie": "candidature",
+    "anciennete_jours": 220,
+    "anonymise": false,
+    "responsable": "Responsable/societe"
+   },
+   {
+    "@type": "Dossier",
+    "@id": "Dossier/d-3",
+    "identifier": "d-3",
+    "categorie": "contrat",
+    "anciennete_jours": 1500,
+    "gel_contentieux": true,
+    "responsable": "Responsable/mairie"
+   },
+   {
+    "@type": "Dossier",
+    "@id": "Dossier/d-4",
+    "identifier": "d-4",
+    "categorie": "journal",
+    "anciennete_jours": 45,
+    "anonymise": true,
+    "responsable": "Responsable/mairie"
+   },
+   {
+    "@type": "Dossier",
+    "@id": "Dossier/d-5",
+    "identifier": "d-5",
+    "categorie": "candidature",
+    "anciennete_jours": 30,
+    "responsable": "Responsable/mairie"
+   },
+   {
+    "@type": "SalleArchives",
+    "@id": "SalleArchives/sous-sol",
+    "identifier": "sous-sol",
+    "surface_m2": 48.5,
+    "dossiers": [
+     "Dossier/d-1",
+     "Dossier/d-3"
+    ]
+   },
+   {
+    "@type": "SalleArchives",
+    "@id": "SalleArchives/grenier",
+    "identifier": "grenier",
+    "surface_m2": 120,
+    "dossiers": [
+     "Dossier/d-2"
+    ]
+   }
+  ],
+  "schema": [
+   {
+    "@type": "@context",
+    "@base": "https://example.invalid/odos/fixtures/archives-fr/data/",
+    "@schema": "https://example.invalid/odos/fixtures/archives-fr/schema#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+   },
+   {
+    "@type": "Class",
+    "@id": "Element",
+    "@documentation": {
+     "@label": "Élément",
+     "@comment": "Racine commune du jumeau des archives.",
+     "@properties": {
+      "identifier": "Clé stable.",
+      "libelle": "Libellé lisible."
+     }
+    },
+    "@abstract": [],
+    "identifier": "xsd:string",
+    "libelle": {
+     "@type": "Optional",
+     "@class": "xsd:string"
+    }
+   },
+   {
+    "@type": "Enum",
+    "@id": "CategorieDossier",
+    "@documentation": {
+     "@comment": "Catégorie du dossier : facture, contrat, candidature ou journal technique."
+    },
+    "@value": [
+     "facture",
+     "contrat",
+     "candidature",
+     "journal"
+    ]
+   },
+   {
+    "@type": "Class",
+    "@id": "Dossier",
+    "@documentation": {
+     "@label": "Dossier",
+     "@comment": "Un dossier conservé (papier ou électronique).",
+     "@properties": {
+      "categorie": "Catégorie du dossier.",
+      "anciennete_jours": "Ancienneté du dossier en jours.",
+      "anonymise": "Les données personnelles ont été anonymisées.",
+      "gel_contentieux": "Conservation gelée en raison d'un contentieux.",
+      "responsable": "Responsable du traitement.",
+      "date_creation": "Date de création."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Element",
+    "categorie": {
+     "@type": "Optional",
+     "@class": "CategorieDossier"
+    },
+    "anciennete_jours": {
+     "@type": "Optional",
+     "@class": "xsd:integer"
+    },
+    "anonymise": {
+     "@type": "Optional",
+     "@class": "xsd:boolean"
+    },
+    "gel_contentieux": {
+     "@type": "Optional",
+     "@class": "xsd:boolean"
+    },
+    "responsable": {
+     "@type": "Optional",
+     "@class": "Responsable"
+    },
+    "date_creation": {
+     "@type": "Optional",
+     "@class": "xsd:date"
+    }
+   },
+   {
+    "@type": "Class",
+    "@id": "Responsable",
+    "@documentation": {
+     "@label": "Responsable du traitement",
+     "@comment": "Organisme qui détermine les finalités du traitement.",
+     "@properties": {
+      "organisme_public": "Le responsable est un organisme public.",
+      "audit_externe": "Un audit externe a eu lieu cette année.",
+      "raison_sociale": "Raison sociale."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Element",
+    "organisme_public": {
+     "@type": "Optional",
+     "@class": "xsd:boolean"
+    },
+    "audit_externe": {
+     "@type": "Optional",
+     "@class": "xsd:boolean"
+    },
+    "raison_sociale": {
+     "@type": "Optional",
+     "@class": "xsd:string"
+    }
+   },
+   {
+    "@type": "Class",
+    "@id": "SalleArchives",
+    "@documentation": {
+     "@label": "Salle d'archives",
+     "@comment": "Local où les dossiers papier sont conservés.",
+     "@properties": {
+      "surface_m2": "Surface au sol en m².",
+      "dossiers": "Dossiers conservés dans la salle."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Element",
+    "surface_m2": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    },
+    "dossiers": {
+     "@type": "Set",
+     "@class": "Dossier"
+    }
+   }
+  ],
+  "gold": {
+   "mappingFormat": "odos-twin-mapping",
+   "mappingVersion": "0.1",
+   "id": "gold-records-fr",
+   "note": "Gold: English synthetic records rules -> French-named fictional archive twin. Responsable.audit_externe is a boolean distractor.",
+   "ruleSet": {
+    "document": "odos-test-records-synthetic-2026-12"
+   },
+   "ontology": {
+    "schema": "https://example.invalid/odos/fixtures/archives-fr/schema#",
+    "format": "terminusdb-schema"
+   },
+   "twin": {
+    "format": "terminusdb-documents",
+    "references": "string-id"
+   },
+   "provenance": {
+    "method": "manual",
+    "authors": [
+     "ODOS twin-mapping benchmark"
+    ],
+    "created": "2026-12-11"
+   },
+   "reviews": {
+    "gold-2026-12-11": {
+     "reviewer": "ODOS twin-mapping benchmark (hand-written gold)",
+     "date": "2026-12-11",
+     "scope": "Fictional test twin; written before the generator was run on it."
+    }
+   },
+   "entities": {
+    "record": {
+     "classes": [
+      "Dossier"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Dossier"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    },
+    "controller": {
+     "classes": [
+      "Responsable"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Responsable"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    },
+    "archive": {
+     "classes": [
+      "SalleArchives"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "SalleArchives"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    }
+   },
+   "facts": {
+    "record.category": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Dossier.categorie"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "categorie"
+      ],
+      "values": {
+       "facture": "invoice",
+       "contrat": "contract",
+       "candidature": "applicant",
+       "journal": "log"
+      }
+     }
+    },
+    "record.age_days": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Dossier.anciennete_jours"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "anciennete_jours"
+      ]
+     }
+    },
+    "record.anonymised": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Dossier.anonymise"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "anonymise"
+      ]
+     }
+    },
+    "record.legal_hold": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Dossier.gel_contentieux"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "gel_contentieux"
+      ]
+     }
+    },
+    "record.controller": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Dossier.responsable"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "responsable"
+      ]
+     }
+    },
+    "controller.public_body": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Responsable.organisme_public"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "organisme_public"
+      ]
+     }
+    },
+    "archive.floor_area": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "SalleArchives.surface_m2"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "surface_m2"
+      ],
+      "unit": "m2"
+     }
+    },
+    "archive.records": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "SalleArchives.dossiers"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "dossiers"
+      ]
+     }
+    }
+   },
+   "unmapped": {
+    "controller.certified": "not in twin: the twin records external audits, not certified records management"
+   }
+  }
+}

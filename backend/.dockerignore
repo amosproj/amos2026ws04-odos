@@ -9,3 +9,5 @@ output
 data
 tests
 *.egg-info
+ruml-cli/target
+ruml-cli/out

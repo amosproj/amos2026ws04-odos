@@ -735,3 +735,8 @@
 .vr-code summary { cursor:pointer; font-size:13px; font-weight:600; color:#345986; }
 .vr-code pre { max-height:290px; overflow:auto; margin:10px 0; font:12px/1.5 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
 .vr-code small { display:block; font-size:11px; color:#65778d; }
+
+/* the rule id and its legal source elements of a real finding (evaluator report) */
+.vr-finding-meta { margin: 8px 0 0; color: var(--muted, #667085); font-size: 12px; overflow-wrap: anywhere; }
+/* a validation engine reports what it read as a sentence, not as one short value */
+.vr-property-box.vr-property-text strong { font-size: 15px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }

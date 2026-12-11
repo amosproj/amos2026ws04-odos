@@ -1,0 +1,858 @@
+{
+  "bindingVersion": "1.1",
+  "note": "Binding of the fictional FTS-1 rule set (tests/rule_json_v3/fixtures/spec.rules-3.0.json) to dev-fixtures/validation-test-suite/03-fictional-technical-equipment/twin.json. Value maps follow the enum documentation of that fixture's ontology.json (AccessPurpose, DriveKind, ModelCategory, DamageStatus, EdgeBoundary). Interpretations of the twin model (not of the rules): AccessPurpose is one closed enum value, so maintenance_access / other_access are not escape routes; edges, guardrails and passages take the classification, damages, surface proof and marking of their platform (byType); an omitted leaf, lock or barrier pair of a passage means there is none (missing: none, derive: present); a MaintenancePlatform is an access component and none of its subtypes (exactTypes); guard.height is the top elevation minus the standing surface; gate.closing_time is the closing time of the test runs when all runs give the same value (derive: uniform); differing runs leave it unknown, because the slowest run would hide a breach of the lower bound (0 s, 8.1.2); a field omitted from an access release leaves that stated item unknown (derive: exists, open world; the twin does not declare its records complete). Not bound (the twin models them differently or not at all): stair_ladder.continuous_handrail_*, stair_ladder.geometry_complete and the handrail inspection (per handrail, not per ladder), guard.obstacle_* (obstacles belong to platforms), the Schiebesperre test states, test reports and assessment actions. The interlock proof states the barrier pair only if its kind is pair_specific_test and it names a pair (requires proves_pair; a proof without it is an incomplete record); the named pair must be this passage's own pair (sameAs), otherwise the proof does not state it. Purpose, drive and model category are read only when the classification has its evidence_id (1.1, 1.3: an unproven classification leaves applicability open). A closed wall counts only with its wall_evidence_id (7.1.2, requiresFor); an unproven closed wall is unknown, an open edge needs no proof.",
+  "exactTypes": [
+    "MaintenancePlatform"
+  ],
+  "entities": {
+    "stair": [
+      "ModelStair"
+    ],
+    "stair_ladder": [
+      "ModelLadder"
+    ],
+    "access_component": [
+      "MaintenancePlatform"
+    ],
+    "edge": [
+      "PlatformEdge"
+    ],
+    "guard": [
+      "Guardrail"
+    ],
+    "passage": [
+      "GuardrailPassage"
+    ],
+    "gate": [
+      "SelfClosingLeaf"
+    ],
+    "sliding_lock": [
+      "MonitoredSlidingLock"
+    ],
+    "step": [
+      "StairStep",
+      "LadderRung"
+    ],
+    "damage": [
+      "DamageRecord"
+    ],
+    "repetition": [
+      "ClosingTestRun"
+    ]
+  },
+  "facts": {
+    "access_component.purpose": {
+      "path": [
+        "classification",
+        "purpose"
+      ],
+      "values": {
+        "maintenance_access": "Wartungszugang",
+        "escape_route": "Fluchtweg",
+        "other_access": "sonstiger Zugang"
+      },
+      "byType": {
+        "PlatformEdge": {
+          "path": [
+            "platform",
+            "classification",
+            "purpose"
+          ],
+          "values": {
+            "maintenance_access": "Wartungszugang",
+            "escape_route": "Fluchtweg",
+            "other_access": "sonstiger Zugang"
+          },
+          "requires": [
+            [
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        },
+        "Guardrail": {
+          "path": [
+            "edge",
+            "platform",
+            "classification",
+            "purpose"
+          ],
+          "values": {
+            "maintenance_access": "Wartungszugang",
+            "escape_route": "Fluchtweg",
+            "other_access": "sonstiger Zugang"
+          },
+          "requires": [
+            [
+              "edge",
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        },
+        "GuardrailPassage": {
+          "path": [
+            "guardrail",
+            "edge",
+            "platform",
+            "classification",
+            "purpose"
+          ],
+          "values": {
+            "maintenance_access": "Wartungszugang",
+            "escape_route": "Fluchtweg",
+            "other_access": "sonstiger Zugang"
+          },
+          "requires": [
+            [
+              "guardrail",
+              "edge",
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        }
+      },
+      "requires": [
+        [
+          "classification",
+          "evidence_id"
+        ]
+      ]
+    },
+    "access_component.escape_route": {
+      "path": [
+        "classification",
+        "purpose"
+      ],
+      "values": {
+        "escape_route": true,
+        "maintenance_access": false,
+        "other_access": false
+      },
+      "byType": {
+        "PlatformEdge": {
+          "path": [
+            "platform",
+            "classification",
+            "purpose"
+          ],
+          "values": {
+            "escape_route": true,
+            "maintenance_access": false,
+            "other_access": false
+          },
+          "requires": [
+            [
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        },
+        "Guardrail": {
+          "path": [
+            "edge",
+            "platform",
+            "classification",
+            "purpose"
+          ],
+          "values": {
+            "escape_route": true,
+            "maintenance_access": false,
+            "other_access": false
+          },
+          "requires": [
+            [
+              "edge",
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        },
+        "GuardrailPassage": {
+          "path": [
+            "guardrail",
+            "edge",
+            "platform",
+            "classification",
+            "purpose"
+          ],
+          "values": {
+            "escape_route": true,
+            "maintenance_access": false,
+            "other_access": false
+          },
+          "requires": [
+            [
+              "guardrail",
+              "edge",
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        }
+      },
+      "requires": [
+        [
+          "classification",
+          "evidence_id"
+        ]
+      ]
+    },
+    "access_component.powered": {
+      "path": [
+        "classification",
+        "drive"
+      ],
+      "values": {
+        "non_powered": false,
+        "powered": true
+      },
+      "byType": {
+        "PlatformEdge": {
+          "path": [
+            "platform",
+            "classification",
+            "drive"
+          ],
+          "values": {
+            "non_powered": false,
+            "powered": true
+          },
+          "requires": [
+            [
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        },
+        "Guardrail": {
+          "path": [
+            "edge",
+            "platform",
+            "classification",
+            "drive"
+          ],
+          "values": {
+            "non_powered": false,
+            "powered": true
+          },
+          "requires": [
+            [
+              "edge",
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        },
+        "GuardrailPassage": {
+          "path": [
+            "guardrail",
+            "edge",
+            "platform",
+            "classification",
+            "drive"
+          ],
+          "values": {
+            "non_powered": false,
+            "powered": true
+          },
+          "requires": [
+            [
+              "guardrail",
+              "edge",
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        }
+      },
+      "requires": [
+        [
+          "classification",
+          "evidence_id"
+        ]
+      ]
+    },
+    "access_component.model_category": {
+      "path": [
+        "classification",
+        "model_category"
+      ],
+      "values": {
+        "permanent_access": "dauerhafter Zugang",
+        "temporary_transport": "temporärer Transport"
+      },
+      "byType": {
+        "PlatformEdge": {
+          "path": [
+            "platform",
+            "classification",
+            "model_category"
+          ],
+          "values": {
+            "permanent_access": "dauerhafter Zugang",
+            "temporary_transport": "temporärer Transport"
+          },
+          "requires": [
+            [
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        },
+        "Guardrail": {
+          "path": [
+            "edge",
+            "platform",
+            "classification",
+            "model_category"
+          ],
+          "values": {
+            "permanent_access": "dauerhafter Zugang",
+            "temporary_transport": "temporärer Transport"
+          },
+          "requires": [
+            [
+              "edge",
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        },
+        "GuardrailPassage": {
+          "path": [
+            "guardrail",
+            "edge",
+            "platform",
+            "classification",
+            "model_category"
+          ],
+          "values": {
+            "permanent_access": "dauerhafter Zugang",
+            "temporary_transport": "temporärer Transport"
+          },
+          "requires": [
+            [
+              "guardrail",
+              "edge",
+              "platform",
+              "classification",
+              "evidence_id"
+            ]
+          ]
+        }
+      },
+      "requires": [
+        [
+          "classification",
+          "evidence_id"
+        ]
+      ]
+    },
+    "access_component.usage_class": {
+      "path": [
+        "classification",
+        "use_class"
+      ],
+      "byType": {
+        "PlatformEdge": {
+          "path": [
+            "platform",
+            "classification",
+            "use_class"
+          ]
+        },
+        "Guardrail": {
+          "path": [
+            "edge",
+            "platform",
+            "classification",
+            "use_class"
+          ]
+        },
+        "GuardrailPassage": {
+          "path": [
+            "guardrail",
+            "edge",
+            "platform",
+            "classification",
+            "use_class"
+          ]
+        }
+      }
+    },
+    "access_component.damages": {
+      "path": [
+        "damage_assessment",
+        "damages"
+      ],
+      "byType": {
+        "PlatformEdge": {
+          "path": [
+            "platform",
+            "damage_assessment",
+            "damages"
+          ]
+        },
+        "Guardrail": {
+          "path": [
+            "edge",
+            "platform",
+            "damage_assessment",
+            "damages"
+          ]
+        },
+        "GuardrailPassage": {
+          "path": [
+            "guardrail",
+            "edge",
+            "platform",
+            "damage_assessment",
+            "damages"
+          ]
+        }
+      }
+    },
+    "damage.open": {
+      "path": [
+        "is_open"
+      ]
+    },
+    "damage.status": {
+      "path": [
+        "status"
+      ],
+      "values": {
+        "access_blocking": "zugangssperrend",
+        "restricted_use": "nutzungseingeschränkt",
+        "minor": "geringfügig"
+      }
+    },
+    "stair.clear_width": {
+      "path": [
+        "clear_width_mm"
+      ],
+      "unit": "mm"
+    },
+    "stair.pitch_angle": {
+      "path": [
+        "pitch_angle_deg"
+      ],
+      "unit": "deg"
+    },
+    "stair.single_person_access": {
+      "path": [
+        "single_person_marking"
+      ]
+    },
+    "stair.steps": {
+      "path": [
+        "steps"
+      ]
+    },
+    "stair_ladder.pitch_angle": {
+      "path": [
+        "pitch_angle_deg"
+      ],
+      "unit": "deg"
+    },
+    "stair_ladder.steps": {
+      "path": [
+        "rungs"
+      ]
+    },
+    "step.riser_height": {
+      "path": [
+        "rise_mm"
+      ],
+      "unit": "mm"
+    },
+    "step.tread_depth": {
+      "path": [
+        "tread_mm"
+      ],
+      "unit": "mm"
+    },
+    "edge.platform_height": {
+      "path": [
+        "platform",
+        "height_above_datum_mm"
+      ],
+      "unit": "mm"
+    },
+    "edge.closed_wall": {
+      "path": [
+        "boundary"
+      ],
+      "values": {
+        "open": false,
+        "closed_wall_full": true
+      },
+      "requiresFor": {
+        "closed_wall_full": [
+          [
+            "wall_evidence_id"
+          ]
+        ]
+      }
+    },
+    "edge.guard_assigned": {
+      "path": [
+        "guardrails"
+      ],
+      "derive": "nonEmpty"
+    },
+    "guard.edge": {
+      "path": [
+        "edge"
+      ]
+    },
+    "guard.height": {
+      "derive": "difference",
+      "paths": [
+        [
+          "top_elevation_mm"
+        ],
+        [
+          "standing_surface_elevation_mm"
+        ]
+      ],
+      "unit": "mm"
+    },
+    "guard.platform_height": {
+      "path": [
+        "edge",
+        "platform",
+        "height_above_datum_mm"
+      ],
+      "unit": "mm"
+    },
+    "passage.guard": {
+      "path": [
+        "guardrail"
+      ]
+    },
+    "passage.gate": {
+      "path": [
+        "self_closing_leaf"
+      ],
+      "missing": "none"
+    },
+    "passage.sliding_lock": {
+      "path": [
+        "sliding_lock"
+      ],
+      "missing": "none"
+    },
+    "passage.material_transfer": {
+      "path": [
+        "serves_material_transfer"
+      ]
+    },
+    "passage.person_passage": {
+      "path": [
+        "serves_personnel"
+      ]
+    },
+    "passage.double_barrier": {
+      "path": [
+        "barrier_pair"
+      ],
+      "derive": "present"
+    },
+    "gate.closing_time": {
+      "path": [
+        "test_runs"
+      ],
+      "derive": "uniform",
+      "itemPath": [
+        "closing_time_s"
+      ],
+      "unit": "s"
+    },
+    "gate.test_repetitions": {
+      "path": [
+        "test_runs"
+      ]
+    },
+    "repetition.closing_time": {
+      "path": [
+        "closing_time_s"
+      ],
+      "unit": "s"
+    }
+  },
+  "evidence": {
+    "dokumentierte_zutrittskontrolle": {
+      "present": {
+        "path": [
+          "documented_access_control"
+        ]
+      }
+    },
+    "nachweis_oberflaecheneignung_objektspezi": {
+      "present": {
+        "path": [
+          "surface_proof",
+          "proof_kind"
+        ],
+        "values": {
+          "object_specific_test": true,
+          "textual_statement_only": false
+        },
+        "byType": {
+          "PlatformEdge": {
+            "path": [
+              "platform",
+              "surface_proof",
+              "proof_kind"
+            ],
+            "values": {
+              "object_specific_test": true,
+              "textual_statement_only": false
+            }
+          },
+          "Guardrail": {
+            "path": [
+              "edge",
+              "platform",
+              "surface_proof",
+              "proof_kind"
+            ],
+            "values": {
+              "object_specific_test": true,
+              "textual_statement_only": false
+            }
+          },
+          "GuardrailPassage": {
+            "path": [
+              "guardrail",
+              "edge",
+              "platform",
+              "surface_proof",
+              "proof_kind"
+            ],
+            "values": {
+              "object_specific_test": true,
+              "textual_statement_only": false
+            }
+          }
+        }
+      },
+      "states": {
+        "Kennung": {
+          "path": [
+            "surface_proof",
+            "identifier"
+          ],
+          "derive": "present",
+          "byType": {
+            "PlatformEdge": {
+              "path": [
+                "platform",
+                "surface_proof",
+                "identifier"
+              ],
+              "derive": "present"
+            },
+            "Guardrail": {
+              "path": [
+                "edge",
+                "platform",
+                "surface_proof",
+                "identifier"
+              ],
+              "derive": "present"
+            },
+            "GuardrailPassage": {
+              "path": [
+                "guardrail",
+                "edge",
+                "platform",
+                "surface_proof",
+                "identifier"
+              ],
+              "derive": "present"
+            }
+          }
+        },
+        "Datum": {
+          "path": [
+            "surface_proof",
+            "proof_date"
+          ],
+          "derive": "present",
+          "byType": {
+            "PlatformEdge": {
+              "path": [
+                "platform",
+                "surface_proof",
+                "proof_date"
+              ],
+              "derive": "present"
+            },
+            "Guardrail": {
+              "path": [
+                "edge",
+                "platform",
+                "surface_proof",
+                "proof_date"
+              ],
+              "derive": "present"
+            },
+            "GuardrailPassage": {
+              "path": [
+                "guardrail",
+                "edge",
+                "platform",
+                "surface_proof",
+                "proof_date"
+              ],
+              "derive": "present"
+            }
+          }
+        }
+      },
+      "partial": true
+    },
+    "kontrastreiche_textmarkierung_wartungske": {
+      "present": {
+        "path": [
+          "maintenance_marking"
+        ],
+        "values": {
+          "high_contrast_text": true,
+          "colour_code_only": false
+        },
+        "byType": {
+          "PlatformEdge": {
+            "path": [
+              "platform",
+              "maintenance_marking"
+            ],
+            "values": {
+              "high_contrast_text": true,
+              "colour_code_only": false
+            }
+          },
+          "Guardrail": {
+            "path": [
+              "edge",
+              "platform",
+              "maintenance_marking"
+            ],
+            "values": {
+              "high_contrast_text": true,
+              "colour_code_only": false
+            }
+          },
+          "GuardrailPassage": {
+            "path": [
+              "guardrail",
+              "edge",
+              "platform",
+              "maintenance_marking"
+            ],
+            "values": {
+              "high_contrast_text": true,
+              "colour_code_only": false
+            }
+          }
+        }
+      }
+    },
+    "zugangsfreigabe": {
+      "present": {
+        "path": [
+          "release"
+        ],
+        "derive": "present"
+      },
+      "states": {
+        "verantwortliche Person": {
+          "path": [
+            "release",
+            "released_by"
+          ],
+          "derive": "exists"
+        },
+        "Datum": {
+          "path": [
+            "release",
+            "release_date"
+          ],
+          "derive": "exists"
+        }
+      }
+    },
+    "dokumentierter_verriegelungszustand": {
+      "present": {
+        "path": [
+          "locking_state_documented"
+        ]
+      }
+    },
+    "dokumentierter_funktionstest": {
+      "present": {
+        "path": [
+          "function_test_documented"
+        ]
+      }
+    },
+    "nachweis_gegenseitigen_sperrung": {
+      "present": {
+        "path": [
+          "barrier_pair",
+          "interlock_proof",
+          "interlock_kind"
+        ],
+        "values": {
+          "pair_specific_test": true,
+          "generic_description": true
+        }
+      },
+      "states": {
+        "betreffendes Sperrenpaar": {
+          "path": [
+            "barrier_pair",
+            "interlock_proof",
+            "interlock_kind"
+          ],
+          "requires": [
+            [
+              "barrier_pair",
+              "interlock_proof",
+              "proves_pair"
+            ]
+          ],
+          "values": {
+            "pair_specific_test": true,
+            "generic_description": false
+          },
+          "sameAs": [
+            [
+              "barrier_pair",
+              "interlock_proof",
+              "proves_pair"
+            ],
+            [
+              "barrier_pair"
+            ]
+          ]
+        }
+      }
+    }
+  }
+}

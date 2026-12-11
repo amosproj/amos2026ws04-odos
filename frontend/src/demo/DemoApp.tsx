@@ -13,6 +13,8 @@ import type { DemoResult } from "./fixtures";
 import { entryOf, fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
+import { RumlFindingDetails, RumlRunSummary } from "./ruml/RumlResultDetails";
+import { rumlReport } from "./ruml/rumlApi";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
 import { WorkflowProgressProvider } from "./WorkflowProgress";
@@ -263,6 +265,8 @@ if (
       <RuleValidationResults
         report={report}
         header={validationHeader(result, pdfUrl)}
+        banner={kept.results?.ruml && <RumlRunSummary result={kept.results.ruml} />}
+        renderDetails={kept.results?.ruml ? (finding) => <RumlFindingDetails result={kept.results!.ruml!} finding={finding} /> : undefined}
         initialPlace={kept.results?.place}
         onPlaceChange={(place) => { if (kept.results) kept.results.place = place; }}
         onBack={() => {
@@ -282,11 +286,19 @@ if (
         ruleSourceName={result.live?.ruleDownload.name}
         header={validationHeader(result, pdfUrl)}
         session={twinSession}
+        jobId={result.live?.jobId}
+        hasExtractedRules={toRuleResults(result.live?.ruleJson ?? null) !== null}
         onBack={() => setPhase({ kind: "rules", result, pdfUrl })}
+        onRumlResult={(ruml) => {
+          // only what the RUML engine reported for these files; never the example results
+          const report = rumlReport(ruml);
+          twinSession.current.results = { report, place: null, open: true, ruml };
+          setPhase({ kind: "validation-results", result, pdfUrl, report });
+        }}
         onShowExampleResults={(twinName, ruleName) => {
           const kept = twinSession.current;
           // the same files again: their results, with the demo decisions made on them
-          const report = kept.results?.report ?? exampleValidationReport(twinName, ruleName);
+          const report = (kept.results?.report.source === "demo" ? kept.results.report : null) ?? exampleValidationReport(twinName, ruleName);
           kept.results = { report, place: kept.results?.place ?? null, open: true };
           setPhase({ kind: "validation-results", result, pdfUrl, report });
         }}

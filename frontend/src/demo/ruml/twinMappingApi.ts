@@ -1,0 +1,177 @@
+// Client of the experimental mapping generator (backend/src/odos/validation/twin_mapping/router.py, /api/twin-mapping).
+// Stateless: the generated mapping and its proposal record live in the browser until the user exports or uses them.
+import { HttpError, UnreachableError } from "../live";
+import { RumlHttpError, type MappingIssue, type RumlInputs } from "./rumlApi";
+
+const API = "/api/twin-mapping";
+
+async function call<T>(url: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch {
+    throw new UnreachableError();
+  }
+  if (!res.ok) {
+    const body = await res.json().then((b: { detail?: unknown; code?: unknown; issues?: unknown }) => b, () => null);
+    const detail = typeof body?.detail === "string" ? body.detail : `The mapping request failed (HTTP ${res.status}).`;
+    const code = res.headers.get("X-ODOS-Error") ?? (typeof body?.code === "string" ? body.code : undefined);
+    throw new RumlHttpError(detail, res.status, code ?? undefined, Array.isArray(body?.issues) ? body.issues as MappingIssue[] : []);
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface SemanticState { state: "off" | "available" | "unavailable"; reason: string | null; recommended?: string; model: { key: string; repo: string; revision: string; licence: string } | null }
+export interface TwinMappingStatus {
+  generator: string; semantic: SemanticState;
+  /** the optional language-model assistant: off unless the server operator enabled it */
+  assistant?: { state: "off" | "available" | "unavailable"; reason: string };
+}
+export type AssistantChoice = "off" | "dry-run" | "on";
+
+export type FactStatus = "proposed" | "ambiguous" | "unresolved" | "unsupported" | "not_in_twin" | "not_recorded" | "entity_unresolved";
+export type EntityStatus = "proposed" | "ambiguous" | "unresolved" | "covered_by_subtypes";
+
+export interface Candidate {
+  id: string;
+  kind: "direct" | "relational" | "derived";
+  value: { path?: string[]; unit?: string; values?: Record<string, unknown>; derive?: string; item?: string[];
+    where?: { path: string[]; equals: unknown }[] };
+  objectIds: string[];
+  score: number;
+  evidence: number;
+  features: Record<string, number>;
+  gates: Record<string, string>;
+  instances: { filled: number; of: number; examples: unknown[] };
+  unit?: { twin: string; source: string };
+  byClass?: Record<string, { from: string[] }>;
+  partial?: boolean;
+  /** a reading the language-model assistant composed and the generator checked; never preselected */
+  source?: "assistant";
+  note?: string;
+}
+
+/** The assistant's advice on one open fact. It never changes the status or the preselection. */
+export interface AssistantAdvice {
+  answer: "candidate" | "compose" | "missing" | "unsure" | null;
+  state: string;
+  reason?: string;
+  suggestion?: string;
+  operation?: string;
+  rejected?: string;
+  model?: string;
+}
+
+export interface AssistantReport {
+  model: string;
+  sends: boolean;
+  mode: "dry-run" | "model";
+  settings: { maxUsd: number };
+  pricesUsdPerMillionTokens: { input: number; output: number };
+  usage: { requests: number; cacheHits: number; inputTokens: number; outputTokens: number; usd: number;
+    estimatedInputTokens: number; estimatedOutputTokens: number; estimatedUsd: number; stopped: string | null };
+  facts: { open: number; answered: number; suggested: number; invalid: number; missing: number; unsure: number; notAsked: number };
+  requests: unknown[];
+}
+
+export interface FactProposal {
+  status: FactStatus;
+  reason: string;
+  classes: string[];
+  candidates: Candidate[];
+  /** further candidates that pass every type, unit and path check, for the reviewer's search (not ranked as proposals) */
+  moreCandidates?: Candidate[];
+  candidateCount?: number;
+  chosen: string | null;
+  nearMisses: { path: string[]; evidence: number; gates: Record<string, string> }[];
+  assistant?: AssistantAdvice;
+}
+
+export interface EntityProposal {
+  status: EntityStatus;
+  classes: string[];
+  score: number | null;
+  features: Record<string, number>;
+  note: string | null;
+  conflicts?: string[];
+  alternatives: { classes: string[]; via: string; score: number; features: Record<string, number> }[];
+  moreAlternatives?: { classes: string[]; via: string; score: number }[];
+  sharedWith?: string[];
+}
+
+export interface FactNeed { entity: string; label: string; type: string; unit?: string; items?: string; rules: string[] }
+
+export interface Proposal {
+  format: "odos-mapping-proposal";
+  mappingId: string;
+  generator: string;
+  coverage: Record<string, number>;
+  entities: Record<string, EntityProposal>;
+  facts: Record<string, FactProposal>;
+  demand: { entities: Record<string, { label: string }>; facts: Record<string, FactNeed> };
+  schemaDocuments: unknown[];
+  configuration: { semanticModel: { key: string } | null; semanticNote: string | null };
+  inputs: { schemaInferred: boolean };
+  timing: { totalSeconds: number };
+  assistant?: AssistantReport;
+}
+
+export type TwinMapping = Record<string, unknown> & { id: string; mappingFormat: "odos-twin-mapping" };
+export interface Generated { mapping: TwinMapping; proposal: Proposal }
+
+export type Decision =
+  | { kind: "entity"; name: string; decision: "confirm" | "reject" }
+  | { kind: "entity"; name: string; decision: "correct"; classes: string[]; sharedWith?: string[] }
+  | { kind: "fact"; name: string; decision: "confirm" | "reject" | "missing" }
+  | { kind: "fact"; name: string; decision: "choose"; candidate: string };
+
+export interface Reviewed { mapping: TwinMapping; applied: number; issues: MappingIssue[]; coverage: Record<string, number> }
+
+export interface ProposalInputs {
+  rules: RumlInputs["rules"];
+  twin: File;
+  schema?: File | null;
+  entityClasses?: Record<string, string[]>;
+  /** the reviewer declared that classes chosen for several entities realise all of them */
+  sharedClasses?: boolean;
+  /** off (default), dry-run (estimate, send nothing) or on (ask the language-model assistant about the open facts) */
+  assistant?: AssistantChoice;
+}
+
+export const twinMappingStatus = () => call<TwinMappingStatus>(`${API}/status`);
+
+export function generateProposals(inputs: ProposalInputs): Promise<Generated> {
+  const data = new FormData();
+  if ("jobId" in inputs.rules) { data.append("rulesJobId", inputs.rules.jobId); data.append("ruleSet", inputs.rules.ruleSet); }
+  else data.append("rules", inputs.rules.file, inputs.rules.file.name);
+  data.append("twin", inputs.twin, inputs.twin.name);
+  if (inputs.schema) data.append("twinSchema", inputs.schema, inputs.schema.name);
+  if (inputs.entityClasses && Object.keys(inputs.entityClasses).length) data.append("entityClasses", JSON.stringify(inputs.entityClasses));
+  if (inputs.sharedClasses) data.append("sharedClasses", "true");
+  if (inputs.assistant && inputs.assistant !== "off") data.append("assistant", inputs.assistant);
+  return call<Generated>(`${API}/proposals`, { method: "POST", body: data });
+}
+
+export const applyReview = (body: { mapping: TwinMapping; proposal: Proposal; decisions: Decision[]; reviewer: string }) =>
+  call<Reviewed>(`${API}/review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+export const jsonFile = (data: unknown, name: string) => new File([JSON.stringify(data, null, 2)], name, { type: "application/json" });
+
+/** Every class of the twin schema the proposal used (given or inferred), for searching beyond the proposed ones. */
+export function schemaClasses(p: Proposal): { id: string; abstract: boolean; label: string }[] {
+  const docs = (p.schemaDocuments ?? []) as Record<string, unknown>[];
+  return docs.filter((d) => d["@type"] === "Class" && typeof d["@id"] === "string")
+    .map((d) => {
+      const doc = d["@documentation"] as { "@comment"?: string; "@label"?: string } | undefined;
+      return { id: d["@id"] as string, abstract: "@abstract" in d, label: doc?.["@label"] ?? "" };
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export interface Problem { message: string; code?: string; issues?: MappingIssue[] }
+
+export function problemOf(e: unknown): Problem {
+  if (e instanceof RumlHttpError) return { message: e.message, code: e.code, issues: e.issues };
+  if (e instanceof HttpError) return { message: e.message };
+  return { message: e instanceof Error ? e.message : String(e) };
+}

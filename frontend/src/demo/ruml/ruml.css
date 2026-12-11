@@ -1,0 +1,97 @@
+/* The optional RUML engine on the validation step and its evidence on the shared results page (experimental). */
+.engine-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 18px; padding: 0; border: 0; }
+.engine-choice legend { float: left; margin-right: 6px; color: var(--muted); font-size: 14px; }
+.engine-choice label { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font-size: 14px; }
+.engine-choice label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ruml-experimental { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: #f3e7c9; color: #6b4e00; font-size: 12px; font-weight: 600; vertical-align: middle; }
+.ruml-panel { margin-top: 24px; padding-top: 4px; border-top: 1px solid var(--border); }
+.ruml-panel h2 { margin: 18px 0 10px; font-size: 20px; }
+.ruml-engine { margin: 0 0 14px; padding: 10px 12px; border-left: 3px solid var(--border); border-radius: var(--r-sm); font-size: 14px; line-height: 1.5; }
+.ruml-engine-on { border-left-color: #2c8a61; }
+.ruml-engine-off { border-left-color: #d2a33a; background: color-mix(in srgb, #d2a33a 8%, transparent); }
+.ruml-files { display: grid; gap: 10px; }
+.ruml-file { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.ruml-file > span { flex: 1; min-width: 200px; }
+.ruml-file small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+.ruml-file code, .ruml-facts code, .ruml-issues code { overflow-wrap: anywhere; }
+.ruml-check { margin-top: 14px; font-size: 14px; line-height: 1.55; }
+.ruml-check p { margin: 0 0 8px; }
+.ruml-unconfirmed { margin: 8px 0; padding: 10px 12px; border-left: 3px solid #d2a33a; border-radius: var(--r-sm); background: color-mix(in srgb, #d2a33a 8%, transparent); font-size: 13px; line-height: 1.5; }
+.ruml-unconfirmed ul { margin: 6px 0 0; padding-left: 18px; }
+.ruml-tag { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: 4px; background: #f3e7c9; color: #6b4e00; font-size: 12px; font-weight: 600; }
+.ruml-issues { margin: 8px 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.ruml-issue-error { color: #a3313a; }
+.ruml-progress { margin-top: 16px; font-size: 14px; }
+.ruml-progress-track { height: 6px; margin-top: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.ruml-progress-fill { height: 100%; background: var(--accent); transition: width .3s; }
+.ruml-run { margin: 0 0 18px; padding: 14px 16px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--r-sm); font-size: 14px; }
+.ruml-run-head { margin: 0 0 8px; }
+.ruml-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0; font-size: 13px; }
+.ruml-facts dt { color: var(--muted); }
+.ruml-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ruml-facts dd code + code { margin-left: 6px; }
+.ruml-details { margin-top: 14px; }
+.ruml-nodes { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ruml-nodes th, .ruml-nodes td { padding: 3px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.ruml-deciding td { font-weight: 600; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ruml-more { margin: 0 0 8px; font-size: 13px; }
+.ruml-more summary { cursor: pointer; }
+/* the shared .vr-code box is light in both themes: RUML content inside it gets the dark text it was designed for */
+.ruml-details .vr-code, .ruml-run .vr-code { color: #1f2a37; }
+.ruml-details .vr-code .ruml-facts dt { color: #65778d; }
+.ruml-details .vr-code code, .ruml-run .vr-code code { color: #1f2a37; background: #e8edf4; padding: 0 3px; border-radius: 3px; }
+.ruml-nodes td:first-child, .ruml-nodes td:nth-child(3) { white-space: nowrap; }
+.ruml-ruleset { display: grid; gap: 8px; margin: 14px 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.ruml-ruleset legend { padding: 0 6px; color: var(--muted); font-size: 14px; }
+.ruml-ruleset label { font-size: 14px; }
+.ruml-ruleset small { display: block; margin-left: 24px; color: var(--muted); font-size: 12px; }
+.ruml-draft-tag { color: #8a4b00; font-weight: 600; }
+.ruml-inconclusive { margin: 0 0 14px; font-size: 14px; line-height: 1.5; }
+/* Mapping proposals (experimental) */
+.tm-panel { margin: 14px 0; padding: 12px; border: 1px dashed var(--border); border-radius: var(--r-sm); }
+.tm-panel h3 { margin: 0 0 6px; font-size: 16px; }
+.tm-panel h4 { margin: 16px 0 6px; font-size: 15px; }
+.tm-panel h5 { margin: 12px 0 2px; font-size: 14px; }
+.tm-summary { font-size: 14px; }
+.tm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tm-table th, .tm-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.tm-table td small { display: block; color: var(--muted); font-size: 12px; }
+.tm-table select { max-width: 340px; }
+.tm-actions { white-space: nowrap; }
+.tm-actions .btn { margin-right: 4px; }
+.tm-actions .btn[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tm-status { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eef0f3; }
+.tm-proposed { background: #e3f1ea; color: #1f6b49; }
+.tm-ambiguous, .tm-unresolved, .tm-entity_unresolved { background: #f3e7c9; color: #6b4e00; }
+.tm-not_in_twin, .tm-not_recorded { background: #f6e0e0; color: #8a2c2c; }
+tr.tm-confirmed td:first-child { box-shadow: inset 3px 0 #2c8a61; }
+tr.tm-rejected td:first-child, tr.tm-missing td:first-child { box-shadow: inset 3px 0 #b04545; }
+.tm-evidence { margin-top: 4px; font-size: 12px; }
+.tm-evidence ul { margin: 4px 0 0; padding-left: 16px; }
+.tm-fail { color: #8a2c2c; }
+.tm-warn { color: #6b4e00; }
+.tm-review label { display: inline-flex; align-items: center; gap: 6px; }
+.tm-reviewed { margin-top: 8px; padding: 10px 12px; border-left: 3px solid #2c8a61; border-radius: var(--r-sm); font-size: 14px; }
+
+/* mapping review 2.0: search over every class and every further candidate */
+.tm-search { display: block; margin-top: 0.25rem; width: 100%; max-width: 22rem; }
+.tm-classes select { max-width: 22rem; }
+.tm-class-search { margin-top: 0.25rem; }
+.tm-class-search input[type="search"] { width: 100%; max-width: 22rem; }
+.tm-class-list { list-style: none; margin: 0.25rem 0 0; padding: 0; max-height: 14rem; overflow-y: auto; }
+.tm-class-list li { padding: 0.1rem 0; }
+.tm-status.tm-unsupported { background: var(--warn-bg, #fff4e0); }
+
+.tm-assist { display: block; margin-top: 4px; font-size: 12px; }
+.tm-assist small { display: block; font-style: italic; }
+.tm-assist .btn.small { margin-left: 4px; }
+.tm-assist-choice { display: inline-flex; gap: 0.4rem; align-items: center; margin-left: 0.75rem; font-size: 13px; }
+
+/* Data Gap Report (inside the run summary) */
+.ruml-gaps { margin: 10px 0; }
+.gap-category { margin: 6px 0; padding-left: 4px; }
+.gap-category[data-empty="true"] summary { color: var(--muted); font-weight: normal; }
+.gap-category[data-empty="true"] summary strong { font-weight: normal; }
+.gap-description { margin: 4px 0; font-size: 12px; }
+.gap-reason { font-size: 12px; color: var(--muted); }
+.gap-examples code + code { margin-left: 6px; }

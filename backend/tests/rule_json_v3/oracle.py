@@ -19,12 +19,15 @@ from __future__ import annotations
 import itertools
 from fractions import Fraction
 
-from odos.rule_json.model import governing_scopes, is_a, resolve_targets, scope_relation
+from odos.rule_json.model import governing_scopes, is_a, lineage, resolve_targets, scope_relation
 
 # ── exact quantities ──────────────────────────────────────────────────────────────────────────────────────────────────
 UNITS = {"mm": ("L", Fraction(1, 1000)), "cm": ("L", Fraction(1, 100)), "m": ("L", Fraction(1)), "km": ("L", Fraction(1000)),
          "deg": ("Ang", Fraction(1)), "°": ("Ang", Fraction(1)), "s": ("T", Fraction(1)), "min": ("T", Fraction(60)), "h": ("T", Fraction(3600)),
          "m2": ("L2", Fraction(1)), "mm2": ("L2", Fraction(1, 10**6)), "1": ("", Fraction(1)), "%": ("", Fraction(1, 100)),
+         "m²": ("L2", Fraction(1)), "mm²": ("L2", Fraction(1, 10**6)), "cm2": ("L2", Fraction(1, 10**4)),
+         "cm²": ("L2", Fraction(1, 10**4)), "dm2": ("L2", Fraction(1, 100)), "dm²": ("L2", Fraction(1, 100)),
+         "ha": ("L2", Fraction(10**4)), "km2": ("L2", Fraction(10**6)), "km²": ("L2", Fraction(10**6)),
          "W": ("P", Fraction(1)), "kW": ("P", Fraction(1000)), "MW": ("P", Fraction(10**6)), "V": ("U", Fraction(1)),
          "A": ("I", Fraction(1)), "ohm": ("R", Fraction(1)), "kohm": ("R", Fraction(1000)), "Mohm": ("R", Fraction(10**6))}
 DIMS = {"L": {"L": 1}, "Ang": {"Ang": 1}, "T": {"T": 1}, "L2": {"L": 2}, "": {}, "P": {"P": 1}, "U": {"U": 1},
@@ -175,11 +178,22 @@ def lookup_fact(ctx, name):
     for i, p in enumerate(rest):
         value = prop(obj, p)
         if i == len(rest) - 1:
+            means = _definition_on(ctx.rs, obj, p) if value is U and not parts[0].startswith("$") else None
+            if means is not None:  # a defined fact of the object reached (a relation path or a supertype's definition)
+                return ev(means, Ctx(ctx.rs, obj, stack=ctx.stack, overrides=ctx.overrides))
             return to_value(value)
         obj = single(value)
         if obj in (U, False):
             return U if obj is U else U
     return U
+
+
+def _definition_on(rs, obj, prop_name):
+    """The definition (`means`) of `prop_name` for the object's entity or a supertype of it, if a rule defines one."""
+    for entity in lineage(rs.entities, obj.get("entity")) or [obj.get("entity")]:
+        if f"{entity}.{prop_name}" in rs.derived:
+            return rs.derived[f"{entity}.{prop_name}"]
+    return None
 
 
 def single(rel):
