@@ -14,10 +14,10 @@ from typing import NamedTuple
 from odos.parsing import continuation
 from odos.parsing.builder import ROOT_ID, StructureBuilder, furniture_element
 from odos.normalization.docling_reader import SourceItem
-from odos.normalization.lang_de import MONTHS_UPPER, ORDINAL_STEMS
+from odos.normalization.lang_de import MONTHS_UPPER, ORDINAL_STEMS, TITLE_WRAP_START
 from odos.document_model import DocumentMetadata, DocumentModel, Element, ElementType as T
 from odos.parsing.profiles.german_law import dguv
-from odos.parsing.profiles.german_law.rules import ORDINAL_KINDS, LegalStructureRules, number_key
+from odos.parsing.profiles.german_law.rules import ARTICLE_RULES, ORDINAL_KINDS, LegalStructureRules, number_key
 
 CONTENT_LABELS = {"text", "list_item", "code"}
 SLUG = {
@@ -73,11 +73,22 @@ class HeadingMatch(NamedTuple):
     marker: str
 
 
+# a provision of a model act printed in brackets, adopted optionally: "[§ 30] [Prüfungen]"
+BRACKETED_PROVISION = re.compile(r"^\[((?:§|Art\.)\s*\d+[a-z]?)\](?:\s+\[([^\[\]]+)\])?\s*$")
+
+
+def _unbracketed(text: str) -> str:
+    """The heading of an optional model-act provision, "[§ 30] [Prüfungen]", without its brackets (for matching only)."""
+    bm = BRACKETED_PROVISION.match(text.strip())
+    return " ".join(g for g in bm.groups() if g) if bm is not None else text
+
+
 def _match_heading(text: str, rules: LegalStructureRules) -> HeadingMatch | None:
+    text = _unbracketed(text)
     om = rules.ordinal_heading.match(text)
     if om:
-        number = str(ORDINAL_STEMS[om.group("ord")])
-        return HeadingMatch(ORDINAL_KINDS[om.group("kind")], number, re.sub(r"\s+", " ", om.group("title")).strip(),
+        number = str(ORDINAL_STEMS[om.group("ord").capitalize()])
+        return HeadingMatch(ORDINAL_KINDS[om.group("kind").capitalize()], number, re.sub(r"\s+", " ", om.group("title")).strip(),
                             text[: om.start("title")].strip())  # fmt: skip
     for t, pat in rules.headings.items():
         m = pat.match(text)
@@ -119,8 +130,10 @@ def _find_toc_range(items: list[SourceItem], rules: LegalStructureRules):
     The body starts at the first single "§ n [Title]" section header (title possibly on the next
     header line) that is followed by real content, not by another table-of-contents-like entry."""
     toc_start = next(
-        (i for i, it in enumerate(items)
-         if it.label == "section_header" and _norm(it.text) in rules.toc_titles),
+        (i for i, it in enumerate(items)  # an item that is only "Inhaltsverzeichnis", whether labelled header or text
+         if it.label in ("section_header", "text") and not it.is_page_furniture
+         and (_norm(it.text) in rules.toc_titles  # or the title and its first entry, "Inhaltsübersicht: Teil 1"
+              or it.label == "section_header" and _norm(it.text).split(":")[0] in rules.toc_titles and ":" in it.text)),
         None,
     )  # fmt: skip
     if toc_start is None:
@@ -135,7 +148,7 @@ def _find_toc_range(items: list[SourceItem], rules: LegalStructureRules):
             return False
         nxt = items[j]
         first = nxt.orig.strip()
-        return (nxt.label in {"text", "code", "list_item"} and not first.startswith("§")
+        return (nxt.label in {"text", "code", "list_item"} and not rules.provision_start.match(first)
                 and _match_heading(first, rules) is None)  # fmt: skip
 
     body_start = None
@@ -143,7 +156,7 @@ def _find_toc_range(items: list[SourceItem], rules: LegalStructureRules):
         it = items[i]
         text = it.orig.strip()
         if (it.label == "section_header" and not it.is_page_furniture
-                and rules.paragraph_heading_any.match(text) and text.count("§") == 1
+                and rules.paragraph_heading_any.match(text) and len(rules.provision_marker.findall(text)) == 1
                 and content_follows(i)):  # fmt: skip
             body_start = i
             break
@@ -176,11 +189,179 @@ def _find_toc_range(items: list[SourceItem], rules: LegalStructureRules):
     return toc_start, j
 
 
+# A § heading that Docling did not label as a section header: the bare marker ("§ 3", its title on the next header
+# line), a repealed provision ("§ 30 (aufgehoben)") or the heading on one line ("§ 13 Ladenstraßen, Flure").
+# The patterns are the rules' (`bare_provision`, `repealed_provision`, `titled_provision`), for § or article provisions.
+MISLABELLED_HEADING_LABELS = frozenset({"text", "list_item", "caption", "formula", "page_header", "page_footer"})
+PROMOTED_FLAG = "paragraph_heading_labelled_{label}_by_docling_confirmed"
+
+
+def _follows(number: str, last: str | None, max_step: int = 1) -> bool:
+    """`number` continues the § sequence after `last`: the next number(s) or a lettered insertion ("3a" after "3")."""
+    if last is None:
+        return False
+    new, old = number_key(number), number_key(last)
+    return (0 < new[0] - old[0] <= max_step and new[1] == "") or (new[0] == old[0] and new[1] > old[1])
+
+
+def _is_title_line(item: SourceItem, rules: LegalStructureRules, labels: tuple[str, ...] = ("section_header",)) -> bool:
+    """A heading title on its own line: no structural line, starts with a capital (or "(") and is not a sentence. A
+    section header up to 200 characters; a text line (`labels` includes "text") only up to 120."""
+    t = item.orig.strip()
+    limit = 200 if item.label == "section_header" else 120
+    return (item.label in labels and not item.is_page_furniture and 0 < len(t) <= limit
+            and re.match(r"[A-ZÄÖÜ(„\"]", t) is not None and not t.endswith((".", ":", ";", ","))
+            and not _structural_line(t, rules))  # fmt: skip
+
+
+def _title_wrap(items: list[SourceItem], j: int) -> bool:
+    """Item j is the wrapped end of the heading title above it: a short section header that starts with a lowercase
+    joining word and ends no sentence ("§ 32 Feuerungsanlagen, sonstige Anlagen zur Wärmeerzeugung" above "und Energiebereitstellung")."""
+    if j >= len(items) or items[j].label != "section_header" or items[j].is_page_furniture:
+        return False
+    t = items[j].orig.strip()
+    return (len(t) <= 80 and TITLE_WRAP_START.match(t) is not None and not t.endswith((".", ":", ";", ","))
+            and "§" not in t)  # fmt: skip
+
+
+def _next_body(items: list[SourceItem], i: int) -> int:
+    j = i + 1
+    while j < len(items) and items[j].is_page_furniture:
+        j += 1
+    return j
+
+
+def _promote_mislabelled_paragraph_headings(items: list[SourceItem], rules: LegalStructureRules) -> tuple[list[SourceItem], dict[str, str]]:
+    """Relabel as section headers the § headings Docling labelled as text, list item, caption, formula, page header or
+    page footer, and the title line of a bare "§ n" that Docling labelled as text. Two signals are needed, never the
+    pattern alone:
+
+    * a bare "§ n" whose title is the next line (a header; or a short capitalised text line that ends no sentence, with
+      provision text after it), and whose number continues the last § heading (by at most three, as repealed provisions
+      may be left out) or is "1" followed by its title and content (the start of the body);
+    * "§ n (aufgehoben)" or a one-line "§ n Title" that continues the last § heading exactly; the one-line heading also
+      needs content after it that is not another "§" line (so the lines of a contents list never qualify) and must not
+      repeat on other pages (a running header or footer). When that content opens with "(1) ", the provision's first
+      Absatz, the heading may skip up to two numbers (left-out provisions) and its title may run over 160 characters;
+    * a bare "§ n" that continues exactly, directly followed by provision text (its title is merged into that text).
+
+    Returns the items and {ref: Docling's label} of the promoted ones (their elements keep Docling's label)."""
+    out = list(items)
+    promoted: dict[str, str] = {}
+    last: str | None = None
+
+    def promote(k: int, flag: str) -> None:
+        it = items[k]
+        flags = [f for f in it.hygiene_flags if f not in ("running_header", "running_footer", "furniture_labelled_as_body_by_docling")]
+        out[k] = it.model_copy(update={"label": "section_header", "layer": "body", "hygiene_flags": [*flags, flag]})
+        promoted[it.ref] = it.label
+
+    def content_at(k: int) -> bool:
+        return k < len(items) and items[k].label in CONTENT_LABELS and not rules.provision_start.match(items[k].orig.lstrip())
+
+    def opens_absatz(k: int) -> bool:  # provision text that starts with its first Absatz: "(1) …"
+        return content_at(k) and re.match(r"\(1\)\s", items[k].orig.lstrip()) is not None
+
+    for i, it in enumerate(items):
+        text = _unbracketed(it.orig.strip())
+        header = it.label == "section_header" and not it.is_page_furniture
+        if header and not ((m := rules.headings[T.PARAGRAPH].match(text)) and len(rules.provision_marker.findall(text)) == 1):
+            continue
+        if not header and (it.label not in MISLABELLED_HEADING_LABELS or it.table is not None or not rules.provision_start.match(text)):
+            continue
+        j = _next_body(items, i)
+        nxt = items[j] if j < len(items) else None
+        bare = rules.bare_provision.match(text)
+        # the title of a bare marker, labelled as text by Docling: needs provision text after it
+        text_title = (bare is not None and nxt is not None and nxt.label == "text"
+                      and _is_title_line(nxt, rules, ("text",)) and content_at(_next_body(items, j)))  # fmt: skip
+        if header:
+            assert m is not None  # a header gets here only with its "§ n" match
+            if text_title and _follows(m.group(1), last, max_step=3) or text_title and m.group(1) == "1":
+                promote(j, "heading_title_labelled_text_by_docling_confirmed")
+            last = m.group(1)
+            continue
+        number = None
+        # a page header or footer that repeats on other pages is furniture, whatever it says
+        running = bool({"running_header", "running_footer"} & set(it.hygiene_flags))
+        if bare and nxt is not None and (_is_title_line(nxt, rules) or text_title):
+            if _follows(bare.group(1), last, max_step=3) or (bare.group(1) == "1" and content_at(_next_body(items, j))):
+                number = bare.group(1)
+        elif (m := rules.repealed_provision.match(text)) and _follows(m.group(1), last):
+            number = m.group(1)
+        elif (m := rules.titled_provision.match(text)) and not running \
+                and _follows(m.group(1), last, max_step=3 if opens_absatz(j) else 1) \
+                and len(text) <= (250 if opens_absatz(j) else 160) and not text.endswith((".", ":", ";", ",")) \
+                and (content_at(j) or _title_wrap(items, j) and content_at(_next_body(items, j))):  # fmt: skip
+            number = m.group(1)
+        elif bare and it.label != "page_header" and _follows(bare.group(1), last) and content_at(j) \
+                and re.match(r"[A-ZÄÖÜ(]", items[j].orig.strip()) is not None:  # fmt: skip
+            number = bare.group(1)  # its title is merged into the provision text below: kept there, not invented
+        if number is None:
+            continue
+        promote(i, PROMOTED_FLAG.format(label=it.label))
+        if bare and text_title:
+            promote(j, "heading_title_labelled_text_by_docling_confirmed")
+        last = number
+    return out, promoted
+
+
+DIVISION_TYPES = frozenset({T.TEIL, T.KAPITEL, T.ABSCHNITT, T.UNTERABSCHNITT})
+DIVISION_PROMOTED_FLAG = "division_heading_labelled_text_by_docling_confirmed"
+
+
+def _promote_division_headings_in_text(items: list[SourceItem], rules: LegalStructureRules,
+                                       promoted: dict[str, str]) -> list[SourceItem]:  # fmt: skip
+    """Relabel as section headers the division headings Docling labelled as text ("Teil 2 Allgemeine Bauvorschriften",
+    or "Abschnitt 1" above its title line). Confirmed only by what follows: further division headings (and their
+    titles), then a § heading, then provision text. A line of a contents list is followed by further contents lines,
+    never by provision text, and stays text."""
+    out = list(items)
+
+    def division(k: int) -> HeadingMatch | None:
+        t = out[k].orig.strip()
+        hm = _match_heading(t, rules)
+        ok = (out[k].label in ("text", "section_header") and not out[k].is_page_furniture and hm is not None
+              and hm.type in DIVISION_TYPES and len(t) <= 120 and not t.endswith((".", ";", ":", ",")))  # fmt: skip
+        return hm if ok else None
+
+    def title(k: int) -> bool:
+        return k < len(out) and _is_title_line(out[k], rules, ("text", "section_header"))
+
+    for i in range(len(out)):
+        if out[i].label != "text" or division(i) is None:
+            continue
+        chain, k = [], i
+        while k < len(out) and (hm := division(k)) is not None:
+            chain.append(k)
+            k = _next_body(out, k)
+            if not hm.title and title(k):
+                chain.append(k)  # the title line of a bare "Abschnitt 1"
+                k = _next_body(out, k)
+        if k >= len(out) or out[k].label != "section_header" or not rules.paragraph_heading_any.match(out[k].orig.strip()):
+            continue
+        m = _next_body(out, k)
+        if rules.bare_provision.match(out[k].orig.strip()) and title(m):
+            m = _next_body(out, m)
+        if not (m < len(out) and out[m].label in CONTENT_LABELS and not rules.provision_start.match(out[m].orig.lstrip())
+                and _match_heading(out[m].orig.strip(), rules) is None):  # fmt: skip
+            continue
+        for c in chain:
+            if out[c].label == "text":
+                promoted[out[c].ref] = out[c].label
+                out[c] = out[c].model_copy(update={"label": "section_header",
+                                                   "hygiene_flags": [*out[c].hygiene_flags, DIVISION_PROMOTED_FLAG]})  # fmt: skip
+    return out
+
+
 def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
                 page_sizes: dict[int, tuple[float, float]] | None = None) -> DocumentModel:
+    rules = provision_rules(items, rules)
     b = _Builder(rules, page_sizes)
     root = b.root
     meta = DocumentMetadata()
+    items, promoted = _promote_mislabelled_paragraph_headings(items, rules)
+    items = _promote_division_headings_in_text(items, rules, promoted)
 
     dguv_document = dguv.is_dguv(items)
     toc_start, body_start = _find_toc_range(items, rules)
@@ -286,6 +467,9 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
                 if not hm.title and (j := _title_continuation(items, i, rules)) is not None:
                     absorbed = items[j]
                     consumed.add(j)
+                elif hm.title and hm.type == T.PARAGRAPH and _title_wrap(items, w := _next_body(items, i)):
+                    absorbed = items[w]  # the wrapped end of the title
+                    consumed.add(w)
                 _open_heading(b, item, hm, absorbed, reasons)
                 b.list_open = False
                 continue
@@ -293,6 +477,10 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
                 continue
             if continuation.starts_lowercase(text):  # no heading starts in lowercase: running text Docling took for one
                 flags = [*item.hygiene_flags, "running_text_labelled_as_heading_by_docling"]
+                _add_text(b, item.model_copy(update={"label": "text", "hygiene_flags": flags}), T.TEXT, [], b.list_open)
+                continue
+            if _list_intro_in_absatz(b, items, i, text):  # "Auf die Wandhöhe werden nicht angerechnet" above "1. …"
+                flags = [*item.hygiene_flags, "list_intro_labelled_as_heading_by_docling"]
                 _add_text(b, item.model_copy(update={"label": "text", "hygiene_flags": flags}), T.TEXT, [], b.list_open)
                 continue
             b.warn("UNRECOGNIZED_HEADING", f"Section header matches no structural rule: {text[:70]!r}", item=item)  # fmt: skip
@@ -362,6 +550,11 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
         b.warn("UNRECOGNIZED_ITEM", f"Item with Docling label {item.label!r} kept as unrecognized: {text[:60]!r}", item=item)  # fmt: skip
         b.add(item, T.UNRECOGNIZED, container, "body", local=b.seq_local(container, "unrec"), reasons=[f"unhandled_label_{item.label}"])  # fmt: skip
 
+    for el in b.elements:  # a promoted heading keeps the label Docling gave it (provenance stays truthful)
+        if el.source_refs and el.source_refs[0] in promoted:
+            el.docling_label = promoted[el.source_refs[0]]
+        if el.type == T.PARAGRAPH and rules.provision_slug == "art":
+            el.type = T.ARTICLE  # an article provision: the unit the parse read as the provision level
     _sanity_checks(b)
     meta = _finish_meta(meta, first_headers, front_items)
     if dguv_document:
@@ -371,6 +564,32 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
         elements=b.elements, furniture=b.furniture, warnings=b.warnings,
     )  # fmt: skip
     return model  # page furniture is detached by the engine (stage finalize_structure)
+
+
+# -- the provision sign of the document ---------------------------------------------------------------------------------
+# an EU act names its provisions "Artikel" too; its own profile reads it (title, opening formula, recitals)
+EU_ACT = re.compile(r"^(?:(?:DURCHFÜHRUNGS|DELEGIERTE )?(?:VERORDNUNG|RICHTLINIE|BESCHLUSS)\s*\((?:EU|EG|EWG|EU, Euratom)\)|"
+                    r"RICHTLINIE\s+\d{4}/\d+/(?:EU|EG|EWG)\b|DAS EUROPÄISCHE PARLAMENT|DER RAT DER EUROPÄISCHEN UNION|"
+                    r"DIE EUROPÄISCHE KOMMISSION|in Erwägung (?:nachstehender|folgender) Gründe)")
+
+
+def provision_rules(items: list[SourceItem], rules: LegalStructureRules) -> LegalStructureRules:
+    """The rules for the document's provision sign: articles ("Art. 6 Abstandsflächen", "Artikel 1" above its title)
+    when no section header is a § heading (and no two text lines are bare "§ n" headings), at least two are article
+    headings, and the document is not an EU act; otherwise `rules` (§). An act
+    whose articles hold § provisions (an amending act, "Artikel 1" above "§ 1") stays a § act."""
+    if rules.provision_slug != "par":
+        return rules
+    heads = [it.orig.strip() for it in items if it.label == "section_header" and not it.is_page_furniture]
+    if any(rules.paragraph_heading_any.match(t) for t in heads):  # "§ 5 Abstandsflächen" or a bare "§ 5"
+        return rules
+    if sum(bool(rules.bare_provision.match(it.orig.strip())) for it in items if not it.is_page_furniture) >= 2:
+        return rules  # § headings that Docling labelled as text
+    if sum(bool(ARTICLE_RULES.paragraph_heading_any.match(t)) for t in heads) < 2:  # "Art. 6 Title" or a bare "Artikel 1"
+        return rules
+    if any(EU_ACT.match(it.orig.strip()) for it in items if not it.is_page_furniture):
+        return rules
+    return ARTICLE_RULES
 
 
 # -- extraction-hygiene fields (derived; never change original_text) -------------------
@@ -437,7 +656,8 @@ def _open_heading(b: _Builder, item, hm: HeadingMatch, absorbed: SourceItem | No
     reasons = list(reasons)
     absorbed_flag = False
     if absorbed is not None:
-        title = re.sub(r"\s+", " ", absorbed.orig).strip()
+        rest = re.sub(r"\s+", " ", absorbed.orig).strip()
+        title = f"{title} {rest}" if title else rest
         absorbed_flag = True
     contents_list = False
     if htype == T.ANLAGE:
@@ -451,7 +671,8 @@ def _open_heading(b: _Builder, item, hm: HeadingMatch, absorbed: SourceItem | No
         reasons.append("heading_without_title_on_same_line")
         b.warn("HEADING_WITHOUT_TITLE", f"{marker!r} has no title in the same item; title not invented.", item=item, severity="info")  # fmt: skip
     # an unnumbered annex is named by the act's own word ("Anhang" -> anhang); numbered ones keep anlage-<n>
-    local = f"{SLUG[htype]}-{number}" if number else re.sub(r"\W+", "-", marker.lower()).strip("-") or SLUG[htype]
+    slug = b.rules.provision_slug if htype == T.PARAGRAPH else SLUG[htype]
+    local = f"{slug}-{number}" if number else re.sub(r"\W+", "-", marker.lower()).strip("-") or slug
     el = b.add(item, htype, parent, "body", local=local, number=number or None,
                marker=marker, title=title or None, content=title, reasons=reasons,
                merge=[absorbed] if absorbed is not None else None)  # fmt: skip
@@ -468,11 +689,12 @@ def _open_heading(b: _Builder, item, hm: HeadingMatch, absorbed: SourceItem | No
 
 def _check_heading_sequence(b: _Builder, el: Element, parent: Element) -> None:
     if el.type == T.PARAGRAPH:
+        sign = b.rules.provision_label
         prev = next((e for e in reversed(b.elements[:-1]) if e.type == T.PARAGRAPH), None)
         if prev and number_key(el.number) <= number_key(prev.number):
-            b.warn("PARAGRAPH_ORDER", f"§ {el.number} follows § {prev.number} (not increasing).", el)  # fmt: skip
+            b.warn("PARAGRAPH_ORDER", f"{sign} {el.number} follows {sign} {prev.number} (not increasing).", el)  # fmt: skip
         elif prev and number_key(el.number)[0] > number_key(prev.number)[0] + 1:
-            b.warn("PARAGRAPH_GAP", f"§ {el.number} follows § {prev.number} (gap).", el, severity="info")  # fmt: skip
+            b.warn("PARAGRAPH_GAP", f"{sign} {el.number} follows {sign} {prev.number} (gap).", el, severity="info")  # fmt: skip
         return
     if el.type in (T.ANLAGE, T.ANNEX_HEADING):
         return
@@ -517,6 +739,12 @@ def _is_restart(b: _Builder, parent: Element, type_: T, number: str) -> bool:
     return True
 
 
+LIST_UNITS = (T.NUMMER, T.BUCHSTABE, T.DOPPELBUCHSTABE)
+# parents under which the Legal JSON nesting of a German act holds no such unit
+NO_LIST_PARENTS = {T.NUMMER: DIVISION_TYPES | {T.DOCUMENT}, T.BUCHSTABE: DIVISION_TYPES | {T.DOCUMENT, T.PARAGRAPH, T.ARTICLE},
+                   T.DOPPELBUCHSTABE: DIVISION_TYPES | {T.DOCUMENT, T.PARAGRAPH, T.ARTICLE}}  # fmt: skip
+
+
 def _open_numbered(b: _Builder, item, type_: T, number: str, marker: str, content: str, reasons,
                    confirmed_flags: list[str] | None = None) -> None:  # fmt: skip
     b.pop_to_below(b.rules.levels[type_])
@@ -525,6 +753,14 @@ def _open_numbered(b: _Builder, item, type_: T, number: str, marker: str, conten
                        T.DOPPELBUCHSTABE: (T.BUCHSTABE,)}[type_]  # fmt: skip
     if type_ == T.BUCHSTABE and b.in_annex() is not None:  # annexes letter the items of an Absatz or a heading directly
         expected_parent = (T.NUMMER, T.ABSATZ, T.ANNEX_HEADING, T.ANLAGE)
+    if parent.type in NO_LIST_PARENTS[type_]:
+        # no unit of a German act holds it here: a numbered line before the first § (a promulgation notice), letters
+        # directly in a § without Absatz whose number was lost. Kept verbatim as list text, marker and all, not as a unit.
+        reason = f"{type_.value}_outside_a_unit_that_can_hold_it"
+        b.warn("LIST_ITEM_KEPT_AS_TEXT", f"{type_.value} {marker!r} under {parent.type.value} ({parent.id}): no unit there can hold "
+                                         f"it; kept as list text.", item=item)  # fmt: skip
+        b.add(item, T.UNMARKED_LIST_ITEM, parent, "body", local=b.seq_local(parent, "txt"), reasons=[*reasons, reason])
+        return
     reasons = list(reasons)
     if parent.type not in expected_parent:
         reasons.append(f"{type_.value}_under_{parent.type.value}")
@@ -680,6 +916,45 @@ def _last_body_element(b: _Builder) -> Element | None:
     return next((e for e in reversed(b.elements) if e.region == "body" and e.type not in (T.FOOTNOTE, T.FOOTNOTE_HEADING)), None)  # fmt: skip
 
 
+FIRST_LIST_ITEM = re.compile(r"(?:1\.|1\)|a\))\s")
+
+
+def _list_intro_in_absatz(b: _Builder, items: list[SourceItem], i: int, text: str) -> bool:
+    """A section header that matches no rule, inside an open Absatz (not in an annex), that reads like the
+    introductory sentence of a list (several words, no sentence end other than ":") and is followed by the first item
+    of a new list ("1.", "1)", "a)"). A German act sets no heading inside an Absatz."""
+    j = _next_body(items, i)
+    return (b.in_annex() is None and any(e.type == T.ABSATZ for e in b.stack) and len(text) <= 200
+            and len(text.split()) >= 3 and not text.endswith((".", ";", "!", "?"))
+            and j < len(items) and FIRST_LIST_ITEM.match(items[j].orig.lstrip()) is not None)  # fmt: skip
+
+
+DASH_BULLET = re.compile(r"^\s*[–—-]\s+\S")
+OPENING_QUOTES = "„\"“»‚'"
+
+
+def _text_of_colon_ending_unit(b: _Builder, item) -> bool:
+    """Text under a numbered item that ends with ":": its first text, or, in an amending act, one more quoted passage
+    after quoted passages ("b) § 9 wird wie folgt gefasst:" „§ 9 (weggefallen)“.)."""
+    top = b.stack[-1] if b.stack else None
+    if top is None or top.type not in LIST_UNITS or not top.original_text.rstrip().endswith(":"):
+        return False
+    quoted = [b.index[c].original_text.lstrip()[:1] in OPENING_QUOTES for c in top.children_ids]
+    return not quoted or (all(quoted) and item.orig.lstrip()[:1] in OPENING_QUOTES)
+
+
+def _dash_item_of_open_unit(b: _Builder, item) -> bool:
+    """A dash item ("– Sirenen,") under a numbered item whose sentence it continues: the item ends with ":" or with no
+    punctuation at all ("a) Masten und Unterstützungen für"), or the dash list under it has already begun."""
+    top = b.stack[-1] if b.stack else None
+    if top is None or top.type not in LIST_UNITS or not DASH_BULLET.match(item.orig):
+        return False
+    if top.children_ids:
+        last = b.index[top.children_ids[-1]]
+        return last.type == T.UNMARKED_LIST_ITEM and DASH_BULLET.match(last.original_text) is not None
+    return top.original_text.rstrip()[-1:] not in tuple(".,;!?)")
+
+
 def _add_text(b: _Builder, item, type_: T, reasons: list[str], after_list: bool) -> None:
     """Attach an unnumbered text item. Where it belongs is a judgement, so it is always flagged."""
     reasons = list(reasons)
@@ -703,9 +978,12 @@ def _add_text(b: _Builder, item, type_: T, reasons: list[str], after_list: bool)
             return
     if page_break:
         reasons.append("continuation_across_page_break_attached_to_previous_element")
-    elif after_list and b.stack and b.stack[-1].type == T.NUMMER and not b.stack[-1].children_ids \
-            and b.stack[-1].original_text.rstrip().endswith(":"):  # fmt: skip
-        confirmed.append("text_after_colon_ending_nummer_confirmed")
+    elif after_list and _text_of_colon_ending_unit(b, item):
+        confirmed.append("text_after_colon_ending_nummer_confirmed" if b.stack[-1].type == T.NUMMER
+                         else "text_after_colon_ending_list_item_confirmed")  # fmt: skip
+        b.list_open = True
+    elif after_list and type_ == T.UNMARKED_LIST_ITEM and _dash_item_of_open_unit(b, item):
+        confirmed.append("dash_item_under_open_list_item_confirmed")
         b.list_open = True
     elif after_list:
         top = b.stack[-1] if b.stack else None
@@ -753,7 +1031,8 @@ def _is_marker(rules: LegalStructureRules, text: str) -> bool:
     """The text starts a legal unit, heading or numbered sentence of its own: never a continuation."""
     t = text.strip()
     return bool(rules.absatz.match(t) or rules.nummer_text.match(t) or rules.buchstabe_text.match(t)
-                or _match_heading(t, rules) or re.match(r"[2-9]\d?\s+[A-ZÄÖÜ§(]", t) or t.startswith("§"))  # fmt: skip
+                or _match_heading(t, rules) or re.match(r"[2-9]\d?\s+[A-ZÄÖÜ§(]", t) or t.startswith("§")
+                or rules.provision_start.match(t))  # fmt: skip
 
 
 _SPECIFIC_PLACEMENT_REASONS = frozenset({
