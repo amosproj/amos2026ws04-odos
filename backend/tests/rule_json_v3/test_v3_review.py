@@ -105,14 +105,15 @@ class Storage:
         return [e for e in self.events if e["document_id"] == document_id and e["rule_id"] == rule_id]
 
     def append_event(self, document_id, extraction_id, rule_id, rule_sha256, expected_last_event_id, action, decision,
-                     reviewer, reason, edited_rule):
+                     reviewer, reason, edited_rule, rejection=None):
         last = max((e["id"] for e in self.events if (e["document_id"], e["extraction_id"], e["rule_id"]) ==
                     (document_id, extraction_id, rule_id)), default=0)
         if last != expected_last_event_id:
             raise rv.repo.StaleReview
         event = {"id": len(self.events) + 1, "document_id": document_id, "extraction_id": extraction_id, "rule_id": rule_id,
                  "rule_sha256": rule_sha256, "action": action, "decision": decision, "reviewer": reviewer, "reason": reason,
-                 "edited_rule": copy.deepcopy(edited_rule), "created_at": datetime(2026, 12, 3, tzinfo=timezone.utc)}
+                 "edited_rule": copy.deepcopy(edited_rule), "rejection": rejection,
+                 "created_at": datetime(2026, 12, 3, tzinfo=timezone.utc)}
         self.events.append(event)
         return event
 
@@ -136,6 +137,43 @@ def act(directory, rule_id, action, reason=None, edited_rule=None):
                                expectedLastEventId=entry["lastEventId"], action=action, reviewer="Tester", reason=reason,
                                editedRule=edited_rule)
     return rv.record_review("doc", directory, request)
+
+
+def test_a_rejection_says_whether_the_extraction_was_wrong_or_the_exception_does_not_apply(job):
+    directory, storage = job
+    data = copy.deepcopy(DE)
+    data["_generation"] = {"generatedAt": "2026-12-03T11:00:00+00:00"}
+    (directory / RULE_JSON).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    (directory / LEGAL_JSON).unlink()
+    with pytest.raises(ValueError):
+        rv.ReviewRequest(ruleId="d-9", extractionId="x", expectedRuleSha256="0" * 64, expectedLastEventId=0, action="accept",
+                         reviewer="T", rejection="not_applicable")  # only a rejection says what it rejects
+    state = rv.review_state("doc", directory)
+    for sid in state["scopes"]:
+        act(directory, sid, "accept", reason="geprüft")
+    act(directory, "r-7", "accept")
+    entry = act(directory, "d-9", "reject", reason="falsch extrahiert")
+    assert entry["rejection"] == "extraction_error" and storage.events[-1]["rejection"] == "extraction_error"  # the default
+    export = rv.review_state("doc", directory)["export"]
+    assert "r-7" not in export["exportable"]
+    assert [r["code"] for e in export["excluded"] if e["id"] == "r-7" for r in e["reasons"]] == ["derogation_rejected"]
+    # a requirement or definition cannot be "not applicable": that is a decision about an exception only
+    state = rv.review_state("doc", directory)["rules"]["r-8"]
+    with pytest.raises(HTTPException) as refused:
+        rv.record_review("doc", directory, rv.ReviewRequest(
+            ruleId="r-8", extractionId="2026-12-03T11:00:00+00:00", expectedRuleSha256=state["ruleSha256"],
+            expectedLastEventId=state["lastEventId"], action="reject", reviewer="T", reason="x", rejection="not_applicable"))
+    assert refused.value.status_code == 422
+    d9 = rv.review_state("doc", directory)["rules"]["d-9"]
+    entry = rv.record_review("doc", directory, rv.ReviewRequest(
+        ruleId="d-9", extractionId="2026-12-03T11:00:00+00:00", expectedRuleSha256=d9["ruleSha256"],
+        expectedLastEventId=d9["lastEventId"], action="reject", reviewer="T", reason="gilt nur für Altbauten",
+        rejection="not_applicable"))
+    assert entry["rejection"] == "not_applicable"
+    export = rv.review_state("doc", directory)["export"]
+    assert "r-7" in export["exportable"]
+    assert [(o["rule"], o["derogation"], o["justification"]) for o in export["omittedDerogations"]] == [("r-7", "d-9", "gilt nur für Altbauten")]
+    assert [e["rejection"] for e in rv.rule_history("doc", directory, "d-9")] == ["extraction_error", "not_applicable"]
 
 
 def test_editing_a_definition_makes_only_the_dependent_acceptance_stale_and_keeps_the_history(job):
@@ -245,11 +283,11 @@ def test_references_to_rules_outside_the_export_keep_only_their_citation():
     assert rule(data, "r-5.1.2")["references"][-1]["rule"] == "r-7.1.1"  # the input is not changed
 
 
-def test_a_rejected_derogation_is_left_out_but_a_pending_one_blocks():
+def test_a_waived_derogation_is_left_out_but_any_other_blocks():
     accepted = {"r-7": rule(DE, "r-7")}
     with pytest.raises(review.Incomplete):
         review.export(DE, accepted)
-    out = review.export(DE, accepted, rejected={"d-9"})
+    out = review.export(DE, accepted, waived={"d-9"})  # a reviewer decided that the exception does not apply
     assert [r["id"] for r in out["ruleset"]["rules"]] == ["r-7"]
 
 
