@@ -131,7 +131,8 @@ def test_exclusion_and_inclusion_but_not_applicability_or_obligations(law):
 
 def test_calculation_candidates_result_symbol_and_application_accordingly(law):
     hoehe = definitions(law)["Glimmhöhe"][0]
-    assert hoehe["text"] == "2 Glimmhöhe ist das Maß vom Boden bis zur Spitze des Glimmturms."  # the definition alone stays the definition
+    # the definition alone stays the definition, without its printed Satz number (extractor 1.3.2)
+    assert hoehe["text"] == "Glimmhöhe ist das Maß vom Boden bis zur Spitze des Glimmturms."
     assert {(c["certainty"], c["text"]) for c in context(hoehe, "calculation")} == {
         ("candidate", "1 Der Schutzabstand bemisst sich nach der Glimmhöhe."), ("candidate", "3 Antennen werden der Glimmhöhe hinzugerechnet.")}
     [result] = context(hoehe, "result_symbol")
