@@ -1,43 +1,85 @@
-import type { DefinitionsDocument } from "./definitions";
-export interface Target { source?: unknown; id: string; iri: string; label: string; kind: "class" | "property"; owner?: string; description: string; type?: string }
-export interface Mapping { id: string; definitionId: string; term: string; sourceElementId: string; text: string; citation: string | null; scope: unknown; uncertainty: string[]; targetId: string; relation: "approximate" | "target_broader" | "target_narrower" | "exact" | "unmapped"; status: "pending" | "accepted" | "rejected"; reason: string; comment: string; reviewer: string; reviewedAt: string | null }
-export interface MappingRun { targets: Target[]; mappings: Mapping[]; definitions: DefinitionsDocument; legal: unknown; base: unknown; ontology: unknown; ontologyHash: string; legalHash: string; baseHash: string; createdAt: string }
-type Obj = Record<string, unknown>;
-const obj = (x: unknown): Obj => x !== null && typeof x === "object" && !Array.isArray(x) ? x as Obj : {};
-const str = (x: unknown): string => typeof x === "string" ? x : "";
-const normalize = (s: string) => s.replace(/([a-zäöü])([A-ZÄÖÜ])/g, "$1 $2").toLowerCase().replace(/ä/g,"ae").replace(/ö/g,"oe").replace(/ü/g,"ue").replace(/ß/g,"ss").replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(Boolean).map(w => w.replace(/(ern|en|er|es|e|s)$/,""));
-function similarity(term: string, label: string): number { const a=normalize(term), b=normalize(label); if(a.join("")===b.join("")) return 1; const common=a.filter(w=>b.includes(w)).length; return common ? 2*common/(a.length+b.length) : 0; }
-export function importOntology(input: unknown): Target[] {
- const out: Target[]=[];
- if(Array.isArray(input)) {
-  const context=input.find(n=>obj(n)["@type"]==="@context"); const ns=str(obj(context)["@schema"]);
-  if(!ns) throw new Error("TerminusDB schema needs an @context with @schema namespace.");
-  for(const raw of input){const n=obj(raw); if(n["@type"]!=="Class") continue; const id=str(n["@id"]); if(!id) throw new Error("A class is missing @id.");
-   const doc=obj(n["@documentation"]); out.push({source:n,id:ns+id,iri:ns+id,label:str(doc["@label"])||id,kind:"class",description:str(doc["@comment"])||"No class definition supplied."});
-   for(const [key,value] of Object.entries(n)){if(key.startsWith("@"))continue; const v=obj(value);out.push({source:{ownerClass:id,property:key,definition:value},id:ns+id+"/"+key,iri:ns+key,label:key,kind:"property",owner:ns+id,description:str(obj(doc["@properties"])[key])||"Property on "+id+". Measurement meaning must be confirmed.",type:typeof value==="string"?value:JSON.stringify(v)});}
-  }
- } else {const root=obj(input);if(!Array.isArray(root.classes))throw new Error("Expected TerminusDB Class array or a schema with classes[].");
-  const schemaId=str(root.id);if(!schemaId)throw new Error("Custom schema needs an id."); const prefix="urn:odos:uploaded:"+encodeURIComponent(schemaId)+":";
-  for(const raw of root.classes){const n=obj(raw),id=str(n.id);if(!id)throw new Error("Each class needs an id.");out.push({source:n,id:prefix+encodeURIComponent(id),iri:prefix+encodeURIComponent(id),label:str(n.name)||id,kind:"class",description:str(n.description)||"No description supplied."});
-   if(n.properties!==undefined&&!Array.isArray(n.properties))throw new Error("Class properties must be an array.");
-   for(const rawProp of (n.properties as unknown[]||[])){const v=obj(rawProp),key=str(v.id);if(!key)throw new Error("Each property needs an id.");out.push({source:{ownerClass:id,...v},id:prefix+encodeURIComponent(id)+"/"+encodeURIComponent(key),iri:prefix+encodeURIComponent(id)+"/"+encodeURIComponent(key),label:str(v.name)||key,kind:"property",owner:prefix+encodeURIComponent(id),description:str(v.description),type:str(v.type)});}
-  }
- }
- if(!out.some(x=>x.kind==="class"))throw new Error("No supported ontology classes were found.");
- if(new Set(out.map(t=>t.id)).size!==out.length)throw new Error("Duplicate class or property identifiers in schema.");
- return out;
+/** Types of the backend ontology mapping API (`/api/jobs/{id}/ontology-mapping`). The matching, the decisions and the
+ *  exports all live in the backend (`odos.ontology_mapping`); the page only shows them and records decisions. */
+
+export type OntologySource = "enterprise" | "industry";
+export type Predicate = "skos:exactMatch" | "skos:closeMatch" | "skos:broadMatch" | "skos:narrowMatch" | "skos:relatedMatch";
+
+export interface Evidence { stage: string; measure: string; score: number; subjectField?: string | null; objectField?: string | null; matched?: string | null; detail?: string | null }
+export interface Candidate { objectId: string; rank: number; score: number; suggestedPredicate: Predicate; evidence: Evidence[] }
+export interface TermRef { id: string; label: string }
+export interface OntologyTermSummary {
+  id: string; iri: string; curie: string | null; kind: string; label: string; description: string | null; synonyms: string[];
+  parents: TermRef[]; owner: TermRef | null; range: TermRef | null; sourceKey: string | null;
 }
-export function suggestMappings(definitions: DefinitionsDocument, targets: Target[]): Mapping[] {
- return definitions.definitions.map(d=>{const labels=[d.term.original,d.term.citationForm||"",...d.term.aliases].filter(Boolean);const ranked=targets.map(t=>({t,score:Math.max(...labels.map(l=>similarity(l,t.label)))})).filter(x=>x.score>=0.65).sort((a,b)=>b.score-a.score||a.t.id.localeCompare(b.t.id));const best=ranked[0]; const unique=best&&(!ranked[1]||best.score>ranked[1].score);
- return {id:d.id,definitionId:d.id,term:d.term.original,sourceElementId:d.provenance.anchorElementId,text:d.text,citation:d.provenance.citation,scope:d.scope,uncertainty:[...d.uncertainty,...d.validation.reasons],targetId:unique?best.t.id:"",relation:unique?"approximate":"unmapped",status:"pending",reason:unique?"Name similarity suggests this target; compare the legal definition, scope and target description before approval.":ranked.length?"Several equal candidates; select a target manually.":"No sufficiently close name match. Select a target manually or leave unmapped.",comment:"",reviewer:"",reviewedAt:null};});
+export interface MappingDecision {
+  definitionId: string; objectId: string | null; status: "accepted" | "rejected" | "unmappable"; predicate: Predicate | null;
+  comment: string; reviewer: string; decidedAt: string; origin: "suggestion" | "manual"; score: number | null; carriedFrom: string | null;
+  applies: boolean; notApplicableReason: string | null;
 }
-export async function hashJson(value: unknown): Promise<string> { const canonical=(v:unknown):unknown=>Array.isArray(v)?v.map(canonical):v!==null&&typeof v==="object"?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,x])=>[k,canonical(x)])):v; const bytes=new TextEncoder().encode(JSON.stringify(canonical(value)));return [...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(x=>x.toString(16).padStart(2,"0")).join(""); }
-export function checkDefinitionSources(definitions: DefinitionsDocument, legal: unknown, base: unknown) {
- const index=(v:unknown,map=new Map<string,Obj>()):Map<string,Obj>=>{if(Array.isArray(v))v.forEach(x=>index(x,map));else if(v!==null&&typeof v==="object"){const n=obj(v);if(typeof n.id==="string")map.set(n.id,n);Object.values(n).forEach(x=>index(x,map));}return map;};const source=index(legal), reduced=index(base);
- for(const d of definitions.definitions)for(const part of d.parts){const n=source.get(part.elementId);if(!n)throw new Error("Definition source is missing from Legal JSON. Reopen or reprocess the document.");if(part.row===null){const value=str(n.text);if([...value].slice(part.start,part.end).join("")!==part.text)throw new Error("Definitions and legal text differ. Reload the current document before mapping.");const b=reduced.get(part.elementId);if(b&&b.text!==n.text)throw new Error("Reduced input differs from reviewed definitions. Reprocess the reduced input before exporting V3.");}}
+export interface DefinitionSummary {
+  id: string; term: string; citationForm: string | null; aliases: string[]; text: string | null; citation: string | null;
+  anchorElementId: string; pages: number[]; scope: { kind?: string; governsElementId?: string | null; status?: string; phrase?: string | null };
+  uncertainty: string[]; category: string | null;
 }
-export function mappingOutputs(run: MappingRun, mappings: Mapping[]=run.mappings) {
- const mappedDefinitions={artifactType:"odos-mapped-definitions",version:"1.0",method:"local-name-candidates+human-review",createdAt:run.createdAt,legalJsonSha256:run.legalHash,definitionsLegalJsonSha256:run.definitions.legalJsonSha256,ontologySha256:run.ontologyHash,ontology:run.ontology,definitions:run.definitions,mappings,targets:run.targets};
- const approved=mappings.filter(m=>m.status==="accepted"&&m.targetId&&m.relation!=="unmapped");
- return {mappedDefinitions,v3:{artifactType:"odos-mapped-llm-input",inputVersion:3,createdAt:run.createdAt,legalInput:run.base,baseInputSha256:run.baseHash,ontologyContext:{ontologySha256:run.ontologyHash,definitions:run.definitions.definitions.filter(d=>approved.some(m=>m.definitionId===d.id)),approvedMappings:approved.map(m=>({...m,target:run.targets.find(t=>t.id===m.targetId)})),unresolvedDefinitionIds:mappings.filter(m=>m.status!=="accepted"||!m.targetId).map(m=>m.definitionId)},integrationStatus:"download_only_not_used_by_rule_extraction"}};
+export interface MappingRow {
+  definition: DefinitionSummary; status: "accepted" | "rejected" | "pending" | "unmappable"; suggestionStatus: "candidates" | "no_match";
+  /** Revision of this row's decisions; sent back with a decision so a concurrent change is refused, not overwritten. */
+  revision: string;
+  warnings: string[]; candidates: Candidate[]; decisions: MappingDecision[]; terms: Record<string, OntologyTermSummary>;
 }
+export interface OntologyInfo { id: string; title: string; version: string; format: string; filename: string; sha256: string; termCount: number; termKinds: Record<string, number>; warnings: string[] }
+export interface MappingView {
+  ontology: OntologyInfo | null; ontologySource?: OntologySource; definitionsCount?: number; mappingSetId?: string;
+  matcher?: { version: string; semantic?: string | null } | null; generatedAt?: string; suggestionsStale?: boolean;
+  counts?: Record<"accepted" | "rejected" | "pending" | "unmappable" | "noCandidates" | "applicable", number>;
+  rows?: MappingRow[]; predicates?: { id: Predicate; meaning: string }[];
+}
+export interface MappingDecisionRequest {
+  definitionId: string; objectId: string | null; action: "accept" | "reject" | "unmappable" | "reset";
+  predicate?: Predicate | null; comment?: string; reviewer?: string; expectedRevision?: string;
+}
+export interface MappingLlmContext {
+  ontology: OntologyInfo | null; entries: unknown[]; applicableMappings?: number; definitionsWithMappings?: number;
+  excluded?: Record<string, number>; definitionsState?: string;
+}
+
+export const PREDICATE_LABELS: Record<Predicate, string> = {
+  "skos:exactMatch": "exact match",
+  "skos:closeMatch": "close match",
+  "skos:broadMatch": "broader ontology term",
+  "skos:narrowMatch": "narrower ontology term",
+  "skos:relatedMatch": "related",
+};
+
+const WARNINGS: Record<string, string> = {
+  several_candidates_score_alike: "Several candidates score almost the same: compare them before choosing.",
+  several_candidates_score_alike_in_one_hierarchy: "Several candidates of one class hierarchy score almost the same: choose the level that fits the legal meaning.",
+  property_name_shared_by_several_classes: "The same property name exists on several classes: check the owning class.",
+  definition_ambiguous: "The extracted definition is marked ambiguous.",
+  term_defined_more_than_once: "The document defines this term more than once.",
+  definition_scope_limited: "The definition applies only within a limited scope of the document.",
+  term_too_short_for_matching: "The term is too short for reliable name matching.",
+};
+/** A reviewer-facing sentence for a backend warning code (unknown codes are shown as they are). */
+export function warningText(code: string): string {
+  if (WARNINGS[code]) return WARNINGS[code];
+  if (code.startsWith("definition_")) return `The extracted definition is marked: ${code.slice("definition_".length).replace(/_/g, " ")}.`;
+  return code.replace(/_/g, " ");
+}
+
+const REASONS: Record<string, string> = {
+  other_ontology_version: "made on another ontology version",
+  ontology_term_changed: "the ontology term changed since the decision",
+  definition_removed: "the definition is no longer in the document",
+  definition_changed: "the legal definition changed since the decision",
+};
+export const notApplicableText = (reason: string | null) => (reason ? REASONS[reason] ?? reason.replace(/_/g, " ") : "");
+
+/** One evidence item as a short line: stage, measure and score, and what matched. */
+export function evidenceText(e: Evidence): string {
+  const fields = e.subjectField || e.objectField ? ` (${e.subjectField ?? "definition"} → ${e.objectField ?? "term"})` : "";
+  return `${e.stage} · ${e.measure.replace(/_/g, " ")} ${e.score.toFixed(2)}${fields}${e.matched ? `: “${e.matched}”` : ""}${e.detail ? ` — ${e.detail}` : ""}`;
+}
+
+export const termName = (t: OntologyTermSummary | undefined, id: string) =>
+  t ? `${t.label}${t.owner ? ` (${t.owner.label})` : ""}` : id;

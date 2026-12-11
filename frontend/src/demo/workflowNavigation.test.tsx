@@ -13,12 +13,23 @@ import { generation, legal, model, STORED, status } from "./ruleTestData";
 vi.mock("../components/PdfViewer", () => ({ PdfViewer: () => <div className="pdf-stub" /> }));
 
 const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code, headers: { "content-type": "application/json" } });
-let backend: { rules: unknown; status: RuleExtractionStatus | null; calls: string[] };
+let backend: { rules: unknown; status: RuleExtractionStatus | null; calls: string[]; ontology: string | null };
+const ontologyView = (filename: string | null) => filename === null ? { ontology: null, definitionsCount: 0 } : {
+  ontology: { id: "https://example.test/#", title: "example", version: "v1", format: "terminusdb", filename, sha256: "f".repeat(64), termCount: 1, termKinds: { class: 1 }, warnings: [] },
+  ontologySource: "enterprise", mappingSetId: "urn:x", suggestionsStale: false,
+  counts: { accepted: 0, rejected: 0, pending: 0, unmappable: 0, noCandidates: 0, applicable: 0 }, rows: [], predicates: [],
+};
 
 function install(rules: unknown, extraction: RuleExtractionStatus | null = null) {
-  backend = { rules, status: extraction, calls: [] };
+  backend = { rules, status: extraction, calls: [], ontology: null };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     backend.calls.push(`${init?.method ?? "GET"} ${url}`);
+    if (url === "/api/jobs/j1/ontology-mapping/ontology" && init?.method === "POST") {
+      backend.ontology = ((init.body as FormData).get("file") as File).name;
+      return json(ontologyView(backend.ontology));
+    }
+    if (url === "/api/jobs/j1/ontology-mapping") return json(ontologyView(backend.ontology));
+    if (url === "/api/jobs/j1/ontology-mapping/llm-context") return json({ ontology: null, entries: [], applicableMappings: 0, definitionsWithMappings: 0, excluded: {} });
     if (url === "/api/documents") return json([{ id: "j1", filename: "Gesetz.pdf", status: "completed", created_at: "2026-11-11T10:00:00Z" }]);
     if (url === "/api/jobs/j1") return json({ id: "j1", filename: "Gesetz.pdf", status: "completed", stage: null, message: null, persistent: true });
     if (url.endsWith("/pdf")) return new Response("%PDF-1.7");
@@ -51,7 +62,7 @@ const pick = async (label: string, file: File) => {
   Object.defineProperty(input, "files", { value: [file], configurable: true });
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
   await settle();
-  await vi.waitFor(() => expect(text()).not.toContain("Checking JSON syntax"));
+  await vi.waitFor(() => expect(text()).not.toContain("Uploading and matching"));
 };
 /** Requests that would create, process, extract or change something. */
 const writes = () => backend.calls.filter((c) => !c.startsWith("GET "));
@@ -98,20 +109,21 @@ describe("workflow navigation", () => {
     expect(URL.revokeObjectURL).not.toHaveBeenCalled(); // the same document stays open
   });
 
-  it("opens definitions from Document, retains the ontology across navigation and can skip without model calls", async () => {
+  it("opens definitions from Document, keeps the stored ontology across navigation and can skip without model calls", async () => {
     install(STORED);
     await openDocument();
     await click("Continue to Definition Extraction");
     expect(current()).toBe("Definition Extraction");
-    await pick("Ontology JSON file", new File(['{"classes":["Building"]}'], "enterprise.json"));
+    await pick("Ontology file", new File(['[{"@type":"@context","@schema":"https://example.test/#"}]'], "enterprise.json"));
     await go(1);
     await go(2);
-    expect(text()).toContain("enterprise.json");
+    expect(text()).toContain("enterprise.json"); // loaded again from the backend
     const skip = host.querySelector<HTMLInputElement>('input[value="skip"]')!;
     await press(skip);
+    expect(text()).toContain("rule extraction uses its accepted mappings");
     await click("Skip and continue to Rule Extraction");
     expect(current()).toBe("Rule Extraction");
-    expect(writes()).toEqual([]);
+    expect(writes()).toEqual(["POST /api/jobs/j1/ontology-mapping/ontology"]); // the upload only: nothing extracted
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
 

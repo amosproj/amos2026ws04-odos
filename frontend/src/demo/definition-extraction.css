@@ -29,3 +29,20 @@
 .mapping-columns pre { white-space: pre-wrap; font-size: 12px; }
 .mapping-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 @media (max-width: 760px) { .mapping-columns { grid-template-columns: 1fr; } }
+.mapping-row summary .mapping-flag { margin-left: 10px; font-style: normal; font-weight: 500; font-size: 12px; color: var(--warn, #b26a00); }
+.mapping-reviewer { display: block; margin: 12px 0; }
+.mapping-reviewer input, .mapping-search input { display: block; width: 100%; max-width: 360px; padding: 8px 10px; margin-top: 6px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.mapping-warnings { margin: 8px 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.mapping-candidates { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.mapping-candidate { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 10px 12px; }
+.mapping-candidate p { margin: 4px 0; }
+.mapping-candidate.accepted { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+.mapping-candidate.rejected { opacity: 0.75; }
+.mapping-candidate label { margin: 8px 0; }
+.mapping-score { margin-left: 8px; font-size: 12px; color: var(--muted); }
+.mapping-iri { display: block; color: var(--muted); font-size: 12px; }
+.mapping-evidence { margin: 6px 0; padding-left: 18px; font-size: 12px; line-height: 1.55; color: var(--muted); }
+.mapping-decision { font-size: 13px; }
+.mapping-decision .btn { margin-left: 8px; }
+.mapping-search { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.mapping-search label { margin: 0; flex: 1 1 220px; }

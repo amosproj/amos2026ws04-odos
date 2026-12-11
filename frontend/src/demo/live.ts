@@ -1,6 +1,7 @@
 import type { DocElement, DocumentModel } from "../types";
 import { findNode, forPresentation, toJsonText } from "./excerpts.mjs";
 import type { DefinitionsDocument, DefinitionsStatus } from "./definitions";
+import type { MappingDecisionRequest, MappingLlmContext, MappingView, OntologySource, OntologyTermSummary } from "./ontologyMapping";
 import type { DemoResult } from "./fixtures";
 import { isRule3, isRuleSet3, srcElement } from "./rule3";
 
@@ -330,6 +331,8 @@ export interface RuleExtractionPreview {
   promptVersion?: string;
   /** Saved Rule JSON 2.0 rules (from before 3.0) that this run replaces: a copy is kept, their decisions stay with the old extraction. */
   replacedRules?: { ruleJsonVersion: string; rules: number } | null;
+  /** The reviewed ontology mappings this run gives the model (null: no ontology for this document). */
+  ontologyContext?: { applicableMappings: number; definitionsWithMappings: number; excluded: Record<string, number>; definitionsState?: string } | null;
 }
 const extractionBody = (maxModelCalls: 1 | 3, articleIds: string[] | null) => JSON.stringify({ maxModelCalls, articleIds });
 export const previewRuleExtraction = (jobId: string, maxModelCalls: 1 | 3, articleIds: string[] | null = null) =>
@@ -590,6 +593,33 @@ export const regenerateDefinitions = (job: string, force = false, signal?: Abort
   call<DefinitionsStatus>(`${definitionsUrl(job)}/regenerate${force ? "?force=true" : ""}`, { method: "POST", signal });
 export const downloadDefinitions = (job: string, filename: string) =>
   saveFile(fileUrl(job, "definitions.json", true), `${filename.replace(/\.pdf$/i, "")}.definitions.json`);
+
+// ── ontology mapping (deterministic backend suggestions + human review; Documentation/ontology-mapping.md) ──────────────
+
+const mappingUrl = (job: string) => `${API}/jobs/${job}/ontology-mapping`;
+
+/** Every definition of the document with its ranked ontology candidates and decisions (`ontology: null` without one). */
+export const getOntologyMapping = (job: string, signal?: AbortSignal) => call<MappingView>(mappingUrl(job), { signal });
+/** Uploads (or replaces with a new version) the document's ontology; decisions on unchanged terms are kept. */
+export function uploadOntology(job: string, file: File, source: OntologySource, signal?: AbortSignal): Promise<MappingView> {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("source", source);
+  return call<MappingView>(`${mappingUrl(job)}/ontology`, { method: "POST", body, signal });
+}
+export const regenerateOntologyMapping = (job: string) => call<MappingView>(`${mappingUrl(job)}/regenerate`, { method: "POST" });
+export const decideOntologyMapping = (job: string, decision: MappingDecisionRequest) =>
+  call<MappingView>(`${mappingUrl(job)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(decision) });
+export const removeOntologyMapping = (job: string) => request(mappingUrl(job), { method: "DELETE" }).then(() => undefined);
+export const searchOntologyTerms = (job: string, query: string, signal?: AbortSignal) =>
+  call<OntologyTermSummary[]>(`${mappingUrl(job)}/terms?q=${encodeURIComponent(query)}&limit=25`, { signal });
+/** What rule extraction will receive: the accepted mappings that apply, and why others are left out. */
+export const getOntologyMappingLlmContext = (job: string, signal?: AbortSignal) => call<MappingLlmContext>(`${mappingUrl(job)}/llm-context`, { signal });
+export const downloadOntologyMapping = (job: string, filename: string, kind: "json" | "sssom" | "sssom-candidates") => {
+  const stem = filename.replace(/\.pdf$/i, "");
+  if (kind === "json") return saveFile(`${mappingUrl(job)}/export.json?download=true`, `${stem}.ontology-mapping.json`);
+  return saveFile(`${mappingUrl(job)}/export.sssom.tsv?download=true${kind === "sssom-candidates" ? "&candidates=true" : ""}`, `${stem}.sssom.tsv`);
+};
 
 /** The rules of a Rule JSON 3.0 rule set (`schemaVersion: "3.0"` at its root; its rules carry no version of their own).
  *  Anything else, a Rule JSON 2.0 file from before 3.0 included, has none. */
