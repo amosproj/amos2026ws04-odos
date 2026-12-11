@@ -17,6 +17,7 @@ The current prototype does not interpret provisions as executable compliance rul
 | Public export | `backend/src/odos/legal_json/` | Custom Legal JSON and validation |
 | Persistence | `backend/src/odos/database.py`, `backend/src/odos/document_repository.py` | Optional PostgreSQL storage of jobs and Legal JSON (`psycopg` with plain SQL, no ORM; schema in `backend/db/001_documents.sql`, no migrations tool) |
 | Definitions | `backend/src/odos/definitions/` | Definitions JSON 1.3 from the Legal JSON after every processing run: terms, verbatim definition text, the exact defining expression, category, typed designations, validation status, scope with its status, references, provenance and the context of each definition (exclusions, inclusions, related definitions, symbols, citing provisions; each verbatim with its location). Structure and regular expressions, no model call; [definitions-json.md](definitions-json.md) |
+| Ontology mapping | `backend/src/odos/ontology_mapping/` | Ranks ontology terms (TerminusDB, RDF/OWL, JSON-LD) for every definition offline, stores the reviewer's decisions per job, exports JSON and SSSOM TSV, and gives the accepted mappings that apply to the rule extraction requests that use the terms; [ontology-mapping.md](ontology-mapping.md) |
 | LLM rule extraction | `backend/src/odos/llm/` | Amazon Bedrock client and Legal JSON 2.0 → Rule JSON extraction (CLI `odos extract-rules`, or `POST /api/jobs/{id}/rule-extraction` as a background step of a completed job; not part of live processing) |
 | Schemas | `backend/schemas/` | Legal JSON 2.0, Rule JSON and Definitions JSON 1.3 (JSON Schema Draft 2020-12) |
 | Frontend | `frontend/src/` | Upload, progress, document library, PDF and result views |
@@ -44,6 +45,7 @@ The files form different views of one processing run. Raw Docling JSON describes
 | `GET /api/documents` | Metadata of the newest stored documents (`id`, `filename`, `status`, `created_at`); `[]` without database persistence |
 | `GET /api/jobs/{id}/pdf` | The original PDF of a completed, stored document (database persistence only; looked up through the document's stored key inside `ODOS_STORAGE_DIR`) |
 | `GET /api/jobs/{id}/definitions` | The Definitions JSON of the current (structure-reviewed) Legal JSON, extracted again first when it is not current; `.../definitions/status` and `POST .../definitions/regenerate` ([definitions-json.md](definitions-json.md)) |
+| `GET/POST/DELETE /api/jobs/{id}/ontology-mapping[...]` | Ontology upload, ranked candidates, review decisions, term search, history, JSON and SSSOM TSV exports, and the context rule extraction receives ([ontology-mapping.md](ontology-mapping.md#4-api)) |
 | `DELETE /api/jobs/{id}` | Remove a job and its files (with database persistence, a queued or processing job cannot be deleted: `409`) |
 
 Statuses are `queued`, `processing`, `completed`, `unsupported` and `failed`. Result files are served only for completed jobs. The allowed result files are `document_model.json`, `document.json`, `docling_raw.json`, `definitions.json` (always current, see above) and the optional `rules.json`.
