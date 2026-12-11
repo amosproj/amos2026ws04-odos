@@ -363,13 +363,68 @@ Effects of the hash:
 
 **Export** (`GET …/rule-reviews/approved-export`) is a self-contained 3.0 rule set:
 
-- Every rule in an exported rule's closure must be accepted. The exception is an incoming derogation that a reviewer rejected.
-- A derogation with an ambiguous or unresolved target blocks the export.
+- Every rule an exported rule *needs* must be exported with it (`review.Needs`):
+  - the definitions of the derived facts it reads (also through `$item.property`, a relation, or a scope that governs it)
+    and the rules it refers to (`{rule, is}`);
+  - for a requirement, every derogation that changes it, ambiguous ones included. The only exception is a derogation a
+    reviewer rejected as **not applicable** (the exception does not apply, with a justification): the requirement is
+    exported without it, and `_generation.review.omittedDerogations` names each case with the reviewer, the
+    justification and the time. A derogation rejected as **incorrectly extracted** (the default) states an exception that
+    still applies: the requirements it changes are not exported (`derogation_rejected`) until it is corrected or a reviewer
+    decides that it does not apply. A requirement is never exported without an exception the law makes, which would make it
+    stricter than the law;
+  - for a derogation, **one** of the requirements it changes. A derogation of several requirements does not make them
+    depend on each other. When some of its targets are not exported, it is exported for the others and named in
+    `projectedDerogations`. Its target must resolve inside the export exactly as in the rule set, restricted to the
+    exported rules: an ambiguous derogation never becomes precise because a target was left out.
+- This is not the hash closure (`closure`, which binds decisions and stays conservative: a derogation's hash still covers
+  all of its targets).
+- A derogation with an ambiguous or unresolved target is not exported, nor are the requirements it changes.
 - A reference to a rule outside the export loses its `rule` key (it is listed in `droppedReferences`).
 - The export is validated once more, and any invalid_logic finding rejects it.
 - A scope that decides where an accepted rule applies must itself be accepted (`export.blockedByScopes`); a stale decision is no acceptance.
 - An applicability provision whose scopes exist but govern none of the accepted rules refuses the export with `scope_unreached`, naming those scopes and what they restrict. It is not reported as a missing scope.
 - Accepted requirements in the part of a restricting scope that cannot reach them are exported without that restriction and named in `_generation.review.scopeUnreached` (scope ID → rule IDs). `_generation.review.applicabilityNotSelected` names applicability provisions a partial selection left out.
+
+**Export plan** (`odos.rule_json.export_plan`, since 2026-12-11). One computation says what the approved export contains.
+The review state shows it (`export`), and the export makes it, so the page never announces an export the server then
+refuses.
+
+- **Candidates:** the accepted rules (a stale decision is no acceptance) that are valid in their rule set, whose
+  governing scopes are accepted and valid, and, for a derogation, whose target resolves.
+- **Plan:** the largest subset of the candidates in which every rule has what it needs and which passes the export's
+  final check. A rule the final check names is left out, and the subset is computed again. The constraints are monotone,
+  so this subset is unique.
+- **`excluded`:** every accepted rule the export leaves out, with its reasons and its `rootCauses` (the rules or
+  `scope:<id>` it is ultimately waiting for). Reason codes: `invalid`, `scope_not_accepted`, `derogation_target`,
+  `dependency_not_accepted`, `dependency_stale`, `dependency_rejected`, `derogation_rejected`, `dependency_missing`,
+  `dependency_excluded`, `no_exported_target`, `export_check`, `rule_set`.
+- **`status`:**
+  - `none`: nothing is accepted;
+  - `complete`: every accepted rule is exported (`ready: true`). This is the export ODOS made before the plan.
+  - `partial`: some accepted rules are left out. Nothing is exported unless the request carries
+    `acknowledgeExclusions=<planSha256>` of the current plan (422 without it, 409 when the plan has changed since);
+  - `blocked`: nothing can be exported, or the rule set itself has a problem (`setIssues`).
+- **Coverage:** the export states `_generation.review.coverage` (`status` `complete` or `partial`, accepted and exported
+  counts, `excludedRules`, `planSha256`, `acknowledged`). A consumer, such as a validation engine, reads it with
+  `export_plan.coverage()`: a partial export checks only the exported rules, and an export without the field (made before
+  the plan) is `unknown`. A partial download is named `<stem>.approved.partial.rules.json`.
+- **Review entries:**
+  - `blockedByDependency` lists the invalid rules a valid rule's meaning depends on. It is a review state, not a finding
+    of the rule.
+  - `requiredBy` lists the exported rules the export would lose if this rule were rejected as incorrectly extracted (for
+    a derogation: the requirements it changes).
+  - `exportedWithoutIt` (a derogation) lists the requirements that would be exported without it if a reviewer decided
+    that the exception does not apply.
+  - `rejection` (a rejected entry): `extraction_error` or `not_applicable` (stored in `rule_reviews.rejection`,
+    `backend/db/005_rule_review_rejection.sql`; a rejection recorded before reads as `extraction_error`).
+- **Identity:** the approved export is deterministic. The same rules and review state give the same document, so its
+  SHA-256 as canonical JSON (sorted keys, no spaces, UTF-8; the `ruleSet.sha256` convention of the rule alignment) is its
+  identity: `X-ODOS-Rules-SHA256` of the response and `export.exportSha256` of the review state. It carries no download
+  time: `_generation.review.reviewedAt` is the time of the latest review decision of the extraction. Another decision,
+  another plan, other rules or other provenance give another identity. `_generation.ontologyMapping` (with `mappingSetId`)
+  and `document.id` are carried over from the rule set. Contract for consumers:
+  [approved-export-contract.md](approved-export-contract.md).
 
 **Review classification** (`odos.rule_json.classification`, since 2026-12-04). Every rule and scope of the review state, and the analytics of an extraction, carry one of four classes. The class is decided only by the deterministic checks of the effective rule set (after correction and merge). It is never decided by the model's confidence or by the review decision. Human review stays mandatory in every class.
 
@@ -513,6 +568,16 @@ Run `backend/tests/rule_json_v3/` (590 tests). The cases cover:
   - F: units;
   - G: evidence and actions.
 - **Review:** invalidation sets per change kind, stale decisions, edit validation, reset, export closure and blocking.
+- **Export plan** (`test_v3_export_plan.py`, invented rule sets of four domains: a building ordinance, a machine-guard
+  standard, a records-retention act, a food-hygiene code): rejected, pending, stale and invalid definitions and their
+  readers; transitive dependencies and root causes; reference cycles; a derogation shared by several requirements; an
+  ambiguous replacement that must not become precise; a derogation without exported targets; a derogation rejected as
+  incorrectly extracted (its requirements are left out) or as not applicable (they are exported without it, the decision
+  is named), only for the targets it reaches, and a lapsed not-applicable decision; the acknowledgement and its refusal
+  when the plan changed; carried decisions without their hash; the identity of repeated, partial and changed exports;
+  the cache of derived data (content keys, copies per caller). A seeded property test
+  over every fixture checks that only current acceptances are exported, nothing is left out unnamed, the subset is the
+  largest, and an export that succeeded before the plan carries the same declarations.
 - **Extraction:** order independence, failed or unreadable parts, feedback, vocabulary conflicts.
 - **Jobs and CLI:** a stored 2.0 file refused with the re-extraction message (409, nothing migrated or deleted), replaced by a new run with a snapshot, offline reprocessing.
 - **Audit of the first real run** (`test_v3_run_audit.py`): names with umlauts and collisions, schema messages, derogation exceptions, single-operand groups, context-only scopes, definitions first, name unification, each semantic check (also where it must stay silent), coverage reasons, per-part status, reprocessing in another order, findings without an element in the review state.
@@ -533,6 +598,10 @@ Frontend tests:
 - `rule3Card.test.tsx`: the sentence written once, compact groups, rejected candidates and rule-set problems, folded restatements, entities declared by the system, extraction notes, the source-check and correction summary.
 - `ruleExtraction.test.tsx`: the call options of a 3.0 preview ("1 call - checks without a model", "Up to 3 calls - source check and one correction").
 - `rule3Review.test.tsx` also covers the export note: a problem of the rule set blocks the approved export, as the server does.
+- `ruleReview.test.tsx` covers the export plan: the page shows the backend's summary and excluded rules and computes no
+  readiness itself, a partial export asks for confirmation and sends the plan's hash, a changed plan is refused and
+  reloaded, a complete export needs no confirmation, a blocked plan disables the download, the plan is marked outdated
+  after a decision until the new one is in, and the dependency notes on a rule.
 
 ## 10. Limitations and decisions
 
