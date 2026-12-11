@@ -43,9 +43,11 @@ from collections import Counter
 from pathlib import Path
 
 from pydantic import BaseModel
+from pydantic_core import PydanticSerializationError
 
 from odos.document_model import Provenance
 from odos.normalization.docling_reader import SourceItem
+from odos.normalization.lang_de import CITATION_WORDS
 from odos.artifact_names import READING_ORDER_EVIDENCE as EVIDENCE_NAME
 from odos.document_model import SourceSpan
 
@@ -101,10 +103,18 @@ class RegionLine(BaseModel):
 
 
 class PageInventory(BaseModel):
-    """What a PDF page is made of: characters of its text layer (not counting whitespace) and embedded images."""
+    """What a PDF page is made of: characters of its text layer (not counting whitespace) and embedded images, and the
+    lines it prints like a provision heading ("§ 12", "§ 12 Abstandsflächen", "Art. 6 Title"), to check completeness."""
 
     chars: int
     images: int
+    provision_lines: list[str] = []
+
+
+# a line printed like a provision heading: the number alone or with a capitalised title, no sentence punctuation. A
+# citation that wraps to the start of a line does not match: "§ 5 Abs. 2 …", "§ 28 Absatz 3 Satz 2, § 29 …",
+# "§ 2 VollzBekLBO).", "§ 142 BauGB, in …" (a title never starts with a citation word or the abbreviation of an act)
+PROVISION_LINE = re.compile(rf"^(?:§|Art\.|Artikel)\s*\d+[a-z]?(?:\s+(?!\S*[A-ZÄÖÜ]{{2}}|{CITATION_WORDS})[A-ZÄÖÜ(\[][^.;:!?]{{0,150}}?)?$")
 
 
 class TextLayerEvidence(BaseModel):
@@ -400,7 +410,8 @@ def extract_page_inventory(pdf: Path) -> dict[int, PageInventory]:
             page = doc[no - 1]
             text = page.get_textpage().get_text_range()
             images = sum(1 for _ in page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_IMAGE,), max_depth=3))
-            out[no] = PageInventory(chars=sum(1 for c in text if not c.isspace()), images=images)
+            lines = [ln for ln in (" ".join(raw.replace("\xa0", " ").split()) for raw in text.splitlines()) if PROVISION_LINE.match(ln)]
+            out[no] = PageInventory(chars=sum(1 for c in text if not c.isspace()), images=images, provision_lines=lines)
     finally:
         doc.close()
     return out
@@ -478,8 +489,24 @@ def write_evidence(pdf: Path, docling_json: Path) -> Path | None:
                            extractor=f"pypdfium2 {version('pypdfium2')}", pages=lines, error=error,
                            item_text=item_text, small_marks=marks, region_lines=region, glyph_lines=glyphs,
                            contents_lines=contents, page_inventory=inventory, letter_size=sizes, item_letter_size=item_sizes)  # fmt: skip
-    path.write_text(ev.model_dump_json(indent=1), encoding="utf-8")
+    try:
+        text = ev.model_dump_json(indent=1)
+    except PydanticSerializationError:  # lone surrogates from the text layer: JSON cannot hold them
+        text = TextLayerEvidence.model_validate(_well_formed(ev.model_dump())).model_dump_json(indent=1)
+    path.write_text(text, encoding="utf-8")
     return path
+
+
+def _well_formed(value):
+    """pdfium reads text in UTF-16 code units: a character outside the Basic Multilingual Plane (a mathematical letter, a
+    symbol) arrives as two lone surrogates, a damaged one as one. Pairs become their character, a lone half U+FFFD."""
+    if isinstance(value, str):
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, dict):
+        return {_well_formed(k): _well_formed(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_well_formed(v) for v in value]
+    return value
 
 
 def starts_visual_line(evidence: TextLayerEvidence | None, page: int | None, text: str, min_chars: int = 24) -> bool:
@@ -641,6 +668,9 @@ def _slice(orig: str, start_norm: int, end_norm: int) -> tuple[int, int]:
     return s, e
 
 
+BARE_PROVISION = re.compile(r"^(?:§|Art\.|Artikel)\s*\d+[a-z]?$")
+
+
 def repair_reading_order(items: list[SourceItem], overlaps: list[dict], evidence: TextLayerEvidence | None,
                          segments_of) -> tuple[list[SourceItem], list[dict]]:  # fmt: skip
     """Apply the verified repairs; return the new item list and one report entry per overlap group."""
@@ -702,6 +732,9 @@ def repair_reading_order(items: list[SourceItem], overlaps: list[dict], evidence
             continue
         if " ".join(m["text"] for m in moves).split() != involved[stray].orig.split():
             entry["reason"] = "the moved slices do not reproduce the stray item"
+            continue
+        if any(BARE_PROVISION.match(ln.text.strip()) for i, ln_run in runs if i == stray for ln in ln_run):
+            entry["reason"] = "a stray line is a provision heading (\"§ 26\"), not the continuation of running text"
             continue
         sref = involved[stray].ref
         for t in targets:
