@@ -1,0 +1,1348 @@
+{
+  "rules": {
+    "schemaVersion": "3.0",
+    "document": {
+      "id": "odos-test-clinic-nl",
+      "title": "Synthetic blind test rules: fictional outpatient hygiene decree OHD-2 (hand-written, not extracted from any document)",
+      "version": "generator 2.0 blind fixture",
+      "language": "en",
+      "type": "regulation"
+    },
+    "entities": {
+      "clinic": {
+        "label": "outpatient clinic"
+      },
+      "room": {
+        "label": "treatment room"
+      },
+      "employee": {
+        "label": "staff member"
+      },
+      "steriliser": {
+        "label": "steriliser"
+      }
+    },
+    "facts": {
+      "clinic.has_hygiene_officer": {
+        "label": "a hygiene coordinator is appointed",
+        "type": "boolean"
+      },
+      "clinic.all_staff_vaccinated": {
+        "label": "all staff vaccinated against hepatitis B",
+        "type": "boolean"
+      },
+      "clinic.staff_count": {
+        "label": "number of staff members",
+        "type": "integer"
+      },
+      "clinic.registration_number": {
+        "label": "registration number of the clinic",
+        "type": "text"
+      },
+      "clinic.waste_contract": {
+        "label": "contract for medical waste disposal",
+        "type": "boolean"
+      },
+      "clinic.lowest_ceiling_height": {
+        "label": "lowest ceiling height of its rooms",
+        "type": "quantity",
+        "unit": "m"
+      },
+      "room.clinic": {
+        "label": "clinic of the room",
+        "type": "relation",
+        "items": "clinic"
+      },
+      "room.washbasin_count": {
+        "label": "number of hand-wash basins",
+        "type": "integer"
+      },
+      "room.has_touchless_basin": {
+        "label": "has a touch-free hand-wash basin",
+        "type": "boolean"
+      },
+      "room.ceiling_height": {
+        "label": "ceiling height",
+        "type": "quantity",
+        "unit": "m"
+      },
+      "room.kind": {
+        "label": "room type",
+        "type": "enum",
+        "values": [
+          "treatment",
+          "waiting",
+          "storage"
+        ]
+      },
+      "room.floor_area": {
+        "label": "floor area",
+        "type": "quantity",
+        "unit": "m2"
+      },
+      "room.volume": {
+        "label": "room volume",
+        "type": "quantity",
+        "unit": "m3"
+      },
+      "steriliser.last_validation": {
+        "label": "date of the last validation",
+        "type": "date"
+      },
+      "steriliser.cycles_since_service": {
+        "label": "cycles since the last service",
+        "type": "integer"
+      },
+      "steriliser.room": {
+        "label": "room where the steriliser stands",
+        "type": "relation",
+        "items": "room"
+      },
+      "employee.vaccinated": {
+        "label": "vaccinated against hepatitis B",
+        "type": "boolean"
+      },
+      "employee.training_hours": {
+        "label": "hygiene training per year",
+        "type": "quantity",
+        "unit": "h"
+      },
+      "employee.language_level": {
+        "label": "language level",
+        "type": "enum",
+        "values": [
+          "B1",
+          "B2",
+          "C1"
+        ]
+      }
+    },
+    "rules": [
+      {
+        "id": "r-c1",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "clinic",
+        "text": "A clinic appoints a hygiene coordinator. (synthetic)",
+        "require": {
+          "fact": "clinic.has_hygiene_officer"
+        },
+        "src": [
+          "synthetic/r-c1"
+        ]
+      },
+      {
+        "id": "r-c2",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "clinic",
+        "text": "A clinic with more than 10 staff members has all staff vaccinated against hepatitis B. (synthetic)",
+        "require": {
+          "fact": "clinic.all_staff_vaccinated"
+        },
+        "src": [
+          "synthetic/r-c2"
+        ],
+        "when": {
+          "op": ">",
+          "args": [
+            {
+              "fact": "clinic.staff_count"
+            },
+            10
+          ]
+        }
+      },
+      {
+        "id": "r-c3",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "clinic",
+        "text": "A clinic has a medical waste disposal contract. (synthetic)",
+        "require": {
+          "fact": "clinic.waste_contract"
+        },
+        "src": [
+          "synthetic/r-c3"
+        ]
+      },
+      {
+        "id": "r-c4",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "clinic",
+        "text": "Every room of a clinic has a ceiling height of at least 2.5 m. (synthetic)",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "clinic.lowest_ceiling_height"
+            },
+            {
+              "value": 2.5,
+              "unit": "m"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-c4"
+        ]
+      },
+      {
+        "id": "r-c5",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "room",
+        "text": "A treatment room has at least one hand-wash basin. (synthetic)",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "room.washbasin_count"
+            },
+            1
+          ]
+        },
+        "src": [
+          "synthetic/r-c5"
+        ],
+        "when": {
+          "op": "==",
+          "args": [
+            {
+              "fact": "room.kind"
+            },
+            "treatment"
+          ]
+        }
+      },
+      {
+        "id": "r-c6",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "room",
+        "text": "A treatment room has a touch-free hand-wash basin. (synthetic)",
+        "require": {
+          "fact": "room.has_touchless_basin"
+        },
+        "src": [
+          "synthetic/r-c6"
+        ],
+        "when": {
+          "op": "==",
+          "args": [
+            {
+              "fact": "room.kind"
+            },
+            "treatment"
+          ]
+        }
+      },
+      {
+        "id": "r-c7",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "room",
+        "text": "A treatment room has at least 12 m2 of floor area. (synthetic)",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "room.floor_area"
+            },
+            {
+              "value": 12,
+              "unit": "m2"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-c7"
+        ],
+        "when": {
+          "op": "==",
+          "args": [
+            {
+              "fact": "room.kind"
+            },
+            "treatment"
+          ]
+        }
+      },
+      {
+        "id": "r-c8",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "room",
+        "text": "A treatment room has a volume of at least 30 m3. (synthetic)",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "room.volume"
+            },
+            {
+              "value": 30,
+              "unit": "m3"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-c8"
+        ],
+        "when": {
+          "op": "==",
+          "args": [
+            {
+              "fact": "room.kind"
+            },
+            "treatment"
+          ]
+        }
+      },
+      {
+        "id": "r-c9",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "room",
+        "text": "Rooms of a registered clinic are at least 2.4 m high. (synthetic)",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "room.ceiling_height"
+            },
+            {
+              "value": 2.4,
+              "unit": "m"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-c9"
+        ],
+        "when": {
+          "op": "!=",
+          "args": [
+            {
+              "fact": "room.clinic.registration_number"
+            },
+            ""
+          ]
+        }
+      },
+      {
+        "id": "r-c10",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "steriliser",
+        "text": "A steriliser is validated after 2024-01-01. (synthetic)",
+        "require": {
+          "op": ">",
+          "args": [
+            {
+              "fact": "steriliser.last_validation"
+            },
+            {
+              "date": "2024-01-01"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-c10"
+        ]
+      },
+      {
+        "id": "r-c11",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "steriliser",
+        "text": "A steriliser is serviced at most every 500 cycles. (synthetic)",
+        "require": {
+          "op": "<=",
+          "args": [
+            {
+              "fact": "steriliser.cycles_since_service"
+            },
+            500
+          ]
+        },
+        "src": [
+          "synthetic/r-c11"
+        ]
+      },
+      {
+        "id": "r-c12",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "steriliser",
+        "text": "A steriliser stands in a treatment room. (synthetic)",
+        "require": {
+          "op": "==",
+          "args": [
+            {
+              "fact": "steriliser.room.kind"
+            },
+            "treatment"
+          ]
+        },
+        "src": [
+          "synthetic/r-c12"
+        ]
+      },
+      {
+        "id": "r-c13",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "employee",
+        "text": "Staff members complete at least 4 hours of hygiene training per year. (synthetic)",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "employee.training_hours"
+            },
+            {
+              "value": 4,
+              "unit": "h"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-c13"
+        ]
+      },
+      {
+        "id": "r-c14",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "employee",
+        "text": "Staff members are vaccinated against hepatitis B. (synthetic)",
+        "require": {
+          "fact": "employee.vaccinated"
+        },
+        "src": [
+          "synthetic/r-c14"
+        ]
+      },
+      {
+        "id": "r-c15",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "employee",
+        "text": "Staff members speak the language at level B2 or above. (synthetic)",
+        "require": {
+          "op": "in",
+          "args": [
+            {
+              "fact": "employee.language_level"
+            },
+            [
+              "B2",
+              "C1"
+            ]
+          ]
+        },
+        "src": [
+          "synthetic/r-c15"
+        ]
+      }
+    ]
+  },
+  "twin": [
+    {
+      "@type": "Praktijk",
+      "@id": "Praktijk/centrum",
+      "code": "centrum",
+      "registratienummer": "NL-0001",
+      "afdelingen": [
+        "Afdeling/c-a",
+        "Afdeling/c-b"
+      ],
+      "medewerkers": [
+        "Medewerker/c0",
+        "Medewerker/c1",
+        "Medewerker/c2",
+        "Medewerker/c3",
+        "Medewerker/c4",
+        "Medewerker/c5",
+        "Medewerker/c6",
+        "Medewerker/c7",
+        "Medewerker/c8",
+        "Medewerker/c9",
+        "Medewerker/c10",
+        "Medewerker/c11"
+      ]
+    },
+    {
+      "@type": "Praktijk",
+      "@id": "Praktijk/dorp",
+      "code": "dorp",
+      "registratienummer": "NL-0002",
+      "afdelingen": [
+        "Afdeling/d-a"
+      ],
+      "medewerkers": [
+        "Medewerker/d0",
+        "Medewerker/d1",
+        "Medewerker/d2",
+        "Medewerker/d3"
+      ]
+    },
+    {
+      "@type": "Leverancier",
+      "@id": "Leverancier/l1",
+      "code": "l1",
+      "registratienummer": "KVK-778"
+    },
+    {
+      "@type": "Afdeling",
+      "@id": "Afdeling/c-a",
+      "code": "c-a",
+      "ruimtes": [
+        "Ruimte/c-a1",
+        "Ruimte/c-a2"
+      ]
+    },
+    {
+      "@type": "Ruimte",
+      "@id": "Ruimte/c-a1",
+      "code": "c-a1",
+      "soort": "behandelkamer",
+      "plafondhoogte_m": 2.6,
+      "vloeroppervlak_m2": 14.0,
+      "wastafels": [
+        "Wastafel/c-a1-0",
+        "Wastafel/c-a1-1"
+      ]
+    },
+    {
+      "@type": "Wastafel",
+      "@id": "Wastafel/c-a1-0",
+      "code": "c-a1-0",
+      "contactloos": true
+    },
+    {
+      "@type": "Wastafel",
+      "@id": "Wastafel/c-a1-1",
+      "code": "c-a1-1",
+      "contactloos": false
+    },
+    {
+      "@type": "Ruimte",
+      "@id": "Ruimte/c-a2",
+      "code": "c-a2",
+      "soort": "wachtkamer",
+      "plafondhoogte_m": 2.7,
+      "vloeroppervlak_m2": 30.0,
+      "wastafels": []
+    },
+    {
+      "@type": "Afdeling",
+      "@id": "Afdeling/c-b",
+      "code": "c-b",
+      "ruimtes": [
+        "Ruimte/c-b1",
+        "Ruimte/c-b2"
+      ]
+    },
+    {
+      "@type": "Ruimte",
+      "@id": "Ruimte/c-b1",
+      "code": "c-b1",
+      "soort": "behandelkamer",
+      "plafondhoogte_m": 2.35,
+      "vloeroppervlak_m2": 11.5,
+      "wastafels": [
+        "Wastafel/c-b1-0"
+      ]
+    },
+    {
+      "@type": "Wastafel",
+      "@id": "Wastafel/c-b1-0",
+      "code": "c-b1-0",
+      "contactloos": false
+    },
+    {
+      "@type": "Ruimte",
+      "@id": "Ruimte/c-b2",
+      "code": "c-b2",
+      "soort": "opslag",
+      "plafondhoogte_m": 2.4,
+      "vloeroppervlak_m2": 6.0,
+      "wastafels": []
+    },
+    {
+      "@type": "Afdeling",
+      "@id": "Afdeling/d-a",
+      "code": "d-a",
+      "ruimtes": [
+        "Ruimte/d-a1",
+        "Ruimte/d-a2"
+      ]
+    },
+    {
+      "@type": "Ruimte",
+      "@id": "Ruimte/d-a1",
+      "code": "d-a1",
+      "soort": "behandelkamer",
+      "plafondhoogte_m": 2.5,
+      "vloeroppervlak_m2": 12.0,
+      "wastafels": []
+    },
+    {
+      "@type": "Ruimte",
+      "@id": "Ruimte/d-a2",
+      "code": "d-a2",
+      "soort": "wachtkamer",
+      "plafondhoogte_m": 2.5,
+      "vloeroppervlak_m2": 18.0,
+      "wastafels": [
+        "Wastafel/d-a2-0"
+      ]
+    },
+    {
+      "@type": "Wastafel",
+      "@id": "Wastafel/d-a2-0",
+      "code": "d-a2-0",
+      "contactloos": true
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c0",
+      "code": "c0",
+      "functie": "arts",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 2
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c1",
+      "code": "c1",
+      "functie": "arts",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 3
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c2",
+      "code": "c2",
+      "functie": "assistent",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 4
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c3",
+      "code": "c3",
+      "functie": "assistent",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 5
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c4",
+      "code": "c4",
+      "functie": "assistent",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 2
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c5",
+      "code": "c5",
+      "functie": "receptie",
+      "gevaccineerd_hepatitis_b": false,
+      "scholing_uren": 3
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c6",
+      "code": "c6",
+      "functie": "assistent",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 4
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c7",
+      "code": "c7",
+      "functie": "arts",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 5
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c8",
+      "code": "c8",
+      "functie": "assistent",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 2
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c9",
+      "code": "c9",
+      "functie": "receptie",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 3
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c10",
+      "code": "c10",
+      "functie": "assistent",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 4
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/c11",
+      "code": "c11",
+      "functie": "arts",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 5
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/d0",
+      "code": "d0",
+      "functie": "arts",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 6
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/d1",
+      "code": "d1",
+      "functie": "hygienecoordinator",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 6
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/d2",
+      "code": "d2",
+      "functie": "assistent",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 6
+    },
+    {
+      "@type": "Medewerker",
+      "@id": "Medewerker/d3",
+      "code": "d3",
+      "functie": "receptie",
+      "gevaccineerd_hepatitis_b": true,
+      "scholing_uren": 6
+    },
+    {
+      "@type": "Sterilisator",
+      "@id": "Sterilisator/s1",
+      "code": "s1",
+      "laatste_validatie": "2025-02-01",
+      "cycli_sinds_onderhoud": 420,
+      "opgesteld_in": "Ruimte/c-a1"
+    },
+    {
+      "@type": "Sterilisator",
+      "@id": "Sterilisator/s2",
+      "code": "s2",
+      "laatste_validatie": "2023-06-15",
+      "cycli_sinds_onderhoud": 640,
+      "opgesteld_in": "Ruimte/c-b2"
+    }
+  ],
+  "schema": [
+    {
+      "@type": "@context",
+      "@base": "https://example.invalid/odos/fixtures/praktijk/data/",
+      "@schema": "https://example.invalid/odos/fixtures/praktijk/schema#",
+      "xsd": "http://www.w3.org/2001/XMLSchema#"
+    },
+    {
+      "@type": "Enum",
+      "@id": "Ruimtesoort",
+      "@value": [
+        "behandelkamer",
+        "wachtkamer",
+        "opslag"
+      ]
+    },
+    {
+      "@type": "Enum",
+      "@id": "Functie",
+      "@value": [
+        "arts",
+        "assistent",
+        "hygienecoordinator",
+        "receptie"
+      ]
+    },
+    {
+      "@type": "Class",
+      "@id": "Ding",
+      "@abstract": [],
+      "code": "xsd:string",
+      "@documentation": {
+        "@comment": "Gemeenschappelijke basis.",
+        "@properties": {
+          "code": "Vaste sleutel."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Praktijk",
+      "@inherits": [
+        "Ding"
+      ],
+      "registratienummer": {
+        "@type": "Optional",
+        "@class": "xsd:string"
+      },
+      "afdelingen": {
+        "@type": "Set",
+        "@class": "Afdeling"
+      },
+      "medewerkers": {
+        "@type": "Set",
+        "@class": "Medewerker"
+      },
+      "@documentation": {
+        "@comment": "Poliklinische praktijk.",
+        "@properties": {
+          "registratienummer": "Inschrijvingsnummer van de praktijk.",
+          "afdelingen": "Afdelingen van de praktijk.",
+          "medewerkers": "Medewerkers in dienst."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Afdeling",
+      "@inherits": [
+        "Ding"
+      ],
+      "naam": {
+        "@type": "Optional",
+        "@class": "xsd:string"
+      },
+      "ruimtes": {
+        "@type": "Set",
+        "@class": "Ruimte"
+      },
+      "@documentation": {
+        "@comment": "Afdeling.",
+        "@properties": {
+          "ruimtes": "Ruimtes van de afdeling."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Ruimte",
+      "@inherits": [
+        "Ding"
+      ],
+      "soort": {
+        "@type": "Optional",
+        "@class": "Ruimtesoort"
+      },
+      "plafondhoogte_m": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "vloeroppervlak_m2": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "wastafels": {
+        "@type": "Set",
+        "@class": "Wastafel"
+      },
+      "@documentation": {
+        "@comment": "Ruimte in de praktijk.",
+        "@properties": {
+          "soort": "Gebruik van de ruimte.",
+          "plafondhoogte_m": "Vrije hoogte tot het plafond.",
+          "vloeroppervlak_m2": "Netto vloeroppervlak.",
+          "wastafels": "Wastafels in de ruimte."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Wastafel",
+      "@inherits": [
+        "Ding"
+      ],
+      "contactloos": {
+        "@type": "Optional",
+        "@class": "xsd:boolean"
+      },
+      "@documentation": {
+        "@comment": "Wastafel voor handhygiëne.",
+        "@properties": {
+          "contactloos": "Kraan bediend zonder aanraking."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Medewerker",
+      "@inherits": [
+        "Ding"
+      ],
+      "functie": {
+        "@type": "Optional",
+        "@class": "Functie"
+      },
+      "gevaccineerd_hepatitis_b": {
+        "@type": "Optional",
+        "@class": "xsd:boolean"
+      },
+      "scholing_uren": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "@documentation": {
+        "@comment": "Medewerker van de praktijk.",
+        "@properties": {
+          "functie": "Functie van de medewerker.",
+          "gevaccineerd_hepatitis_b": "Vaccinatie tegen hepatitis B.",
+          "scholing_uren": "Uren hygiënescholing per jaar."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Sterilisator",
+      "@inherits": [
+        "Ding"
+      ],
+      "laatste_validatie": {
+        "@type": "Optional",
+        "@class": "xsd:date"
+      },
+      "cycli_sinds_onderhoud": {
+        "@type": "Optional",
+        "@class": "xsd:integer"
+      },
+      "opgesteld_in": {
+        "@type": "Optional",
+        "@class": "Ruimte"
+      },
+      "@documentation": {
+        "@comment": "Stoomsterilisator.",
+        "@properties": {
+          "laatste_validatie": "Datum van de laatste validatie.",
+          "cycli_sinds_onderhoud": "Cycli sinds het laatste onderhoud.",
+          "opgesteld_in": "Ruimte waarin het apparaat staat."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Leverancier",
+      "@inherits": [
+        "Ding"
+      ],
+      "registratienummer": {
+        "@type": "Optional",
+        "@class": "xsd:string"
+      },
+      "@documentation": {
+        "@comment": "Leverancier van verbruiksmaterialen.",
+        "@properties": {
+          "registratienummer": "KvK-nummer van de leverancier."
+        }
+      }
+    }
+  ],
+  "gold": {
+    "mappingFormat": "odos-twin-mapping",
+    "mappingVersion": "0.1",
+    "id": "gold-clinic-nl",
+    "note": "Gold (blind fixture, Generator 2.0): English synthetic hygiene decree -> Dutch-named fictional clinic twin.",
+    "ruleSet": {
+      "document": "odos-test-clinic-nl"
+    },
+    "ontology": {
+      "schema": "https://example.invalid/odos/fixtures/praktijk/schema#",
+      "format": "terminusdb-schema"
+    },
+    "twin": {
+      "format": "terminusdb-documents",
+      "references": "string-id"
+    },
+    "provenance": {
+      "method": "manual",
+      "authors": [
+        "ODOS twin-mapping benchmark"
+      ],
+      "created": "2026-12-11"
+    },
+    "reviews": {
+      "gold-2026-12-11": {
+        "reviewer": "ODOS twin-mapping benchmark (hand-written gold)",
+        "date": "2026-12-11",
+        "scope": "Fictional blind test twin for Generator 2.0; written before the 2.0 code."
+      }
+    },
+    "entities": {
+      "clinic": {
+        "classes": [
+          "Praktijk"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "Praktijk"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        }
+      },
+      "room": {
+        "classes": [
+          "Ruimte"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "Ruimte"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        }
+      },
+      "employee": {
+        "classes": [
+          "Medewerker"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "Medewerker"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        }
+      },
+      "steriliser": {
+        "classes": [
+          "Sterilisator"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "Sterilisator"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        }
+      }
+    },
+    "facts": {
+      "clinic.has_hygiene_officer": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "medewerkers"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "medewerkers"
+          ],
+          "derive": "any",
+          "where": [
+            {
+              "path": [
+                "functie"
+              ],
+              "equals": "hygienecoordinator"
+            }
+          ]
+        }
+      },
+      "clinic.all_staff_vaccinated": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "medewerkers"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "medewerkers"
+          ],
+          "derive": "every",
+          "item": [
+            "gevaccineerd_hepatitis_b"
+          ]
+        }
+      },
+      "clinic.staff_count": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "medewerkers"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "medewerkers"
+          ],
+          "derive": "count"
+        }
+      },
+      "clinic.registration_number": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "registratienummer"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "registratienummer"
+          ]
+        }
+      },
+      "clinic.lowest_ceiling_height": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "afdelingen[].ruimtes"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "afdelingen[]",
+            "ruimtes"
+          ],
+          "derive": "min",
+          "item": [
+            "plafondhoogte_m"
+          ],
+          "unit": "m"
+        }
+      },
+      "room.clinic": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "^ruimtes.^afdelingen"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "^ruimtes",
+            "^afdelingen"
+          ]
+        }
+      },
+      "room.washbasin_count": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "wastafels"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "wastafels"
+          ],
+          "derive": "count"
+        }
+      },
+      "room.has_touchless_basin": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "wastafels"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "wastafels"
+          ],
+          "derive": "any",
+          "item": [
+            "contactloos"
+          ]
+        }
+      },
+      "room.ceiling_height": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "plafondhoogte_m"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "plafondhoogte_m"
+          ],
+          "unit": "m"
+        }
+      },
+      "room.kind": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "soort"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "soort"
+          ],
+          "values": {
+            "behandelkamer": "treatment",
+            "wachtkamer": "waiting",
+            "opslag": "storage"
+          }
+        }
+      },
+      "room.floor_area": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "vloeroppervlak_m2"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "vloeroppervlak_m2"
+          ],
+          "unit": "m2"
+        }
+      },
+      "steriliser.last_validation": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "laatste_validatie"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "laatste_validatie"
+          ]
+        }
+      },
+      "steriliser.cycles_since_service": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "cycli_sinds_onderhoud"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "cycli_sinds_onderhoud"
+          ]
+        }
+      },
+      "steriliser.room": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "opgesteld_in"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "opgesteld_in"
+          ]
+        }
+      },
+      "employee.vaccinated": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "gevaccineerd_hepatitis_b"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "gevaccineerd_hepatitis_b"
+          ]
+        }
+      },
+      "employee.training_hours": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "scholing_uren"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "scholing_uren"
+          ],
+          "unit": "h"
+        }
+      }
+    },
+    "unmapped": {
+      "clinic.waste_contract": "not in twin: contracts are not recorded",
+      "employee.language_level": "not in twin: language skills are not recorded",
+      "room.volume": "unsupported: floor area x ceiling height, a product the mapping contract does not offer"
+    }
+  }
+}

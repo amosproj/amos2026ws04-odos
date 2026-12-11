@@ -1,0 +1,573 @@
+{
+ "format": "odos-rule-alignment",
+ "version": "0.2",
+ "ontology": {
+  "id": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#",
+  "version": "59cc1880a4ef",
+  "sha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344"
+ },
+ "ruleSet": {
+  "document": "odos-test-zugang-001-2026-11",
+  "sha256": "a9c1e589e60e555af37d219eb388cb0c319c5380f31a39a06a7cb338e5014267"
+ },
+ "entities": {
+  "access_component": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-3",
+     "term": "Zugangsbauteil",
+     "citation": "3 3.3",
+     "elementId": "doc/c-3/c-3_3",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#AccessComponent",
+       "curie": "fictional_technical_equipment:AccessComponent",
+       "kind": "class",
+       "label": "Access component",
+       "reuse": "equivalent",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "32485f0273a05428",
+        "definitionFingerprint": "be9dfdd26d8b4a59"
+       }
+      }
+     ]
+    }
+   ],
+   "reuse": {
+    "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#AccessComponent",
+    "reuse": "equivalent",
+    "relation": "skos:exactMatch"
+   },
+   "conflicts": []
+  },
+  "damage": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-8-1",
+     "term": "Schaden",
+     "citation": "8 8.1",
+     "elementId": "doc/c-8/c-8_1",
+     "scope": {
+      "kind": "part",
+      "governsElementId": "doc/c-8"
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#DamageRecord",
+       "curie": "fictional_technical_equipment:DamageRecord",
+       "kind": "class",
+       "label": "Damage record",
+       "reuse": "hint",
+       "why": "the definition applies to a part of the document only",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "c945327820b17898",
+        "definitionFingerprint": "53712523dbd14ea4"
+       }
+      }
+     ]
+    }
+   ],
+   "reuse": null,
+   "conflicts": []
+  },
+  "edge": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-5",
+     "term": "Zugängliche Plattformkante",
+     "citation": "3 3.5",
+     "elementId": "doc/c-3/c-3_5",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#PlatformEdge",
+       "curie": "fictional_technical_equipment:PlatformEdge",
+       "kind": "class",
+       "label": "Platform edge",
+       "reuse": "equivalent",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "f9b059f60dc99910",
+        "definitionFingerprint": "dac711236d9f6fc6"
+       }
+      }
+     ]
+    }
+   ],
+   "reuse": null,
+   "conflicts": [
+    {
+     "kind": "hierarchy",
+     "parent": "access_component",
+     "parentTerm": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#AccessComponent"
+    }
+   ]
+  },
+  "gate": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-7",
+     "term": "Selbstschließender Flügel",
+     "citation": "3 3.7",
+     "elementId": "doc/c-3/c-3_7",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#SelfClosingLeaf",
+       "curie": "fictional_technical_equipment:SelfClosingLeaf",
+       "kind": "class",
+       "label": "Self-closing leaf",
+       "reuse": "equivalent",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "af4bf0a2309542d9",
+        "definitionFingerprint": "45ca540c371274c6"
+       }
+      }
+     ]
+    }
+   ],
+   "reuse": {
+    "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#SelfClosingLeaf",
+    "reuse": "equivalent",
+    "relation": "skos:exactMatch"
+   },
+   "conflicts": []
+  },
+  "guard": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-4",
+     "term": "Umwehrung",
+     "citation": "3 3.4",
+     "elementId": "doc/c-3/c-3_4",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#Guardrail",
+       "curie": "fictional_technical_equipment:Guardrail",
+       "kind": "class",
+       "label": "Guardrail",
+       "reuse": "equivalent",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "d7c93e858b23e2bd",
+        "definitionFingerprint": "0e0bc54e36ecef11"
+       }
+      }
+     ]
+    }
+   ],
+   "reuse": null,
+   "conflicts": [
+    {
+     "kind": "hierarchy",
+     "parent": "access_component",
+     "parentTerm": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#AccessComponent"
+    }
+   ]
+  },
+  "passage": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-8",
+     "term": "Durchgang",
+     "citation": "3 3.8",
+     "elementId": "doc/c-3/c-3_8",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:closeMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#GuardrailPassage",
+       "curie": "fictional_technical_equipment:GuardrailPassage",
+       "kind": "class",
+       "label": "Guardrail passage",
+       "reuse": "hint",
+       "why": "skos:closeMatch is not the same thing",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "8d71192ff82b5e82",
+        "definitionFingerprint": "c971d4b2495e115f"
+       }
+      }
+     ]
+    }
+   ],
+   "reuse": null,
+   "conflicts": []
+  },
+  "stair": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-1",
+     "term": "Modelltreppe",
+     "citation": "3 3.1",
+     "elementId": "doc/c-3/c-3_1",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#ModelStair",
+       "curie": "fictional_technical_equipment:ModelStair",
+       "kind": "class",
+       "label": "Model stair",
+       "reuse": "equivalent",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "ed43ae4ce579dfb7",
+        "definitionFingerprint": "b9ed2637d5a65afd"
+       }
+      }
+     ]
+    }
+   ],
+   "reuse": {
+    "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#ModelStair",
+    "reuse": "equivalent",
+    "relation": "skos:exactMatch"
+   },
+   "conflicts": []
+  },
+  "stair_ladder": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-2",
+     "term": "Modell-Stufenleiter",
+     "citation": "3 3.2",
+     "elementId": "doc/c-3/c-3_2",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#ModelLadder",
+       "curie": "fictional_technical_equipment:ModelLadder",
+       "kind": "class",
+       "label": "Model step ladder",
+       "reuse": "equivalent",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "4e2d23b8cf870f0b",
+        "definitionFingerprint": "d9b4514f875454ae"
+       }
+      }
+     ]
+    }
+   ],
+   "reuse": {
+    "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#ModelLadder",
+    "reuse": "equivalent",
+    "relation": "skos:exactMatch"
+   },
+   "conflicts": []
+  },
+  "step": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-6",
+     "term": "Stufe",
+     "citation": "3 3.6",
+     "elementId": "doc/c-3/c-3_6",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:narrowMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#StairStep",
+       "curie": "fictional_technical_equipment:StairStep",
+       "kind": "class",
+       "label": "Stair step",
+       "reuse": "subset",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "132fe0294b4892cc",
+        "definitionFingerprint": "bab323c603400e47"
+       }
+      }
+     ]
+    }
+   ],
+   "reuse": {
+    "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#StairStep",
+    "reuse": "subset",
+    "relation": "skos:narrowMatch"
+   },
+   "conflicts": []
+  }
+ },
+ "facts": {
+  "passage.gate": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-7",
+     "term": "Selbstschließender Flügel",
+     "citation": "3 3.7",
+     "elementId": "doc/c-3/c-3_7",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#SelfClosingLeaf",
+       "curie": "fictional_technical_equipment:SelfClosingLeaf",
+       "kind": "class",
+       "label": "Self-closing leaf",
+       "reuse": "hint",
+       "why": "a class term",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "af4bf0a2309542d9",
+        "definitionFingerprint": "45ca540c371274c6"
+       }
+      }
+     ]
+    }
+   ],
+   "readByRules": false
+  },
+  "stair.clear_width": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-9",
+     "term": "Lichte Laufbreite",
+     "citation": "3 3.9",
+     "elementId": "doc/c-3/c-3_9",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#ModelStair/clear_width_mm",
+       "curie": "fictional_technical_equipment:ModelStair/clear_width_mm",
+       "kind": "property",
+       "label": "clear_width_mm",
+       "reuse": "equivalent",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "24da2874736f4ecf",
+        "definitionFingerprint": "c1babecbb1a30beb"
+       },
+       "path": [
+        "clear_width_mm"
+       ]
+      }
+     ]
+    }
+   ],
+   "readByRules": true
+  },
+  "stair.pitch_angle": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-10",
+     "term": "Steigungswinkel",
+     "citation": "3 3.10",
+     "elementId": "doc/c-3/c-3_10",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#ModelStair/pitch_angle_deg",
+       "curie": "fictional_technical_equipment:ModelStair/pitch_angle_deg",
+       "kind": "property",
+       "label": "pitch_angle_deg",
+       "reuse": "equivalent",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "11fc1ec47b8dd346",
+        "definitionFingerprint": "0b73f7ab47888cc1"
+       },
+       "path": [
+        "pitch_angle_deg"
+       ]
+      }
+     ]
+    }
+   ],
+   "readByRules": true
+  },
+  "stair.steps": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-6",
+     "term": "Stufe",
+     "citation": "3 3.6",
+     "elementId": "doc/c-3/c-3_6",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:narrowMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#StairStep",
+       "curie": "fictional_technical_equipment:StairStep",
+       "kind": "class",
+       "label": "Stair step",
+       "reuse": "hint",
+       "why": "a class term",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "132fe0294b4892cc",
+        "definitionFingerprint": "bab323c603400e47"
+       }
+      }
+     ]
+    }
+   ],
+   "readByRules": false
+  },
+  "stair_ladder.pitch_angle": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-10",
+     "term": "Steigungswinkel",
+     "citation": "3 3.10",
+     "elementId": "doc/c-3/c-3_10",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:exactMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#ModelStair/pitch_angle_deg",
+       "curie": "fictional_technical_equipment:ModelStair/pitch_angle_deg",
+       "kind": "property",
+       "label": "pitch_angle_deg",
+       "reuse": "equivalent",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "11fc1ec47b8dd346",
+        "definitionFingerprint": "0b73f7ab47888cc1"
+       }
+      }
+     ]
+    }
+   ],
+   "readByRules": true
+  },
+  "stair_ladder.steps": {
+   "definitions": [
+    {
+     "definitionId": "def-fts1-3-6",
+     "term": "Stufe",
+     "citation": "3 3.6",
+     "elementId": "doc/c-3/c-3_6",
+     "scope": {
+      "kind": "document",
+      "governsElementId": null
+     },
+     "link": "same name",
+     "mappings": [
+      {
+       "relation": "skos:narrowMatch",
+       "termId": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#StairStep",
+       "curie": "fictional_technical_equipment:StairStep",
+       "kind": "class",
+       "label": "Stair step",
+       "reuse": "hint",
+       "why": "a class term",
+       "review": {
+        "reviewer": "Simulated reviewer (fixture)",
+        "decidedAt": "2026-12-11T18:00:00+00:00",
+        "ontologySha256": "59cc1880a4ef5b924265e9204ac8d859a040ffd876f1ebb682fea4d084f92344",
+        "objectFingerprint": "132fe0294b4892cc",
+        "definitionFingerprint": "bab323c603400e47"
+       }
+      }
+     ]
+    }
+   ],
+   "readByRules": false
+  }
+ },
+ "summary": {
+  "entities": 12,
+  "facts": 37,
+  "entitiesLinked": 9,
+  "entitiesReusable": 5,
+  "entitiesWithConflicts": 2,
+  "factsLinked": 6,
+  "factsWithReusableSemantics": 3
+ }
+}

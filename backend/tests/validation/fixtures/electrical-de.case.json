@@ -1,0 +1,965 @@
+{
+  "rules": {
+    "schemaVersion": "3.0",
+    "document": {
+      "id": "odos-test-electrical-synthetic-2026-12",
+      "title": "Synthetic RUML generality rules: fictional electrical installation standard FES-7 (hand-written, not extracted from any document)",
+      "version": "converter 0.4.0 test fixture",
+      "language": "en",
+      "type": "technical_standard"
+    },
+    "entities": {
+      "installation": {"label": "installation (synthetic)"},
+      "circuit": {"label": "final circuit (synthetic)"},
+      "cable": {"label": "cable (synthetic)"},
+      "protective_device": {"label": "protective device (synthetic)"},
+      "enclosure": {"label": "enclosure (synthetic)"}
+    },
+    "facts": {
+      "installation.temporary": {"label": "temporary installation", "type": "boolean"},
+      "installation.site_class": {"label": "site class", "type": "enum", "values": ["dry", "damp", "wet"]},
+      "installation.permanent": {"label": "permanent installation", "type": "boolean"},
+      "installation.circuits": {"label": "circuits", "type": "collection", "items": "circuit"},
+      "circuit.installation": {"label": "installation of the circuit", "type": "relation", "items": "installation"},
+      "circuit.cable": {"label": "cable of the circuit", "type": "relation", "items": "cable"},
+      "circuit.protective_device": {"label": "protective device of the circuit", "type": "relation", "items": "protective_device"},
+      "circuit.rated_current": {"label": "rated current", "type": "quantity", "unit": "A"},
+      "cable.material": {"label": "conductor material", "type": "enum", "values": ["copper", "aluminium", "other"]},
+      "cable.cross_section": {"label": "conductor cross-section", "type": "quantity", "unit": "mm2"},
+      "cable.length": {"label": "cable length", "type": "quantity", "unit": "m"},
+      "cable.min_cross_section": {"label": "minimum cross-section", "type": "quantity", "unit": "mm2"},
+      "protective_device.breaking_capacity_ok": {"label": "breaking capacity sufficient", "type": "boolean"},
+      "protective_device.kind": {"label": "kind of device", "type": "enum", "values": ["mcb", "fuse", "rcd"]},
+      "enclosure.installation": {"label": "installation of the enclosure", "type": "relation", "items": "installation"},
+      "enclosure.ip_code": {"label": "IP code", "type": "enum", "values": ["IP20", "IP44", "IP65", "IP67"]},
+      "enclosure.vent_area": {"label": "free ventilation area", "type": "quantity", "unit": "cm2"},
+      "enclosure.front_area": {"label": "front area", "type": "quantity", "unit": "m2"}
+    },
+    "rules": [
+      {
+        "id": "def-e-permanent", "type": "definition", "defines": "installation.permanent",
+        "text": "An installation that is not temporary is permanent (synthetic).",
+        "means": {"op": "not", "args": [{"fact": "installation.temporary"}]},
+        "src": ["synthetic/fes-7/d-1"]
+      },
+      {
+        "id": "def-e-min-cross-section", "type": "definition", "defines": "cable.min_cross_section",
+        "text": "The minimum cross-section is 16 mm² for aluminium, otherwise 1.5 mm² (synthetic).",
+        "means": {"cases": [{"when": {"op": "==", "args": [{"fact": "cable.material"}, "aluminium"]}, "then": {"value": 16, "unit": "mm2"}}],
+                  "else": {"value": 1.5, "unit": "mm²"}},
+        "src": ["synthetic/fes-7/d-2"]
+      },
+      {
+        "id": "r-e1", "type": "requirement", "modality": "must", "subject": "circuit",
+        "text": "The cable of a circuit has at least 16 mm² for aluminium and 1.5 mm² for copper conductors; other materials are not covered (synthetic).",
+        "require": {"cases": [
+          {"when": {"op": "==", "args": [{"fact": "circuit.cable.material"}, "aluminium"]},
+           "then": {"op": ">=", "args": [{"fact": "circuit.cable.cross_section"}, {"value": 16, "unit": "mm2"}]}},
+          {"when": {"op": "==", "args": [{"fact": "circuit.cable.material"}, "copper"]},
+           "then": {"op": ">=", "args": [{"fact": "circuit.cable.cross_section"}, {"value": 1.5, "unit": "mm²"}]}}]},
+        "src": ["synthetic/fes-7/1"]
+      },
+      {
+        "id": "r-e2", "type": "requirement", "modality": "must", "subject": "cable",
+        "text": "The cross-section is at least 2.5 mm² above 50 m, 1.5 mm² above 20 m and 0.75 mm² otherwise (synthetic).",
+        "require": {"op": ">=", "args": [{"fact": "cable.cross_section"},
+          {"cases": [{"when": {"op": ">", "args": [{"fact": "cable.length"}, {"value": 50, "unit": "m"}]}, "then": {"value": 2.5, "unit": "mm2"}},
+                     {"when": {"op": ">", "args": [{"fact": "cable.length"}, {"value": 20, "unit": "m"}]}, "then": {"value": 1.5, "unit": "mm2"}}],
+           "else": {"value": 0.75, "unit": "mm2"}}]},
+        "src": ["synthetic/fes-7/2"]
+      },
+      {
+        "id": "r-e3", "type": "requirement", "modality": "must", "subject": "cable",
+        "text": "A cable longer than 30 m has 1.5 times the minimum cross-section (synthetic).",
+        "when": {"op": ">", "args": [{"fact": "cable.length"}, {"value": 30, "unit": "m"}]},
+        "require": {"op": ">=", "args": [{"fact": "cable.cross_section"}, {"op": "*", "args": [1.5, {"fact": "cable.min_cross_section"}]}]},
+        "src": ["synthetic/fes-7/3"]
+      },
+      {
+        "id": "r-e4", "type": "requirement", "modality": "must", "subject": "circuit",
+        "text": "Every circuit has a protective device, and it has a sufficient breaking capacity (synthetic).",
+        "require": {"op": "and", "args": [
+          {"op": ">=", "args": [{"op": "count", "over": "circuit.protective_device", "as": "$p", "args": [true]}, 1]},
+          {"op": "all", "over": "circuit.protective_device", "as": "$p", "args": [{"fact": "$p.breaking_capacity_ok"}]}]},
+        "src": ["synthetic/fes-7/4"]
+      },
+      {
+        "id": "r-e5", "type": "requirement", "modality": "must", "subject": "enclosure",
+        "text": "Enclosures of installations on wet sites have IP65 or IP67 (synthetic).",
+        "when": {"op": "any", "over": "enclosure.installation", "as": "$i", "args": [{"op": "==", "args": [{"fact": "$i.site_class"}, "wet"]}]},
+        "require": {"op": "in", "args": [{"fact": "enclosure.ip_code"}, ["IP65", "IP67"]]},
+        "src": ["synthetic/fes-7/5"]
+      },
+      {
+        "id": "r-e6", "type": "requirement", "modality": "must", "subject": "circuit",
+        "text": "In permanent installations the protective device of a circuit has a sufficient breaking capacity (synthetic).",
+        "when": {"fact": "circuit.installation.permanent"},
+        "require": {"fact": "circuit.protective_device.breaking_capacity_ok"},
+        "src": ["synthetic/fes-7/6"]
+      },
+      {
+        "id": "r-e7", "type": "requirement", "modality": "must", "subject": "installation",
+        "text": "An installation is permanent exactly when it is not on a wet site (synthetic test of a condition used as a value).",
+        "require": {"op": "!=", "args": [{"fact": "installation.permanent"}, {"op": "==", "args": [{"fact": "installation.site_class"}, "wet"]}]},
+        "src": ["synthetic/fes-7/7"]
+      },
+      {
+        "id": "r-e8", "type": "requirement", "modality": "must", "subject": "installation",
+        "text": "A permanent installation is dry or not temporary (synthetic test of a Kleene OR used as a value).",
+        "require": {"op": "==", "args": [{"fact": "installation.permanent"},
+          {"op": "or", "args": [{"op": "==", "args": [{"fact": "installation.site_class"}, "dry"]}, {"op": "not", "args": [{"fact": "installation.temporary"}]}]}]},
+        "src": ["synthetic/fes-7/8"]
+      },
+      {
+        "id": "r-e9", "type": "requirement", "modality": "must", "subject": "enclosure",
+        "text": "The free ventilation area is at least 0.002 m² and at most 5 % of the front area (synthetic).",
+        "require": {"op": "and", "args": [
+          {"op": ">=", "args": [{"fact": "enclosure.vent_area"}, {"value": 0.002, "unit": "m2"}]},
+          {"op": "<=", "args": [{"fact": "enclosure.vent_area"}, {"op": "*", "args": [{"op": "/", "args": [5, 100]}, {"fact": "enclosure.front_area"}]}]}]},
+        "src": ["synthetic/fes-7/9"]
+      },
+      {
+        "id": "r-e10", "type": "requirement", "modality": "must", "subject": "circuit",
+        "text": "The rated current is at most 16 A (synthetic; ampere has no declared grid: refused).",
+        "require": {"op": "<=", "args": [{"fact": "circuit.rated_current"}, {"value": 16, "unit": "A"}]},
+        "src": ["synthetic/fes-7/10"]
+      },
+      {
+        "id": "r-e11", "type": "requirement", "modality": "must", "subject": "cable",
+        "text": "The square of the cable length is at least 1 m² (synthetic; a product of two measured values: refused).",
+        "require": {"op": ">=", "args": [{"op": "*", "args": [{"fact": "cable.length"}, {"fact": "cable.length"}]}, {"value": 1, "unit": "m2"}]},
+        "src": ["synthetic/fes-7/11"]
+      },
+      {
+        "id": "r-e12", "type": "requirement", "modality": "must", "subject": "installation",
+        "text": "Every circuit of an installation meets a class-dependent condition (synthetic; cases inside an item predicate: refused).",
+        "require": {"op": "all", "over": "installation.circuits", "as": "$c", "args": [
+          {"cases": [{"when": {"op": "==", "args": [{"fact": "installation.site_class"}, "wet"]}, "then": {"fact": "$c.installation.temporary"}}], "else": true}]},
+        "src": ["synthetic/fes-7/12"]
+      }
+    ]
+  },
+  "twin": [
+   {
+    "@type": "Anlage",
+    "@id": "Anlage/werkhalle",
+    "identifier": "werkhalle",
+    "bezeichnung": "Werkhalle",
+    "provisorisch": false,
+    "umgebung": "trocken",
+    "stromkreise": [
+     "Stromkreis/wh-1",
+     "Stromkreis/wh-2",
+     "Stromkreis/wh-3"
+    ],
+    "inbetriebnahme": "2024-03-01",
+    "nennspannung_v": 400
+   },
+   {
+    "@type": "Anlage",
+    "@id": "Anlage/baustelle",
+    "identifier": "baustelle",
+    "bezeichnung": "Baustromverteiler",
+    "provisorisch": true,
+    "umgebung": "nass",
+    "stromkreise": [
+     "Stromkreis/bs-1",
+     "Stromkreis/bs-2"
+    ],
+    "nennspannung_v": 400
+   },
+   {
+    "@type": "Anlage",
+    "@id": "Anlage/keller",
+    "identifier": "keller",
+    "bezeichnung": "Kellerverteilung",
+    "umgebung": "feucht",
+    "stromkreise": [
+     "Stromkreis/kv-1"
+    ]
+   },
+   {
+    "@type": "Stromkreis",
+    "@id": "Stromkreis/wh-1",
+    "identifier": "wh-1",
+    "anlage": "Anlage/werkhalle",
+    "leitung": "Leitung/l-wh-1",
+    "schutzorgan": "Schutzorgan/s-wh-1",
+    "bemessungsstrom_a": 16,
+    "betriebsstrom_a": 9.5
+   },
+   {
+    "@type": "Stromkreis",
+    "@id": "Stromkreis/wh-2",
+    "identifier": "wh-2",
+    "anlage": "Anlage/werkhalle",
+    "leitung": "Leitung/l-wh-2",
+    "schutzorgan": "Schutzorgan/s-wh-2",
+    "bemessungsstrom_a": 32,
+    "betriebsstrom_a": 27.1
+   },
+   {
+    "@type": "Stromkreis",
+    "@id": "Stromkreis/wh-3",
+    "identifier": "wh-3",
+    "anlage": "Anlage/werkhalle",
+    "leitung": "Leitung/l-wh-3",
+    "bemessungsstrom_a": 20
+   },
+   {
+    "@type": "Stromkreis",
+    "@id": "Stromkreis/bs-1",
+    "identifier": "bs-1",
+    "anlage": "Anlage/baustelle",
+    "leitung": "Leitung/l-bs-1",
+    "schutzorgan": "Schutzorgan/s-bs-1",
+    "bemessungsstrom_a": 16
+   },
+   {
+    "@type": "Stromkreis",
+    "@id": "Stromkreis/bs-2",
+    "identifier": "bs-2",
+    "anlage": "Anlage/baustelle",
+    "leitung": "Leitung/l-bs-2",
+    "schutzorgan": "Schutzorgan/s-bs-2",
+    "bemessungsstrom_a": 25,
+    "betriebsstrom_a": 12
+   },
+   {
+    "@type": "Stromkreis",
+    "@id": "Stromkreis/kv-1",
+    "identifier": "kv-1",
+    "anlage": "Anlage/keller",
+    "schutzorgan": "Schutzorgan/s-kv-1",
+    "bemessungsstrom_a": 10
+   },
+   {
+    "@type": "Leitung",
+    "@id": "Leitung/l-wh-1",
+    "identifier": "l-wh-1",
+    "leitermaterial": "kupfer",
+    "querschnitt_mm2": 1.5,
+    "laenge_m": 18,
+    "isolierung": "PVC"
+   },
+   {
+    "@type": "Leitung",
+    "@id": "Leitung/l-wh-2",
+    "identifier": "l-wh-2",
+    "leitermaterial": "kupfer",
+    "querschnitt_mm2": 6,
+    "laenge_m": 42.5
+   },
+   {
+    "@type": "Leitung",
+    "@id": "Leitung/l-wh-3",
+    "identifier": "l-wh-3",
+    "leitermaterial": "aluminium",
+    "querschnitt_mm2": 2.5,
+    "laenge_m": 30
+   },
+   {
+    "@type": "Leitung",
+    "@id": "Leitung/l-bs-1",
+    "identifier": "l-bs-1",
+    "leitermaterial": "kupfer",
+    "querschnitt_mm2": 2.5,
+    "laenge_m": 25,
+    "isolierung": "Gummi"
+   },
+   {
+    "@type": "Leitung",
+    "@id": "Leitung/l-bs-2",
+    "identifier": "l-bs-2",
+    "leitermaterial": "sonstiges",
+    "querschnitt_mm2": 4
+   },
+   {
+    "@type": "Schutzorgan",
+    "@id": "Schutzorgan/s-wh-1",
+    "identifier": "s-wh-1",
+    "art": "ls_schalter",
+    "ausschaltvermoegen_ka": 6
+   },
+   {
+    "@type": "Schutzorgan",
+    "@id": "Schutzorgan/s-wh-2",
+    "identifier": "s-wh-2",
+    "art": "schmelzsicherung",
+    "ausschaltvermoegen_ka": 50
+   },
+   {
+    "@type": "Schutzorgan",
+    "@id": "Schutzorgan/s-bs-1",
+    "identifier": "s-bs-1",
+    "art": "fi_schalter"
+   },
+   {
+    "@type": "Schutzorgan",
+    "@id": "Schutzorgan/s-bs-2",
+    "identifier": "s-bs-2",
+    "art": "ls_schalter",
+    "ausschaltvermoegen_ka": 10
+   },
+   {
+    "@type": "Schutzorgan",
+    "@id": "Schutzorgan/s-kv-1",
+    "identifier": "s-kv-1",
+    "art": "ls_schalter"
+   },
+   {
+    "@type": "Gehaeuse",
+    "@id": "Gehaeuse/uv-werkhalle",
+    "identifier": "uv-werkhalle",
+    "anlage": "Anlage/werkhalle",
+    "schutzart_ip": "IP44",
+    "lueftungsquerschnitt_cm2": 120
+   },
+   {
+    "@type": "Gehaeuse",
+    "@id": "Gehaeuse/bsv",
+    "identifier": "bsv",
+    "anlage": "Anlage/baustelle",
+    "schutzart_ip": "IP54",
+    "lueftungsquerschnitt_cm2": 45.5
+   },
+   {
+    "@type": "Gehaeuse",
+    "@id": "Gehaeuse/kv",
+    "identifier": "kv",
+    "anlage": "Anlage/keller",
+    "schutzart_ip": "IP65"
+   }
+  ],
+  "schema": [
+   {
+    "@type": "@context",
+    "@base": "https://example.invalid/odos/fixtures/elektroanlage/data/",
+    "@schema": "https://example.invalid/odos/fixtures/elektroanlage/schema#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+   },
+   {
+    "@type": "Class",
+    "@id": "Objekt",
+    "@documentation": {
+     "@label": "Objekt",
+     "@comment": "Gemeinsame Wurzel aller Objekte des Anlagenzwillings.",
+     "@properties": {
+      "identifier": "Stabiler Schlüssel.",
+      "bezeichnung": "Lesbare Bezeichnung."
+     }
+    },
+    "@abstract": [],
+    "identifier": "xsd:string",
+    "bezeichnung": {
+     "@type": "Optional",
+     "@class": "xsd:string"
+    }
+   },
+   {
+    "@type": "Enum",
+    "@id": "Umgebungsklasse",
+    "@documentation": {
+     "@comment": "Umgebungsbedingung am Aufstellort: trockener, feuchter oder nasser Raum."
+    },
+    "@value": [
+     "trocken",
+     "feucht",
+     "nass"
+    ]
+   },
+   {
+    "@type": "Enum",
+    "@id": "Leitermaterial",
+    "@documentation": {
+     "@comment": "Werkstoff des Leiters."
+    },
+    "@value": [
+     "kupfer",
+     "aluminium",
+     "sonstiges"
+    ]
+   },
+   {
+    "@type": "Enum",
+    "@id": "Schutzorganart",
+    "@documentation": {
+     "@comment": "Bauart des Schutzorgans: Leitungsschutzschalter, Schmelzsicherung oder Fehlerstrom-Schutzschalter."
+    },
+    "@value": [
+     "ls_schalter",
+     "schmelzsicherung",
+     "fi_schalter"
+    ]
+   },
+   {
+    "@type": "Enum",
+    "@id": "IpSchutzart",
+    "@documentation": {
+     "@comment": "Schutzart nach IP-Code."
+    },
+    "@value": [
+     "IP20",
+     "IP44",
+     "IP54",
+     "IP65",
+     "IP67"
+    ]
+   },
+   {
+    "@type": "Class",
+    "@id": "Anlage",
+    "@documentation": {
+     "@label": "Elektrische Anlage",
+     "@comment": "Eine elektrische Niederspannungsanlage an einem Standort.",
+     "@properties": {
+      "provisorisch": "Nur vorübergehend errichtete Anlage (Baustelle, Veranstaltung).",
+      "umgebung": "Umgebungsklasse des Aufstellorts.",
+      "stromkreise": "Endstromkreise der Anlage.",
+      "inbetriebnahme": "Datum der Inbetriebnahme.",
+      "nennspannung_v": "Nennspannung in Volt (V)."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Objekt",
+    "provisorisch": {
+     "@type": "Optional",
+     "@class": "xsd:boolean"
+    },
+    "umgebung": {
+     "@type": "Optional",
+     "@class": "Umgebungsklasse"
+    },
+    "stromkreise": {
+     "@type": "Set",
+     "@class": "Stromkreis"
+    },
+    "inbetriebnahme": {
+     "@type": "Optional",
+     "@class": "xsd:date"
+    },
+    "nennspannung_v": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    }
+   },
+   {
+    "@type": "Class",
+    "@id": "Stromkreis",
+    "@documentation": {
+     "@label": "Endstromkreis",
+     "@comment": "Ein Endstromkreis mit seiner Leitung und seinem Schutzorgan.",
+     "@properties": {
+      "anlage": "Anlage, zu der der Stromkreis gehört.",
+      "leitung": "Verlegte Leitung des Stromkreises.",
+      "schutzorgan": "Vorgeschaltetes Schutzorgan.",
+      "bemessungsstrom_a": "Bemessungsstrom des Stromkreises in Ampere (A).",
+      "betriebsstrom_a": "Gemessener Betriebsstrom in Ampere (A)."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Objekt",
+    "anlage": "Anlage",
+    "leitung": {
+     "@type": "Optional",
+     "@class": "Leitung"
+    },
+    "schutzorgan": {
+     "@type": "Optional",
+     "@class": "Schutzorgan"
+    },
+    "bemessungsstrom_a": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    },
+    "betriebsstrom_a": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    }
+   },
+   {
+    "@type": "Class",
+    "@id": "Leitung",
+    "@documentation": {
+     "@label": "Leitung",
+     "@comment": "Verlegte Kabel- oder Leitungsanlage eines Stromkreises.",
+     "@properties": {
+      "leitermaterial": "Leiterwerkstoff.",
+      "querschnitt_mm2": "Nennquerschnitt des Leiters in mm².",
+      "laenge_m": "Verlegte Länge in Metern (m).",
+      "isolierung": "Art der Isolierung."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Objekt",
+    "leitermaterial": {
+     "@type": "Optional",
+     "@class": "Leitermaterial"
+    },
+    "querschnitt_mm2": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    },
+    "laenge_m": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    },
+    "isolierung": {
+     "@type": "Optional",
+     "@class": "xsd:string"
+    }
+   },
+   {
+    "@type": "Class",
+    "@id": "Schutzorgan",
+    "@documentation": {
+     "@label": "Schutzorgan",
+     "@comment": "Überstrom- oder Fehlerstrom-Schutzeinrichtung.",
+     "@properties": {
+      "art": "Bauart des Schutzorgans.",
+      "ausschaltvermoegen_ka": "Bemessungsschaltvermögen in Kiloampere (kA)."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Objekt",
+    "art": {
+     "@type": "Optional",
+     "@class": "Schutzorganart"
+    },
+    "ausschaltvermoegen_ka": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    }
+   },
+   {
+    "@type": "Class",
+    "@id": "Gehaeuse",
+    "@documentation": {
+     "@label": "Gehäuse",
+     "@comment": "Verteiler- oder Gerätegehäuse.",
+     "@properties": {
+      "anlage": "Anlage, in der das Gehäuse eingebaut ist.",
+      "schutzart_ip": "IP-Schutzart des Gehäuses.",
+      "lueftungsquerschnitt_cm2": "Freier Lüftungsquerschnitt in cm².",
+      "frontflaeche_m2": "Frontfläche in m²."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Objekt",
+    "anlage": "Anlage",
+    "schutzart_ip": {
+     "@type": "Optional",
+     "@class": "IpSchutzart"
+    },
+    "lueftungsquerschnitt_cm2": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    },
+    "frontflaeche_m2": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    }
+   }
+  ],
+  "gold": {
+   "mappingFormat": "odos-twin-mapping",
+   "mappingVersion": "0.1",
+   "id": "gold-electrical-de",
+   "note": "Gold: English synthetic electrical rules -> German-named fictional installation twin. enclosure.front_area is modelled but never recorded.",
+   "ruleSet": {
+    "document": "odos-test-electrical-synthetic-2026-12"
+   },
+   "ontology": {
+    "schema": "https://example.invalid/odos/fixtures/elektroanlage/schema#",
+    "format": "terminusdb-schema"
+   },
+   "twin": {
+    "format": "terminusdb-documents",
+    "references": "string-id"
+   },
+   "provenance": {
+    "method": "manual",
+    "authors": [
+     "ODOS twin-mapping benchmark"
+    ],
+    "created": "2026-12-11"
+   },
+   "reviews": {
+    "gold-2026-12-11": {
+     "reviewer": "ODOS twin-mapping benchmark (hand-written gold)",
+     "date": "2026-12-11",
+     "scope": "Fictional test twin; written before the generator was run on it."
+    }
+   },
+   "entities": {
+    "installation": {
+     "classes": [
+      "Anlage"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Anlage"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    },
+    "circuit": {
+     "classes": [
+      "Stromkreis"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Stromkreis"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    },
+    "cable": {
+     "classes": [
+      "Leitung"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Leitung"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    },
+    "protective_device": {
+     "classes": [
+      "Schutzorgan"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Schutzorgan"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    },
+    "enclosure": {
+     "classes": [
+      "Gehaeuse"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Gehaeuse"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    }
+   },
+   "facts": {
+    "installation.temporary": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Anlage.provisorisch"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "provisorisch"
+      ]
+     }
+    },
+    "installation.site_class": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Anlage.umgebung"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "umgebung"
+      ],
+      "values": {
+       "trocken": "dry",
+       "feucht": "damp",
+       "nass": "wet"
+      }
+     }
+    },
+    "installation.circuits": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Anlage.stromkreise"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "stromkreise"
+      ]
+     }
+    },
+    "circuit.installation": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Stromkreis.anlage"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "anlage"
+      ]
+     }
+    },
+    "circuit.cable": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Stromkreis.leitung"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "leitung"
+      ],
+      "missing": "none"
+     }
+    },
+    "circuit.protective_device": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Stromkreis.schutzorgan"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "schutzorgan"
+      ],
+      "missing": "none"
+     }
+    },
+    "circuit.rated_current": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Stromkreis.bemessungsstrom_a"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "bemessungsstrom_a"
+      ],
+      "unit": "A"
+     }
+    },
+    "cable.material": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Leitung.leitermaterial"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "leitermaterial"
+      ],
+      "values": {
+       "kupfer": "copper",
+       "aluminium": "aluminium",
+       "sonstiges": "other"
+      }
+     }
+    },
+    "cable.cross_section": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Leitung.querschnitt_mm2"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "querschnitt_mm2"
+      ],
+      "unit": "mm2"
+     }
+    },
+    "cable.length": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Leitung.laenge_m"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "laenge_m"
+      ],
+      "unit": "m"
+     }
+    },
+    "protective_device.kind": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Schutzorgan.art"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "art"
+      ],
+      "values": {
+       "ls_schalter": "mcb",
+       "schmelzsicherung": "fuse",
+       "fi_schalter": "rcd"
+      }
+     }
+    },
+    "enclosure.installation": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Gehaeuse.anlage"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "anlage"
+      ]
+     }
+    },
+    "enclosure.ip_code": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Gehaeuse.schutzart_ip"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "schutzart_ip"
+      ],
+      "values": {
+       "IP20": "IP20",
+       "IP44": "IP44",
+       "IP65": "IP65",
+       "IP67": "IP67"
+      }
+     }
+    },
+    "enclosure.vent_area": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Gehaeuse.lueftungsquerschnitt_cm2"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "lueftungsquerschnitt_cm2"
+      ],
+      "unit": "cm2"
+     }
+    },
+    "enclosure.front_area": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Gehaeuse.frontflaeche_m2"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "frontflaeche_m2"
+      ],
+      "unit": "m2"
+     }
+    }
+   },
+   "unmapped": {
+    "protective_device.breaking_capacity_ok": "not in twin: the twin records the breaking capacity in kA, not whether it is sufficient"
+   }
+  }
+}
