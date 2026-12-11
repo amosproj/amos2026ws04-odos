@@ -1,0 +1,213 @@
+"""Reuse of reviewed definition mappings for the entities and facts of an extracted Rule JSON 3.0 rule set.
+
+A legal definition fixes what a term means within its scope. A Rule JSON entity or fact named after a defined term
+therefore means that term, and the mappings a reviewer accepted for the definition carry over to it without a second
+review, as far as they are sound for evaluating rules:
+
+* `skos:exactMatch` to a class or concept: the class is the entity (`reuse: equivalent`);
+* `skos:narrowMatch` to a class or concept: every object of the class is one of the entity's objects
+  (`reuse: subset`), so the entity's rules can be evaluated for those objects; other kinds of the entity are not
+  covered. The relation stays narrowMatch: nothing is promoted to equivalence;
+* every other case is a hint for the binding review and is never a binding:
+  - a broader class (`skos:broadMatch`) also holds objects that the legal term excludes; a restriction is needed;
+  - close and related matches are not the same thing;
+  - a property or enumeration does not name the objects of an entity;
+  - for a fact, even an exact match says nothing about the path, unit or value table. Those come from the binding
+    step, which checks them against the twin.
+
+A link needs a definition that applies to the whole document and has no doubt about its meaning
+(`llm_context.MEANING_UNCERTAINTY`). The link is made by name (same stemmed words), or by a `definition` rule of the
+rule set that cites the definition's element. Rejected, pending, unmappable and outdated decisions never get this far:
+the input is `llm_context.applicable_entries`.
+
+Contradictions are reported, and the reuse is then withheld:
+* one entity reaches different terms through several definitions;
+* the entity's `concept` names another term;
+* `is` says that an entity is a kind of another, but the ontology does not place its term below the other's.
+
+Two entities reusing one term are reported too, because a twin binding has to share the term between them explicitly.
+
+The result names ontology terms. `twin_entity_classes` turns the reusable ones into the class lists of a twin
+binding: for TerminusDB, local class names, with subclasses included because an object has exactly one type. Paths,
+units, filters and aggregations are not decided here. The contract with the consumer, the twin-mapping generator, is
+Documentation/ontology-anchor-handover.md.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+from odos.ontology_mapping.llm_context import MEANING_UNCERTAINTY, _defined_by, _same_name
+from odos.ontology_mapping.model import Decision, Ontology
+
+FORMAT, VERSION = "odos-rule-alignment", "0.1"  # the handover to the twin-mapping generator: Documentation/ontology-anchor-handover.md
+REUSABLE = {"skos:exactMatch": "equivalent", "skos:narrowMatch": "subset"}
+CLASS_KINDS = ("class", "concept")
+FACT_KINDS = ("property", "enum", "enum_value")
+
+
+def _facts_in(node, out: set[str]) -> set[str]:
+    if isinstance(node, dict):
+        if isinstance(node.get("fact"), str):
+            out.add(node["fact"].lstrip("$"))
+        for value in node.values():
+            _facts_in(value, out)
+    elif isinstance(node, list):
+        for value in node:
+            _facts_in(value, out)
+    return out
+
+
+def _doubt(entry: dict) -> str | None:
+    if entry["scope"].get("governsElementId") is not None:
+        return "the definition applies to a part of the document only"
+    if set(entry.get("uncertainty") or ()) & MEANING_UNCERTAINTY or entry.get("validation") == "ambiguous":
+        return "the definition is marked as uncertain"
+    return None
+
+
+def _link(names: list[str], rules: dict, defines: str, entries: list[dict]) -> list[tuple[dict, str]]:
+    found: dict[str, tuple[dict, str]] = {}
+    for entry in entries:
+        if any(_same_name(n, entry["names"]) for n in names if n):
+            found[entry["definitionId"]] = (entry, "same name")
+    for rule in rules.get("rules") or []:
+        if rule.get("type") == "definition" and rule.get("defines") == defines:
+            for entry in _defined_by(rule, entries):
+                found.setdefault(entry["definitionId"], (entry, f"definition rule {rule['id']}"))
+    return list(found.values())
+
+
+def _ancestors(ontology: Ontology) -> dict[str, set[str]]:
+    parents = {t.id: set(t.parents) for t in ontology.terms}
+    memo: dict[str, set[str]] = {}
+
+    def up(term_id: str, seen: frozenset = frozenset()) -> set[str]:
+        if term_id not in memo:
+            out: set[str] = set()
+            for p in parents.get(term_id, ()):
+                if p not in seen:
+                    out |= {p, *up(p, seen | {term_id})}
+            memo[term_id] = out
+        return memo[term_id]
+
+    return {t: up(t) for t in parents}
+
+
+def align(rules: dict, entries: list[dict], ontology: Ontology, decisions: list[Decision] | None = None) -> dict:
+    """The reviewed definition mappings each entity and fact of `rules` can reuse (see the module docstring)."""
+    terms = ontology.by_id()
+    above = _ancestors(ontology)
+    reviewed = {(d.definitionId, d.objectId): d for d in decisions or [] if d.status == "accepted"}
+    entities = rules.get("entities") or {}
+
+    def mapping(entry: dict, m: dict, wanted: tuple[str, ...], doubt: str | None) -> dict:
+        term, relation = m["ontologyTerm"], m["relation"]
+        why: str | None
+        if doubt:
+            reuse, why = "hint", doubt
+        elif term["kind"] not in wanted:
+            reuse, why = "hint", f"a {term['kind']} term"
+        else:
+            reuse = REUSABLE.get(relation, "hint")
+            why = None if reuse != "hint" else f"{relation} is not the same thing"
+        d = reviewed.get((entry["definitionId"], term["id"]))
+        return {"relation": relation, "termId": term["id"], "curie": term["curie"], "kind": term["kind"],
+                "label": term["label"], "reuse": reuse, **({"why": why} if why else {}),
+                **({"review": {"reviewer": d.reviewer, "decidedAt": d.decidedAt, "ontologySha256": d.ontologySha256,
+                               "objectFingerprint": d.objectFingerprint, "definitionFingerprint": d.definitionFingerprint,
+                               **({"carriedFrom": d.carriedFrom} if d.carriedFrom else {})}} if d else {})}
+
+    def linked(names: list[str], defines: str, wanted: tuple[str, ...]) -> list[dict]:
+        out = []
+        for entry, how in _link(names, rules, defines, entries):
+            doubt = _doubt(entry)
+            out.append({"definitionId": entry["definitionId"], "term": entry["term"], "citation": entry.get("citation"),
+                        "elementId": entry["elementId"], "scope": entry["scope"], "link": how,
+                        "mappings": [mapping(entry, m, wanted, doubt) for m in entry["mappings"]]})
+        return out
+
+    result: dict = {"format": FORMAT, "version": VERSION,
+                    "ontology": {"id": ontology.id, "version": ontology.version, "sha256": ontology.sha256},
+                    "entities": {}, "facts": {}}
+    for name, entity in sorted(entities.items()):
+        definitions = linked([name, entity.get("label", "")], name, CLASS_KINDS)
+        reusable = {(m["termId"], m["reuse"], m["relation"]) for d in definitions for m in d["mappings"] if m["reuse"] != "hint"}
+        record: dict = {"definitions": definitions, "reuse": None, "conflicts": []}
+        if len({t for t, _, _ in reusable}) > 1:
+            record["conflicts"].append({"kind": "several_terms", "terms": sorted({t for t, _, _ in reusable})})
+        elif reusable:
+            term_id, reuse, relation = next(iter(reusable))
+            record["reuse"] = {"termId": term_id, "reuse": reuse, "relation": relation}
+        concept = entity.get("concept")
+        if concept and record["reuse"] and concept != record["reuse"]["termId"]:
+            record["conflicts"].append({"kind": "concept_disagrees", "concept": concept})
+        if definitions or concept:
+            result["entities"][name] = record
+
+    for name, record in result["entities"].items():  # the `is` hierarchy against the ontology's
+        parent = entities[name].get("is")
+        mine, theirs = record["reuse"], (result["entities"].get(parent) or {}).get("reuse")
+        if mine and theirs and mine["termId"] != theirs["termId"] and theirs["termId"] not in above.get(mine["termId"], set()):
+            record["conflicts"].append({"kind": "hierarchy", "parent": parent, "parentTerm": theirs["termId"]})
+    for record in result["entities"].values():
+        if record["conflicts"]:
+            record["reuse"] = None
+    users = defaultdict(list)
+    for name, record in result["entities"].items():
+        if record["reuse"]:
+            users[record["reuse"]["termId"]].append(name)
+    for term_id, names in users.items():
+        for name in names if len(names) > 1 else ():
+            result["entities"][name]["sharedWith"] = sorted(set(names) - {name})
+
+    used = _facts_in(rules.get("rules") or [], set()) | _facts_in(rules.get("scopes") or [], set())
+    for name, fact in sorted((rules.get("facts") or {}).items()):
+        owner, _, prop = name.rpartition(".")
+        definitions = linked([prop, fact.get("label", "")], name, FACT_KINDS)
+        if not definitions:
+            continue
+        cls = (result["entities"].get(owner) or {}).get("reuse")
+        for d in definitions:
+            for m in d["mappings"]:
+                term = terms.get(m["termId"])
+                if m["reuse"] != "hint" and cls and term and term.owner and term.owner in {cls["termId"], *above.get(cls["termId"], set())}:
+                    m["path"] = [term.localName.rsplit("/", 1)[-1]]  # a property of the class (own or inherited)
+        result["facts"][name] = {"definitions": definitions, "readByRules": name in used}
+
+    entity_records = result["entities"].values()
+    result["summary"] = {
+        "entities": len(entities), "facts": len(rules.get("facts") or {}),
+        "entitiesLinked": sum(bool(r["definitions"]) for r in entity_records),
+        "entitiesReusable": sum(bool(r["reuse"]) for r in entity_records),
+        "entitiesWithConflicts": sum(bool(r["conflicts"]) for r in entity_records),
+        "factsLinked": len(result["facts"]),
+        "factsWithReusableSemantics": sum(any(m["reuse"] != "hint" for d in f["definitions"] for m in d["mappings"])
+                                          for f in result["facts"].values())}
+    return result
+
+
+def twin_entity_classes(alignment: dict, ontology: Ontology, instantiated: set[str] | None = None) -> dict[str, list[str]]:
+    """The twin classes of each entity with a reusable term: the term's class and its subclasses (an object has one
+    type), without the subtrees another entity reuses more specifically, kept to the classes the twin instantiates when
+    `instantiated` is given. Names are the terms' local names (TerminusDB class names)."""
+    below: dict[str, set[str]] = defaultdict(set)
+    for term_id, ups in _ancestors(ontology).items():
+        for up in ups:
+            below[up].add(term_id)
+    terms = ontology.by_id()
+    claimed = {r["reuse"]["termId"] for r in alignment["entities"].values() if r["reuse"]}
+    out = {}
+    for name, record in alignment["entities"].items():
+        if not record["reuse"]:
+            continue
+        root = record["reuse"]["termId"]
+        mine = {root} | below[root]
+        for other in claimed - {root}:
+            if other in below[root]:
+                mine -= {other} | below[other]
+        local = {terms[t].localName for t in mine if t in terms}
+        if instantiated is not None:
+            local = (local & instantiated) or {terms[root].localName}
+        out[name] = sorted(local)
+    return out
