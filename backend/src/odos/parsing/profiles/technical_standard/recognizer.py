@@ -78,7 +78,7 @@ QUALIFIED_FOREWORD_RX = re.compile(r"^(?:[^\W\d_][\w-]*\s+){0,2}(?:[^\W\d_]*vorw
 INTRO_RX = re.compile(r"^(Einleitung|Introduction)\s*$", re.I)
 INDEX_RX = re.compile(r"^(Stichwortverzeichnis(?:se)?|Sachwortverzeichnis|Alphabetisches\s+(?:Stichwort)?verzeichnis|Alphabetical\s+index|Index)\s*$", re.I)
 BIBLIO_RX = re.compile(r"^(Literaturhinweise|Literaturverzeichnis|Bibliography|Bibliographie|References)\s*$", re.I)
-TOC_RX = re.compile(r"^(Inhalt|Inhaltsverzeichnis|Contents|Table\s+of\s+contents|Sommaire)\s*$", re.I)
+TOC_RX = re.compile(r"^(Inhalt|Inhaltsverzeichnis|Inhaltsübersicht|Contents|Table\s+of\s+contents|Sommaire)\s*$", re.I)
 COVER_RX = re.compile(r"^EUROPÄISCHE\s+NORM\b|^EUROPEAN\s+STANDARD\b|^INTERNATIONAL\s+STANDARD\b")  # cover of an adopted EN / ISO
 BLANK_PAGE_RX = re.compile(r"^\W*(Leerseite|Blank\s+page)\W*$", re.I)
 # An amendment's instruction line: "Ändere Abschnitt 743.6.2 der DIN VDE 9900100-743 wie folgt:", "Replace Table 2 by the following:". It
@@ -469,7 +469,7 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             continue
 
         # --- the contents list ends at a heading it names (its title printed alone, on a page of its own) -----------------------
-        if b.zone == "toc" and item.label in ("section_header", "title") and _named_in_toc(b, item, t):
+        if b.zone == "toc" and item.label in ("section_header", "title") and _named_in_toc(b, item, t) and not _printed_again(b, i, t):
             b.zone, b.stack = "front", []
 
         # --- amendment body: instruction lines are not foreword text ---------------------------------------------------------------
@@ -535,7 +535,9 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             if TOC_RX.match(t):  # the contents heading printed again on its next page: no entry of the list
                 b.add(item, T.TOC_ENTRY, toc, "toc", local=b.seq_local(toc, "entry")).hygiene_flags.append(TOC_HEADING_REPEATED)
                 continue
-            if not ((hm := _heading(b, i)) is not None and hm.number == "1"):  # "1 Anwendungsbereich" without leaders: the body
+            # "1 Anwendungsbereich" without leaders is the body, unless the same heading is printed again later (a
+            # contents list without page numbers: the body repeats its lines)
+            if not ((hm := _heading(b, i)) is not None and hm.number == "1") or _printed_again(b, i, t):
                 b.add(item, T.TOC_ENTRY, toc, "toc", local=b.seq_local(toc, "entry"))
                 continue
             b.zone, b.stack = "body", []
@@ -631,10 +633,28 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
 
 # ---- helpers ------------------------------------------------------------------------------------------------
 def _is_toc_table(item: SourceItem) -> bool:
-    """A table whose rows are mostly "title ........ page": Docling puts a whole contents list (heading included) in one table."""
+    """A table whose rows are mostly "title ........ page", or that starts with the contents heading ("Inhaltsverzeichnis"
+    above numbered titles without page numbers): Docling puts a whole contents list (heading included) in one table."""
     rows = [r for r in (item.table.rows if item.table else []) if any(c.strip() for c in r)]
     leaders = sum(1 for r in rows if any(LEADER_RX.search(c) for c in r))
-    return len(rows) >= 4 and leaders >= 0.6 * len(rows)
+    first = next((c.strip() for c in rows[0] if c.strip()), "") if rows else ""
+    return len(rows) >= 4 and (leaders >= 0.6 * len(rows) or TOC_RX.match(first) is not None)
+
+
+def _printed_again(b: _TsBuilder, i: int, t: str) -> bool:
+    """The numbered heading of item i ("1 Anwendungsbereich") is printed again on a later page, with the same number and
+    title: item i is a line of a contents list."""
+    key, number = _toc_key(t), re.match(rf"^{NUM}", _clean(t))
+    if not key or number is None or not b.items[i].pages:
+        return False
+    page = b.items[i].pages[0]
+    for later in b.items[i + 1:]:
+        if later.is_furniture or not later.pages or later.pages[0] <= page or later.label not in ("section_header", "text", "list_item", "title"):
+            continue
+        lt = _clean(later.orig)
+        if lt.startswith(number.group(0)) and _toc_key(lt) == key:
+            return True
+    return False
 
 
 _TOC_LINE_TAIL_RX = re.compile(r"(?:[\s.\u2026]{2,}|\s+)\d{1,4}\s*$")

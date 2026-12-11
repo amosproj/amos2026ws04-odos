@@ -105,23 +105,39 @@ def _summary(model, docling_json: Path) -> dict:
     }
 
 
-_SCOPE = re.compile(r"^(scope|anwendungsbereich|domaine d.application)\b", re.I)
+_SCOPE = re.compile(r"^(scope|anwendungsbereich|geltungsbereich|domaine d.application)\b", re.I)
 _NORMATIVE = re.compile(r"^(normative references|normative verweisungen|r.f.rences normatives)\b", re.I)
 
 
 _BODY_UNITS = (T.CLAUSE, T.DEFINITION, T.FOREWORD, T.INTRODUCTION, T.STANDARD_ANNEX, T.BIBLIOGRAPHY, T.INDEX, T.TABLE, T.FIGURE)
 
 
+def _technical_rule(clauses: list) -> bool:
+    """A technical rule without references to other standards (a building authority's technical guideline, "Muster-
+    Richtlinie über …"): its scope is one of its first top-level clauses ("1 Anwendungsbereich", "2 Anwendungsbereich"
+    after "1 Ziel"), at least four top-level clauses follow each other (1, 2, 3, 4) and the hierarchy goes deeper ("2.1"
+    under "2"). Manuals and contracts open with an introduction or the subject of the contract, not with a scope."""
+    body = [c for c in clauses if c.region == "body" and re.fullmatch(r"\d+(?:\.\d+)*", c.number or "")]
+    top: list = []
+    for c in body:
+        if "." not in c.number and (not top or int(c.number) == int(top[-1].number) + 1) and (top or c.number == "1"):
+            top.append(c)
+    numbers = {c.number for c in top}
+    deeper = any(c.number.split(".")[0] in numbers for c in body if "." in c.number)
+    return len(top) >= 4 and deeper and any(_SCOPE.match(c.title or "") for c in top[:3])
+
+
 def _has_structure(model: DocumentModel) -> bool:
     """A technical standard: a standard identifier (a family such as DIN EN ISO or ETSI EN and a number) plus any structure of its own,
-    or numbered clauses with the clause fingerprint of customary drafting conventions (Scope, Normative references). Numbered clauses alone are not
+    or numbered clauses with the clause fingerprint of customary drafting conventions (Scope, Normative references), or of a
+    technical rule that cites no other standards (`_technical_rule`). Numbered clauses alone are not
     enough: manuals and contracts have them too. Corrigenda, amendments and supplements often have no clauses at all, only forewords,
     tables or a contents list, so for an identified document those count as well."""
     clauses = [c for c in model.of_type(T.CLAUSE, T.DEFINITION) if c.number]
     titles = [c.title or "" for c in clauses if "." not in c.number]
     fingerprint = any(_SCOPE.match(x) for x in titles) and any(_NORMATIVE.match(x) for x in titles)
     if not (model.metadata.document_number and model.metadata.document_type):  # only an identifier of a known family counts
-        return bool(clauses) and fingerprint
+        return bool(clauses) and (fingerprint or _technical_rule(clauses))
     toc = model.by_id().get("doc/toc")
     toc_lines = max(len(model.toc_entries), len(toc.children_ids) if toc is not None else 0)
     return toc_lines >= 3 or any(e.type in _BODY_UNITS and e.region != "toc" for e in model.elements)
