@@ -14,7 +14,10 @@ Two methods, never mixed within a unit:
 * ``punctuation``: units without printed numbers. A boundary is ".", "!" or "?" before whitespace and a capital
   letter / "„" / "(" , never after a legal abbreviation ("Abs.", "Nr.", "z. B.", ...), a date or an ordinal; a
   boundary candidate that cannot be decided (e.g. after a number or a single letter) leaves the whole unit
-  unsegmented. Inside list items no boundary is accepted: the list belongs to the sentence that introduces it.
+  unsegmented. Inside list items no boundary is accepted: the list belongs to the sentence that introduces it. The
+  exception is the last list item of the unit (no list item follows it): a sentence that starts there runs to the end
+  of the unit, so its range is exact either way (text after the list that Docling merged into the last item, "2. … gebaut
+  wird. Die Sicherung ist nicht erforderlich, …", or a second sentence of that item).
 
 ``number`` is only ever the printed number, never a position.
 """
@@ -196,6 +199,7 @@ def _boundary_ok(text: str, pos: int) -> bool | None:
 
 def _punctuation(unit, seq, list_types) -> tuple[list[Sentence] | None, str]:
     starts = [(0, 0)]
+    last_item = max((k for k, e in enumerate(seq) if e.type in list_types), default=None)
     for i, el in enumerate(seq):
         text = _own(el)
         for m in BOUNDARY.finditer(text):
@@ -204,7 +208,7 @@ def _punctuation(unit, seq, list_types) -> tuple[list[Sentence] | None, str]:
                 return None, f"undecidable sentence end in {el.id}: {text[max(0, m.start() - 20) : m.start() + 12]!r}"
             if not ok:
                 continue
-            if el.type in list_types:
+            if el.type in list_types and i != last_item:
                 return None, f"a sentence ends inside list item {el.id}"
             nxt = m.end()
             while nxt < len(text) and text[nxt].isspace():

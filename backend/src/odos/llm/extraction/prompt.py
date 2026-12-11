@@ -64,7 +64,7 @@ import json
 from odos.rule_json.document_profiles import profile_for
 from odos.rule_json import schemas
 
-PROMPT_VERSION = "15"
+PROMPT_VERSION = "16"
 
 INSTRUCTIONS = """1. ANSWER. Your whole reply is ONE JSON object {"entities":{},"facts":{},"scopes":[],"rules":[]}, from its first character { to its last }: no analysis, code fence or second version around it; fix a mistake in place. Keep the quotation marks of the text („…“, “…”); write every other double quote inside a string as \\". No rule in the target: {"rules":[]}.
 
@@ -95,7 +95,7 @@ INSTRUCTIONS = """1. ANSWER. Your whole reply is ONE JSON object {"entities":{},
 
 8. OPEN WORLD. A fact the text says may be missing is never assumed false or met. Do not invent values, defaults, conditions, exclusions or restrictions.
 
-9. PROVENANCE. `src` lists the element IDs that carry the wording, copied exactly; {"element", "sentence"} for one sentence; role `context`, `definition` or `reference` for supporting elements. An exception's sentence is cited in its own `src` and in the rule's. Any expression object may carry its own `src` (a table value, a formula, an exclusion). Never invent an ID. Every operative sentence of the target is cited by a rule or scope.
+9. PROVENANCE. `src` lists the element IDs that carry the wording, copied exactly; {"element", "sentence"} for one sentence listed in `sentences` (an element no sentence spans is cited by its ID alone); role `context`, `definition` or `reference` for supporting elements. An exception's sentence is cited in its own `src` and in the rule's. Any expression object may carry its own `src` (a table value, a formula, an exclusion). Never invent an ID. Every operative sentence of the target is cited by a rule or scope.
 
 10. REFERENCES. A cross-reference goes in `references` with its `citation` (`element` / `rule` only when copied from the input). Another rule's outcome as a condition is {"rule": id, "is": "applicable" | "met"}, with "for": the relation fact that leads to it when that rule is about another object.
 

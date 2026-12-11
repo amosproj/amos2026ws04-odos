@@ -84,10 +84,12 @@ def _chunk_status(response: str, rule_count: int) -> str:
 
 CONTEXT_TOKEN_BUDGET = 12_000
 REFERENCE = re.compile(r"(?<!§)§(?!§)\s*(\d+[a-z]?)(?:\s*Abs(?:atz|\.)?\s*(\d+[a-z]?))?", re.I)  # "Abs. 2", "Absatz 2"
+# a German act numbered in articles cites them like §§: "Art. 6 Abs. 2", "Artikel 6 Absatz 2"
+ARTICLE_REFERENCE = re.compile(r"\b(?:Art\.|Artikels?)\s*(\d+[a-z]?)\b(?:\s*Abs(?:atz|\.)?\s*(\d+[a-z]?))?")
 # another statute: an abbreviation ("BauGB", "VwVfG") or a named act ("der Strafprozessordnung", "des Bundesministergesetzes",
-# "des Gesetzes über überwachungsbedürftige Anlagen")
+# "des Bayerischen Denkmalschutzgesetzes", "des Gesetzes über überwachungsbedürftige Anlagen")
 EXTERNAL = re.compile(r"\s*(?:(?:Satz|Nr\.)\s*\d+\s*)*(?:BauGB|BGB|GG|VwVfG|[A-ZÄÖÜ][A-Za-zÄÖÜäöü]*G(?:B|O)?\b|"
-                      r"(?:der|des)\s+(?!Verordnung\b)(?:[A-ZÄÖÜ][a-zäöüß]+(?:gesetz(?:es|buch(?:es)?)?|ordnung)|Gesetz(?:es|buch(?:es)?)?)\b)")
+                      r"(?:der|des)\s+(?!Verordnung\b)(?:[A-ZÄÖÜ][a-zäöüß]+e[nrs]\s+)*(?:[A-ZÄÖÜ][a-zäöüß]+(?:gesetz(?:es|buch(?:es)?)?|ordnung)|Gesetz(?:es|buch(?:es)?)?)\b)")
 # an EU act cites its own articles and annexes; a citation of another act ("Artikel 5 der Verordnung (EU) 2019/1020",
 # "Article 290 TFEU") is external and stays unresolved
 EU_REFERENCE = re.compile(r"\b(Artikel|Article|Anhang|Annex)\s+(\d+[a-z]?|[IVXLC]+)\b(?:\s*Absatz\s+(\d+)|\((\d+)\)|\s+(?:Teil|Part)\s+([A-Z])\b)?")
@@ -167,7 +169,7 @@ def _resolve_section(match: re.Match, text: str, provisions: dict[str, list[dict
         return None, "External or compound citation is not resolved automatically"
     options = provisions.get(number.lower(), [])
     if len(options) != 1:
-        return None, "Referenced § is missing or ambiguous"
+        return None, "Referenced provision is missing or ambiguous"
     if not subsection:
         return options[0], None
     options = [n for n in walk([options[0]]) if n.get("type") == "subsection"
@@ -254,7 +256,8 @@ def _annex_item(annexes: list[dict], number: str | None, item: str | None, parag
 
 def _citation_formats(legal: dict) -> list[tuple[re.Pattern, object]]:
     """The citation formats of the document's own provisions, each with the function that resolves a match: "§ 6
-    Abs. 2" in any document, "Artikel 10 Absatz 3" and "Anhang IV Teil A" in an EU act. Each format keeps its own
+    Abs. 2" in any document, "Artikel 10 Absatz 3" and "Anhang IV Teil A" in an EU act, "Art. 6 Abs. 2" in a German act
+    numbered in articles. Each format keeps its own
     recognition; the parser's `crossReferences` are already resolved and are used as they are."""
     provisions: dict[str, list[dict]] = {}
     units: dict[tuple[str, str], dict] = {}
@@ -266,8 +269,14 @@ def _citation_formats(legal: dict) -> list[tuple[re.Pattern, object]]:
     formats = [(REFERENCE, lambda match, text: _resolve_section(match, text, provisions))]
     if legal.get("legalSystem") == "eu" or str(legal.get("documentType", "")).startswith("eu_"):
         formats.append((EU_REFERENCE, lambda match, text: _resolve_eu(match, text, units)))
-    elif ((legal.get("legalSystem") == "de" or str(legal.get("documentType", "")).startswith("de_"))  # a standard's parser resolves its own
-          and (annexes := [n for n in walk(legal["structure"]) if n.get("type") == "annex"])):
+    elif ((legal.get("legalSystem") == "de" or str(legal.get("documentType", "")).startswith("de_"))
+          and (articles := [n for n in walk(legal["structure"]) if n.get("type") == "article" and n.get("number")])):
+        by_number: dict[str, list[dict]] = {}
+        for node in articles:
+            by_number.setdefault(str(node["number"]).lower(), []).append(node)
+        formats.append((ARTICLE_REFERENCE, lambda match, text: _resolve_section(match, text, by_number)))
+    if ((legal.get("legalSystem") == "de" or str(legal.get("documentType", "")).startswith("de_"))  # a standard's parser resolves its own
+            and (annexes := [n for n in walk(legal["structure"]) if n.get("type") == "annex"])):
         formats.append((NATIONAL_ANNEX, lambda match, text: _resolve_national_annex(match, text, annexes)))
         formats.append((NATIONAL_ANNEX_ITEM, lambda match, text: _resolve_national_annex_item(match, text, annexes)))
         if any(n.get("type") == "heading" for a in annexes for n in walk(a.get("children") or [])):

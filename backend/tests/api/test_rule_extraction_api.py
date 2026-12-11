@@ -117,7 +117,7 @@ def test_extraction_returns_at_once_runs_in_the_background_and_saves_the_rules_a
     done = wait_for_extraction(client, job_id)
     assert fake.calls == 3  # extraction, source check and the correction of the invalid record
     assert done["status"] == "completed" and done["rulesFile"] == RULE_JSON and done["errorCode"] is None
-    assert done["ruleJsonVersion"] == "3.0" and done["promptVersion"] == "15"
+    assert done["ruleJsonVersion"] == "3.0" and done["promptVersion"] == "16"
     assert (done["counts"]["proposed"], done["counts"]["retained"], done["counts"]["rejected"]) == (2, 1, 1)
     assert done["coverage"]["sentences"] == 2 and done["coverage"]["sentencesCited"] == 1
     assert done["coverage"]["uncitedSentenceIds"] == ["doc/par-6/abs-2/satz-1"]

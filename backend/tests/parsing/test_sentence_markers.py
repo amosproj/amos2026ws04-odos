@@ -22,3 +22,21 @@ def test_every_citation_abbreviation_is_skipped_and_real_sentence_starts_are_kep
     assert [n for _, n in _number_candidates(text)] == ["1", "2", "3"]
     # after a sentence that ends with an ordinary word and a period, a number still starts a sentence
     assert [n for _, n in _number_candidates("1 Der Bau ist zulässig. 2 Die Frist beträgt 3 Monate.")] == ["1", "2"]
+
+
+def test_a_sentence_may_start_in_the_last_list_item_but_not_in_an_earlier_one():
+    from types import SimpleNamespace
+
+    from odos.document_model import ElementType as T
+    from odos.parsing.sentences import _punctuation
+
+    def el(id_, type_, text):
+        return SimpleNamespace(id=id_, type=type_, title=None, content_text=text)
+
+    lead, one, two = (el("u/t", T.TEXT, "Es gilt:"), el("u/n1", T.NUMMER, "Alpha ist zulässig. Beta entfällt."),
+                      el("u/n2", T.NUMMER, "Gamma ist zulässig. Die Sicherung entfällt."))
+    unit = SimpleNamespace(id="u")
+    sentences, _ = _punctuation(unit, [lead, two], {T.NUMMER})
+    assert [[(r.element_id, r.start, r.end) for r in s.ranges] for s in sentences] == [
+        [("u/t", 0, 8), ("u/n2", 0, 19)], [("u/n2", 20, len(two.content_text))]]
+    assert _punctuation(unit, [lead, one, two], {T.NUMMER})[0] is None  # the sentence of "1." would end inside a list item
