@@ -16,7 +16,7 @@ import {
   type Overview, type ReviewFilter, type RuleCategory, type RuleItem,
 } from "./ruleResults";
 import type { ReviewApi } from "./useRuleReviews";
-import type { CorrectionSuggestion } from "./live";
+import type { CorrectionSuggestion, ExportReadiness, Rejection } from "./live";
 import { Rule3View, ScopeView } from "./Rule3View";
 import { kind3 } from "./rule3";
 
@@ -205,13 +205,14 @@ export function ReviewSidebar({ ov, api, items, category, onCategory, filters, f
 
       <div className="rex-side-foot">
         {ready && (
-          <button type="button" className="btn rex-side-btn" disabled={accepted === 0 || exporting} onClick={onDownload}
-                  title={accepted > 0 ? "The accepted rules as a self-contained Rule JSON 3.0 rule set (status approved); rejected and open rules are not included" : "No rule has been accepted yet"}>
-            <Icon name="download" size={16} />Download approved rules{accepted > 0 ? ` (${accepted})` : ""}
+          <button type="button" className="btn rex-side-btn" disabled={accepted === 0 || exporting || !!exportInfo?.outdated || exportInfo?.status === "blocked"} onClick={onDownload}
+                  title={exportInfo?.message ?? (accepted > 0 ? "The accepted rules as a self-contained Rule JSON 3.0 rule set (status approved); rejected and open rules are not included" : "No rule has been accepted yet")}>
+            <Icon name="download" size={16} />Download approved rules{exportInfo?.status === "partial" || exportInfo?.status === "blocked" ? ` (${exportInfo.exportableCount} of ${exportInfo.acceptedCount})` : accepted > 0 ? ` (${accepted})` : ""}
           </button>
         )}
-        {ready && exportInfo && exportInfo.accepted > 0 && (
-          exportInfo.blockedBy.length > 0
+        {ready && exportInfo && (exportInfo.accepted > 0 || exportInfo.outdated) && (exportInfo.status
+          ? <ExportPlanNote plan={exportInfo} onFilter={onFilter} onCategory={onCategory} />
+          : exportInfo.blockedBy.length > 0 // an older backend without the export plan
             ? <p className="rv-exportnote blocked" role="status"><Icon name="braces" size={14} /><span>Export blocked: {exportInfo.blockedBy.length} accepted {exportInfo.blockedBy.length === 1 ? "rule is" : "rules are"} not valid Rule JSON 3.0 within the rule set. <button type="button" className="link" onClick={() => onFilter("invalid")}>Show {exportInfo.blockedBy.length === 1 ? "it" : "them"}</button></span></p>
             : (exportInfo.blockedByScopes?.length ?? 0) > 0
               ? <p className="rv-exportnote blocked" role="status"><Icon name="cube" size={14} /><span>Export blocked: {exportInfo.blockedByScopes!.length} {exportInfo.blockedByScopes!.length === 1 ? "scope decides" : "scopes decide"} where accepted rules apply but {exportInfo.blockedByScopes!.length === 1 ? "is" : "are"} not accepted ({exportInfo.blockedByScopes!.map((k) => k.slice(6)).join(", ")}). <button type="button" className="link" onClick={() => onCategory("type:scope")}>Review the scopes</button></span></p>
@@ -224,6 +225,54 @@ export function ReviewSidebar({ ov, api, items, category, onCategory, filters, f
       </div>
       <p className="rex-side-note">Every rule is a draft written by an AI model until a person has reviewed it.</p>
     </aside>
+  );
+}
+
+/** The backend's export plan in the sidebar: its own summary, the accepted rules it leaves out and why, and what an exported
+ *  requirement is exported without. Nothing here is computed by the page. */
+function ExportPlanNote({ plan, onFilter, onCategory }: { plan: ExportReadiness; onFilter: (f: ReviewFilter) => void; onCategory: (c: RuleCategory) => void }) {
+  if (plan.outdated) return <p className="rv-exportnote" role="status"><Icon name="clock" size={14} /><span>Updating the export plan…</span></p>;
+  const excluded = plan.excluded ?? [];
+  const kind = plan.status === "complete" ? "ok" : plan.status === "partial" ? "partial" : "blocked";
+  return (
+    <div className={`rv-exportnote ${kind}`} role="status">
+      <p><Icon name={kind === "ok" ? "check" : kind === "partial" ? "alert" : "braces"} size={14} /><span>{plan.message}</span></p>
+      {plan.status === "partial" && <p className="rex-muted">The download asks you to confirm that these rules are left out; a validation with it covers only the exported rules.</p>}
+      {excluded.length > 0 && (
+        <details className="rv-excluded">
+          <summary>{excluded.length} accepted {excluded.length === 1 ? "rule is" : "rules are"} not exported</summary>
+          <ul>{excluded.map((e) => <li key={e.id}><code>{e.id}</code>: {e.reasons[0]?.issues?.[0] ?? e.reasons[0]?.message}{e.reasons.length > 1 ? ` (+${e.reasons.length - 1})` : ""}</li>)}</ul>
+          {plan.blockedBy.length > 0 && <button type="button" className="link" onClick={() => onFilter("invalid")}>Show the invalid rules</button>}
+          {(plan.blockedByScopes?.length ?? 0) > 0 && <button type="button" className="link" onClick={() => onCategory("type:scope")}>Review the scopes</button>}
+        </details>
+      )}
+      {(plan.omittedDerogations?.length ?? 0) > 0 && (
+        <p className="rex-muted"><Icon name="info" size={14} />{plan.omittedDerogations!.map((o) => `${o.rule} is exported without derogation ${o.derogation}: ${o.reviewer ?? "a reviewer"} decided that the exception does not apply${o.justification ? ` (“${o.justification}”)` : ""}`).join("; ")}.</p>
+      )}
+    </div>
+  );
+}
+
+/** Asks before an export that leaves out accepted rules: it names them and why, and the reviewer confirms exactly this plan
+ *  (its `planSha256` goes with the request, so the backend refuses it once the plan has changed). */
+export function PartialExportConfirm({ plan, onConfirm, onCancel }: { plan: ExportReadiness; onConfirm: (planSha256: string) => void; onCancel: () => void }) {
+  const [understood, setUnderstood] = useState(false);
+  const excluded = plan.excluded ?? [];
+  return (
+    <Dialog title="Export only part of the accepted rules?" onClose={onCancel}>
+      <p>{plan.message}</p>
+      <ul className="rv-confirm-list">
+        {excluded.map((e) => <li key={e.id}><code>{e.id}</code>: {e.reasons.map((r) => r.issues?.[0] ?? r.message).join("; ")}</li>)}
+      </ul>
+      <p className="rex-muted">The file says that it is partial. A validation with it covers only the {plan.exportableCount} exported rules: the requirements above are not checked, and their absence is not a finding of compliance.</p>
+      <label className="rex-check"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />I understand that these {excluded.length} accepted {excluded.length === 1 ? "rule is" : "rules are"} not in the export</label>
+      <div className="rex-actions">
+        <button type="button" className="btn primary" disabled={!understood || !plan.planSha256} onClick={() => plan.planSha256 && onConfirm(plan.planSha256)}>
+          <Icon name="download" size={16} />Download {plan.exportableCount} of {plan.acceptedCount} rules
+        </button>
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -422,6 +471,12 @@ function Decision({ review, reviewer, onReviewer, advance, onAdvance }: { review
   const offTitle = api.kind === "stale" ? "The extraction has changed; reload the results" : api.kind === "loading" ? "Loading the review state" : !ready ? REVIEW_UNAVAILABLE : undefined;
   const state = reviewStateLine(entry);
   const nameMissing = error === NAME_MISSING;
+  const derogation = !isScope && rule.type === "derogation";
+  // a derogation is rejected either as wrongly extracted (the exception still applies) or as an exception that does not apply;
+  // every opening of the form starts at the conservative choice, also after an earlier rejection of the same rule
+  const [rejectKind, setRejectKind] = useState<Rejection>("extraction_error");
+  useEffect(() => setRejectKind("extraction_error"), [rule.id]);
+  const notApplicable = derogation && rejectKind === "not_applicable";
   return (
     <section className="rex-decide" aria-label="Your decision">
       <div className="rv-actionbar">
@@ -435,7 +490,7 @@ function Decision({ review, reviewer, onReviewer, advance, onAdvance }: { review
         <button type="button" className="rex-choice" disabled={off} title={offTitle ?? `Change the ${noun}`} aria-expanded={form === "edit"} onClick={() => (form === "edit" ? setForm(null) : openEdit())}>
           <Icon name="edit" size={18} /><span className="rex-choice-main">Edit</span>
         </button>
-        <button type="button" className="rex-choice no" disabled={off || entry?.state === "rejected"} title={offTitle ?? `The ${noun} is incorrect (asks for a reason)`} aria-expanded={form === "reject"} onClick={() => { setForm(form === "reject" ? null : "reject"); setError(null); }}>
+        <button type="button" className="rex-choice no" disabled={off || entry?.state === "rejected"} title={offTitle ?? `The ${noun} is incorrect (asks for a reason)`} aria-expanded={form === "reject"} onClick={() => { setForm(form === "reject" ? null : "reject"); setRejectKind("extraction_error"); setError(null); }}>
           <Icon name="trash" size={18} /><span className="rex-choice-main">Reject</span>
         </button>
       </div>
@@ -457,12 +512,26 @@ function Decision({ review, reviewer, onReviewer, advance, onAdvance }: { review
       )}
       </div>
 
+      {ready && !isScope && (entry?.blockedByDependency?.length ?? 0) > 0 && (
+        <p className="alert warn rv-depnote" role="note"><Icon name="alert" size={14} />This rule depends on {entry!.blockedByDependency!.length === 1 ? "a rule that is" : "rules that are"} not valid Rule JSON 3.0 ({entry!.blockedByDependency!.join(", ")}). It is not exported until {entry!.blockedByDependency!.length === 1 ? "that rule is" : "they are"} fixed, even when accepted.</p>
+      )}
       {ready && form === "reject" && (
         <div className="rex-form">
-          <label className="rex-field"><span>Why is this {noun} incorrect? (required)</span>
+          {derogation && (
+            <fieldset className="rv-rejectkind">
+              <legend>What does the rejection say about the exception?</legend>
+              <label className="rex-check"><input type="radio" name="rejection" checked={rejectKind === "extraction_error"} onChange={() => setRejectKind("extraction_error")} />
+                <span><strong>Incorrectly extracted.</strong> The text makes this exception, but the record is wrong. The requirements it changes stay out of the export until the derogation is corrected (edit it and accept it).</span></label>
+              <label className="rex-check"><input type="radio" name="rejection" checked={rejectKind === "not_applicable"} onChange={() => setRejectKind("not_applicable")} />
+                <span><strong>The exception does not apply.</strong> The requirements it changes are exported without it; your reason is recorded as the justification and named in the export.</span></label>
+            </fieldset>
+          )}
+          {!notApplicable && (entry?.requiredBy?.length ?? 0) > 0 && <p className="rex-muted rv-depnote"><Icon name="alert" size={14} />Rejecting it leaves {entry!.requiredBy!.length} accepted {entry!.requiredBy!.length === 1 ? "rule" : "rules"} out of the export, because {entry!.requiredBy!.length === 1 ? "it needs" : "they need"} this {noun}{derogation ? " (the exception still applies)" : ""}: {entry!.requiredBy!.join(", ")}.</p>}
+          {notApplicable && (entry?.exportedWithoutIt?.length ?? 0) > 0 && <p className="rex-muted rv-depnote"><Icon name="alert" size={14} />{entry!.exportedWithoutIt!.join(", ")} will be exported without this exception, as stricter requirements. Choose this only if the exception does not apply.</p>}
+          <label className="rex-field"><span>{notApplicable ? "Why does the exception not apply? (required, recorded in the export)" : `Why is this ${noun} incorrect? (required)`}</span>
             <textarea rows={3} value={review.rejectReason} maxLength={2000} onChange={(e) => review.setRejectReason(e.target.value)} /></label>
           <div className="rex-actions">
-            <button type="button" className="btn danger" disabled={busy || !review.rejectReason.trim()} onClick={() => void send("reject", { reason: review.rejectReason.trim() })}>Reject {noun}</button>
+            <button type="button" className="btn danger" disabled={busy || !review.rejectReason.trim()} onClick={() => void send("reject", { reason: review.rejectReason.trim(), ...(derogation ? { rejection: rejectKind } : {}) })}>{notApplicable ? "Record: exception does not apply" : `Reject ${noun}`}</button>
             <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
           </div>
         </div>

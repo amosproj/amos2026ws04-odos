@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { AuditTrail } from "./ReviewControls";
-import type { RuleHistoryEvent, RuleReviewEntry } from "./live";
+import type { ExportReadiness, RuleHistoryEvent, RuleReviewEntry } from "./live";
 import { RULE_DOOR, RULE_FIRE, RULE_FOREIGN, STORED, demoResult, generation, rulesFile, status } from "./ruleTestData";
 
 vi.mock("../components/PdfViewer", () => ({ PdfViewer: () => <div className="pdf-stub" /> }));
@@ -40,13 +40,15 @@ interface Fake {
   exportFail: { status: number; detail: string } | null;
   /** The review endpoints cannot be reached at all. */
   unreachable: boolean;
+  /** The backend's export plan in the review state (`export`); null: an older backend without it. */
+  exportPlan: ExportReadiness | null;
 }
 let fake: Fake;
 const ISSUE = "unit of 'tuer.lichte_breite' is not stated in the source text";
 
 function install(over: Partial<Fake> = {}) {
   fake = { enabled: true, entries: {}, events: [], earlier: 0, calls: [], bodies: [], fail: null, nextId: 1, file: STORED, extraction: EXTRACTION,
-           reviewsGate: null, historyGate: {}, exportFail: null, unreachable: false, ...over };
+           reviewsGate: null, historyGate: {}, exportFail: null, unreachable: false, exportPlan: null, ...over };
   for (const rule of STORED.rules as Array<{ id: string }>) {
     // the backend's checks flag the door rule: a potential issue the review state reports with the rule
     const findings = rule.id === "tuer-breite" ? [{ category: "potential_issue" as const, code: "unit_unstated", message: ISSUE, path: "/require" }] : [];
@@ -65,6 +67,12 @@ function install(over: Partial<Fake> = {}) {
       if (!fake.enabled) return json({ detail: "Review storage is not initialised: apply backend/db/002_rule_reviews.sql to the database (see Documentation/database-poc.md)." }, 503);
       if (url.includes("/approved-export")) {
         if (fake.exportFail) return json({ detail: fake.exportFail.detail }, fake.exportFail.status);
+        if (fake.exportPlan?.status === "partial") { // like the backend: a partial export only for exactly the confirmed plan
+          const ack = new URL(url, "http://x").searchParams.get("acknowledgeExclusions");
+          if (!ack) return json({ detail: "Only 1 of 2 accepted rules can be exported …, so nothing was exported.", needsAcknowledgement: true }, 422);
+          if (ack !== fake.exportPlan.planSha256) return json({ detail: "The export plan changed since it was confirmed." }, 409);
+          return new Response(JSON.stringify({ rules: [] }), { status: 200, headers: { "Content-Type": "application/json", "Content-Disposition": "attachment; filename*=UTF-8''MusterBauVerordnung.approved.partial.rules.json" } });
+        }
         return new Response(JSON.stringify({ _review: { extractionId: fake.extraction, count: 1 }, rules: [] }), { status: 200, headers: { "Content-Type": "application/json", "Content-Disposition": "attachment; filename*=UTF-8''MusterBauVerordnung.approved.rules.json" } });
       }
       if (url.includes("/history")) {
@@ -90,7 +98,8 @@ function install(over: Partial<Fake> = {}) {
       const rules = fake.entries;
       const counts = { pending: 0, accepted: 0, rejected: 0, edited: 0 };
       for (const e of Object.values(rules)) { counts[e.state]++; counts.edited += e.edited ? 1 : 0; }
-      return json({ extractionId: fake.extraction, criteriaVersion: 1, counts, rules, schemaVersion: "3.0", earlierExtractionEvents: fake.earlier });
+      return json({ extractionId: fake.extraction, criteriaVersion: 1, counts, rules, schemaVersion: "3.0", earlierExtractionEvents: fake.earlier,
+                    ...(fake.exportPlan ? { export: fake.exportPlan } : {}) });
     }
     return json({ detail: "unexpected request" }, 500);
   }));
@@ -582,6 +591,141 @@ describe("approved export download", () => {
     await click(button(/Download approved rules/));
     expect(created).toHaveLength(0);
     expect(q('.rex-results > [role="alert"]')?.textContent).toContain("not reachable");
+  });
+});
+
+// ── the export plan (F-4/F-5): the page shows the backend's plan and asks before a partial export ─────────────────────────────
+
+const PLAN_SHA = "a".repeat(64);
+const partialPlan = (over: Partial<ExportReadiness> = {}): ExportReadiness => ({
+  accepted: 2, invalid: 0, blockedBy: [], blockedByScopes: [], ready: false, status: "partial", needsAcknowledgement: true, planSha256: PLAN_SHA,
+  message: "1 of 2 accepted rules will be exported; 1 will not: 1 is waiting for rejected rule def-x.", acceptedCount: 2, exportableCount: 1,
+  exportable: ["brandabschnitt"], excluded: [{ id: "tuer-breite", rootCauses: ["def-x"], reasons: [{ code: "dependency_rejected", rule: "def-x", message: "it needs a rule that was rejected", issues: ["depends on rule def-x, which was rejected"] }] }],
+  omittedDerogations: [], projectedDerogations: [], ...over });
+
+describe("export plan", () => {
+  let saved: Array<{ name: string; href: string }>;
+  beforeEach(() => {
+    saved = [];
+    URL.createObjectURL = vi.fn(() => "blob:approved");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push({ name: this.download, href: this.href }); });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+  const accepted = () => ({ ...stateOf("accepted", 1), brandabschnitt: { ...stateOf("accepted", 2)["brandabschnitt"] } });
+
+  it("shows the backend's own summary and the rules it leaves out, and computes nothing itself", async () => {
+    await mount({ entries: accepted(), exportPlan: partialPlan() }, { name: "Dana" });
+    expect(side()).toContain("1 of 2 accepted rules will be exported; 1 will not: 1 is waiting for rejected rule def-x.");
+    expect(side()).not.toContain("ready to export");
+    expect(q(".rv-excluded")?.textContent).toContain("tuer-breite: depends on rule def-x, which was rejected");
+    expect(button(/Download approved rules/)?.textContent).toContain("(1 of 2)");
+  });
+
+  it("asks before a partial export and sends the confirmed plan with the request", async () => {
+    await mount({ entries: accepted(), exportPlan: partialPlan() }, { name: "Dana" });
+    await click(button(/Download approved rules/));
+    expect(fake.calls.filter((c) => c.includes("approved-export"))).toEqual([]); // nothing is requested before the confirmation
+    expect(q(".rex-dialog")?.textContent).toContain("Export only part of the accepted rules?");
+    expect(q(".rex-dialog")?.textContent).toContain("tuer-breite: depends on rule def-x, which was rejected");
+    const confirm = button(/Download 1 of 2 rules/)!;
+    expect(confirm.disabled).toBe(true); // the reviewer has to say they understand what is left out
+    await click(q<HTMLInputElement>('.rex-dialog input[type="checkbox"]'));
+    expect(button(/Download 1 of 2 rules/)!.disabled).toBe(false);
+    await click(button(/Download 1 of 2 rules/));
+    expect(fake.calls).toContain(`GET /api/jobs/j1/rule-reviews/approved-export?download=true&acknowledgeExclusions=${PLAN_SHA}`);
+    expect(saved).toEqual([{ name: "MusterBauVerordnung.approved.partial.rules.json", href: "blob:approved" }]);
+    expect(q(".rex-dialog")).toBeNull();
+  });
+
+  it("refuses a confirmation of a plan that changed meanwhile and loads the review state again", async () => {
+    await mount({ entries: accepted(), exportPlan: partialPlan() }, { name: "Dana" });
+    await click(button(/Download approved rules/));
+    fake.exportPlan = partialPlan({ planSha256: "b".repeat(64) }); // another decision changed the plan on the server
+    const before = fake.calls.filter((c) => c.endsWith("/rule-reviews")).length;
+    await click(q<HTMLInputElement>('.rex-dialog input[type="checkbox"]'));
+    await click(button(/Download 1 of 2 rules/));
+    expect(saved).toEqual([]);
+    expect(q('.rex-results > [role="alert"]')?.textContent).toContain("The export plan changed since it was confirmed");
+    expect(fake.calls.filter((c) => c.endsWith("/rule-reviews")).length).toBeGreaterThan(before);
+  });
+
+  it("downloads a complete export without asking", async () => {
+    const complete = partialPlan({ status: "complete", ready: true, needsAcknowledgement: false, message: "All 2 accepted rules will be exported.", exportableCount: 2, exportable: ["tuer-breite", "brandabschnitt"], excluded: [] });
+    await mount({ entries: accepted(), exportPlan: complete }, { name: "Dana" });
+    expect(side()).toContain("All 2 accepted rules will be exported.");
+    await click(button(/Download approved rules/));
+    expect(q(".rex-dialog")).toBeNull();
+    expect(fake.calls).toContain("GET /api/jobs/j1/rule-reviews/approved-export?download=true");
+  });
+
+  it("disables the download while nothing can be exported, with the backend's reason", async () => {
+    const blocked = partialPlan({ status: "blocked", needsAcknowledgement: false, message: "None of the 2 accepted rules can be exported: 2 are waiting for scope s-1, which is not accepted.", exportableCount: 0, exportable: [] });
+    await mount({ entries: accepted(), exportPlan: blocked }, { name: "Dana" });
+    expect(button(/Download approved rules/)!.disabled).toBe(true);
+    expect(side()).toContain("None of the 2 accepted rules can be exported");
+    expect(button(/Download approved rules/)?.textContent).toContain("(0 of 2)"); // not "(2)": nothing would be downloaded
+  });
+
+  it("marks the plan outdated after a decision until the backend's new plan is in", async () => {
+    let release!: () => void;
+    await mount({ entries: stateOf(), exportPlan: partialPlan({ accepted: 0, status: "none", message: "No rule has been accepted yet.", acceptedCount: 0, exportableCount: 0, excluded: [] }) }, { name: "Dana" });
+    fake.reviewsGate = new Promise<void>((r) => { release = r; });
+    await click(choice(YES));
+    expect(side()).toContain("Updating the export plan…");
+    expect(button(/Download approved rules/)!.disabled).toBe(true);
+    fake.exportPlan = partialPlan();
+    await act(async () => { release(); });
+    await flush();
+    expect(side()).toContain("1 of 2 accepted rules will be exported");
+  });
+
+  it("asks whether a rejected derogation was extracted wrongly or does not apply, and says what each means for the export", async () => {
+    const derogation = { id: "d-tuer", type: "derogation", text: "Für Wohnungstüren gilt Absatz 1 nicht.", src: [RULE_DOOR.src[0]],
+                         target: { rule: "tuer-breite" }, effect: "not_applicable", subject: "tuer", when: { fact: "tuer.ist_wohnungstuer" },
+                         review: { status: "pending", origin: "llm" } };
+    const file = rulesFile([derogation, RULE_DOOR, RULE_FIRE]);
+    const entries = { ...stateOf(), "d-tuer": { ruleSha256: sha(derogation), state: "pending" as const, edited: false, verification: "unverified" as const, lastEventId: 0,
+      reviewer: null, reason: null, at: null, effectiveRule: null, schemaVersion: "3.0" as const, requiredBy: ["tuer-breite"], exportedWithoutIt: ["tuer-breite"] } };
+    await mount({ file, entries }, { name: "Dana" });
+    const seen: string[] = [];
+    for (let i = 0; i < 4 && !(current() ?? "").includes("Wohnungstüren"); i++) { seen.push(String(current())); await next(); }
+    expect(current(), seen.join(" | ")).toContain("Wohnungstüren");
+    await click(choice(NO));
+    const form = () => q(".rex-form")?.textContent ?? "";
+    expect(form()).toContain("What does the rejection say about the exception?");
+    expect(form()).toContain("Rejecting it leaves 1 accepted rule out of the export, because it needs this rule (the exception still applies): tuer-breite.");
+    expect(form()).not.toContain("without this exception");
+    const kinds = () => qa<HTMLInputElement>('.rv-rejectkind input[type="radio"]');
+    expect(kinds()[0].checked).toBe(true);
+    await click(kinds()[1]);
+    await click(button("Cancel"));
+    await click(choice(NO));
+    expect(kinds()[0].checked, "a reopened form starts at the conservative choice").toBe(true);
+    await click(kinds()[1]);
+    expect(form()).toContain("tuer-breite will be exported without this exception, as stricter requirements.");
+    expect(form()).toContain("Why does the exception not apply? (required, recorded in the export)");
+    await fill(q<HTMLTextAreaElement>(".rex-form textarea")!, "Gilt nur für Wohnungstüren; hier keine.");
+    await click(button("Record: exception does not apply"));
+    expect(fake.bodies.at(-1)).toMatchObject({ ruleId: "d-tuer", action: "reject", rejection: "not_applicable", reason: "Gilt nur für Wohnungstüren; hier keine." });
+  });
+
+  it("sends a rejection of a requirement without a kind (the backend records it as incorrectly extracted)", async () => {
+    await mount({ entries: stateOf() }, { name: "Dana" });
+    await click(choice(NO));
+    expect(q(".rv-rejectkind")).toBeNull();
+    await fill(q<HTMLTextAreaElement>(".rex-form textarea")!, "falsch");
+    await click(button("Reject rule"));
+    expect(fake.bodies.at(-1)).not.toHaveProperty("rejection");
+  });
+
+  it("says when a rule depends on a rule that is not valid, and what rejecting a needed rule costs", async () => {
+    const entries = stateOf();
+    entries["tuer-breite"] = { ...entries["tuer-breite"], blockedByDependency: ["def-x"], requiredBy: ["brandabschnitt"] };
+    await mount({ entries }, { name: "Dana" });
+    expect(q(".rv-depnote")?.textContent).toContain("depends on a rule that is not valid Rule JSON 3.0 (def-x)");
+    await click(choice(NO));
+    expect(q(".rex-form")?.textContent).toContain("Rejecting it leaves 1 accepted rule out of the export, because it needs this rule: brandabschnitt.");
   });
 });
 

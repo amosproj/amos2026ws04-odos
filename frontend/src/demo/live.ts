@@ -454,7 +454,23 @@ export interface RuleReviewEntry {
   /** 3.0: a semantic correction the extraction kept for the reviewer. It is not in force: the record stays as extracted with
    *  its findings until a person takes the suggestion over by an edit. */
   suggestion?: CorrectionSuggestion | null;
+  /** 3.0: the rule is valid itself, but its meaning depends on these rules, which are not valid in the rule set (a
+   *  definition of a fact it reads, a rule it refers to, a derogation that changes it). It cannot be exported until they
+   *  are fixed. A review state, not a finding of this rule. */
+  blockedByDependency?: string[];
+  /** 3.0 (review state only): exported rules the export would lose if this rule were rejected as incorrectly extracted (for a
+   *  derogation: the requirements it changes, since the exception still applies). */
+  requiredBy?: string[];
+  /** 3.0 (review state only, derogations): exported requirements that would be exported without this derogation if a reviewer
+   *  decided that the exception does not apply. */
+  exportedWithoutIt?: string[];
+  /** What a rejection says (null unless rejected). `extraction_error`: the record is wrong (for a derogation, the exception still
+   *  applies, so the requirements it changes are not exported without it). `not_applicable` (derogations only): a reviewer
+   *  decided, with a reason, that the exception does not apply. */
+  rejection?: Rejection | null;
 }
+
+export type Rejection = "extraction_error" | "not_applicable";
 
 export interface CorrectionSuggestion {
   /** what the suggestion changes, in reviewer terms ("conditions", "subject", "requirement", …) */
@@ -489,11 +505,43 @@ export interface ReviewReason extends RuleFinding {
 /** Rules per class and findings per concern of the effective rule set. */
 export interface ClassCounts { rules: Record<ReviewClass, number>; concerns: Record<ReviewConcern, number> }
 
-/** Which accepted rules stop the approved export (they are not valid Rule JSON 3.0 within the rule set). */
+/** The export plan, computed by the backend: the same computation the approved export makes, so what the page says will be
+ *  exported is what is exported. The page never computes readiness itself. */
 export interface ExportReadiness {
-  accepted: number; invalid: number; blockedBy: string[]; ready: boolean;
-  /** 3.0: scopes (`scope:<id>`) that govern an accepted rule but are not accepted themselves: they stop the export. */
+  accepted: number; invalid: number; blockedBy: string[];
+  /** Every accepted rule can be exported as it is (no acknowledgement needed). */
+  ready: boolean;
+  /** 3.0: scopes (`scope:<id>`) that govern an accepted rule but are not accepted themselves. */
   blockedByScopes?: string[];
+  /** none: nothing accepted; complete: every accepted rule is exported; partial: some are left out (the export needs the
+   *  reviewer's confirmation of exactly this plan); blocked: nothing can be exported. Missing from an older backend. */
+  status?: "none" | "complete" | "partial" | "blocked";
+  needsAcknowledgement?: boolean;
+  /** Identifies this plan: a partial export is made only with it, and refused (409) once the plan has changed. */
+  planSha256?: string;
+  /** The backend's summary ("50 of 52 accepted rules will be exported; 2 will not: …"). */
+  message?: string;
+  acceptedCount?: number;
+  exportableCount?: number;
+  exportable?: string[];
+  excluded?: ExcludedRule[];
+  /** Exported requirements whose derogation a reviewer decided does not apply: they are exported without it, and the export
+   *  names the decision. A derogation rejected as incorrectly extracted is never left out this way. */
+  omittedDerogations?: Array<{ rule: string; derogation: string; reason: string; reviewer?: string | null; justification?: string | null; decidedAt?: string | null }>;
+  /** Exported derogations some of whose targets are not exported: they apply to the exported ones only. */
+  projectedDerogations?: Array<{ derogation: string; exportedTargets: string[]; notExported: string[] }>;
+  /** The identity the approved export will have (SHA-256 of its canonical JSON, the `X-ODOS-Rules-SHA256` of the download);
+   *  null when nothing can be exported. Equal for every export of the same rules and review state. */
+  exportSha256?: string | null;
+  /** Set by the page after a decision until the backend's new plan is in: the plan shown may be out of date. */
+  outdated?: boolean;
+}
+
+export interface ExcludedRule {
+  id: string;
+  reasons: Array<{ code: string; message: string; rule?: string; scope?: string; issues?: string[] }>;
+  /** The rules or scopes (`scope:<id>`) it is ultimately waiting for. */
+  rootCauses: string[];
 }
 
 export interface RuleReviews {
@@ -526,6 +574,7 @@ export interface RuleHistoryEvent {
   at: string;
   edited: boolean;
   ruleSha256: string;
+  rejection?: Rejection | null;
 }
 
 export interface ReviewRequest {
@@ -537,6 +586,8 @@ export interface ReviewRequest {
   reviewer: string;
   reason?: string;
   editedRule?: Record<string, unknown>;
+  /** Only with "reject"; the backend's default is extraction_error. */
+  rejection?: Rejection;
 }
 
 const reviewsUrl = (job: string) => `${API}/jobs/${job}/rule-reviews`;
@@ -551,8 +602,10 @@ export const postRuleReview = (jobId: string, body: ReviewRequest) =>
 export const getRuleHistory = (jobId: string, ruleId: string) => call<RuleHistoryEvent[]>(`${reviewsUrl(jobId)}/history?ruleId=${encodeURIComponent(ruleId)}`);
 
 /** The accepted rules (`review.status: approved`) as a self-contained Rule JSON 3.0 rule set; rejected and pending rules are
- *  not in it. */
-export const approvedExportUrl = (jobId: string) => `${reviewsUrl(jobId)}/approved-export?download=true`;
+ *  not in it. `acknowledge`: the `planSha256` of the export plan the reviewer confirmed, for an export that leaves out
+ *  accepted rules (without it the backend refuses such an export). */
+export const approvedExportUrl = (jobId: string, acknowledge?: string) =>
+  `${reviewsUrl(jobId)}/approved-export?download=true${acknowledge ? `&acknowledgeExclusions=${encodeURIComponent(acknowledge)}` : ""}`;
 
 /** The file name the backend proposes (`Content-Disposition`), or null. */
 function dispositionName(header: string | null): string | null {
@@ -576,7 +629,8 @@ async function saveFile(url: string, fallbackName: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
-export const downloadApprovedRules = (jobId: string) => saveFile(approvedExportUrl(jobId), "approved.rules.json");
+export const downloadApprovedRules = (jobId: string, acknowledge?: string) =>
+  saveFile(approvedExportUrl(jobId, acknowledge), acknowledge ? "approved.partial.rules.json" : "approved.rules.json");
 
 // ── definitions (extracted by the backend from the current Legal JSON; Documentation/definitions-json.md) ─────────────
 

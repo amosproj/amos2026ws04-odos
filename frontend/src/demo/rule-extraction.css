@@ -604,6 +604,8 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 @media (max-width: 1280px) {
   .rv-layout { grid-template-columns: minmax(210px, 250px) minmax(0, 1fr); }
   .rv-context { grid-column: 1 / -1; position: static; height: 78vh; }
+  /* the navigation scrolls away with the page: sticky, it would slide over the context panel below it and hide its buttons */
+  .rex-side.rv-side { position: static; max-height: none; }
 }
 /* tablets and phones: one column; the navigation becomes a compact block above the rule */
 @media (max-width: 900px) {
@@ -779,6 +781,17 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-exportnote.ok { color: var(--st-accepted); }
 .rv-exportnote.blocked { color: var(--st-invalid); }
 .rv-exportnote .link { background: none; border: 0; padding: 0; color: var(--accent-hover); font: inherit; text-decoration: underline; cursor: pointer; }
+/* the backend's export plan (complete / partial / blocked) with the accepted rules it leaves out */
+div.rv-exportnote { flex-direction: column; gap: 4px; }
+div.rv-exportnote > p { display: flex; gap: 8px; align-items: flex-start; margin: 0; }
+.rv-exportnote.partial { color: var(--warn); }
+.rv-exportnote .rex-muted { color: var(--text-muted, inherit); font-size: 12px; }
+.rv-excluded { color: var(--text, inherit); font-size: 12px; }
+.rv-excluded summary { cursor: pointer; }
+.rv-excluded ul { margin: 4px 0; padding-left: 16px; max-height: 180px; overflow: auto; }
+.rv-excluded .link { margin-right: 8px; }
+.rv-depnote { display: flex; gap: 6px; align-items: flex-start; }
+.rv-confirm-list { margin: 8px 0; padding-left: 18px; max-height: 240px; overflow: auto; font-size: 13px; }
 
 /* the state of the extraction itself (lost, repaired or uncited parts), apart from the advisory flags of single rules */
 .rex-xstatus { display: grid; gap: 6px; margin: 8px 0; }
@@ -793,3 +806,8 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 /* a semantic correction kept for the reviewer (not in force) */
 .rv-suggestion { margin: 10px 0; }
 .rv-suggestion-json { max-height: 260px; overflow: auto; font-size: 12px; margin: 6px 0; white-space: pre-wrap; }
+
+/* rejecting a derogation: is the record wrong, or does the exception not apply? */
+fieldset.rv-rejectkind { border: 1px solid var(--line, #d8dde3); border-radius: 6px; padding: 8px 10px; margin: 0 0 8px; display: grid; gap: 6px; }
+fieldset.rv-rejectkind legend { font-weight: 600; padding: 0 4px; }
+fieldset.rv-rejectkind label { align-items: flex-start; }

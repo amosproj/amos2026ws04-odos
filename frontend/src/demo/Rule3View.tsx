@@ -9,7 +9,7 @@ import type { ReviewClass, ReviewConcern, ReviewReason, RuleFinding } from "./li
 import type { RuleItem } from "./ruleResults";
 import {
   COMPARISON, MODALITY_LABEL, dependencies3, durationText, entityLabel, factLabel, factSymbol, factUnit, incomingDerogations, isFormula,
-  literalText, mathTokens3, relSymbol, scopeParts, targetProblem, unitText, type MathToken, type RuleSet3Context,
+  literalText, mathTokens3, relSymbol, scopeParts, targetProblem, targetedRules, unitText, type MathToken, type RuleSet3Context,
 } from "./rule3";
 import "./rule3.css";
 
@@ -383,7 +383,7 @@ function Target({ rule }: { rule: Obj }) {
   const t = obj(rule.target);
   const problem = targetProblem(rule, ctx);
   const effect = str(rule.effect) ?? "not_applicable";
-  const affected = t && str(t.element) && ctx ? Object.values(ctx.rules).filter((r) => r.type !== "derogation" && r.primary.includes(t.element as string)) : [];
+  const affected = t && str(t.element) && ctx ? targetedRules(t.element as string, ctx) : [];
   return (
     <Node path="/target" className="r3-target">
       {t && str(t.rule) && <p><span className="r3-kw">Changes</span> <RuleLink id={t.rule as string} />{str(t.node) && <span className="r3-muted"> (its part “{t.node as string}”)</span>}</p>}
