@@ -293,8 +293,9 @@ def user_message(user: str) -> str:
     return USER_HEADER + "\n" + user.split("\n", 1)[1] if "\n" in user else user
 
 
-def system_prompt(legal_json: dict | None, vocabulary_text: str = "") -> str:
-    """The whole system prompt for one document (identical for every part of a run)."""
+def system_prompt(legal_json: dict | None, vocabulary_text: str = "", ontology_note: bool = False) -> str:
+    """The whole system prompt for one document (identical for every part of a run). `ontology_note`: the run gives
+    reviewer-approved ontology mappings (`context.ontologyMappings`); without them the prompt is unchanged."""
     legal_json = legal_json or {}
     language = (legal_json.get("language") or "").split("-")[0].lower()
     parts = [
@@ -312,6 +313,9 @@ def system_prompt(legal_json: dict | None, vocabulary_text: str = "") -> str:
     parts.append("EXAMPLES (invented, not from the input):\n" + json.dumps(EXAMPLE, ensure_ascii=False, separators=(",", ":"))
                  + "\n" + json.dumps(EXAMPLE_2, ensure_ascii=False, separators=(",", ":")))
     parts.append(CONTEXT_NOTE)
+    if ontology_note:
+        from odos.ontology_mapping.llm_context import SYSTEM_NOTE
+        parts.append(SYSTEM_NOTE)
     parts.append(ANSWER_FORMAT)
     return "\n\n".join(parts)
 

@@ -8614,6 +8614,11 @@
       "relatedSpdxElement": "SPDXRef-pypi-rdflib-7.6.0"
     },
     {
+      "spdxElementId": "SPDXRef-odos-backend",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-pyyaml-6.0.3"
+    },
+    {
       "spdxElementId": "SPDXRef-pypi-prettytable-3.19.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-wcwidth-0.9.6"

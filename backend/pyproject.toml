@@ -18,6 +18,7 @@ dependencies = [
     "boto3>=1.40,<2",  # Amazon Bedrock client (odos.llm); reads the Bedrock API key from AWS_BEARER_TOKEN_BEDROCK
     "rdflib>=7.0,<8",  # Digital Twin RDF/JSON-LD ingestion & Pattern Card indexing (odos.validation)
     "pyshacl>=0.26,<1",  # Deterministic W3C SHACL / SHACL-SPARQL execution & meta-SHACL gate (odos.validation)
+    "PyYAML>=6,<7",  # SSSOM metadata block check (odos.ontology_mapping.sssom); already locked as a docling dependency
 ]
 
 [project.optional-dependencies]
@@ -44,7 +45,7 @@ testpaths = ["tests"]
 # tests/private/ imports conftest and golden_outputs like the tests next to it. The test directories are on the path too:
 # tests share helpers by module name (`from test_rule_extraction_api import ...`), so every test file name stays unique.
 pythonpath = ["tests", "tests/api", "tests/definitions", "tests/integration", "tests/legal_json", "tests/llm",
-              "tests/ci", "tests/llm/chunking", "tests/llm/extraction", "tests/llm/inputs", "tests/normalization", "tests/parsing",
+              "tests/ci", "tests/ontology_mapping", "tests/llm/chunking", "tests/llm/extraction", "tests/llm/inputs", "tests/normalization", "tests/parsing",
               "tests/rule_json", "tests/validation"]
 addopts = "-rs"  # always show why a test was skipped (missing fixtures are reported, never silent)
 markers = [

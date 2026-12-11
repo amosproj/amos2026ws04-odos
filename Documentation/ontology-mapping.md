@@ -1,0 +1,294 @@
+# Ontology mapping
+
+Status: implemented on `feature/semantic-ontology-mapping` (December 2026), not merged. Detailed experiment reports,
+the historical implementation notes and the research tooling are archived outside the repository (section 13).
+
+ODOS links the terms a legal document defines (Definitions JSON 1.3, [definitions-json.md](definitions-json.md)) to the
+classes, properties and enumeration values of an ontology the user uploads. The backend ranks candidates offline, a
+reviewer decides, the decisions are stored per job and exported as JSON and SSSOM TSV, the accepted ones reach rule
+extraction, and, after extraction, the reviewed ones can be handed to the twin-mapping generator as **anchors**
+(`odos-rule-alignment` 0.2, section 9).
+
+What it is not:
+- **Not a legal interpretation.** The legal wording prevails; the model is told so.
+- **Not an executable binding.** A semantic mapping says what a term means. Paths, units, value tables and
+  aggregations are decided by the twin-mapping step and checked against the twin. **A confirmed semantic anchor is never
+  a confirmed twin mapping** (section 10).
+- **Not required.** Without an ontology, extraction, review and validation run exactly as before (tested).
+
+## 1. Architecture
+
+```
+Definitions JSON ──► matcher (offline) ──► reviewer decisions ──► SSSOM / JSON export
+                                                │
+                                                ├─► rule extraction (accepted mappings in the request; `concept`)
+                                                └─► rule_alignment.align (after extraction) ──► odos-rule-alignment 0.2
+                                                         └─► twin-mapping generator (RUML, SHACL later): bindings stay a separate review
+```
+
+`backend/src/odos/ontology_mapping/` (engine-independent; imports nothing of `validation/`):
+
+| File | Responsibility |
+|---|---|
+| `model.py`, `text.py` | Models (term, candidate, decision, the five SKOS relations); language-neutral normalisation (folding, identifier splitting, light German/English stemmer, trigrams) |
+| `parsers.py` | `parse_ontology(bytes, filename)`: TerminusDB schema JSON, the older ODOS `{id, classes[]}` JSON, RDF (Turtle, RDF/XML/OWL, N-Triples, N3, TriG, JSON-LD) |
+| `matching.py` | The staged matcher, `suggest_all(definitions, ontology, semantic=None)` |
+| `store.py` | Persistence, decisions, ontology versions, fingerprints, review view, term search |
+| `sssom.py` | SSSOM TSV export and a structural validator |
+| `llm_context.py` | What rule extraction receives; `concept` annotation |
+| `rule_alignment.py` | `align`: reviewed mappings reused for an extracted rule set; `twin_entity_classes` (kept until the RUML merge shows it is redundant, section 10) |
+
+Changed elsewhere: `api.py` (the endpoints below); `rule_extraction_jobs.py`, `llm/extraction/{request_context,prompt,runner}.py`
+(mappings in requests, `_generation.ontologyMapping`, removal of a `concept` the model wrote); the Definition Extraction
+page (`DefinitionExtraction.tsx`, `ontologyMapping.ts`, `live.ts`, the extraction preview line).
+
+## 2. Setup and formats
+
+No new runtime library except PyYAML, now declared directly (the SSSOM validator reads the metadata block; it was already
+locked through docling; the SBOM has the relationship). No setting is required. `ODOS_SSSOM_LICENSE` declares the
+license of an export (default `https://w3id.org/sssom/license/unspecified`). The backend runs one worker process (writes
+are serialised by an in-process lock).
+
+| Format | Read as |
+|---|---|
+| TerminusDB schema JSON | classes with `@inherits`, `@documentation`, properties (`Optional`/`Set`/`List`/`Cardinality` unwrapped to their class, cardinality kept), `Enum` |
+| Older ODOS JSON `{id, classes[]}` | classes and properties (`parentId` is not inheritance) |
+| Turtle, RDF/XML (OWL), N-Triples, N3, TriG, JSON-LD (inline `@context` only) | rdflib: classes, concepts, properties, labels, SKOS names, comments, `subClassOf`, domain/range, version |
+
+Refused with HTTP 422 and an `X-ODOS-Error` code: files over 10 MB or 50,000 terms, non-UTF-8 text, a remote JSON-LD
+context or `@import`, XML with `<!ENTITY`, duplicate identifiers, a file without classes or concepts. Other OWL
+constructs (restrictions, chains, imports) are not interpreted. A TerminusDB property keeps its IRI `<schema><property>`
+and gets the id `<schema><Class>/<property>`, so one name on two classes gives two terms.
+
+## 3. Workflow
+
+1. Extract definitions (existing step). 2. Upload an ontology (`POST …/ontology`): candidates are ranked offline.
+3. A reviewer accepts, rejects, marks "no fitting term" or edits (Definition Extraction page). 4. Rule extraction sends
+the accepted mappings that apply, and sets `concept` only for reviewed exact matches (section 8).
+5. After extraction, `align` reuses the reviewed exact and narrower mappings for entities named after defined terms
+(section 9). 6. The twin-mapping generator uses them as starting points; people still confirm every binding.
+Deleting the ontology returns every step to the state without one.
+
+## 4. Matching
+
+Never a model or the network. A term is compared (term, citation form, aliases, definition text) with every ontology
+term's label, local name, synonyms, description and structure through a token and trigram index.
+
+| Stage | Evidence | Score |
+|---|---|---|
+| Lexical | normalised label equality | 1.0 label, 0.95 other names |
+| Fuzzy | token and trigram Dice ≥ 0.72 | 0.85 × similarity |
+| Compound head | the shorter name is the head of the longer (`Treppenraum` → `Raum`) | 0.72, suggests broad or narrow |
+| Synonym / documentation | `@label`, `skos:altLabel`, documented names | 0.9 equal, 0.8 × similarity |
+| Description | the term's name occurs in the definition (or the reverse), inflections through a prefix index | 0.6–0.66 |
+| Structural | named superclass, owning class, relation range, TF-IDF | +0.02 to +0.08, never alone above 0.6 |
+| Semantic (optional) | a `SemanticScorer` blended 0.7 / 0.3 | off |
+
+At least 0.55, at most five candidates, ties by TF-IDF closeness, then id; a relation property gives its evidence to its
+range class. The score is a similarity, not a probability. **The matcher never suggests `skos:exactMatch`**: equal names
+do not prove equal meaning, so only a reviewer with a comment can choose it. Warnings: alike scores, a property name
+shared by several classes, ambiguous, uncertain, repeated or scoped definitions, terms too short for name matching.
+The output is deterministic across processes (a test runs several hash seeds). Embeddings were measured on three
+domains and gave no gain (section 12), so they stay off.
+
+## 5. API
+
+Under `/api/jobs/{job_id}/ontology-mapping`; none calls a model: `POST /ontology` (multipart `file`, `source`), `GET`
+(review view), `POST /regenerate`, `POST /decisions`, `DELETE`, `GET /terms?q=`, `GET /history`, `GET /export.json`,
+`GET /export.sssom.tsv?candidates=`, `GET /llm-context`.
+
+Review rules: a reviewer name is required; accepting needs a relation, and a comment for `skos:exactMatch`, an uncertain
+or ambiguous definition, or a manually chosen term; rejecting needs a reason; "no fitting term" is refused while the
+definition has accepted mappings; a definition may have several accepted mappings. Each row has a `revision`: a decision
+made on an outdated row is refused (409 `decision_conflict`), and decisions on suggestions made for other definitions are
+refused (409 `definitions_changed`) until matching is run again.
+
+## 6. Persistence and versions
+
+Per job, `ontology_mapping/`: `ontologies/<sha256>.{source,json}` (current and previous version), `state.json` (commit
+point, written last; a failed upload leaves the previous mapping in force), `events.jsonl` (append-only; a line cut off
+by a crash is skipped). Files are replaced atomically; no database table. Every decision stores the fingerprint of its
+ontology term and of the definition. A new ontology version keeps a decision if its term is unchanged (`carriedFrom`);
+otherwise it is dropped and logged. A decision **applies** only while its ontology version, term and definition are
+unchanged. The mapping set id is `urn:odos:mapping-set:<job>:<first 16 hex of the ontology sha256>`.
+
+## 7. Mapping contract and exports
+
+Direction: subject = legal term, object = ontology term; `skos:broadMatch` means the ontology term is broader.
+
+| Relation | Ontology term compared with the legal term |
+|---|---|
+| `skos:exactMatch` | the same (reviewer only) |
+| `skos:narrowMatch` | narrower |
+| `skos:broadMatch` | broader |
+| `skos:closeMatch`, `skos:relatedMatch` | similar, associated |
+
+**SSSOM TSV 1.0** (`export.sssom.tsv`): metadata block (`curie_map`, `mapping_set_id`, content-hash version, tool,
+sources, license) and one row per mapping: accepted (the reviewer's relation, `semapv:ManualMappingCuration`),
+rejected (`predicate_modifier: Not`), "no fitting term" (`sssom:NoTermFound`, `skos:relatedMatch`), and, only with
+`candidates=true`, pending candidates (`semapv:LexicalSimilarityThresholdMatching` or `…CompositeMatching`). No row for a
+decision that no longer applies; `confidence` is never written. `sssom.validate` checks every export; it was also
+accepted by sssom-py 0.4 (not a dependency). **JSON export** (`odos-ontology-mapping` 1.0): the review view plus
+history, keeping the legal citation and scope, uncertainty, comments, the reasons a decision no longer applies and the
+ontology versions.
+
+## 8. Rule extraction
+
+`llm_context.load` uses the mappings only while the stored definitions are current, and only **accepted decisions that
+still apply**. For each request, a definition's mappings are included when the target defines or uses the term, the
+definition's scope covers it, and they fit their own budget (`ONTOLOGY_CONTEXT_TOKEN_BUDGET` = 2,000 tokens); the legal
+context is never displaced, and a request that no longer fits is rebuilt without them. An entry carries the definition
+id, term, names, citation, scope, uncertainty, and per mapping the relation, CURIE, kind, label, owner, parents and range.
+**Ontology descriptions are never sent** (35 of 341 described terms in three fixture ontologies carry thresholds, duties or
+citations). The system note says the mappings are not legal text and `concept` must not be written. Without an ontology,
+requests and system prompt are byte-for-byte those of a run without the feature (tested).
+
+After the run `annotate` sets Rule JSON 3.0 `concept` only when: a reviewer accepted the definition's only
+`skos:exactMatch`; the definition applies to the whole document and has no uncertainty about meaning or scope; a
+`definition` rule citing the definition's element names the term; no other definition claims the name with another
+concept; and the term's kind fits the declaration (class or concept → entity; property or enum → fact). A `concept` the
+model wrote, or one no current mapping confirms, is removed. `_generation.ontologyMapping` records the mapping set
+(`mappingSetId`), the concepts attached, not attached and removed, and the mappings per request.
+
+## 9. Alignment contract: `odos-rule-alignment` 0.2
+
+`align(rules, entries, ontology, decisions, *, mapping_set_id)` is pure (no model, network, randomness or write): the
+reviewed mappings an entity or fact of an extracted rule set can reuse. `entries` come from
+`llm_context.applicable_entries` (accepted decisions that apply). A rule set without `document.id`, or a
+`mapping_set_id` of the `urn:odos:mapping-set:` scheme that belongs to another ontology file, raises
+`RuleSetIdentityError`.
+
+| Field | Meaning |
+|---|---|
+| `format`, `version` | `odos-rule-alignment`, `0.2` (0.2 adds `ruleSet` and `mappingSetId` to 0.1; a reader refuses another format or major version) |
+| `ontology` | `id`, `version`, `sha256` of the ontology file the reviewer decided on |
+| `ruleSet` | `document` = the rule set's `document.id`; `sha256` = SHA-256 of the rule set exactly as given, canonical JSON (below) |
+| `mappingSetId` | the mapping set of the decisions; omitted when not given |
+| `entities.<n>` | `definitions[]`, `reuse` `{termId, reuse, relation}` or `null`, `conflicts[]`, `sharedWith` |
+| `facts.<n>` | `definitions[]` and `readByRules`; a mapping carries `path` only for a reusable property of the entity's class |
+| `summary` | counts |
+
+A definition record: `definitionId`, `term`, `citation`, `elementId`, `scope` (`kind`, `governsElementId`), `link`
+(`same name` or `definition rule <id>`), `mappings[]`. A mapping: `relation`, `termId`, `curie`, `kind`, `label`, `reuse`,
+`why` (hints), `path` (facts) and `review` (`reviewer`, `decidedAt`, `ontologySha256`, `objectFingerprint`,
+`definitionFingerprint`, `carriedFrom`), kept exactly as decided.
+
+**Applicability.** `skos:exactMatch` to a class or concept → `equivalent`: the class may be the entity's class set.
+`skos:narrowMatch` → `subset`: only the class's objects may be evaluated; other kinds of the entity are **not covered**,
+and it is never shown as the whole extension, never fully mapped, never a `concept`. Broad, close and related matches,
+properties and enumerations, definitions that govern only part of the document and uncertain definitions are `hint`s,
+never bindings. A fact's `path` is a hint for the property step; type, unit, value table and path checks stay with the
+generator. Entities with a conflict (`several_terms`, `concept_disagrees`, `hierarchy`) have no anchor; entities sharing a
+class (`sharedWith`) pass only when a person declares the class shared. Anchors are valid for the rule set of the document
+they were made for, not for another document or a merge of several.
+
+**Identity** (the conventions of the consumer, `validation/shared/anchors.py` of the RUML work, and of the approved
+export):
+- `ruleSet.sha256` = `hashlib.sha256(json.dumps(rules, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()`,
+  over the whole rule set, `_generation` included. Align the exact document the consumer receives (for approved rules:
+  the export, whose identity is `X-ODOS-Rules-SHA256`); another export is another rule set and makes an older alignment
+  `stale`.
+- The consumer compares `mappingSetId` with `_generation.ontologyMapping.mappingSetId`. A different set keeps anchors
+  `proposed` with a warning: a newer ontology upload legitimately changes it.
+- The consumer confirms an anchor only when the twin schema file is byte-identical to the reviewed ontology
+  (`ontology.sha256`), the alignment names this rule set, and the review is complete and made on this ontology.
+  Otherwise the classes are preselected and stay proposed; a different ontology file blocks them.
+
+## 10. Integration requirements
+
+Decided: the integration target is `feature/semantic-ontology-mapping`; the approved-export fix
+(`fix/rule-review-export-plan`, `Documentation/approved-export-contract.md` on that branch, **not yet in
+`origin/develop`**) must be available before final integration; the cleaned RUML branch is merged first; the alignment
+endpoint and consumer wiring come after that merge.
+
+1. **Approved export.** Align exactly the document received (stable identity, `reviewedAt`, `document.id` and
+   `_generation.ontologyMapping.mappingSetId` preserved). **Never acknowledge a partial export automatically:**
+   `acknowledgeExclusions` is passed on only when a person gave it. Carry the export's coverage into every result.
+2. **Alignment in process, from the exact snapshot.** A function `alignment_for(directory, rules_bytes)` parses the same
+   bytes the consumer parses, loads the context (`llm_context.load`), reads the state and calls `align` with
+   `mapping_set_id=context.mappingSetId`. It returns nothing without an ontology, so every workflow without one is
+   unchanged. The twin-mapping router gets it as an optional callback for `rulesJobId`; an uploaded `alignment` still
+   wins. No second request that could race with a review change.
+3. **Endpoint** `GET …/ontology-mapping/rule-alignment?ruleSet=approved|draft` (inspection): the alignment plus
+   `X-ODOS-Rules-SHA256`; 404 without an ontology, the export plan's 409/422, 422 without `document.id`.
+4. **`useJobOntology`**: an explicit opt-in that uses the job's stored ontology file as the twin schema, only when it is a
+   compatible TerminusDB schema, so that anchors can be verified. Never implicit.
+5. **Anchors are not twin mappings (decided 12 December 2026, not yet implemented).** An anchor settles what a term
+   means; it does not confirm a binding. Required behaviour of the consumer:
+   - a confirmed semantic anchor may **preselect** compatible twin-mapping candidates (entity class sets);
+   - the anchor's provenance (definition, citation, relation, reviewer, fingerprints) is kept on the candidate, and the
+     candidate says why it was selected;
+   - a twin mapping is **never** marked `confirmed` only because its anchor is; every entry (classes, facts, paths, units,
+     values) needs an explicit twin-mapping confirmation, and nothing is validated before that.
+   The RUML consumer as built still writes verified entity anchors as `confirmed` entries; this is changed after the RUML
+   merge.
+6. **After the RUML merge:** replace the cross-worktree consumer tests (`test_rule_alignment_identity.py`) with in-process
+   tests; check whether `twin_entity_classes` duplicates the consumer's class carving and remove it if so; resolve
+   `api.py` (imports) and regenerate `sbom.spdx.json`; run the extraction suites, since develop changed the prompt
+   (version 16) and `request_context.py` too.
+7. **SHACL** (not built): consumes the same confirmed mapping through a deterministic compiler; the RUML work documents
+   what compiles to Core, what needs SPARQL, and what must be reported as unsupported.
+8. **Merge order and conflicts** (dry runs 11 December 2026): with `develop` clean; with the export fix one import-line
+   conflict in `api.py`; with the RUML worktree `api.py` and `sbom.spdx.json` overlap.
+
+## 11. Limitations
+
+- Only the formats of section 2, tested with the files named in the tests.
+- Matching uses names and descriptions, not meaning: on the test domains 1–4 of 12–14 expected mappings are missed.
+  German and English stemming only. Decisions are per document.
+- Only defined terms are mapped. Entities and facts without a definition are bound by the twin-mapping step.
+- Semantic coverage is not executable coverage: for the school twin, 81 of 123 needed facts are not recorded by the twin
+  at all, 10 are judgements, 21 need derived readings and 11 are direct (RUML hand classification).
+- No benchmark shows that the mappings improve rule quality; the real-model run only shows they reach the right requests
+  and leave the rules valid (about +4% tokens). The A/B/C experiment's differences are as large as the repeats' (small
+  sample, simulated reviewer).
+- The compound-head rule (last word is the head) suits German and English; elsewhere the suggested broad/narrow relation
+  can be reversed. A TerminusDB property `concept` is `<schema><Class>/<property>`, not an IRI TerminusDB defines.
+- One worker process; several would need a file lock (the revision check still refuses outdated decisions).
+
+## 12. Key results
+
+**Matcher** (offline; measured with the archived harness against curated expected mappings written before tuning and then
+held out; the school row is the 50 definitions ODOS extracts from the MBO against the school ontology, the other two are
+invented. The tests keep the floors on three invented domains):
+
+| Domain | P@1 | R@1 | R@5 | Coverage | False suggestions |
+|---|---|---|---|---|---|
+| School (50 MBO definitions, 12 expected) | 0.73 | 0.67 | 0.75 | 0.22 | 1 |
+| Robot (18 invented, 14 expected) | 0.79 | 0.79 | 0.86 | 0.78 | 1 |
+| Equipment (17 invented, 14 expected) | 0.87 | 0.93 | 0.93 | 0.88 | 1 |
+
+The earlier frontend matcher scored 0.00 R@1 on school and equipment. School coverage cannot exceed about 0.24: 38 of the
+50 definitions have no counterpart. Two multilingual embedding models gave no gain (one lowered equipment R@1 from 0.93
+to 0.86; one added 3 to 37 false suggestions), so no model dependency was added.
+
+**End-to-end run** (MBO PDF, school ontology, real review, Bedrock): 3 requests, 51,664 input and 20,692 output tokens
+(about $0.47); 21 schema-valid candidate rules; one `concept` set (`aufenthaltsraum` → `OccupiedRoom`); no rule cites an
+ontology term. Offline, the mappings add 3.9% tokens and leave the legal context unchanged.
+
+**Ontology-aware extraction experiment** (12 paid runs, about $2.4): class outlines in the request gave no measurable gain
+in executable rules, correct bindings or review workload and were removed. Reviewed definition mappings were the only
+context with a consistent structural effect (the aggregate step appeared in 4 of 4 runs, 0 of 2 without; one clause, small
+sample). Legal fidelity of an extraction varies from run to run in every variant.
+
+**Anchors for the binding generator** (offline, lexical only): on MBO, reviewed anchors pre-confirmed 2 entities and moved
+the expected fact reading to first place for 3 instead of 1 of 15 (5 instead of 2 of 20), with no wrong fact added and the
+close, broad and uncertain mappings correctly withheld. The RUML consumer on the fictional FTS-1 set confirmed 5 entities
+(entity decisions 12 → 8, executable coverage unchanged); a subset anchor narrowed `step` by design. With oracle anchors
+(an upper bound) readable facts rose from 0–3 to 8–14 per case where the generator's entity step fails. One authentic
+alignment, simulated reviewers: the mechanism is shown, not an expected gain.
+
+## 13. Tests and archive
+
+`backend/tests/ontology_mapping/`: parsers (formats, namespaces, refusals, cardinality), matching (quality floors per
+domain, never exact, unmapped stay unmapped, determinism, warnings, tie-breaks), API (review workflow, validation,
+persistence, versions, concurrency, exports and SSSOM round trip, damaged state), extraction (no-ontology regression,
+requests, `concept` rules), alignment (reuse rules, conflicts, facts) and alignment identity (golden hashes of the
+consumer's canonical form, determinism, refusals, review provenance, and, when the RUML worktree is present, the real
+consumer confirming authentic producer output). Frontend: `definitionExtraction.test.tsx`, `ontologyMapping.test.ts`,
+`workflowNavigation.test.tsx`.
+
+Archived locally, outside the repository: `~/Documents/FAU/ODOS-Ontology-Mapping-Cleanup-Archive-2026-12-11` (the
+original documents, tests, research scripts and `evaluation.py` at commit 7655da4, and a git bundle of the seven commits)
+and `~/Documents/FAU/ODOS-Ontology-Structure-Context-ABC-2026-12-11` (the A/B/C experiment harness, runs and metrics;
+MBO runs hold partner text and are never committed).

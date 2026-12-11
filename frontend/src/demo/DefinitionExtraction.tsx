@@ -1,15 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
 import type { DemoResult } from "./fixtures";
-import { readJsonFile } from "./jsonFiles";
 import "./digital-twin-validation.css";
 import "./definition-extraction.css";
-import { getDefinitions, getDefinitionsStatus, fileUrl } from "./live";
-import { importOntology, suggestMappings, hashJson, checkDefinitionSources, mappingOutputs, type Mapping, type MappingRun } from "./ontologyMapping";
+import {
+  HttpError, decideOntologyMapping, downloadOntologyMapping, getOntologyMapping, getOntologyMappingLlmContext, regenerateOntologyMapping,
+  removeOntologyMapping, searchOntologyTerms, uploadOntology,
+} from "./live";
+import {
+  PREDICATE_LABELS, evidenceText, notApplicableText, termName, warningText,
+  type MappingDecisionRequest, type MappingLlmContext, type MappingRow, type MappingView, type OntologySource, type OntologyTermSummary, type Predicate,
+} from "./ontologyMapping";
+import { useReviewerName } from "./useRuleReviews";
 
-type OntologyChoice = "enterprise" | "industry" | "skip";
-export interface DefinitionSession { choice: OntologyChoice; file: File | null; ontology: unknown | null; run?: MappingRun }
-export const newDefinitionSession = (): DefinitionSession => ({ choice: "enterprise", file: null, ontology: null });
+type OntologyChoice = OntologySource | "skip";
+/** What the page remembers between visits of the step; the mapping itself is stored by the backend per document. */
+export interface DefinitionSession { choice: OntologyChoice }
+export const newDefinitionSession = (): DefinitionSession => ({ choice: "enterprise" });
 
 /** Prefer V2, then V1, then Legal JSON. Never modifies the existing extraction pipeline. */
 export function definitionLegalSource(result: DemoResult): unknown {
@@ -18,117 +25,100 @@ export function definitionLegalSource(result: DemoResult): unknown {
   if (result.live?.legal != null) return result.live.legal;
   try { return JSON.parse(result.json); } catch { return null; }
 }
-/** Legacy preview helper retained for callers; the mapping page exports mappingOutputs instead. */
-export function definitionPreview(result: DemoResult, session: DefinitionSession) {
-  return {
-    artifactType: "odos-definition-input-preview",
-    status: "demo_not_mapped",
-    description: "Preview only: no definitions have been extracted or mapped. Not used by rule extraction.",
-    legalJson: definitionLegalSource(result),
-    ontology: session.choice === "skip" ? null : { type: session.choice, filename: session.file?.name ?? null, data: session.ontology },
-    mappings: [],
-  };
-}
+
+const ONTOLOGY_ACCEPT = ".json,.jsonld,.ttl,.owl,.rdf,.xml,.nt,.n3,.trig,application/json,application/ld+json,text/turtle,application/rdf+xml";
+const PREDICATES = Object.keys(PREDICATE_LABELS) as Predicate[];
+const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export function DefinitionExtraction({ result, session, onChange, header, onBack, onContinue }: {
   result: DemoResult; session: DefinitionSession; onChange: (session: DefinitionSession) => void;
   header: ReactNode; onBack: () => void; onContinue: () => void;
 }) {
+  const job = result.live?.jobId;
   const input = useRef<HTMLInputElement>(null);
   const request = useRef(0);
-  const [busy, setBusy] = useState(false);
-  const [reviewer, setReviewer] = useState("");
-  const [reading, setReading] = useState(false);
+  const [view, setView] = useState<MappingView | null>(null);
+  const [context, setContext] = useState<MappingLlmContext | null>(null);
+  const [loading, setLoading] = useState(Boolean(job));
+  const [busy, setBusy] = useState<string | null>(null);
+  const [reviewer, setReviewer] = useReviewerName(); // the same remembered name as in Rule Review
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => () => { request.current++; }, []);
-  const select = (choice: OntologyChoice) => {
-    request.current++; setReading(false); setBusy(false); setError(null);
-    if (input.current) input.current.value = "";
-    onChange({ choice, file: null, ontology: null });
-  };
-  const upload = async (file: File | undefined) => {
-    if (!file || session.choice === "skip") return;
-    const id = ++request.current;
-    setBusy(false);
-    const choice = session.choice;
-    setReading(true); setError(null);
-    onChange({ choice, file: null, ontology: null });
+
+  const refreshContext = useCallback(async (id: number) => {
+    if (!job) return;
     try {
-      const ontology = await readJsonFile(file);
-      if (request.current === id) onChange({ choice, file, ontology });
+      const next = await getOntologyMappingLlmContext(job);
+      if (request.current === id) setContext(next);
+    } catch { if (request.current === id) setContext(null); }
+  }, [job]);
+  /** Shows a new backend state (and what rule extraction will receive from it), unless a newer request was made. */
+  const show = useCallback((id: number, next: MappingView) => {
+    if (request.current !== id) return;
+    setView(next);
+    if (next.ontologySource && next.ontology) onChange({ choice: next.ontologySource });
+    void refreshContext(id);
+  }, [onChange, refreshContext]);
+
+  useEffect(() => {
+    if (!job) return;
+    const id = ++request.current;
+    const controller = new AbortController();
+    setLoading(true);
+    getOntologyMapping(job, controller.signal)
+      .then(next => show(id, next), e => { if (request.current === id && !controller.signal.aborted) setError(message(e, "The mapping could not be loaded.")); })
+      .finally(() => { if (request.current === id) setLoading(false); });
+    return () => { controller.abort(); request.current++; };
+  }, [job]);
+
+  /** Runs a backend call and shows its answer. Its error goes to `onError` (shown where the action was taken), else to the
+   *  alert of the ontology card; returns the error message, or null on success. */
+  const act = async (label: string, call: () => Promise<MappingView | void>, onError?: (text: string, error: unknown) => void): Promise<string | null> => {
+    if (!job) return "No document is open.";
+    const id = ++request.current;
+    setBusy(label); setError(null);
+    try {
+      const next = await call();
+      if (next) show(id, next);
+      else if (request.current === id) { setView({ ontology: null }); setContext(null); }
+      return null;
     } catch (e) {
-      if (request.current === id) setError(e instanceof Error ? e.message : "The file could not be read.");
-    } finally {
-      if (request.current === id) { setReading(false); if (input.current) input.current.value = ""; }
+      const text = message(e, "The request failed.");
+      if (request.current === id) (onError ?? setError)(text, e);
+      return text;
     }
+    finally { if (request.current === id) { setBusy(null); if (input.current) input.current.value = ""; } }
   };
-  const run = session.run;
-  const ready = !reading && (session.choice === "skip" || session.ontology !== null);
-  const start = async () => {
-    if (!ready || !result.live?.jobId || !session.ontology) return;
-    const id = ++request.current;
-    setBusy(true); setError(null);
-    onChange({ ...session, run: undefined });
-    try {
-      const targets = importOntology(session.ontology);
-      const job = result.live.jobId;
-      const definitions = await getDefinitions(job);
-      const legalResponse = await fetch(fileUrl(job, definitions.legalJsonSource === "reviewed" ? "reviewed_legal.json" : "document.json"));
-      if (!legalResponse.ok) throw new Error("Could not load the current Legal JSON.");
-      const legal: unknown = await legalResponse.json();
-      const base = definitionLegalSource(result);
-      if (!base) throw new Error("Legal input is missing. Reopen the document.");
-      checkDefinitionSources(definitions, legal, base);
-      const status = await getDefinitionsStatus(job);
-      if (status.state !== "current" || status.legalJsonSha256 !== definitions.legalJsonSha256) throw new Error("The legal source changed. Reload the document before mapping.");
-      const [ontologyHash, legalHash, baseHash] = await Promise.all([hashJson(session.ontology), hashJson(legal), hashJson(base)]);
-      if (request.current !== id) return;
-      onChange({ ...session, run: { targets, definitions, legal, base, ontology: session.ontology, mappings: suggestMappings(definitions, targets), ontologyHash, legalHash, baseHash, createdAt: new Date().toISOString() } });
-    } catch (e) { if (request.current === id) setError(e instanceof Error ? e.message : "Mapping could not be completed."); }
-    finally { if (request.current === id) setBusy(false); }
+  const upload = (file: File | undefined) => {
+    if (!file || session.choice === "skip" || !job) return;
+    const source = session.choice;
+    void act("Uploading and matching…", () => uploadOntology(job, file, source));
   };
-  const edit = (index: number, patch: Partial<Mapping>) => {
-    if (!run) return;
-    request.current++;
+  /** Records a decision; resolves with the reason it was refused (shown in the row), or null. */
+  const decide = async (body: MappingDecisionRequest): Promise<string | null> => {
+    if (!job) return "No document is open.";
+    if (body.action !== "reset" && !reviewer.trim()) return "Enter your reviewer name (above the list) before saving a decision.";
+    // a decision made on an outdated row (another tab or reviewer changed it) is refused: show the current state
+    const reload = (_: string, e: unknown) => {
+      if (e instanceof HttpError && e.status === 409) void getOntologyMapping(job).then(next => show(++request.current, next), () => {});
+    };
+    return act("Saving decision…", () => decideOntologyMapping(job, { ...body, reviewer: reviewer.trim() }), reload);
+  };
+  const download = (kind: "json" | "sssom" | "sssom-candidates") => {
+    if (!job) return;
     setError(null);
-    onChange({ ...session, run: { ...run, mappings: run.mappings.map((m,i) => i === index ? { ...m, ...patch, status: "pending", reviewer: "", reviewedAt: null } : m) } });
+    downloadOntologyMapping(job, result.filename ?? "document", kind).catch(e => setError(message(e, "The download failed.")));
   };
-  const decide = (index: number, status: Mapping["status"]) => {
-    if (!run) return;
-    const m = run.mappings[index];
-    if (!reviewer.trim()) { setError("Enter your reviewer name before saving a decision."); return; }
-    if (status === "accepted" && (!m.targetId || m.relation === "unmapped")) { setError("Choose a target and mapping relation before accepting."); return; }
-    if ((m.uncertainty.length || m.relation !== "exact") && status === "accepted" && !m.comment.trim()) { setError("Add a comment explaining scope or uncertainty before accepting this mapping."); return; }
-    if (status === "rejected" && !m.comment.trim()) { setError("Add a reason before rejecting a suggestion."); return; }
-    request.current++;
-    setError(null);
-    onChange({ ...session, run: { ...run, mappings: run.mappings.map((m,i) => i === index ? { ...m, status, reviewer: reviewer.trim(), reviewedAt: new Date().toISOString() } : m) } });
-  };
-  const download = async (kind: "mappedDefinitions" | "v3") => {
-    if (!run) return;
-    if (!result.live?.jobId) return;
-    const generation = request.current;
-    try {
-      const status = await getDefinitionsStatus(result.live.jobId);
-      if (status.state !== "current" || status.legalJsonSha256 !== run.definitions.legalJsonSha256) {
-        onChange({ ...session, run: undefined });
-        throw new Error("The definitions changed. Generate and review new mapping suggestions.");
-      }
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not verify the current definitions."); return; }
-    if (generation !== request.current) return;
-    const output = mappingOutputs(run)[kind];
-    const href = URL.createObjectURL(new Blob([JSON.stringify(output, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a"); link.href = href;
-    link.download = `${(result.filename ?? "document").replace(/\.pdf$/i, "")}.${kind === "v3" ? "llm-input-v3" : "mapped-definitions"}.json`;
-    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(href), 1000);
-  };
+
+  const ontology = view?.ontology ?? null;
+  const stored = ontology !== null;
+  const ready = !loading && busy === null && (session.choice === "skip" || stored);
   return <main className="workspace definition-extraction">
     {header}
     <div className="twin-body">
       <div className="twin-heading"><h1>Definition Extraction</h1><span className="demo-status">Mapping review</span></div>
-      <p className="muted">Connect terms from the extracted legal document to ontology classes, properties and relationships, so rules and digital twin data can use consistent definitions.</p>
+      <p className="muted">Connect terms defined in the legal document to ontology classes, properties and relationships. Accepted mappings are passed to rule extraction as background on what a legal term refers to; the legal wording always prevails.</p>
       <section className="twin-card" aria-labelledby="definition-source-heading">
-        <div className="twin-source"><Icon name="file" size={18} /><span id="definition-source-heading">Source: <strong>{result.filename ?? result.title}</strong><small>Extracted Legal JSON</small></span></div>
+        <div className="twin-source"><Icon name="file" size={18} /><span id="definition-source-heading">Source: <strong>{result.filename ?? result.title}</strong><small>Definitions of the current Legal JSON</small></span></div>
         <h2>Choose an ontology</h2>
         <p className="muted">Use your enterprise ontology, an industry ontology, or skip this step if no ontology is available.</p>
         <fieldset className="definition-choices"><legend className="definition-legend">Ontology source</legend>
@@ -137,52 +127,162 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
             ["industry", "Industry ontology", "Shared terms and concepts for your industry."],
             ["skip", "No ontology available", "Skip mapping and continue to rule extraction."],
           ] as const).map(([choice, title, description]) => <label key={choice} className={`definition-choice${session.choice === choice ? " selected" : ""}`}>
-            <input type="radio" name="ontology-source" value={choice} checked={session.choice === choice} onChange={() => select(choice)} />
+            <input type="radio" name="ontology-source" value={choice} checked={session.choice === choice} disabled={busy !== null}
+              onChange={() => { setError(null); onChange({ choice }); }} />
             <span><strong>{title}</strong><small>{description}</small></span>
           </label>)}
         </fieldset>
-        {session.choice !== "skip" && <>
-          <div className="twin-upload" role="button" tabIndex={0} aria-label="Choose ontology JSON file"
+        {session.choice !== "skip" && job && <>
+          <div className="twin-upload" role="button" tabIndex={0} aria-label="Choose ontology file"
             onClick={() => input.current?.click()} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.current?.click(); } }}
-            onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void upload(e.dataTransfer.files?.[0]); }}>
-            <Icon name="upload" size={28} /><strong>Drop an ontology JSON file here or click to choose</strong><span>JSON · {session.choice === "enterprise" ? "Enterprise" : "Industry"} ontology</span>
+            onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(e.dataTransfer.files?.[0]); }}>
+            <Icon name="upload" size={28} /><strong>{stored ? "Drop a new ontology version here or click to choose" : "Drop an ontology file here or click to choose"}</strong>
+            <span>TerminusDB schema JSON, JSON-LD, Turtle, RDF/XML (OWL), N-Triples · {session.choice === "enterprise" ? "Enterprise" : "Industry"} ontology</span>
           </div>
-          <input ref={input} type="file" accept=".json,application/json" hidden aria-label="Ontology JSON file" onChange={e => void upload(e.target.files?.[0])} />
+          <input ref={input} type="file" accept={ONTOLOGY_ACCEPT} hidden aria-label="Ontology file" onChange={e => upload(e.target.files?.[0])} />
         </>}
-        {session.file && <div className="twin-file" role="status"><Icon name="file" size={18} /><span><strong>{session.file.name}</strong><small>Selected locally · JSON syntax checked</small></span><button type="button" className="btn small" onClick={() => select(session.choice)}>Remove file</button></div>}
-        {reading && <p role="status">Checking JSON syntax…</p>}
+        {ontology && job && <div className="twin-file" role="status"><Icon name="file" size={18} />
+          <span><strong>{ontology.filename}</strong><small>{ontology.title} · {ontology.format} · version {ontology.version} · {ontology.termCount} terms ({Object.entries(ontology.termKinds).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(", ")})</small></span>
+          <button type="button" className="btn small" disabled={busy !== null} onClick={() => void act("Removing…", () => removeOntologyMapping(job))}>Remove ontology and decisions</button></div>}
+        {ontology?.warnings.length ? <ul className="mapping-warnings">{ontology.warnings.map(w => <li key={w}>{w}</li>)}</ul> : null}
+        {session.choice === "skip" && stored && <p className="alert warn" role="note">A mapping is stored for this document, and rule extraction uses its accepted mappings. Remove the ontology to extract without it.</p>}
+        {(loading || busy) && <p role="status">{loading ? "Loading the mapping…" : busy}</p>}
         {error && <p className="alert error" role="alert">{error}</p>}
-        <p className="twin-note">Uses the current Definitions JSON and Legal JSON. Suggestions use local name matching, not an LLM. They are candidates, not verified equivalences. You can manually select classes or properties for unmatched terms.</p>
-        {session.choice !== "skip" && <button className="btn primary" disabled={!ready || busy || !result.live?.jobId} onClick={() => void start()}>{busy ? "Loading definitions and matching…" : run ? "Regenerate suggestions" : "Map definitions"}</button>}
-        {!result.live?.jobId && <p>Process a real document first to load its extracted definitions.</p>}
+        <p className="twin-note">Suggestions are computed by the backend from names, synonyms, descriptions and the ontology structure, without an LLM. A score measures similarity, not certainty. Nothing is used until a reviewer accepts it, and no suggestion is ever an exact match on its own.</p>
+        {!job && <p>Process a real document first to load its extracted definitions.</p>}
       </section>
-      {run && <section className="twin-card" aria-label="Review definition mappings">
-        <h2>Review mappings</h2>
-        <p>{run.mappings.filter(m => m.status === "accepted").length} accepted · {run.mappings.filter(m => m.status === "rejected").length} rejected · {run.mappings.filter(m => m.status === "pending").length} pending</p>
-        <label>Reviewer name <input value={reviewer} onChange={e => setReviewer(e.target.value)} /></label>
-        <p className="muted">Compare meaning and scope, not only names. Editing resets the decision. Rejection removes a proposed link, not the legal requirement.</p>
-        {run.mappings.length === 0 && <p>No definitions were extracted. The legal input remains unchanged.</p>}
-        {run.mappings.map((m,i) => {
-          const target = run.targets.find(t => t.id === m.targetId);
-          return <details className="mapping-row" key={m.id} >
-            <summary>{m.term} → {target?.label ?? "Unmapped"} <span>{m.status}</span></summary>
-            <div className="mapping-columns"><div><h3>Legal source</h3><p>{m.citation}</p><p>{m.text}</p><small>{m.sourceElementId}</small><details><summary>Show definition JSON</summary><pre>{JSON.stringify(run.definitions.definitions.find(d => d.id === m.definitionId), null, 2)}</pre></details></div>
-            <div><h3>Ontology target</h3><label>Target <select value={m.targetId} onChange={e => edit(i, { targetId: e.target.value, relation: e.target.value ? "approximate" : "unmapped" })}><option value="">Unmapped / no target</option>{run.targets.map(t => <option key={t.id} value={t.id}>{t.kind}: {t.label}{t.owner ? ` (${t.owner.split(/[#:]/).pop()})` : ""}</option>)}</select></label>
-            {target && <><p>{target.description}</p><small>{target.iri}</small>{target.type && <p>Type: {target.type}</p>}<details><summary>Show source schema JSON</summary><pre>{JSON.stringify(target.source,null,2)}</pre></details></>}
-            <label>Relation <select value={m.relation} onChange={e => edit(i, { relation: e.target.value as Mapping["relation"] })}>{["approximate","exact","target_broader","target_narrower","unmapped"].map(r => <option key={r}>{r}</option>)}</select></label>
-            <p>{m.reason}</p><label>Review comment / scope explanation<textarea value={m.comment} onChange={e => edit(i, { comment: e.target.value })} /></label>
-            <div className="mapping-actions"><button className="btn" onClick={() => decide(i,"accepted")}>Accept mapping</button><button className="btn" onClick={() => decide(i,"rejected")}>Reject suggestion</button><button className="btn" onClick={() => edit(i,{})}>Leave pending</button></div>
-            {m.reviewedAt && <small>{m.reviewer} · {m.reviewedAt}</small>}</div></div>
-          </details>;
-        })}
-      </section>}
-      {run && <section className="twin-card" aria-labelledby="definition-output-heading"><h2 id="definition-output-heading">Mapping outputs</h2>
-        <p>The mapped-definitions document includes every decision and source definition. V3 keeps the existing legal input and includes only accepted mappings and their definitions; pending and rejected entries stay listed as unresolved.</p>
-        <div className="mapping-actions"><button className="btn" onClick={() => void download("mappedDefinitions")}>Download mapped definitions JSON</button><button className="btn" onClick={() => void download("v3")}>Download LLM input JSON V3</button></div>
-        <p className="twin-note">Reviews stay in this document session; download to keep a copy. V1/V2 and existing rules are unchanged. Rule extraction still uses its existing input, not this V3 download.</p>
+      {view?.rows && ontology && job && <ReviewSection view={view} job={job} reviewer={reviewer} onReviewer={setReviewer} busy={busy !== null} onDecide={decide}
+        onRegenerate={() => void act("Matching again…", () => regenerateOntologyMapping(job))} />}
+      {ontology && <section className="twin-card" aria-labelledby="definition-output-heading"><h2 id="definition-output-heading">Use in rule extraction and exports</h2>
+        <LlmContextSummary context={context} />
+        <div className="mapping-actions">
+          <button className="btn" onClick={() => download("json")}>Download mapping JSON</button>
+          <button className="btn" onClick={() => download("sssom")}>Download SSSOM TSV</button>
+          <button className="btn" onClick={() => download("sssom-candidates")}>SSSOM TSV with open candidates</button>
+        </div>
+        <p className="twin-note">The SSSOM file lists reviewed mappings (rejected ones as “Not”), with their justification and reviewer; it describes what terms mean, not how twin data is bound or how rules execute. The JSON file adds the legal citation, scope, review comments and history.</p>
       </section>}
       <div className="twin-actions"><button type="button" className="btn" onClick={onBack}><Icon name="back" size={16} />Back to Document</button>
-        <button type="button" className="btn primary" disabled={!ready || busy || (session.choice !== "skip" && !run)} onClick={onContinue}>{session.choice === "skip" ? "Skip and continue to Rule Extraction" : "Continue to Rule Extraction"}<Icon name="chevron-right" size={16} /></button></div>
+        <button type="button" className="btn primary" disabled={!ready} onClick={onContinue}>{session.choice === "skip" ? "Skip and continue to Rule Extraction" : "Continue to Rule Extraction"}<Icon name="chevron-right" size={16} /></button></div>
     </div>
   </main>;
+}
+
+function LlmContextSummary({ context }: { context: MappingLlmContext | null }) {
+  if (!context) return <p className="muted">Checking what rule extraction will receive…</p>;
+  const excluded = Object.entries(context.excluded ?? {}).filter(([, n]) => n > 0);
+  const mappings = context.applicableMappings ?? 0, definitions = context.definitionsWithMappings ?? 0;
+  return <div role="status" aria-label="Rule extraction context">
+    <p><strong>{mappings} accepted mapping{mappings === 1 ? "" : "s"}</strong> for {definitions} definition{definitions === 1 ? "" : "s"} will be given to rule extraction, only in the requests whose legal text uses the term.</p>
+    {context.definitionsState && context.definitionsState !== "current" && <p className="alert warn">The definitions are not current ({context.definitionsState}); rule extraction uses no mappings until they are.</p>}
+    {excluded.length > 0 && <p className="muted">Not used: {excluded.map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(" · ")}.</p>}
+  </div>;
+}
+
+function ReviewSection({ view, job, reviewer, onReviewer, busy, onDecide, onRegenerate }: {
+  view: MappingView; job: string; reviewer: string; onReviewer: (v: string) => void; busy: boolean;
+  onDecide: (body: MappingDecisionRequest) => Promise<string | null>; onRegenerate: () => void;
+}) {
+  const counts = view.counts;
+  const rows = view.rows ?? [];
+  return <section className="twin-card" aria-label="Review definition mappings">
+    <h2>Review mappings</h2>
+    {counts && <p>{counts.accepted} accepted · {counts.rejected} rejected · {counts.unmappable} without a fitting term · {counts.pending} pending{counts.noCandidates ? ` · ${counts.noCandidates} without candidates` : ""}</p>}
+    {view.suggestionsStale && <p className="alert warn" role="alert">The legal text changed since these suggestions were made. <button className="btn small" disabled={busy} onClick={onRegenerate}>Match again</button></p>}
+    <label className="mapping-reviewer">Reviewer name <input value={reviewer} onChange={e => onReviewer(e.target.value)} /></label>
+    <p className="muted">Compare meaning and scope, not only names. Choose the relation from the legal term to the ontology term. An exact match, a definition with uncertainty or a manually chosen term needs a comment; so does a rejection. Decisions are saved for this document.</p>
+    {rows.length === 0 && <p>No definitions were extracted. The legal input remains unchanged.</p>}
+    {rows.map(row => <MappingRowView key={row.definition.id} row={row} job={job} busy={busy} onDecide={onDecide} />)}
+  </section>;
+}
+
+interface Choice { id: string; term: OntologyTermSummary | undefined; score: number | null; suggested: Predicate; evidence: MappingRow["candidates"][number]["evidence"] | null }
+
+function MappingRowView({ row, job, busy, onDecide }: { row: MappingRow; job: string; busy: boolean; onDecide: (body: MappingDecisionRequest) => Promise<string | null> }) {
+  const d = row.definition;
+  const [comment, setComment] = useState("");
+  const [relations, setRelations] = useState<Record<string, Predicate>>({});
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<OntologyTermSummary[] | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<string | null>(null);
+  const decisionFor = (objectId: string | null) => row.decisions.find(x => x.objectId === objectId);
+  const accepted = row.decisions.filter(x => x.status === "accepted");
+  const unmappable = decisionFor(null);
+  const best = row.candidates[0];
+  const headline = accepted.length ? accepted.map(x => `${PREDICATE_LABELS[x.predicate ?? "skos:relatedMatch"]}: ${termName(row.terms[x.objectId ?? ""], x.objectId ?? "")}`).join("; ")
+    : best ? `best candidate ${termName(row.terms[best.objectId], best.objectId)}` : "no candidate";
+  const send = async (body: Omit<MappingDecisionRequest, "definitionId" | "comment">) => {
+    setRowError(null);
+    const refused = await onDecide({ definitionId: d.id, comment, expectedRevision: row.revision, ...body });
+    if (refused) setRowError(refused);
+    else if (body.action !== "reset") setComment("");
+  };
+  const search = async () => {
+    setSearchError(null);
+    try { setFound(await searchOntologyTerms(job, query.trim())); } catch (e) { setSearchError(message(e, "The search failed.")); }
+  };
+  const known = new Set(row.candidates.map(c => c.objectId));
+  const choices: Choice[] = [
+    ...row.candidates.map(c => ({ id: c.objectId, term: row.terms[c.objectId], score: c.score, suggested: c.suggestedPredicate, evidence: c.evidence })),
+    ...row.decisions.filter(x => x.objectId && !known.has(x.objectId))
+      .map(x => ({ id: x.objectId!, term: row.terms[x.objectId!], score: null, suggested: x.predicate ?? "skos:relatedMatch", evidence: null })),
+  ];
+  for (const c of choices) known.add(c.id);
+  const manual = (found ?? []).filter(t => !known.has(t.id));
+  choices.push(...manual.map(t => ({ id: t.id, term: t, score: null, suggested: "skos:relatedMatch" as Predicate, evidence: null })));
+  return <details className="mapping-row">
+    <summary>{d.term} → {headline} <span>{row.status}</span>{row.warnings.length > 0 && <em className="mapping-flag" title={row.warnings.map(warningText).join("\n")}>{row.warnings.length} warning{row.warnings.length === 1 ? "" : "s"}</em>}</summary>
+    <div className="mapping-columns">
+      <div><h3>Legal definition</h3><p><strong>{d.citation ?? d.anchorElementId}</strong>{d.pages.length > 0 && <small> · page {d.pages.join(", ")}</small>}</p>
+        <p>{d.text}</p>
+        {d.aliases.length > 0 && <p className="muted">Also: {d.aliases.join(", ")}</p>}
+        <p className="muted">Scope: {d.scope.kind ?? "document"}{d.scope.governsElementId ? ` (${d.scope.governsElementId})` : ""}{d.scope.phrase ? ` — “${d.scope.phrase}”` : ""}</p>
+        {d.uncertainty.length > 0 && <p className="alert warn">Uncertain: {d.uncertainty.join(", ").replace(/_/g, " ")}</p>}
+        {row.warnings.length > 0 && <ul className="mapping-warnings">{row.warnings.map(w => <li key={w}>{warningText(w)}</li>)}</ul>}
+      </div>
+      <div><h3>Your review</h3>
+        <label>Review comment / scope explanation<textarea value={comment} onChange={e => setComment(e.target.value)} /></label>
+        {rowError && <p className="alert error" role="alert">{rowError}</p>}
+        <div className="mapping-actions">
+          {unmappable ? <button className="btn" disabled={busy} onClick={() => void send({ objectId: null, action: "reset" })}>Undo “no fitting term”</button>
+            : <button className="btn" disabled={busy || accepted.length > 0} onClick={() => void send({ objectId: null, action: "unmappable" })}>No fitting ontology term</button>}
+        </div>
+        {unmappable && <small>No fitting term · {unmappable.reviewer} · {unmappable.decidedAt}{unmappable.comment && ` · ${unmappable.comment}`}</small>}
+        <h3>Ontology candidates</h3>
+        {row.candidates.length === 0 && <p className="muted">No candidate scored high enough. Search the ontology below, or confirm that no term fits.</p>}
+        <ol className="mapping-candidates">{choices.map(choice => {
+          const decision = decisionFor(choice.id);
+          const relation = relations[choice.id] ?? decision?.predicate ?? choice.suggested;
+          const t = choice.term;
+          return <li key={choice.id} className={`mapping-candidate${decision ? ` ${decision.status}` : ""}`}>
+            <p><strong>{t?.label ?? choice.id}</strong> <small>{t?.kind?.replace("_", " ")}{t?.owner ? ` of ${t.owner.label}` : ""}{t?.range ? ` → ${t.range.label}` : ""}</small>
+              <span className="mapping-score" title="Similarity score: not a probability">{choice.score !== null ? ` similarity ${choice.score.toFixed(2)}` : " chosen manually"}</span></p>
+            <small className="mapping-iri">{t?.curie ?? t?.iri ?? choice.id}</small>
+            {t?.description && <p className="muted">{t.description}</p>}
+            {t?.parents.length ? <p className="muted">Subclass of {t.parents.map(p => p.label).join(", ")}</p> : null}
+            {choice.evidence && <details><summary>Evidence</summary><ul className="mapping-evidence">{choice.evidence.map((e, i) => <li key={i}>{evidenceText(e)}</li>)}</ul></details>}
+            <label>Relation (legal term → ontology term) <select value={relation} disabled={busy || Boolean(decision)}
+              onChange={e => setRelations({ ...relations, [choice.id]: e.target.value as Predicate })}>
+              {PREDICATES.map(p => <option key={p} value={p}>{PREDICATE_LABELS[p]} ({p}){p === choice.suggested && choice.evidence ? " · suggested" : ""}</option>)}
+            </select></label>
+            {decision ? <p className="mapping-decision">{decision.status === "accepted" ? "Accepted" : "Rejected"} as {PREDICATE_LABELS[decision.predicate ?? "skos:relatedMatch"]} · {decision.reviewer} · {decision.decidedAt}
+              {decision.comment && <> · {decision.comment}</>}{decision.carriedFrom && <> · kept from an earlier ontology version</>}
+              {decision.status === "accepted" && !decision.applies && <strong> · not used by rule extraction: {notApplicableText(decision.notApplicableReason)}</strong>}
+              {" "}<button className="btn small" disabled={busy} onClick={() => void send({ objectId: choice.id, action: "reset" })}>Reset</button></p>
+              : <div className="mapping-actions">
+                <button className="btn" disabled={busy || Boolean(unmappable)} onClick={() => void send({ objectId: choice.id, action: "accept", predicate: relation })}>Accept mapping</button>
+                <button className="btn" disabled={busy} onClick={() => void send({ objectId: choice.id, action: "reject", predicate: relation })}>Reject suggestion</button>
+              </div>}
+          </li>;
+        })}</ol>
+        <div className="mapping-search">
+          <label>Find another ontology term <input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void search(); }} /></label>
+          <button className="btn small" onClick={() => void search()}>Search</button>
+        </div>
+        {searchError && <p className="alert error" role="alert">{searchError}</p>}
+        {found && manual.length === 0 && <p className="muted">No other term matches “{query}”.</p>}
+      </div>
+    </div>
+  </details>;
 }
