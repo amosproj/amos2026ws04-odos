@@ -159,7 +159,7 @@ def test_the_second_prompt_example_is_valid_and_shows_what_the_runs_avoided():
 def test_the_prompt_still_says_that_declaring_what_a_condition_needs_is_no_invention():
     # what prompt 12 introduced after the root-cause analysis is kept by prompt 13, in its shorter wording
     text = prompt.system_prompt({"language": "de", "documentType": "de_legislation"})
-    assert prompt.PROMPT_VERSION == "15"
+    assert prompt.PROMPT_VERSION == "16"
     assert "Declaring what the wording needs is no invention" in text
     assert "a choice left to the addressee" in text and "`require` (of a duty never true)" in text
     assert "take `over` (a collection or relation)" in text

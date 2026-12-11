@@ -10,7 +10,7 @@ The design and the decisions behind it are in [rule-json-3-proposal.md](rule-jso
 | Schema loading, detection of a stored 2.0 file | `backend/src/odos/rule_json/schemas.py` |
 | Model helpers (sources, parents, scopes, targets) | `backend/src/odos/rule_json/model.py`, `units.py`; the source text and its quantities as the checks read them: `source_text.py`, `source_units.py`; document-type profiles: `document_profiles.py` |
 | Deterministic validator and coverage | `backend/src/odos/rule_json/validate.py`, semantic review checks in `semantics.py` |
-| Extraction (prompt 15, names, vocabulary, merge, revision, correction) | `backend/src/odos/llm/extraction/runner.py`, `prompt.py`, `answer_names.py`, `vocabulary.py`, `incremental.py`, `correction.py`, `verification.py` |
+| Extraction (prompt 16, names, vocabulary, merge, revision, correction) | `backend/src/odos/llm/extraction/runner.py`, `prompt.py`, `answer_names.py`, `vocabulary.py`, `incremental.py`, `correction.py`, `verification.py` |
 | Source fidelity, completeness and review classification | `backend/src/odos/rule_json/fidelity.py`, `completeness.py`, `classification.py` |
 | Shared pipeline (Bedrock client, input views, planning, context, results, reprocessing) | `backend/src/odos/llm/` (`bedrock.py`, `model_output.py`, `errors.py`, `inputs/`, `chunking/chunk_planner.py`, `chunking/scope.py`, `chunking/selection.py`, `extraction/request_context.py`, `extraction/results.py`, `extraction/replay.py`) |
 | Review hashing and export | `backend/src/odos/rule_json/review.py`, used by `backend/src/odos/rule_reviews.py` |
@@ -257,7 +257,9 @@ Stated values. A number in the cited wording must be in the logic as that number
 
 These are counts, not a quality measure. The validator never claims that a rule states its source correctly, and the CLI prints this.
 
-## 4. Extraction (prompt version 15, workflow 4)
+## 4. Extraction (prompt version 16, workflow 4)
+
+Prompt 16 differs from prompt 15 in one sentence of rule 9 (PROVENANCE): a sentence is cited with `{"element", "sentence"}` only when `sentences` lists it, and an element no sentence spans is cited by its ID alone. A live run had cited `…/abs-1/s1` for an Absatz without sentence entries (the unit could not be segmented), which the validator reports as `unknown_sentence`.
 
 `backend/src/odos/llm/extraction/runner.py` uses the shared document pipeline of `backend/src/odos/llm/` (also used by the Legal JSON and LLM-input tooling):
 
@@ -624,7 +626,7 @@ Four selections (one held out), three repetitions of 3.0 with up to three calls,
 
 1. Run `docker compose up -d --build backend frontend`.
 2. For a single part, open Rule Extraction → Preview Rule Extraction → "Choose articles / § provisions" and tick one entry. A document without articles or § sections, such as the technical standard, offers its top-level clauses and annexes.
-3. Check that the preview shows prompt version 15. The preview is free; only "Start paid extraction" calls Bedrock.
+3. Check that the preview shows prompt version 16. The preview is free; only "Start paid extraction" calls Bedrock.
 4. A job extracted as Rule JSON 2.0 shows that its rules must be extracted again (§6).
 
 ### Stabilization of 2026-12-04 (offline, no paid call)

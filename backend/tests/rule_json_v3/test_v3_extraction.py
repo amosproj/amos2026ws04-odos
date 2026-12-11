@@ -117,7 +117,7 @@ def test_the_parts_merge_back_into_the_handwritten_rule_set():
     assert data["facts"] == {k: v for k, v in SPEC["facts"].items() if k in data["facts"]}
     assert result.report["validation"]["counts"]["invalid_logic"] == 0
     assert result.generation["extractionStatus"]["complete"] is True
-    assert result.generation["promptVersion"] == prompt.PROMPT_VERSION == "15"
+    assert result.generation["promptVersion"] == prompt.PROMPT_VERSION == "16"
     assert all("rawResponse" in r for c in result.report["chunks"] for r in c["report"]["rounds"])
 
 
