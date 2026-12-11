@@ -1,0 +1,426 @@
+// @vitest-environment jsdom
+// The mapping-proposal workflow on the RUML panel, against a fake backend that records every request: proposals are
+// shown with their status and evidence, nothing is confirmed unless the user confirms it, missing data is listed, the
+// reviewed mapping is exported or handed to the RUML run (with the inferred schema), and a mapping with errors is not.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MappingProposals } from "./MappingProposals";
+import type { Candidate, Generated, Reviewed } from "./twinMappingApi";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code, headers: { "content-type": "application/json" } });
+const cand = (id: string, path: string[], evidence: number, extra = {}): Candidate => ({
+  id, kind: "direct" as const, value: { path }, objectIds: [`Leitung.${path[0]}`], score: evidence, evidence,
+  features: { lexical: 0, semantic: evidence }, gates: { path: `ok: ${path.join(" → ")}`, type: "ok: number" },
+  instances: { filled: 3, of: 3, examples: [2.5] }, ...extra });
+
+const GENERATED: Generated = {
+  mapping: { mappingFormat: "odos-twin-mapping", id: "generated-1", entities: {}, facts: {}, unmapped: {} },
+  proposal: {
+    format: "odos-mapping-proposal", mappingId: "generated-1", generator: "odos-twin-mapping-generator/0.1",
+    coverage: { facts: 3, proposed: 1, ambiguous: 0, unresolved: 1, not_in_twin: 1, not_recorded: 0, entity_unresolved: 0 },
+    entities: {
+      cable: { status: "proposed", classes: ["Leitung"], score: 0.6, features: {}, note: null,
+               alternatives: [{ classes: ["Leitung"], via: "Leitung", score: 0.6, features: {} }, { classes: ["Stromkreis"], via: "Stromkreis", score: 0.3, features: {} }] },
+      circuit: { status: "unresolved", classes: [], score: 0.33, features: {}, note: "no twin class has enough evidence",
+                 alternatives: [{ classes: ["Stromkreis"], via: "Stromkreis", score: 0.33, features: {} }] },
+    },
+    facts: {
+      "cable.cross_section": { status: "proposed", reason: "one candidate leads", classes: ["Leitung"], chosen: "c-1", nearMisses: [],
+                               candidates: [cand("c-1", ["querschnitt_mm2"], 0.8), cand("c-2", ["laenge_m"], 0.2)] },
+      "cable.length": { status: "unresolved", reason: "not enough evidence", classes: ["Leitung"], chosen: null, nearMisses: [],
+                        candidates: [cand("c-3", ["laenge_m"], 0.4)] },
+      "cable.colour": { status: "not_in_twin", reason: "no property of a compatible type", classes: ["Leitung"], chosen: null, nearMisses: [], candidates: [] },
+    },
+    demand: { entities: { cable: { label: "cable" }, circuit: { label: "final circuit" } },
+              facts: { "cable.cross_section": { entity: "cable", label: "cross section", type: "quantity", unit: "mm2", rules: ["r1"] },
+                       "cable.length": { entity: "cable", label: "length", type: "quantity", unit: "m", rules: ["r1"] },
+                       "cable.colour": { entity: "cable", label: "colour", type: "text", rules: ["r2"] } } },
+    schemaDocuments: [{ "@type": "Class", "@id": "Leitung" }],
+    configuration: { semanticModel: null, semanticNote: null }, inputs: { schemaInferred: true }, timing: { totalSeconds: 0.1 },
+  },
+};
+
+let calls: { url: string; init?: RequestInit }[];
+let review: Reviewed;
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  calls = [];
+  review = { mapping: { mappingFormat: "odos-twin-mapping", id: "generated-1", reviews: { "review-2026-12-11-1": {} } }, applied: 2, issues: [],
+             coverage: { entitiesConfirmed: 1, factsConfirmed: 1, factsReadable: 1, factsNeeded: 3 } };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    if (url.endsWith("/status")) return json({ generator: "g", semantic: { state: "off", reason: "no model configured", model: null } });
+    if (url.endsWith("/proposals")) return json(GENERATED);
+    if (url.endsWith("/review")) return json(review);
+    return json({ detail: "unexpected" }, 500);
+  }));
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+
+const twin = new File(["[]"], "twin.json", { type: "application/json" });
+const rules = { file: new File(["{}"], "rules.json", { type: "application/json" }) };
+const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text)) as HTMLButtonElement;
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+async function setup(onUse = vi.fn(), schema: File | null = null) {
+  await act(async () => { root.render(<MappingProposals rules={rules} twinFile={twin} schemaFile={schema} onUse={onUse} />); });
+  await flush();
+  await act(async () => { button("Generate mapping proposals").click(); });
+  await flush();
+  return onUse;
+}
+
+describe("mapping proposals", () => {
+  it("generates proposals and shows status, evidence and missing data", async () => {
+    await setup();
+    const post = calls.find((c) => c.url.endsWith("/proposals"))!;
+    const body = post.init!.body as FormData;
+    expect(body.get("twin")).toBeInstanceOf(File);
+    expect(body.get("rules")).toBeInstanceOf(File);
+    expect(body.get("entityClasses")).toBeNull();
+    const text = container.textContent!;
+    expect(text).toContain("3 facts needed");
+    expect(text).toContain("Missing data (1)");
+    expect(text).toContain("cable.colour");
+    expect(text).toContain("no candidate passes the type, unit and path checks");
+    expect(container.querySelector("details.tm-evidence")).not.toBeNull();
+    expect(text).toContain("Semantic matching: off");
+  });
+
+  it("confirms nothing on its own and sends only the user's decisions", async () => {
+    const onUse = await setup();
+    expect(button("Apply").disabled).toBe(true);
+    const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.cross_section"))!;
+    await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+    const missingRow = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.colour"))!;
+    await act(async () => { ([...missingRow.querySelectorAll("button")].find((b) => b.textContent === "Data missing") as HTMLButtonElement).click(); });
+    const input = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Test Reviewer");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { button("Apply").click(); });
+    await flush();
+    const sent = JSON.parse(calls.find((c) => c.url.endsWith("/review"))!.init!.body as string);
+    expect(sent.reviewer).toBe("Test Reviewer");
+    expect(sent.decisions).toEqual([
+      { kind: "fact", name: "cable.cross_section", decision: "confirm" },
+      { kind: "fact", name: "cable.colour", decision: "missing" },
+    ]);
+    expect(container.textContent).toContain("1 of 3 needed facts can be read");
+    await act(async () => { button("Use for RUML validation").click(); });
+    expect(onUse).toHaveBeenCalledTimes(1);
+    const [mapping, schema] = onUse.mock.calls[0] as [File, File | null];
+    expect(JSON.parse(await mapping.text())).toEqual(review.mapping);
+    expect(JSON.parse(await schema!.text())).toEqual(GENERATED.proposal.schemaDocuments);
+  });
+
+  it("picking a candidate needs a confirmation, and another candidate than the proposal is a correction", async () => {
+    await setup();
+    const select = container.querySelector("select[aria-label='Candidate for cable.length']") as HTMLSelectElement;
+    await act(async () => { select.value = "c-3"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.length"))!;
+    expect(row.className).not.toContain("tm-confirmed"); // picking is not confirming
+    await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+    expect(row.className).toContain("tm-confirmed");
+    // picking the proposal's other candidate on a proposed row withdraws its confirmation
+    const proposed = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.cross_section"))!;
+    await act(async () => { ([...proposed.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+    expect(proposed.className).toContain("tm-confirmed");
+    const other = container.querySelector("select[aria-label='Candidate for cable.cross_section']") as HTMLSelectElement;
+    await act(async () => { other.value = "c-2"; other.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(proposed.className).not.toContain("tm-confirmed");
+    await act(async () => { ([...proposed.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+    const input = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "R");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { button("Apply").click(); });
+    await flush();
+    expect(JSON.parse(calls.find((c) => c.url.endsWith("/review"))!.init!.body as string).decisions).toEqual([
+      { kind: "fact", name: "cable.length", decision: "choose", candidate: "c-3" },
+      { kind: "fact", name: "cable.cross_section", decision: "choose", candidate: "c-2" },
+    ]);
+  });
+
+  it("regenerates fact proposals on the confirmed entity classes", async () => {
+    await setup();
+    const select = container.querySelector("select[aria-label='Classes for circuit']") as HTMLSelectElement;
+    await act(async () => { select.value = "Stromkreis"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("final circuit"))!;
+    await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+    await act(async () => { button("Propose facts for the confirmed classes").click(); });
+    await flush();
+    const posts = calls.filter((c) => c.url.endsWith("/proposals"));
+    expect(JSON.parse((posts[1].init!.body as FormData).get("entityClasses") as string)).toEqual({ circuit: ["Stromkreis"] });
+  });
+
+  it("does not hand over a mapping with errors, and keeps the user's own schema", async () => {
+    review.issues = [{ severity: "error", where: "fact cable.length", message: "path from Leitung: no property" }];
+    const onUse = await setup(vi.fn(), new File(["[]"], "my-schema.json"));
+    const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.cross_section"))!;
+    await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+    const input = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "R");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { button("Apply").click(); });
+    await flush();
+    expect(container.textContent).toContain("path from Leitung: no property");
+    expect(button("Use for RUML validation").disabled).toBe(true);
+    expect(onUse).not.toHaveBeenCalled();
+    expect((calls.find((c) => c.url.endsWith("/proposals"))!.init!.body as FormData).get("twinSchema")).toBeInstanceOf(File);
+  });
+
+  it("reports a refused request with the backend's reasons", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/status")
+      ? json({ generator: "g", semantic: { state: "off", reason: "x", model: null } })
+      : json({ detail: "The digital twin cannot be used: not a list.", code: "invalid_twin", issues: [] }, 422)));
+    await setup();
+    expect(container.querySelector("[role=alert]")?.textContent).toContain("The digital twin cannot be used");
+  });
+
+  it("explains a blocked approved export with the blocking rules instead of a bare HTTP status", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/status")
+      ? json({ generator: "g", semantic: { state: "off", reason: "x", model: null } })
+      : json({ detail: "The approved rules of this document cannot be exported yet.", code: "approved_export_blocked",
+               issues: [{ severity: "error", where: "r-7", message: "a scope is undecided" }] }, 422)));
+    await setup();
+    const alert = container.querySelector("[role=alert]")!.textContent!;
+    expect(alert).toContain("cannot be exported yet");
+    expect(alert).toContain("approved_export_blocked");
+    expect(alert).toContain("r-7");
+    expect(alert).not.toContain("HTTP");
+  });
+
+  it("finds a candidate beyond the ranked ones by search and sends it as a choice", async () => {
+    GENERATED.proposal.facts["cable.length"].moreCandidates = [
+      cand("m-1", ["mantel", "dicke_m"], 0.1), cand("m-2", ["verlegeart"], 0.05), cand("m-3", ["schutz", "laenge_m"], 0.2),
+      cand("m-4", ["a"], 0), cand("m-5", ["b"], 0), cand("m-6", ["c"], 0)];
+    try {
+      await setup();
+      const search = container.querySelector("input[aria-label='Search candidates for cable.length']") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "schutz");
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const select = container.querySelector("select[aria-label='Candidate for cable.length']") as HTMLSelectElement;
+      const further = [...select.querySelectorAll("optgroup")][1];
+      expect([...further.querySelectorAll("option")].map((o) => o.value)).toEqual(["m-3"]);
+      await act(async () => { select.value = "m-3"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+      const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.length"))!;
+      await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+      const input = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "R");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { button("Apply").click(); });
+      await flush();
+      expect(JSON.parse(calls.find((c) => c.url.endsWith("/review"))!.init!.body as string).decisions)
+        .toEqual([{ kind: "fact", name: "cable.length", decision: "choose", candidate: "m-3" }]);
+    } finally { delete GENERATED.proposal.facts["cable.length"].moreCandidates; }
+  });
+
+  it("searches every twin class and maps an entity to several of them", async () => {
+    const docs = GENERATED.proposal.schemaDocuments;
+    GENERATED.proposal.schemaDocuments = [{ "@type": "Class", "@id": "Leitung" }, { "@type": "Class", "@id": "Stromkreis" },
+      { "@type": "Class", "@id": "Endstromkreis" }, { "@type": "Class", "@id": "Verteiler" }];
+    try {
+      await setup();
+      const search = container.querySelector("input[aria-label='Search classes for circuit']") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "kreis");
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const boxes = () => [...search.closest("details")!.querySelectorAll("input[type=checkbox]")] as HTMLInputElement[];
+      expect(boxes().map((b) => b.closest("li")!.textContent)).toEqual(["Endstromkreis", "Stromkreis"]);
+      for (const i of [0, 1]) await act(async () => { boxes()[i].click(); });
+      const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("final circuit"))!;
+      await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+      await act(async () => { button("Propose facts for the confirmed classes").click(); });
+      await flush();
+      const post = calls.filter((c) => c.url.endsWith("/proposals"))[1].init!.body as FormData;
+      expect(JSON.parse(post.get("entityClasses") as string)).toEqual({ circuit: ["Endstromkreis", "Stromkreis"] });
+      expect(post.get("sharedClasses")).toBeNull();
+    } finally { GENERATED.proposal.schemaDocuments = docs; }
+  });
+
+  it("asks before the same class is used for two entities and records the declared share", async () => {
+    await setup();
+    const select = container.querySelector("select[aria-label='Classes for circuit']") as HTMLSelectElement;
+    await act(async () => { select.value = "Stromkreis"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    const cable = container.querySelector("select[aria-label='Classes for cable']") as HTMLSelectElement;
+    await act(async () => { cable.value = "Stromkreis"; cable.dispatchEvent(new Event("change", { bubbles: true })); });
+    for (const label of ["final circuit", "cable"]) {
+      const row = [...container.querySelectorAll("tr")].find((r) => r.querySelector("small")?.textContent === label)!;
+      await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+    }
+    expect(container.textContent).toContain("Stromkreis is chosen for cable and circuit");
+    expect(button("Propose facts for the confirmed classes").disabled).toBe(true);
+    const share = [...container.querySelectorAll("input[type=checkbox]")].find((b) => b.closest("label")?.textContent?.includes("realise both")) as HTMLInputElement;
+    await act(async () => { share.click(); });
+    await act(async () => { button("Propose facts for the confirmed classes").click(); });
+    await flush();
+    const post = calls.filter((c) => c.url.endsWith("/proposals"))[1].init!.body as FormData;
+    expect(post.get("sharedClasses")).toBe("true");
+    const input = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "R");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { button("Apply").click(); });
+    await flush();
+    const decisions = JSON.parse(calls.find((c) => c.url.endsWith("/review"))!.init!.body as string).decisions;
+    expect(decisions).toEqual(expect.arrayContaining([
+      { kind: "entity", name: "circuit", decision: "correct", classes: ["Stromkreis"], sharedWith: ["cable"] },
+      { kind: "entity", name: "cable", decision: "correct", classes: ["Stromkreis"], sharedWith: ["circuit"] }]));
+  });
+
+  it("confirms the undecided missing data in one step, still one decision per fact", async () => {
+    await setup();
+    await act(async () => { button("Confirm the 1 undecided as missing").click(); });
+    const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.colour"))!;
+    expect(row.className).toContain("tm-missing");
+    expect(button("Confirm the")).toBeUndefined();
+  });
+});
+
+describe("mapping proposals on the RUML panel", () => {
+  it("offers proposals next to the manual upload and checks the reviewed mapping with the inferred schema", async () => {
+    const { RumlValidationPanel, newRumlChoice } = await import("./RumlValidationPanel");
+    const base = fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/ruml/status") { calls.push({ url, init }); return json({ experimental: true, engine: { state: "disabled", reason: null, provenance: null }, converterVersion: "c" }); }
+      if (url === "/api/ruml/check") { calls.push({ url, init }); return json({ detail: "stop here" }, 422); }
+      return base(url, init);
+    }));
+    const choice = newRumlChoice();
+    await act(async () => { root.render(<RumlValidationPanel rules={rules} twinFile={twin} choice={choice} onResult={() => {}} />); });
+    await flush();
+    expect(button("Choose mapping")).toBeTruthy(); // the manual upload stays
+    expect(container.querySelector("[aria-label='Mapping proposals']")).not.toBeNull();
+    expect(calls.some((c) => c.url === "/api/ruml/check")).toBe(false); // nothing to check without a mapping
+    await act(async () => { button("Generate mapping proposals").click(); });
+    await flush();
+    const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.cross_section"))!;
+    await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+    const input = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "R");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { button("Apply").click(); });
+    await flush();
+    await act(async () => { button("Use for RUML validation").click(); });
+    await flush();
+    const check = calls.find((c) => c.url === "/api/ruml/check")!;
+    const body = check.init!.body as FormData;
+    expect(JSON.parse(await (body.get("mapping") as File).text())).toEqual(review.mapping);
+    expect(JSON.parse(await (body.get("twinSchema") as File).text())).toEqual(GENERATED.proposal.schemaDocuments);
+    expect(container.querySelector("[aria-label='Mapping proposals']")).toBeNull(); // the chosen mapping is shown instead
+    expect(container.textContent).toContain("generated-1.reviewed.mapping.json");
+  });
+
+  it("exports the reviewed mapping as JSON", async () => {
+    await setup();
+    const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.cross_section"))!;
+    await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Confirm") as HTMLButtonElement).click(); });
+    const input = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "R");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { button("Apply").click(); });
+    await flush();
+    let exported: Blob | null = null;
+    let name = "";
+    const saved = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = (b: Blob) => { exported = b; return "blob:x"; };
+    URL.revokeObjectURL = () => {};
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { name = this.download; });
+    await act(async () => { button("Export mapping").click(); });
+    expect(name).toBe("generated-1.reviewed.mapping.json");
+    expect(JSON.parse(await exported!.text())).toEqual(review.mapping);
+    click.mockRestore();
+    URL.createObjectURL = saved.create; URL.revokeObjectURL = saved.revoke;
+  });
+});
+
+describe("language-model assistant", () => {
+  const ASSISTED: Generated = structuredClone(GENERATED);
+  const composed = cand("c-9", ["laenge_cm"], 0, { source: "assistant", note: "suggested by the language-model assistant" });
+  ASSISTED.proposal.facts["cable.length"] = {
+    ...ASSISTED.proposal.facts["cable.length"], candidates: [cand("c-3", ["laenge_m"], 0.4), composed],
+    assistant: { answer: "compose", state: "answered", suggestion: "c-9", reason: "Länge is the length", operation: "valueTable" },
+  };
+  ASSISTED.proposal.facts["cable.colour"] = {
+    ...ASSISTED.proposal.facts["cable.colour"], assistant: { answer: "missing", state: "answered", reason: "no colour is recorded" },
+  };
+  ASSISTED.proposal.assistant = {
+    model: "eu.anthropic.claude-sonnet-4-6", sends: true, mode: "model", settings: { maxUsd: 0.5 },
+    pricesUsdPerMillionTokens: { input: 3.3, output: 16.5 },
+    usage: { requests: 1, cacheHits: 0, inputTokens: 2000, outputTokens: 300, usd: 0.01155, estimatedInputTokens: 2400,
+             estimatedOutputTokens: 380, estimatedUsd: 0.0142, stopped: null },
+    facts: { open: 2, answered: 2, suggested: 1, invalid: 0, missing: 1, unsure: 0, notAsked: 0 }, requests: [{}],
+  };
+
+  const stub = (available: boolean, body: Generated) => vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    if (url.endsWith("/status")) return json({ generator: "g", semantic: { state: "off", reason: "x", model: null },
+                                               assistant: { state: available ? "available" : "off", reason: "disabled by default" } });
+    if (url.endsWith("/proposals")) return json(body);
+    return json({ detail: "unexpected" }, 500);
+  }));
+
+  it("is off by default and cannot be switched on unless the server enables it", async () => {
+    stub(false, GENERATED);
+    await setup();
+    const select = container.querySelector("select[aria-label='Language-model assistant']") as HTMLSelectElement;
+    expect(select.value).toBe("off");
+    expect((select.querySelector("option[value='on']") as HTMLOptionElement).disabled).toBe(true);
+    expect((calls.find((c) => c.url.endsWith("/proposals"))!.init!.body as FormData).get("assistant")).toBeNull();
+  });
+
+  it("shows advice and a checked suggestion that is selected, never confirmed, on request", async () => {
+    stub(true, ASSISTED);
+    await act(async () => { root.render(<MappingProposals rules={rules} twinFile={twin} schemaFile={null} onUse={vi.fn()} />); });
+    await flush();
+    const select = container.querySelector("select[aria-label='Language-model assistant']") as HTMLSelectElement;
+    await act(async () => { select.value = "on"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(container.textContent).toContain("never the twin's objects");
+    await act(async () => { button("Generate mapping proposals").click(); });
+    await flush();
+    expect((calls.find((c) => c.url.endsWith("/proposals"))!.init!.body as FormData).get("assistant")).toBe("on");
+    const text = container.textContent!;
+    expect(text).toContain("1 suggestion passed the checks");
+    expect(text).toContain("suggests the twin may not record this. This is advice, not a finding: only you can confirm missing data.");
+    const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.length"))!;
+    expect(row.querySelector("optgroup[label='Composed by the assistant (checked)']")).not.toBeNull();
+    const pick = row.querySelector("select[aria-label='Candidate for cable.length']") as HTMLSelectElement;
+    expect(pick.value).toBe("");  // nothing preselected
+    await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === "Select it") as HTMLButtonElement).click(); });
+    expect(pick.value).toBe("c-9");
+    expect(row.className).not.toContain("tm-confirmed");  // selecting is not confirming
+  });
+
+  it("reports a dry run as an estimate with nothing sent", async () => {
+    const dry: Generated = structuredClone(GENERATED);
+    dry.proposal.assistant = { ...ASSISTED.proposal.assistant!, sends: false, mode: "dry-run",
+                               usage: { ...ASSISTED.proposal.assistant!.usage, requests: 0, usd: 0 } };
+    stub(false, dry);
+    await setup();
+    expect(container.textContent).toContain("Nothing was sent");
+    expect(container.textContent).toContain("an estimated $0.01");
+  });
+});

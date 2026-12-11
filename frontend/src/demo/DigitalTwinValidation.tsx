@@ -3,24 +3,39 @@ import { Icon } from "../components/Icon";
 import type { ResultsPlace, ValidationReport } from "./RuleValidationResults";
 import "./digital-twin-validation.css";
 import { readJsonFile } from "./jsonFiles";
+import { RumlValidationPanel, newRumlChoice, type RumlChoice } from "./ruml/RumlValidationPanel";
+import type { RumlRunResult } from "./ruml/rumlApi";
+import "./ruml/ruml.css";
+
+/** The validation engines. SHACL is the existing preview; RUML (Issue #145) is optional and experimental. Only the
+ *  selected one runs; each has its own backend endpoints and implementation. */
+export type ValidationEngine = "shacl" | "ruml";
 
 /** What the reviewer chose and saw on the validation step of one document, kept by the app (in memory only) while other
  *  workflow steps are open. */
 export interface TwinSession {
   file: File | null;
   ruleFile: File | null;
-  /** The example results made from these files; `open`: they were on screen when the step was left. */
-  results: { report: ValidationReport; place: ResultsPlace | null; open: boolean } | null;
+  engine: ValidationEngine;
+  /** the RUML engine's own choices (mapping, twin schema, an unfinished run) */
+  ruml: RumlChoice;
+  /** The results made from these files (examples, or a RUML run's); `open`: they were on screen when the step was left. */
+  results: { report: ValidationReport; place: ResultsPlace | null; open: boolean; ruml?: RumlRunResult } | null;
 }
 
-export const newTwinSession = (): TwinSession => ({ file: null, ruleFile: null, results: null });
+export const newTwinSession = (): TwinSession => ({ file: null, ruleFile: null, engine: "shacl", ruml: newRumlChoice(), results: null });
 
-/** UI preview with local JSON syntax checks. No model or compliance validation calls. */
-export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onShowExampleResults }: 
+/** SHACL: UI preview with local JSON syntax checks, no model or compliance validation calls. RUML (experimental): a real
+ *  validation through /api/ruml with an explicit external mapping. */
+export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onShowExampleResults, jobId, hasExtractedRules = false, onRumlResult }:
   { documentName: string; ruleSourceName?: string; header?: ReactNode; session?: MutableRefObject<TwinSession>; onBack: () => void; onShowExampleResults?: (
     twinName: string,
     ruleName: string
-  ) => void; }) {
+  ) => void;
+    /** the document's job, whose extracted rules RUML can read on the server */
+    jobId?: string;
+    hasExtractedRules?: boolean;
+    onRumlResult?: (result: RumlRunResult) => void; }) {
   const input = useRef<HTMLInputElement>(null);
   const ruleInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(session?.current.file ?? null);
@@ -32,12 +47,15 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
   const [readingTwin, setReadingTwin] = useState(false);
   const [readingRule, setReadingRule] = useState(false);
   const [demonstrated, setDemonstrated] = useState(false);
+  const [engine, setEngine] = useState<ValidationEngine>(session?.current.engine ?? "shacl");
+  const rumlChoice = useRef<RumlChoice>(session?.current.ruml ?? newRumlChoice());
 
   useEffect(() => {
     const kept = session?.current;
-    if (!kept || (kept.file === file && kept.ruleFile === ruleFile)) return;
-    Object.assign(kept, { file, ruleFile, results: null }); // results belong to the files they were made from
-  }, [session, file, ruleFile]);
+    if (!kept || (kept.file === file && kept.ruleFile === ruleFile && kept.engine === engine)) return;
+    Object.assign(kept, { file, ruleFile, engine, results: null }); // results belong to the files and engine they were made with
+  }, [session, file, ruleFile, engine]);
+  useEffect(() => { if (session) session.current.ruml = rumlChoice.current; }, [session]);
 
   const choose = async (next: File | undefined) => {
     if (!next) return;
@@ -78,10 +96,15 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
       <div className="twin-body">
         <div className="twin-heading">
           <h1>Compliance Validation</h1>
-          <span className="demo-status">Preview</span>
+          <span className="demo-status">{engine === "ruml" ? "Experimental" : "Preview"}</span>
         </div>
         <p className="muted">Choose your digital twin data and Rule JSON source.</p>
         <section className="twin-card" aria-labelledby="twin-upload-heading">
+          <fieldset className="engine-choice">
+            <legend>Validation engine</legend>
+            <label><input type="radio" name="validation-engine" value="shacl" checked={engine === "shacl"} onChange={() => setEngine("shacl")} /> SHACL</label>
+            <label><input type="radio" name="validation-engine" value="ruml" checked={engine === "ruml"} onChange={() => setEngine("ruml")} /> RUML <span className="ruml-experimental">Experimental</span></label>
+          </fieldset>
           <div className="twin-source">
             <Icon name="file" size={18} />
             <span>Rule source: <strong>{ruleFile ? ruleFile.name : ruleSourceName ?? documentName}</strong>
@@ -115,6 +138,14 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
           </div>}
           {(readingTwin || readingRule) && <p role="status">Checking JSON syntax…</p>}
           {error && <p className="alert error" role="alert">{error}</p>}
+          {engine === "ruml" ? <>
+            <RumlValidationPanel
+              rules={ruleFile ? { file: ruleFile } : jobId && hasExtractedRules ? { jobId } : null}
+              twinFile={file} choice={rumlChoice.current} onResult={(result) => onRumlResult?.(result)} />
+            <div className="twin-actions">
+              <button className="btn" type="button" onClick={onBack}><Icon name="back" size={16} />Back to Rule Review</button>
+            </div>
+          </> : <>
           <div className="twin-actions">
             {/* <button className="btn primary" type="button" disabled={!file || !!ruleError || readingTwin || readingRule} onClick={() => setDemonstrated(true)}>Validate</button> */}
 
@@ -137,6 +168,7 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
             <strong>Validation preview</strong>
             <p>This is where the results for {file?.name} using {ruleFile ? ruleFile.name : "the extracted rules"} will appear once validation is implemented. No rules or file contents have been checked.</p>
           </div>}
+          </>}
         </section>
       </div>
     </main>
