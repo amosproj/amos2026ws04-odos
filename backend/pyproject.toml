@@ -22,6 +22,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=7"]
+# optional multilingual embeddings of the twin-mapping generator (odos.validation.twin_mapping.semantic); without them it
+# falls back to lexical, type, unit and structural evidence. All three already come with docling.
+semantic = ["numpy>=2", "tokenizers>=0.20", "huggingface_hub>=0.30"]
 
 [project.scripts]
 odos = "odos.cli:main"
