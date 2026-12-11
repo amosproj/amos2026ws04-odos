@@ -141,10 +141,6 @@ EQUIPMENT_EXPECTED = {
 }
 
 
-def gold(expected: dict[str, list[str]]) -> dict:
-    return {"expected": expected}
-
-
 # an invented building ordinance in the style of German building law (not the MBO wording)
 SCHOOL_TERMS = [
     ("Gebäude", "Gebäude sind selbständig nutzbare, überdachte bauliche Anlagen, die von Menschen betreten werden können."),

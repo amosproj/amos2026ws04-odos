@@ -30,7 +30,7 @@ Two entities reusing one term are reported too, because a twin binding has to sh
 The result names ontology terms. `twin_entity_classes` turns the reusable ones into the class lists of a twin
 binding: for TerminusDB, local class names, with subclasses included because an object has exactly one type. Paths,
 units, filters and aggregations are not decided here. The contract with the consumer, the twin-mapping generator, is
-Documentation/ontology-anchor-handover.md.
+Documentation/ontology-mapping.md, section 9.
 
 Identity (version 0.2). The document names the rule set it was computed for, so that the consumer can confirm the
 reviewed anchors instead of only proposing them (conventions fixed by the consumer, `validation/shared/anchors.py` of the
@@ -55,7 +55,7 @@ from collections import defaultdict
 from odos.ontology_mapping.llm_context import MEANING_UNCERTAINTY, _defined_by, _same_name
 from odos.ontology_mapping.model import Decision, Ontology
 
-FORMAT, VERSION = "odos-rule-alignment", "0.2"  # 0.2 adds `ruleSet` and `mappingSetId` to 0.1; the handover to the twin-mapping generator: Documentation/ontology-anchor-handover.md
+FORMAT, VERSION = "odos-rule-alignment", "0.2"  # 0.2 adds `ruleSet` and `mappingSetId` to 0.1; the contract is in Documentation/ontology-mapping.md, section 9
 REUSABLE = {"skos:exactMatch": "equivalent", "skos:narrowMatch": "subset"}
 CLASS_KINDS = ("class", "concept")
 FACT_KINDS = ("property", "enum", "enum_value")

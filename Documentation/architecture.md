@@ -45,7 +45,7 @@ The files form different views of one processing run. Raw Docling JSON describes
 | `GET /api/documents` | Metadata of the newest stored documents (`id`, `filename`, `status`, `created_at`); `[]` without database persistence |
 | `GET /api/jobs/{id}/pdf` | The original PDF of a completed, stored document (database persistence only; looked up through the document's stored key inside `ODOS_STORAGE_DIR`) |
 | `GET /api/jobs/{id}/definitions` | The Definitions JSON of the current (structure-reviewed) Legal JSON, extracted again first when it is not current; `.../definitions/status` and `POST .../definitions/regenerate` ([definitions-json.md](definitions-json.md)) |
-| `GET/POST/DELETE /api/jobs/{id}/ontology-mapping[...]` | Ontology upload, ranked candidates, review decisions, term search, history, JSON and SSSOM TSV exports, and the context rule extraction receives ([ontology-mapping.md](ontology-mapping.md#4-api)) |
+| `GET/POST/DELETE /api/jobs/{id}/ontology-mapping[...]` | Ontology upload, ranked candidates, review decisions, term search, history, JSON and SSSOM TSV exports, and the context rule extraction receives ([ontology-mapping.md](ontology-mapping.md#5-api)) |
 | `DELETE /api/jobs/{id}` | Remove a job and its files (with database persistence, a queued or processing job cannot be deleted: `409`) |
 
 Statuses are `queued`, `processing`, `completed`, `unsupported` and `failed`. Result files are served only for completed jobs. The allowed result files are `document_model.json`, `document.json`, `docling_raw.json`, `definitions.json` (always current, see above) and the optional `rules.json`.

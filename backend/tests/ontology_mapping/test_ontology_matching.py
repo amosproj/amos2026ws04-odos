@@ -1,15 +1,15 @@
 """Candidate quality on three domains with manually curated expectations, and the matcher's guarantees: no exact match
 is ever suggested, unmapped definitions stay unmapped, results are deterministic and every score has evidence.
 
-The floors below are the measured values of matcher 1.1.0 (rounded down): a change that lowers them is a regression."""
+The floors below are the measured values of matcher 1.1.0 (rounded down): a change that lowers them is a regression.
+The measurement harness (with the earlier frontend matcher as baseline) is archived outside the repository."""
 
 import json
 
 import pytest
-from odos.ontology_mapping.evaluation import evaluate
 from ontology_samples import TURTLE, terminus
 from synthetic_domains import (EQUIPMENT_EXPECTED, EQUIPMENT_LEGAL, EQUIPMENT_ONTOLOGY, ROBOT_EXPECTED, ROBOT_LEGAL, ROBOT_ONTOLOGY,
-                               SCHOOL_EXPECTED, SCHOOL_LEGAL, SCHOOL_ONTOLOGY, gold)
+                               SCHOOL_EXPECTED, SCHOOL_LEGAL, SCHOOL_ONTOLOGY)
 
 from odos.definitions import extract_definitions
 from odos.ontology_mapping import text as tx
@@ -27,16 +27,29 @@ def definitions_of(legal):
     return extract_definitions(legal).dump()
 
 
+def top_candidates(legal, ontology_file, expected):
+    """(precision@1, recall@1, recall@5, false suggestions) of the matcher against `expected` (term -> local ids)."""
+    ontology = parse_ontology(ontology_file.read_bytes(), "ontology.json")
+    local = {t.id[len(t.namespace):]: t.id for t in ontology.terms}
+    assert not {e for ids in expected.values() for e in ids} - set(local), "an expected element is not in the ontology"
+    definitions = definitions_of(legal)["definitions"]
+    assert not set(expected) - {d["term"]["original"] for d in definitions}, "an expected term was not extracted"
+    ranked = {d["term"]["original"]: [c.objectId for c in s.candidates]
+              for d, s in zip(definitions, suggest_all(definitions, ontology), strict=True)}
+    gold = {term: {local[e] for e in ids} for term, ids in expected.items()}
+    proposed = [t for t, c in ranked.items() if c]
+    top1 = [t for t in proposed if t in gold and ranked[t][0] in gold[t]]
+    top5 = [t for t in gold if set(ranked[t][:5]) & gold[t]]
+    return (len(top1) / len(proposed), len(top1) / len(gold), len(top5) / len(gold),
+            len([t for t in proposed if t not in gold]))
+
+
 @pytest.mark.parametrize("domain", DOMAINS)
-def test_quality_against_curated_expectations_and_better_than_the_earlier_name_matcher(domain):
+def test_quality_against_curated_expectations(domain):
     legal, ontology, expected, floor = DOMAINS[domain]
-    result = evaluate(definitions_of(legal), ontology.read_bytes(), gold(expected))
-    assert result["goldTermsNotExtracted"] == []
-    staged, baseline = result["staged"], result["baseline"]
-    assert staged["precisionAt1"] >= floor["precisionAt1"] and staged["recallAt1"] >= floor["recallAt1"]
-    assert staged["falseSuggestions"] <= floor["falseSuggestions"]
-    assert staged["recallAt5"] >= staged["recallAt1"]
-    assert staged["recallAt1"] > baseline["recallAt1"] and staged["coverage"] > baseline["coverage"]
+    precision, recall1, recall5, false_suggestions = top_candidates(legal, ontology, expected)
+    assert precision >= floor["precisionAt1"] and recall1 >= floor["recallAt1"]
+    assert false_suggestions <= floor["falseSuggestions"] and recall5 >= recall1
 
 
 def test_german_terms_find_english_labels_through_the_documented_german_names():
