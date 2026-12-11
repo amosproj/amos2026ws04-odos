@@ -1,0 +1,196 @@
+"""Candidate quality on three domains with manually curated expectations, and the matcher's guarantees: no exact match
+is ever suggested, unmapped definitions stay unmapped, results are deterministic and every score has evidence.
+
+The floors below are the measured values of matcher 1.1.0 (rounded down): a change that lowers them is a regression."""
+
+import json
+
+import pytest
+from odos.ontology_mapping.evaluation import evaluate
+from ontology_samples import TURTLE, terminus
+from synthetic_domains import (EQUIPMENT_EXPECTED, EQUIPMENT_LEGAL, EQUIPMENT_ONTOLOGY, ROBOT_EXPECTED, ROBOT_LEGAL, ROBOT_ONTOLOGY,
+                               SCHOOL_EXPECTED, SCHOOL_LEGAL, SCHOOL_ONTOLOGY, gold)
+
+from odos.definitions import extract_definitions
+from odos.ontology_mapping import text as tx
+from odos.ontology_mapping.matching import Matcher, lead_terms, suggest_all
+from odos.ontology_mapping.parsers import parse_ontology
+
+DOMAINS = {
+    "school": (SCHOOL_LEGAL, SCHOOL_ONTOLOGY, SCHOOL_EXPECTED, {"precisionAt1": 0.75, "recallAt1": 0.75, "falseSuggestions": 1}),
+    "robot": (ROBOT_LEGAL, ROBOT_ONTOLOGY, ROBOT_EXPECTED, {"precisionAt1": 0.75, "recallAt1": 0.75, "falseSuggestions": 1}),
+    "equipment": (EQUIPMENT_LEGAL, EQUIPMENT_ONTOLOGY, EQUIPMENT_EXPECTED, {"precisionAt1": 0.85, "recallAt1": 0.9, "falseSuggestions": 1}),
+}
+
+
+def definitions_of(legal):
+    return extract_definitions(legal).dump()
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_quality_against_curated_expectations_and_better_than_the_earlier_name_matcher(domain):
+    legal, ontology, expected, floor = DOMAINS[domain]
+    result = evaluate(definitions_of(legal), ontology.read_bytes(), gold(expected))
+    assert result["goldTermsNotExtracted"] == []
+    staged, baseline = result["staged"], result["baseline"]
+    assert staged["precisionAt1"] >= floor["precisionAt1"] and staged["recallAt1"] >= floor["recallAt1"]
+    assert staged["falseSuggestions"] <= floor["falseSuggestions"]
+    assert staged["recallAt5"] >= staged["recallAt1"]
+    assert staged["recallAt1"] > baseline["recallAt1"] and staged["coverage"] > baseline["coverage"]
+
+
+def test_german_terms_find_english_labels_through_the_documented_german_names():
+    suggestions = {s.term: s for s in suggest_all(definitions_of(SCHOOL_LEGAL)["definitions"],
+                                                  parse_ontology(SCHOOL_ONTOLOGY.read_bytes(), "o.json"))}
+    top = suggestions["Aufenthaltsräume"].candidates[0]
+    assert top.objectId.endswith("#OccupiedRoom") and top.suggestedPredicate == "skos:closeMatch"
+    assert any(e.stage == "synonym" and e.matched == "Aufenthaltsraum" for e in top.evidence)
+    building = suggestions["Gebäude"].candidates[0]  # "Schulgebäude": the ontology term is narrower than the legal term
+    assert building.objectId.endswith("#SchoolBuilding") and building.suggestedPredicate == "skos:narrowMatch"
+    assert suggestions["Werbeanlagen"].status == "no_match" and suggestions["Werbeanlagen"].candidates == []
+
+
+def test_never_suggests_exact_match_and_every_candidate_has_evidence_and_a_bounded_score():
+    for legal, ontology, _, _ in DOMAINS.values():
+        for s in suggest_all(definitions_of(legal)["definitions"], parse_ontology(ontology.read_bytes(), "o.json")):
+            for c in s.candidates:
+                assert c.suggestedPredicate != "skos:exactMatch"
+                assert 0.55 <= c.score <= 1 and c.evidence
+            assert [c.rank for c in s.candidates] == list(range(1, len(s.candidates) + 1))
+            assert [c.score for c in s.candidates] == sorted((c.score for c in s.candidates), reverse=True)
+
+
+def test_definitions_without_a_fitting_term_stay_unmapped():
+    suggestions = {s.term: s for s in suggest_all(definitions_of(ROBOT_LEGAL)["definitions"],
+                                                  parse_ontology(ROBOT_ONTOLOGY.read_bytes(), "o.json"))}
+    for term in ("market surveillance authority", "harmonised standard", "substantial modification"):
+        assert suggestions[term].status == "no_match" and suggestions[term].candidates == []
+
+
+def test_the_same_word_with_another_meaning_is_at_most_a_candidate_for_review():
+    """'controller' (a person who keeps records) and RobotController (a control cabinet): the names cannot tell them
+    apart, so the candidate is offered as narrower, never as a close or exact match, and a reviewer rejects it."""
+    s = next(s for s in suggest_all(definitions_of(ROBOT_LEGAL)["definitions"], parse_ontology(ROBOT_ONTOLOGY.read_bytes(), "o.json"))
+             if s.term == "controller")
+    assert s.candidates[0].objectId.endswith("#RobotController") and s.candidates[0].suggestedPredicate == "skos:narrowMatch"
+
+
+def test_a_relation_property_ranks_below_the_class_it_points_to():
+    """`Guardrail/toeboards` (range Toeboard) and `Toeboard`: the definition of a thing maps to the class."""
+    s = next(s for s in suggest_all(definitions_of(EQUIPMENT_LEGAL)["definitions"], parse_ontology(EQUIPMENT_ONTOLOGY.read_bytes(), "o.json"))
+             if s.term == "Fußleiste")
+    ids = [c.objectId.split("#")[1] for c in s.candidates]
+    assert ids.index("Toeboard") < ids.index("Guardrail/toeboards")
+    relation = next(c for c in s.candidates if c.objectId.endswith("Guardrail/toeboards"))
+    assert any(e.measure == "relation_not_the_thing" for e in relation.evidence)
+
+
+def test_identical_labels_in_two_namespaces_are_both_offered_and_flagged_as_alike():
+    ontology = parse_ontology(TURTLE.encode(), "v.ttl")
+    definition = {"id": "def-0000000000000001", "term": {"original": "guard", "aliases": []}, "text": "‘guard’ means a fixed barrier.",
+                  "provenance": {"anchorElementId": "x", "citation": None}, "scope": {"kind": "document"}}
+    s = Matcher(ontology).suggest(definition)
+    ids = {c.objectId for c in s.candidates}
+    assert {"https://example.invalid/fictional-machinery#Guard", "https://example.invalid/fictional-safety#Guard"} <= ids
+    assert "several_candidates_score_alike" in s.warnings
+
+
+def test_property_names_shared_by_several_classes_are_flagged():
+    ontology = parse_ontology(json.dumps(terminus({"@type": "Class", "@id": "Room", "width": "xsd:decimal"},
+                                                  {"@type": "Class", "@id": "Door", "width": "xsd:decimal"})).encode(), "o.json")
+    definition = {"id": "def-0000000000000002", "term": {"original": "width", "aliases": []}, "text": "The width is measured inside.",
+                  "provenance": {"anchorElementId": "x"}, "scope": {"kind": "document"}}
+    s = Matcher(ontology).suggest(definition)
+    assert len(s.candidates) == 2 and "property_name_shared_by_several_classes" in s.warnings
+    assert "several_candidates_score_alike" in s.warnings
+
+
+def test_ambiguous_and_scoped_definitions_carry_warnings():
+    definitions = definitions_of(SCHOOL_LEGAL)["definitions"]
+    d = dict(definitions[0], validation={"status": "ambiguous", "reasons": ["elliptical_antecedent"]}, uncertainty=["ambiguous_term"],
+             scope={"kind": "section", "governsElementId": "par-3"}, sameTermIds=["def-0000000000000009"])
+    s = Matcher(parse_ontology(SCHOOL_ONTOLOGY.read_bytes(), "o.json")).suggest(d)
+    assert {"definition_ambiguous", "definition_ambiguous_term", "definition_scope_limited", "term_defined_more_than_once"} <= set(s.warnings)
+
+
+_RUN_ALL_DOMAINS = """
+import hashlib, json, sys
+from ontology_samples import TURTLE
+from synthetic_domains import EQUIPMENT_LEGAL, EQUIPMENT_ONTOLOGY, ROBOT_LEGAL, ROBOT_ONTOLOGY, SCHOOL_LEGAL, SCHOOL_ONTOLOGY
+from odos.definitions import extract_definitions
+from odos.ontology_mapping.matching import suggest_all
+from odos.ontology_mapping.parsers import parse_ontology
+out = []
+for legal, data, name in [(ROBOT_LEGAL, ROBOT_ONTOLOGY.read_bytes(), "o.json"), (EQUIPMENT_LEGAL, EQUIPMENT_ONTOLOGY.read_bytes(), "o.json"),
+                          (SCHOOL_LEGAL, SCHOOL_ONTOLOGY.read_bytes(), "o.json"), (ROBOT_LEGAL, TURTLE.encode(), "o.ttl")]:
+    ontology = parse_ontology(data, name)
+    out.append([t.model_dump() for t in ontology.terms])
+    out.append([s.model_dump() for s in suggest_all(extract_definitions(legal).dump()["definitions"], ontology)])
+print(hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest())
+"""
+
+
+def test_matching_is_deterministic_across_processes():
+    """Parsing and ranking give the same result in every process: Python's string hash (and so set order) changes per
+    process, and a tie broken by set order once changed which terms were compared."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    here = Path(__file__).resolve().parent
+    digests = set()
+    for seed in ("0", "1", "2", "3", "7", "11"):
+        env = {**os.environ, "PYTHONHASHSEED": seed, "PYTHONPATH": os.pathsep.join([str(here), os.environ.get("PYTHONPATH", "")])}
+        done = subprocess.run([sys.executable, "-c", _RUN_ALL_DOMAINS], env=env, capture_output=True, text=True, check=True)
+        digests.add(done.stdout.strip())
+    assert len(digests) == 1
+
+
+def test_normalization_keys():
+    assert tx.key("Gebäude") == tx.key("Gebaeude") == tx.key("gebäude")
+    assert tx.key("Geschoss") == tx.key("Geschosse") and tx.key("Raum") == tx.key("Räume")
+    assert tx.key("OccupiedRoom") == tx.key("occupied_room") == tx.key("occupied-room")
+    assert tx.tokens("Notwendiger Treppenraum / Treppenhaus") == ("notwendig", "treppenraum", "treppenhaus")
+    assert lead_terms("Notwendiger Treppenraum / Treppenhaus (MBO § 35): enclosed stairwell (stair well).") == [
+        "Notwendiger Treppenraum", "Treppenhaus", "stair well"]
+
+
+def test_rare_definition_words_are_chosen_without_set_order():
+    """When more than eight words of a definition are equally rare, the eight looked up are the first by spelling, not
+    the first in set order (which differs between processes)."""
+    words = ["kalibrierung", "zwischenlage", "abdeckblech", "fuehrungsrolle", "dichtleiste", "spannhebel", "lagerbock",
+             "gleitschiene", "anschlagwinkel", "querstrebe", "haltebuegel", "stellschraube"]
+    classes = [{"@type": "Class", "@id": f"Part{i}", "@documentation": {"@comment": word}} for i, word in enumerate(words)]
+    matcher = Matcher(parse_ontology(json.dumps(terminus(*classes)).encode(), "parts.json"))
+    tokens = tx.tokens(" ".join(words))
+    assert len({matcher.idf[t] for t in tokens}) == 1  # all equally rare
+    chosen = sorted(tokens)[:8]
+    expected = {f"https://example.invalid/t#Part{i}" for i, word in enumerate(words) if tx.tokens(word)[0] in chosen}
+    assert matcher._blocked([], tokens) == expected
+
+
+def bare_definition(term: str, text: str) -> dict:
+    return {"id": "def-1", "term": {"original": term, "aliases": [], "designations": []}, "text": text,
+            "scope": {"kind": "document"}, "provenance": {"anchorElementId": "p1"}}
+
+
+def test_a_term_found_only_in_another_inflection_in_a_description_is_offered():
+    """'Sonderbauten' (an irregular plural) and a description that says 'Sonderbau': the description words are looked up
+    by their beginning, then scored by trigram similarity; an unrelated word with the same beginning is not offered."""
+    ontology = parse_ontology(json.dumps(terminus(
+        {"@type": "Class", "@id": "Classification", "@documentation": {"@comment": "The building is declared a Sonderbau."}},
+        {"@type": "Class", "@id": "Window", "@documentation": {"@comment": "A Sonderanfertigung of a window frame."}})).encode(), "o.json")
+    s = Matcher(ontology).suggest(bare_definition("Sonderbauten", "Sonderbauten sind Anlagen besonderer Art oder Nutzung."))
+    assert [c.objectId for c in s.candidates] == ["https://example.invalid/t#Classification"]
+    assert s.candidates[0].evidence[0].measure == "term_inflection_in_description" and s.candidates[0].suggestedPredicate == "skos:relatedMatch"
+
+
+def test_equal_scores_are_ordered_by_how_close_the_description_is_to_the_definition():
+    ontology = parse_ontology(json.dumps(terminus(
+        {"@type": "Class", "@id": "A", "@documentation": {"@comment": "Sonderbau label."}},
+        {"@type": "Class", "@id": "B", "@documentation": {"@comment": "Sonderbau Nutzung."}},
+        *({"@type": "Class", "@id": f"Other{i}", "@documentation": {"@comment": f"Garage Schule Nutzung Raum Anlage Art {i}"}}
+          for i in range(6)))).encode(), "o.json")
+    s = Matcher(ontology).suggest(bare_definition("Sonderbauten", "Sonderbauten sind Anlagen und Räume besonderer Art oder Nutzung, die einen "
+                                                  "der Tatbestände erfüllen: Hochhäuser, Garagen, Verkaufsstätten, Schulen, Krankenhäuser."))
+    assert [c.objectId.rsplit("#", 1)[1] for c in s.candidates] == ["B", "A"] and s.candidates[0].score == s.candidates[1].score
