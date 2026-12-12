@@ -728,7 +728,7 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
 
   return (
     <section className="rex-results rv" aria-label="Extracted rules">
-      <ValidationHeader filename={filename} numPages={numPages} total={ov.total} decided={progress.decided} tally={api.kind === "ready" ? { accepted: ov.accepted, pending: ov.pending, rejected: ov.rejected } : null} />
+      <ValidationHeader filename={filename} numPages={numPages} total={ov.total} decided={progress.decided} tally={api.kind === "ready" ? { accepted: ov.accepted, pending: ov.pending, rejected: ov.rejected } : null} exportPlan={api.kind === "ready" ? api.data.export : undefined} />
       {confirmRestart && <RestartConfirm onConfirm={onRestart} onCancel={onCancelRestart} />}
       {confirmPartial && api.kind === "ready" && api.data.export?.status === "partial" && !api.data.export.outdated && (
         <PartialExportConfirm plan={api.data.export} onConfirm={(sha) => void download(sha)} onCancel={() => setConfirmPartial(false)} />

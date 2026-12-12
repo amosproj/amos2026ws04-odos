@@ -30,7 +30,25 @@ export function reviewProgress(ov: Overview, api: ReviewApi) {
 
 // ── page header and footer ─────────────────────────────────────────────────────────────────────────────────────────────
 
-export function ValidationHeader({ filename, numPages, total, decided, tally }: { filename: string; numPages: number; total: number; decided: number; tally?: { accepted: number; pending: number; rejected: number } | null }) {
+/** The accepted rules and whether they can be exported, in one prominent line. The wording is the backend's export plan, not a
+ *  computation of the page; the colour only follows its status. */
+export function ExportReadinessLine({ accepted, plan }: { accepted: number; plan?: ExportReadiness }) {
+  const status = plan?.status ?? (plan ? (plan.ready ? "complete" : plan.accepted > 0 ? "blocked" : "none") : undefined);
+  let tone: "ok" | "partial" | "blocked" | "idle" = "idle";
+  let text = "Export available once a rule is accepted";
+  if (plan?.outdated) text = "Updating the export plan…";
+  else if (accepted > 0 && status === "complete") { tone = "ok"; text = `Export ready: all ${plan?.exportableCount ?? accepted} accepted ${(plan?.exportableCount ?? accepted) === 1 ? "rule" : "rules"} can be exported`; }
+  else if (accepted > 0 && status === "partial") { tone = "partial"; text = `Export partial: ${plan?.exportableCount} of ${plan?.acceptedCount} accepted rules can be exported`; }
+  else if (accepted > 0 && status === "blocked") { tone = "blocked"; text = "Export blocked: see the notes below the download button"; }
+  return (
+    <p className={`rv-readiness ${tone}`} role="status" title={plan?.message}>
+      <span className="rv-readiness-n"><strong>{accepted}</strong> accepted</span>
+      <span className="rv-readiness-text"><Icon name={tone === "ok" ? "check" : tone === "idle" ? "clock" : "alert"} size={14} />{text}</span>
+    </p>
+  );
+}
+
+export function ValidationHeader({ filename, numPages, total, decided, tally, exportPlan }: { filename: string; numPages: number; total: number; decided: number; tally?: { accepted: number; pending: number; rejected: number } | null; exportPlan?: ExportReadiness }) {
   const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
   return (
     <header className="rv-pagehead">
@@ -50,6 +68,7 @@ export function ValidationHeader({ filename, numPages, total, decided, tally }: 
         <span className={`rv-pill${decided === total && total > 0 ? " done" : ""}`} title="Rules with a human decision (accepted or rejected)">
           <span className="rv-pill-dot" aria-hidden="true" />{decided} / {total} reviewed
         </span>
+        {tally && <ExportReadinessLine accepted={tally.accepted} plan={exportPlan} />}
         {tally && (
           <div className="rv-tally" aria-label="Review progress by decision">
             <span className="rv-seg" aria-hidden="true"><span className="accepted" style={{ width: pct(tally.accepted) }} /><span className="rejected" style={{ width: pct(tally.rejected) }} /></span>
