@@ -7,7 +7,7 @@ import { Icon } from "../../components/Icon";
 import { readJsonFile } from "../jsonFiles";
 import {
   checkRumlInputs, getRumlResult, getRumlRun, rumlProblem, rumlStatus, startRumlValidation, watchRumlRun,
-  type MappingIssue, type RuleSetChoice, type RumlApiStatus, type RumlInputs, type RumlRun, type RumlRunResult, type RunInputs,
+  type ExportPlan, type MappingIssue, type RuleSetChoice, type RumlApiStatus, type RumlInputs, type RumlRun, type RumlRunResult, type RunInputs,
 } from "./rumlApi";
 import "./ruml.css";
 
@@ -18,11 +18,50 @@ export interface RumlChoice {
   ruleSet: RuleSetChoice;
   /** the run started from these choices, while it is unfinished (resumed when the step is opened again) */
   runId: string | null;
+  /** the planSha256 of a partial approved export the user confirmed; only ever set by the user's click */
+  acknowledged: string | null;
 }
 
-export const newRumlChoice = (): RumlChoice => ({ mappingFile: null, schemaFile: null, ruleSet: "approved", runId: null });
+export const newRumlChoice = (): RumlChoice => ({ mappingFile: null, schemaFile: null, ruleSet: "approved", runId: null, acknowledged: null });
 
-type Problem = { message: string; code?: string; issues?: MappingIssue[] };
+type Problem = { message: string; code?: string; issues?: MappingIssue[]; exportPlan?: ExportPlan | null };
+
+const REASON_TEXT: Record<string, string> = {
+  dependency_rejected: "depends on a rejected rule", dependency_not_accepted: "depends on a rule that is not accepted",
+  dependency_stale: "depends on a rule whose acceptance is out of date", dependency_missing: "depends on a missing rule",
+  blocked_by_dependency: "depends on an invalid rule", scope_not_accepted: "its scope is not accepted",
+};
+const reasonText = (code: string) => REASON_TEXT[code] ?? code.replace(/_/g, " ");
+
+/** A partial approved export: the rules it leaves out, and the user's explicit choice to validate only the rest. */
+export function PartialExportConfirm({ plan, changed, onConfirm }: { plan: ExportPlan; changed: boolean; onConfirm: (planSha256: string) => void }) {
+  const left = plan.excluded;
+  return (
+    <div className="alert warn ruml-partial" role="alert" aria-label="Partial approved export">
+      <p><strong>{changed ? "The export plan changed since you confirmed it." : "Partial approved export."}</strong>{" "}
+        Only {plan.exportableCount} of {plan.acceptedCount} accepted rules can be exported. The {left.length} rule{left.length === 1 ? "" : "s"} below
+        {" "}would <strong>not be validated</strong>, and no result would say anything about {left.length === 1 ? "it" : "them"}.</p>
+      <ul className="ruml-issues">{left.slice(0, SHOWN_ISSUES).map((e) => <li key={e.id}><code>{e.id}</code>{" "}
+        {[...new Set(e.reasons.map((r) => reasonText(r.code)))].join("; ")}{e.rootCauses.length ? <> (because of {e.rootCauses.map((c) => <code key={c}>{c}</code>)})</> : null}</li>)}</ul>
+      {left.length > SHOWN_ISSUES && <p className="muted">and {left.length - SHOWN_ISSUES} more.</p>}
+      <div className="twin-actions">
+        <button className="btn" type="button" onClick={() => onConfirm(plan.planSha256)}>Validate the {plan.exportableCount} exportable rules only</button>
+        <span className="muted">Or complete the review in Rule Review so that nothing is left out.</span>
+      </div>
+    </div>
+  );
+}
+
+/** What an approved export left out (from the backend's check), shown with the inputs and the results. */
+function CoverageLine({ source }: { source: RunInputs["ruleSource"] }) {
+  const c = source.coverage;
+  if (!c || c.status !== "partial") return null;
+  const left = c.excludedRules ?? [];
+  return (
+    <p className="alert warn" role="note"><strong>Partial rule set:</strong> {c.exportedRules} of {c.acceptedRules} accepted rules are validated.
+      {" "}Not validated: {left.map((e) => e.id).join(", ")}.{source.exportSha256 && <small> Export {short(source.exportSha256)}</small>}</p>
+  );
+}
 
 const short = (sha?: string | null) => (sha ? `${sha.slice(0, 12)}…` : "—");
 
@@ -81,6 +120,13 @@ export function MappingSummaryView({ inputs }: { inputs: RunInputs }) {
         {" ("}<RuleSetLabel source={inputs.ruleSource} />{")"} · {inputs.twin.objects} twin objects ·
         mapping <strong>{m.id ?? m.name}</strong> with {m.confirmedFacts} confirmed facts
         {inputs.schema ? <> · checked against <strong>{inputs.schema.name}</strong></> : null}</p>
+      <CoverageLine source={inputs.ruleSource} />
+      {m.anchoredEntities && Object.keys(m.anchoredEntities).length > 0 && (
+        <details className="ruml-anchors"><summary>{Object.keys(m.anchoredEntities).length} entity classes preselected by a reviewed ontology mapping and confirmed by a person</summary>
+          <ul>{Object.entries(m.anchoredEntities).map(([n, a]) => <li key={n}><code>{n}</code> → {a.relation} <code>{a.termId}</code>
+            {" "}(ontology review: {a.reviewer ?? "—"}; confirmed by {a.confirmedBy ?? "—"}{a.confirmedOn ? ` on ${a.confirmedOn}` : ""})</li>)}</ul>
+        </details>
+      )}
       {(open.length > 0 || withheld.length > 0 || types.length > 0) && (
         <div className="ruml-unconfirmed">
           <strong>Unconfirmed mapping: these values are withheld and stay unknown. They never decide a result.</strong>
@@ -115,6 +161,10 @@ export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
   const [checking, setChecking] = useState(false);
   const [run, setRun] = useState<RumlRun | null>(null);
   const [runProblem, setRunProblem] = useState<Problem | null>(null);
+  const [acknowledged, setAcknowledged] = useState<string | null>(choice.acknowledged);
+  // a partial approved export waiting for the user's decision (from the input check or the mapping proposals)
+  const [plan, setPlan] = useState<{ plan: ExportPlan; changed: boolean } | null>(null);
+  const changedPlan = useRef<string | null>(null); // the new plan of a 409, still to be confirmed
   const watching = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -123,11 +173,21 @@ export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
     return () => { live = false; watching.current?.abort(); };
   }, []);
 
-  useEffect(() => { Object.assign(choice, { mappingFile, schemaFile, ruleSet }); }, [choice, mappingFile, schemaFile, ruleSet]);
+  useEffect(() => { Object.assign(choice, { mappingFile, schemaFile, ruleSet, acknowledged }); }, [choice, mappingFile, schemaFile, ruleSet, acknowledged]);
 
-  // a document's rules are validated as approved unless the draft option was chosen; there is no silent fallback
-  const source: RumlInputs["rules"] | null = rules && ("jobId" in rules ? { jobId: rules.jobId, ruleSet } : rules);
-  const ruleKey = source ? ("jobId" in source ? `job:${source.jobId}:${source.ruleSet}` : `file:${source.file.name}:${source.file.size}:${source.file.lastModified}`) : null;
+  // a document's rules are validated as approved unless the draft option was chosen; there is no silent fallback. A
+  // partial approved export is read only with the plan the user confirmed
+  const source: RumlInputs["rules"] | null = rules && ("jobId" in rules
+    ? { jobId: rules.jobId, ruleSet, acknowledge: ruleSet === "approved" ? acknowledged : null } : rules);
+  const ruleKey = source ? ("jobId" in source ? `job:${source.jobId}:${source.ruleSet}:${source.acknowledge ?? ""}` : `file:${source.file.name}:${source.file.size}:${source.file.lastModified}`) : null;
+
+  /** a refusal that carries an export plan asks the user; a changed plan withdraws the earlier confirmation */
+  const exportRefused = (p: Problem) => {
+    if (!p.exportPlan || (p.code !== "approved_export_partial" && p.code !== "export_plan_changed")) return false;
+    if (p.code === "export_plan_changed") { changedPlan.current = p.exportPlan.planSha256; setAcknowledged(null); }
+    setPlan({ plan: p.exportPlan, changed: changedPlan.current === p.exportPlan.planSha256 });
+    return true;
+  };
   // the backend checks every input whenever one changes: before a run, and even without an engine
   useEffect(() => {
     setChecked(null); setCheckProblem(null);
@@ -135,7 +195,7 @@ export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
     let live = true;
     setChecking(true);
     checkRumlInputs({ rules: source, twin: twinFile, mapping: mappingFile, schema: schemaFile })
-      .then((c) => { if (live) setChecked(c); }, (e) => { if (live) setCheckProblem(rumlProblem(e)); })
+      .then((c) => { if (live) setChecked(c); }, (e) => { if (!live) return; const p = rumlProblem(e); if (!exportRefused(p)) setCheckProblem(p); })
       .finally(() => { if (live) setChecking(false); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -170,7 +230,8 @@ export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
       setRun(started);
       await follow(started.id);
     } catch (e) {
-      setRunProblem(rumlProblem(e));
+      const p = rumlProblem(e);
+      if (!exportRefused(p)) setRunProblem(p);
     }
   };
 
@@ -195,10 +256,18 @@ export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
           <legend>Rules to validate</legend>
           <label><input type="radio" name="ruml-rule-set" value="approved" checked={ruleSet === "approved"} onChange={() => { setRuleSet("approved"); choice.runId = null; setRun(null); }} />
             {" "}Approved rules <small>accepted in Rule Review, accepted edits included; pending and rejected rules are not validated</small></label>
-          <label><input type="radio" name="ruml-rule-set" value="draft" checked={ruleSet === "draft"} onChange={() => { setRuleSet("draft"); choice.runId = null; setRun(null); }} />
+          <label><input type="radio" name="ruml-rule-set" value="draft" checked={ruleSet === "draft"} onChange={() => { setRuleSet("draft"); setPlan(null); choice.runId = null; setRun(null); }} />
             {" "}Draft rules <span className="ruml-experimental">Experimental</span> <small>the extraction as it is, not reviewed</small></label>
           {ruleSet === "draft" && <p className="alert warn" role="status"><strong>Draft rules.</strong> These rules have not been reviewed or approved. The results do not describe approved rules and are not a compliance assessment.</p>}
+          {ruleSet === "approved" && acknowledged && !plan && (
+            <p className="muted" role="status">Partial export confirmed: the rules it leaves out are not validated.{" "}
+              <button className="btn small" type="button" onClick={() => { setAcknowledged(null); choice.runId = null; setRun(null); }}>Withdraw</button></p>
+          )}
         </fieldset>
+      )}
+      {plan && ruleSet === "approved" && (
+        <PartialExportConfirm plan={plan.plan} changed={plan.changed}
+                              onConfirm={(sha) => { changedPlan.current = null; setAcknowledged(sha); setPlan(null); choice.runId = null; setRun(null); setRunProblem(null); }} />
       )}
 
       <div className="ruml-files">
@@ -220,6 +289,7 @@ export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
       {fileProblem && <p className="alert error" role="alert">{fileProblem}</p>}
       {!mappingFile && (
         <MappingProposals rules={source} twinFile={twinFile} schemaFile={schemaFile}
+                          onExportRefused={exportRefused}
                           onUse={(mapping, inferred) => {
                             setMappingFile(mapping); if (inferred && !schemaFile) setSchemaFile(inferred);
                             choice.runId = null; setRun(null); setRunProblem(null);

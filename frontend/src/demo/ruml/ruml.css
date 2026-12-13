@@ -95,3 +95,72 @@ tr.tm-rejected td:first-child, tr.tm-missing td:first-child { box-shadow: inset 
 .gap-description { margin: 4px 0; font-size: 12px; }
 .gap-reason { font-size: 12px; color: var(--muted); }
 .gap-examples code + code { margin-left: 6px; }
+/* ontology anchors preselect a class; the badge says where it came from and that a confirmation is still needed */
+.tm-anchor .ruml-tag { background: #e3eefc; color: #1d4f91; }
+.tm-anchor-hint .ruml-tag { background: #eef0f3; color: var(--muted); }
+.ruml-partial ul { margin: 6px 0; }
+
+/* explanation of one finding (results page, dark) */
+.ruml-node-true > .ruml-check-icon, .ruml-node-true .ruml-check-head .ruml-check-icon, span.ruml-node-true { color: #44e6ad; }
+.ruml-node-false > .ruml-check-icon, .ruml-node-false .ruml-check-head .ruml-check-icon, span.ruml-node-false { color: #ff6878; }
+.ruml-node-undefined > .ruml-check-icon, .ruml-node-undefined .ruml-check-head .ruml-check-icon, span.ruml-node-undefined { color: #ffd16b; }
+.ruml-check-icon { font-weight: 700; }
+.ruml-calc { margin: 12px 0 0; padding: 10px 12px 10px 30px; border-radius: 7px; background: #061d2a; font-size: 12px; line-height: 1.7; }
+.ruml-calc code { color: #d7e6ee; overflow-wrap: anywhere; }
+.ruml-calc span { color: #f0f7fb; font-weight: 600; white-space: nowrap; }
+.ruml-missing { margin: 14px 0; padding: 12px 14px; border: 1px solid rgba(255, 209, 107, .35); border-radius: 9px; background: rgba(255, 209, 107, .07); font-size: 13px; }
+.ruml-missing ul { margin: 0; padding-left: 18px; line-height: 1.6; }
+.ruml-why-section h5 { margin: 12px 0 4px; font-size: 13px; }
+.ruml-why-section h5 small, .ruml-why-status { color: #9ab2c0; font-weight: 400; }
+.ruml-why { margin: 2px 0; padding-left: 18px; list-style: none; font-size: 12px; line-height: 1.6; }
+.ruml-why li > span:not(.ruml-check-icon) { overflow-wrap: anywhere; }
+.ruml-why-values { color: #f0f7fb; }
+.ruml-inputs { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ruml-inputs th, .ruml-inputs td { padding: 5px 6px; border-bottom: 1px solid #194352; text-align: left; vertical-align: top; }
+.ruml-inputs td small { display: block; color: #9ab2c0; }
+.ruml-inputs td code { margin-right: 4px; }
+.ruml-review-line { margin-top: 12px; }
+.ruml-twin-value strong, .ruml-facts-used strong { color: #f0f7fb; }
+
+/* compact explanation of a finding (results page, dark) */
+.ruml-need, .ruml-actual { display: grid; gap: 2px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #275367; }
+.ruml-need small, .ruml-actual small { color: #9ab2c0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.ruml-need strong, .ruml-actual strong { font-size: 24px; line-height: 1.15; color: #f0f7fb; }
+.ruml-actual.ruml-tone-bad strong { color: #ff8995; }
+.ruml-formula { display: block; font-size: 11px; color: #9ab2c0; overflow-wrap: anywhere; line-height: 1.4; }
+.ruml-gap { font-size: 12px; color: #9ab2c0; }
+.ruml-gap-bad { font-size: 12px; color: #ff8995; }
+.ruml-calc-line { margin: 8px 0 0; padding: 6px 10px; border-radius: 7px; background: #061d2a; font-size: 12px; color: #9ab2c0; overflow-wrap: anywhere; }
+.ruml-calc-line code { background: transparent; color: #d7e6ee; padding: 0; }
+.ruml-calc-line strong { color: #f0f7fb; }
+.ruml-steps { display: inline-block; margin-left: 8px; }
+.ruml-steps summary { display: inline; cursor: pointer; color: #12d6c3; }
+.ruml-steps[open] { display: block; margin: 6px 0 0; }
+.ruml-table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 12px; }
+.ruml-table caption { padding: 0 0 4px; text-align: left; color: #9ab2c0; font-size: 11px; }
+.ruml-table th { padding: 4px 8px; text-align: left; color: #9ab2c0; font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid #275367; }
+.ruml-table td { padding: 6px 8px; vertical-align: top; border-bottom: 1px solid #14374a; overflow-wrap: anywhere; }
+.ruml-table td small, .ruml-table .ruml-kind { display: block; color: #9ab2c0; font-size: 11px; line-height: 1.4; }
+.ruml-table .ruml-kind { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid #275367; border-radius: 999px; }
+.ruml-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; background: #1b3340; color: #c4d6df; }
+.ruml-chip.ruml-tone-ok { background: #10372c; color: #63ecc3; }
+.ruml-chip.ruml-tone-bad { background: #4a1f29; color: #ff8995; }
+.ruml-chip.ruml-tone-unknown { background: #3d3517; color: #ffd16b; }
+.ruml-contrib { margin-top: 2px; font-size: 11px; color: #9ab2c0; }
+.ruml-contrib summary { cursor: pointer; color: #12d6c3; }
+.ruml-contrib ul { margin: 4px 0 0; padding-left: 16px; line-height: 1.5; }
+.ruml-blocking { margin: 8px 0 0; }
+.ruml-rule-note { margin: 8px 0 0; font-size: 12px; }
+.ruml-folds { display: grid; gap: 4px; margin-top: 10px; }
+.ruml-fold { border: 1px solid #194352; border-radius: 7px; background: #082432; }
+.ruml-fold > summary { padding: 5px 10px; cursor: pointer; font-size: 12px; color: #12d6c3; }
+.ruml-fold-body { padding: 4px 10px 10px; font-size: 12px; }
+.ruml-fold-inner { margin-top: 8px; }
+.ruml-fold pre { max-height: 240px; overflow: auto; margin: 8px 10px; font: 11px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ruml-fold small { color: #9ab2c0; }
+.ruml-fold code { background: #0c3242; color: #d7e6ee; padding: 0 3px; border-radius: 3px; }
+.ruml-row-neutral .ruml-chip { background: #1b3340; }
+.ruml-table th:nth-child(1) { width: 30%; } .ruml-table th:nth-child(2) { width: 22%; } .ruml-table th:nth-child(3) { width: 30%; } .ruml-table th:nth-child(4) { width: 18%; }
+.ruml-contrib ul { list-style: none; padding-left: 0; max-height: 180px; overflow: auto; }
+.ruml-contrib li { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 1px 0; }
+.ruml-contrib li code { font-size: 10.5px; }

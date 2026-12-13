@@ -1,9 +1,11 @@
 // What the shared results page shows beside a RUML finding: the engine's evaluation evidence (RUML status, deciding node,
 // node trace, the inputs read from the twin and where, input issues), the rule's source references and the provenance of
 // rule, mapping, RUML document and engine build. And, above the findings, the run: what was evaluated and what was not.
-import type { ValidationFinding } from "../RuleValidationResults";
+import type { FindingInfo, ValidationFinding } from "../RuleValidationResults";
 import { MappingSummaryView, RuleSetLabel } from "./RumlValidationPanel";
-import { recordOf, type EngineProvenance, type GapCategory, type GapItem, type GapReport, type RumlRunResult } from "./rumlApi";
+import { recordOf, type EngineProvenance, type GapCategory, type GapItem, type GapReport, type RumlRecord, type RumlRunResult } from "./rumlApi";
+import { check, inputText, legalPlace, opText, summarize, termText, whyTree, type Aggregate, type Row, type WhyNode } from "./explanation";
+import type { ReactNode } from "react";
 import "./ruml.css";
 
 // The Data Gap Report (below): why rules could or could not be evaluated, grouped by what is actually recorded as the cause.
@@ -24,7 +26,7 @@ function Item({ item }: { item: GapItem }) {
       </span>
       {item.status && <> <strong>{item.status}</strong></>}
       {item.reason && <div className="gap-reason">{item.reason}</div>}
-      {item.examples.length > 0 && <div className="gap-examples muted">e.g. {item.examples.map((e) => <code key={e}>{e}</code>)}</div>}
+      {item.examples.length > 0 && <div className="gap-examples muted">e.g. {[...new Set(item.examples)].map((e) => <code key={e}>{e}</code>)}</div>}
     </li>
   );
 }
@@ -46,9 +48,10 @@ function Category({ category }: { category: GapCategory }) {
 
 export function DataGapReport({ gaps, open = false }: { gaps: GapReport; open?: boolean }) {
   const shown = gaps.categories.filter((c) => c.count > 0);
+  const kinds = shown.filter((c) => c.id !== "readable").length;
   return (
     <details className="vr-code ruml-gaps" open={open} aria-label="Data Gap Report">
-      <summary>Data Gap Report: why rules could not be evaluated ({shown.filter((c) => c.id !== "readable").length} kinds of gap)</summary>
+      <summary>Data Gap Report: why rules could not be evaluated ({kinds} {kinds === 1 ? "kind" : "kinds"} of gap)</summary>
       <p className="muted">{gaps.note}</p>
       {gaps.categories.map((c) => <Category key={c.id} category={c} />)}
     </details>
@@ -71,67 +74,247 @@ function EngineBuild({ engine }: { engine: EngineProvenance | null }) {
   );
 }
 
+const STATUS_WORD: Record<string, string> = { true: "holds", false: "does not hold", undefined: "unknown", ignored: "not used" };
+const STATUS_ICON: Record<string, string> = { true: "✓", false: "×", undefined: "?", ignored: "–" };
+const KIND_TAG: Partial<Record<Row["kind"], string>> = { applicability: "applies if", case: "case", exception: "exception", review: "person decides" };
+
+/** Contributing objects of an aggregate, collapsed. */
+function Contributors({ a }: { a: Aggregate }) {
+  return (
+    <details className="ruml-contrib">
+      <summary>{a.items.length} object{a.items.length === 1 ? "" : "s"}{a.sources.length === 1 ? ` of ${a.sources[0]}` : ""}</summary>
+      <ul>{a.items.slice(0, 12).map((it, i) => (
+        <li key={`${it.ref ?? "item"}:${i}`}><code>{it.ref ?? `item ${i + 1}`}</code>{it.values && Object.keys(it.values).length > 0 &&
+          <span> {Object.entries(it.values).map(([k, v]) => `${k} ${String(v)}`).join(", ")}</span>}</li>))}
+        {a.items.length > 12 && <li>+{a.items.length - 12} more</li>}
+      </ul>
+    </details>
+  );
+}
+
+const Chip = ({ row }: { row: Row }) => row.result
+  ? <span className={`ruml-chip ruml-tone-${row.tone}`}><span aria-hidden="true">{row.tone === "ok" ? "✓" : row.tone === "bad" ? "×" : row.tone === "unknown" ? "?" : "–"}</span> {row.result}</span> : null;
+
+/** The conditions as a table: what the rule asks, what the twin has, and how it came out. */
+function RowsTable({ rows }: { rows: Row[] }) {
+  const vias = new Set(rows.map((r) => r.via));
+  const caption = rows.length < 2 ? null : vias.size === 1 && vias.has("OR") ? "Alternatives: any one of these is enough"
+    : vias.size === 1 && vias.has("AND") ? "All of these must hold" : null;
+  return (
+    <table className="ruml-table">
+      {caption && <caption>{caption}</caption>}
+      <thead><tr><th>Condition</th><th>Required</th><th>Actual</th><th>Result</th></tr></thead>
+      <tbody>{rows.map((r, i) => (
+        <tr key={`${r.path}:${i}`} className={`ruml-row-${r.tone}`}>
+          <td>{r.label}{KIND_TAG[r.kind] && <small className="ruml-kind">{KIND_TAG[r.kind]}</small>}</td>
+          <td>{r.required}{r.calc && <small className="ruml-formula">{r.calc.symbolic}</small>}</td>
+          <td>{r.actual}{r.aggregates.map((a) => <Contributors key={a.term.id} a={a} />)}</td>
+          <td><Chip row={r} />{r.shortfall && <small className={r.shortfall.fails ? "ruml-gap-bad" : "ruml-gap"}>{r.shortfall.text}</small>}</td>
+        </tr>))}
+      </tbody>
+    </table>
+  );
+}
+
+function WhyList({ tree, record, red }: { tree: WhyNode; record: RumlRecord; red: boolean }) {
+  return (
+    <ul className="ruml-why">
+      {tree.children.map((child) => {
+        const status = child.node.status === "false" && !red ? "neutral" : child.node.status;
+        return (
+          <li key={child.node.path} className={`ruml-node-${status}`}>
+            <span className="ruml-check-icon" aria-hidden="true">{STATUS_ICON[child.node.status] ?? "?"}</span>{" "}
+            <span>{child.node.label}</span> <small className="ruml-why-status">{STATUS_WORD[child.node.status] ?? child.node.status}</small>
+            {!child.children.length && child.leaf && (() => {
+              const c = check(record, child);
+              return c.op && (c.left || c.right) ? <small className="ruml-why-values"> · {termText(c.left)} {opText(c.op)} {termText(c.right)}</small> : null;
+            })()}
+            {child.children.length > 0 && <WhyList tree={child} record={record} red={red} />}
+          </li>);
+      })}
+    </ul>
+  );
+}
+
+function Section({ title, tree, record, red }: { title: string; tree: WhyNode | null; record: RumlRecord; red: boolean }) {
+  if (!tree) return null;
+  return (
+    <div className="ruml-why-section">
+      <h5>{title} <small>{STATUS_WORD[tree.node.status] ?? tree.node.status}</small></h5>
+      {tree.children.length > 0 ? <WhyList tree={tree} record={record} red={red} /> : <p className="muted">{tree.node.label}</p>}
+    </div>
+  );
+}
+
+interface Evidence { fact?: string; derive?: string | null; sources?: string[]; path?: string[] }
+
+const Fold = ({ title, children, open = false }: { title: string; children: ReactNode; open?: boolean }) =>
+  <details className="ruml-fold" open={open}><summary>{title}</summary><div className="ruml-fold-body">{children}</div></details>;
+
+const MAX_ISSUES = 4;
+
 export function RumlFindingDetails({ result, finding }: { result: RumlRunResult; finding: ValidationFinding }) {
   const record = recordOf(result, finding);
   if (!record) return null;
+  const sum = summarize(record);
   const withheld = record.inputIssues.filter((i) => i.code === "unconfirmed_mapping");
+  const otherIssues = record.inputIssues.filter((i) => i.code !== "unconfirmed_mapping");
   const rule = result.rules.find((r) => r.ruleId === record.ruleId);
   const unapproved = rule && rule.reviewStatus !== "approved";
+  const inputs = Object.entries(record.inputValues ?? {});
+  const sources = [...new Set(record.src)];
+  const hasTrace = record.nodes.length > 0;
+  const steps = sum.rows.find((r) => r.steps.length > 0)?.steps ?? [];
+  const calc = sum.single?.calc;
+  const table = sum.rows.length > 0 && !(sum.single && !sum.single.aggregates.length);
+  const ruleNote = rule && (unapproved || rule.reviewDecision === "rejected");
   return (
     <div className="ruml-details" aria-label="RUML evaluation evidence">
-      <dl className="ruml-facts">
-        <dt>RUML status</dt><dd><code>{record.status}</code>{record.decidingNodePath && <> · decided by node <code>{record.decidingNodePath}</code></>}</dd>
-        <dt>Twin object</dt><dd><code>{record.objectId}</code>{record.twinType && <> ({record.twinType}{record.entity ? ` as ${record.entity}` : ""})</>}</dd>
-        <dt>Source</dt><dd>{record.src.length ? record.src.map((s) => <code key={s}>{s}</code>) : "—"}</dd>
-        {rule && <><dt>Rule review</dt><dd className={unapproved ? "ruml-draft-tag" : undefined}>{rule.reviewDecision
-          ? { accepted: "accepted in Rule Review (this run read the draft, not the approved export)",
-              rejected: "REJECTED in Rule Review: this finding comes from a rule a reviewer rejected",
-              pending: "not yet decided in Rule Review (draft)" }[rule.reviewDecision]
-          : rule.reviewStatus === "approved" ? "approved"
-          : rule.reviewStatus ? `${rule.reviewStatus} (not approved)` : "no review state recorded (not approved)"}</dd></>}
-        <dt>Engine</dt><dd>{record.engineResponseSha256 ? <EngineBuild engine={record.engine} /> : "not evaluated by the engine"}</dd>
-      </dl>
-      {rule?.notes?.length ? <ul className="ruml-issues">{rule.notes.map((n, i) => <li key={i} className="ruml-issue-warning">{n}</li>)}</ul> : null}
+      {calc && (
+        <div className="ruml-calc-line" aria-label="Calculation">
+          <code>{calc.symbolic}</code> = <code>{calc.numeric}</code> = <strong>{calc.value}</strong>
+          {steps.length > 1 && <details className="ruml-steps"><summary>steps</summary>
+            <ol className="ruml-calc">{steps.map((t, i) => <li key={i}><span>{t.label}</span> = <strong>{t.value}</strong></li>)}</ol></details>}
+        </div>
+      )}
+      {sum.blocking.length > 0 && (
+        <div className="ruml-missing ruml-blocking" role="note" aria-label="Missing data">
+          <strong>Missing data prevents a decision:</strong>
+          <ul>{sum.blocking.slice(0, MAX_ISSUES).map((m) => <li key={m}>{m}</li>)}</ul>
+          {sum.blocking.length > MAX_ISSUES && <details><summary>+{sum.blocking.length - MAX_ISSUES} more</summary>
+            <ul>{sum.blocking.slice(MAX_ISSUES).map((m) => <li key={m}>{m}</li>)}</ul></details>}
+        </div>
+      )}
       {withheld.length > 0 && (
         <p className="ruml-unconfirmed" role="note"><strong>Unconfirmed mapping:</strong> {withheld.map((i) => i.message).join("; ")}</p>
       )}
-      {record.inputIssues.length > withheld.length && (
-        <ul className="ruml-issues">{record.inputIssues.filter((i) => i.code !== "unconfirmed_mapping").map((i, n) =>
-          <li key={n} className="ruml-issue-warning"><code>{i.code ?? i.source}</code> {i.message}</li>)}</ul>
-      )}
       {record.unsupported.length > 0 && (
-        <ul className="ruml-issues">{record.unsupported.map((u, n) =>
-          <li key={n} className="ruml-issue-warning">Not supported: <code>{u.construct}</code> at <code>{u.pointer}</code>: {u.reason}</li>)}</ul>
+        <div className="ruml-missing ruml-blocking" role="note" aria-label="Not supported">
+          <strong>Not evaluated, not supported by the converter:</strong>
+          <ul>{record.unsupported.map((u, n) => <li key={`${u.pointer}:${n}`}>{u.reason} <code>{u.construct}</code></li>)}</ul>
+        </div>
       )}
-      {record.nodes.length > 0 && (
-        <details className="vr-code">
-          <summary>Node trace ({record.nodes.length} nodes)</summary>
-          <table className="ruml-nodes">
-            <thead><tr><th>Node</th><th>Role</th><th>Status</th><th>Label</th></tr></thead>
-            <tbody>{record.nodes.map((n) => (
-              <tr key={n.path} className={n.path === record.decidingNodePath ? "ruml-deciding" : undefined}>
-                <td><code>{n.path}</code></td><td>{n.role}</td><td><code>{n.status}</code></td><td>{n.label}</td>
-              </tr>))}
-            </tbody>
-          </table>
-        </details>
-      )}
-      {Object.keys(record.inputs).length > 0 && (
-        <details className="vr-code"><summary>Inputs read from the twin</summary><pre>{json(record.inputs)}</pre>
-          <small>Where each value was read (twin objects and properties):</small><pre>{json(record.inputEvidence)}</pre></details>
-      )}
-      <details className="vr-code">
-        <summary>Provenance</summary>
-        <dl className="ruml-facts">
-          <dt>Rule</dt><dd><code title={record.ruleSha256}>{short(record.ruleSha256)}</code></dd>
-          <dt>RUML document</dt><dd>{record.rumlDocumentId ?? "—"} <code title={record.rumlDocumentSha256 ?? ""}>{short(record.rumlDocumentSha256)}</code></dd>
-          <dt>Converter</dt><dd>{record.converterVersion}</dd>
-          <dt>Mapping</dt><dd>{record.mappingId ?? "—"} <code title={record.mappingSha256 ?? ""}>{short(record.mappingSha256)}</code></dd>
-          <dt>Evaluation</dt><dd><code title={record.evaluationId ?? ""}>{short(record.evaluationId)}</code> · response <code title={record.engineResponseSha256 ?? ""}>{short(record.engineResponseSha256)}</code></dd>
-        </dl>
-      </details>
+      {table && <RowsTable rows={sum.rows} />}
+      {ruleNote && <p className="ruml-draft-tag ruml-rule-note">{rule.reviewDecision === "rejected"
+        ? "This finding comes from a rule a reviewer rejected in Rule Review."
+        : `Rule review: ${rule.reviewDecision === "pending" ? "not yet decided (draft)" : rule.reviewDecision === "accepted" ? "accepted (this run read the draft, not the approved export)" : `${rule.reviewStatus ?? "no review state"} (not approved)`}`}</p>}
+      {record.explainNote && <p className="muted">{record.explainNote}</p>}
+      {!record.terms && <p className="muted">This result was produced before values were recorded; run the validation again to see them.</p>}
+      <div className="ruml-folds">
+        {sum.context.length > 0 && (
+          <Fold title={`Applicability, case selection and exceptions (${sum.context.length})`}>
+            <RowsTable rows={sum.context} />
+          </Fold>
+        )}
+        {hasTrace && (
+          <Fold title="Full reasoning">
+            <Section title="Applies to this object" tree={whyTree(record, "1.1")} record={record} red={false} />
+            <Section title="Requirement" tree={whyTree(record, "1.2")} record={record} red />
+            {record.nodes.some((n) => n.path === "1.3") && <Section title="Needs no person" tree={whyTree(record, "1.3")} record={record} red={false} />}
+            <small>Only the conditions that justify each status are listed (an unmet condition of an "all of", the met one of an "any of").</small>
+          </Fold>
+        )}
+        {inputs.length > 0 && (
+          <Fold title={`Values read from the digital twin (${inputs.length})`}>
+            <table className="ruml-inputs">
+              <thead><tr><th>Value</th><th>As read</th><th>From</th></tr></thead>
+              <tbody>{inputs.map(([dp, v]) => {
+                const ev = (record.inputEvidence[dp] ?? {}) as Evidence;
+                const from = ev.sources ?? [];
+                return (
+                  <tr key={dp}>
+                    <td><strong>{v.name}</strong>{v.fact && <small><code>{v.fact}</code></small>}</td>
+                    <td>{inputText(v)}</td>
+                    <td>{from.slice(0, 3).map((s) => <code key={s}>{s}</code>)}{from.length > 3 && <small>+{from.length - 3} more</small>}
+                      {ev.derive && <small>{ev.derive} of {from.length} object{from.length === 1 ? "" : "s"}</small>}
+                      {ev.path?.length ? <small>property {ev.path.join(" → ")}</small> : null}</td>
+                  </tr>);
+              })}</tbody>
+            </table>
+          </Fold>
+        )}
+        {sum.nonDecisive.length > 0 && (
+          <Fold title={`Other data the twin does not provide (${sum.nonDecisive.length}), not needed for this result`}>
+            <ul className="ruml-issues">{sum.nonDecisive.map((m) => <li key={m}>{m}</li>)}</ul>
+          </Fold>
+        )}
+        <Fold title="Technical details: RUML status, node trace, provenance">
+          <dl className="ruml-facts">
+            <dt>RUML status</dt><dd><code>{record.status}</code>{record.decidingNodePath && <> · decided by node <code>{record.decidingNodePath}</code></>}</dd>
+            <dt>Twin object</dt><dd><code>{record.objectId}</code>{record.twinType && <> ({record.twinType}{record.entity ? ` as ${record.entity}` : ""})</>}</dd>
+            <dt>Source</dt><dd>{sources.length ? sources.map((s) => <code key={s}>{s}</code>) : "—"}</dd>
+            <dt>Engine</dt><dd>{record.engineResponseSha256 ? <EngineBuild engine={record.engine} /> : "not evaluated by the engine"}</dd>
+            {rule && <><dt>Rule review</dt><dd>{rule.reviewDecision
+              ? { accepted: "accepted in Rule Review", rejected: "rejected in Rule Review", pending: "not yet decided in Rule Review" }[rule.reviewDecision]
+              : rule.reviewStatus === "approved" ? "approved" : rule.reviewStatus ? `${rule.reviewStatus} (not approved)` : "no review state recorded"}</dd></>}
+          </dl>
+          {otherIssues.length > 0 && (
+            <ul className="ruml-issues">{otherIssues.map((i, n) =>
+              <li key={`${i.code}:${i.datapoint}:${n}`} className="ruml-issue-warning"><code>{i.code ?? i.source}</code> {i.message}</li>)}</ul>
+          )}
+          {record.unsupported.length > 0 && (
+            <ul className="ruml-issues">{record.unsupported.map((u, n) =>
+              <li key={`${u.pointer}:${n}`} className="ruml-issue-warning">Not supported: <code>{u.construct}</code> at <code>{u.pointer}</code>: {u.reason}</li>)}</ul>
+          )}
+          {rule?.notes?.length ? <><small>Extraction diagnostics of the rule:</small><ul className="ruml-issues">{rule.notes.map((n, i) => <li key={i} className="ruml-issue-warning">{n}</li>)}</ul></> : null}
+          {hasTrace && (
+            <details className="ruml-fold ruml-fold-inner">
+              <summary>Node trace ({record.nodes.length} nodes)</summary>
+              <table className="ruml-nodes">
+                <thead><tr><th>Node</th><th>Role</th><th>Status</th><th>Label</th></tr></thead>
+                <tbody>{record.nodes.map((n) => (
+                  <tr key={n.path} className={n.path === record.decidingNodePath ? "ruml-deciding" : undefined}>
+                    <td><code>{n.path}</code></td><td>{n.role}</td><td><code>{n.status}</code></td><td>{n.label}</td>
+                  </tr>))}
+                </tbody>
+              </table>
+            </details>
+          )}
+          {Object.keys(record.inputs).length > 0 && (
+            <details className="ruml-fold ruml-fold-inner"><summary>Engine inputs (raw, in resolution steps)</summary><pre>{json(record.inputs)}</pre>
+              <small>Where each value was read (twin objects and properties):</small><pre>{json(record.inputEvidence)}</pre></details>
+          )}
+          <details className="ruml-fold ruml-fold-inner">
+            <summary>Provenance</summary>
+            <dl className="ruml-facts">
+              <dt>Rule</dt><dd><code title={record.ruleSha256}>{short(record.ruleSha256)}</code></dd>
+              <dt>RUML document</dt><dd>{record.rumlDocumentId ?? "—"} <code title={record.rumlDocumentSha256 ?? ""}>{short(record.rumlDocumentSha256)}</code></dd>
+              <dt>Converter</dt><dd>{record.converterVersion}</dd>
+              <dt>Mapping</dt><dd>{record.mappingId ?? "—"} <code title={record.mappingSha256 ?? ""}>{short(record.mappingSha256)}</code></dd>
+              <dt>Evaluation</dt><dd><code title={record.evaluationId ?? ""}>{short(record.evaluationId)}</code> · response <code title={record.engineResponseSha256 ?? ""}>{short(record.engineResponseSha256)}</code></dd>
+              <dt>Values</dt><dd>{record.explainResponseSha256
+                ? <>explain request (same engine and inputs, not used for the status) · response <code title={record.explainResponseSha256}>{short(record.explainResponseSha256)}</code></>
+                : "no explain request"}</dd>
+            </dl>
+          </details>
+        </Fold>
+      </div>
     </div>
   );
+}
+
+/** What the two cards of the results page show for a finding: the required side and the actual side of the one comparison
+ *  the result rests on (nothing when it rests on several conditions: the table shows them). */
+export function rumlCardExtras(result: RumlRunResult, finding: ValidationFinding): { requirement?: ReactNode; twin?: ReactNode } {
+  const record = recordOf(result, finding);
+  if (!record) return {};
+  const row = summarize(record).single;
+  if (!row) return {};
+  const need = row.kind === "requirement" ? "Required" : "Applies if";
+  return {
+    requirement: (
+      <div className="ruml-need" aria-label="Required value">
+        <small>{need}</small><strong>{row.required}</strong>
+        {row.calc?.side === "required" && <span className="ruml-formula">{row.calc.symbolic}</span>}
+      </div>),
+    twin: (
+      <div className={`ruml-actual ruml-tone-${row.tone}`} aria-label="Actual value">
+        <small>Actual · {row.label}</small><strong>{row.actual}</strong>
+        {row.shortfall && <span className={row.shortfall.fails ? "ruml-gap-bad" : "ruml-gap"}>{row.shortfall.text}</span>}
+        {row.calc?.side === "actual" && <span className="ruml-formula">{row.calc.symbolic}</span>}
+        {row.aggregates.map((a) => <Contributors key={a.term.id} a={a} />)}
+      </div>),
+  };
 }
 
 export function RumlRunSummary({ result }: { result: RumlRunResult }) {
@@ -150,12 +333,16 @@ export function RumlRunSummary({ result }: { result: RumlRunResult }) {
           The absence of violations says nothing here: the findings below, if any, only state why a rule could not be checked.
         </div>
       )}
+      {run.coverageNote && <p className="alert warn" role="note"><strong>Partial rule set.</strong> {run.coverageNote}</p>}
       {run.inputs.ruleSource.ruleSet === "draft" && (
         <p className="alert warn" role="note"><strong>Draft rules.</strong> This run validated unreviewed draft rules (experimental), not approved rules.</p>
       )}
-      <p className="ruml-run-head">
-        <strong>RUML engine (experimental)</strong> · results of the real engine for these files; not a legal compliance assessment.
-      </p>
+      <details className="vr-code ruml-dark ruml-run-details" open={inconclusive}>
+      <summary>
+        <strong>RUML engine (experimental)</strong> · {counts?.evaluated ?? by("evaluated").length} of {counts?.total ?? rules.length} rules evaluated
+        · run details, mapping and data gaps
+      </summary>
+      <p className="ruml-run-head">Results of the real engine for these files; not a legal compliance assessment.</p>
       <dl className="ruml-facts">
         <dt>Engine</dt><dd><EngineBuild engine={run.engine} /></dd>
         <dt>Reference time</dt><dd>{run.clock ?? "—"} · converter {run.converterVersion}</dd>
@@ -188,6 +375,22 @@ export function RumlRunSummary({ result }: { result: RumlRunResult }) {
           <ul className="ruml-issues">{advisory.map((r) => <li key={`${r.ruleId}:${r.objectId}`}><code>{r.ruleId}</code> · <code>{r.objectId}</code>: {r.status}. {r.explanation}</li>)}</ul>
         </details>
       )}
+      </details>
     </section>
   );
+}
+
+const describers = new WeakMap<RumlRunResult, (finding: ValidationFinding) => FindingInfo>();
+/** The name and legal place of a run's findings for the results page (one stable function per run). */
+export function rumlDescribe(result: RumlRunResult): (finding: ValidationFinding) => FindingInfo {
+  let fn = describers.get(result);
+  if (!fn) {
+    const byId = new Map(result.records.map((r) => [`ruml:${r.ruleId}:${r.objectId}`, r]));
+    fn = (finding) => {
+      const r = byId.get(finding.id);
+      return { objectName: r?.objectName ?? null, explanation: finding.explanation.split(" Input issues:")[0], place: legalPlace(finding.provenance?.elementIds?.[0] ?? r?.src[0] ?? finding.citation) };
+    };
+    describers.set(result, fn);
+  }
+  return fn;
 }

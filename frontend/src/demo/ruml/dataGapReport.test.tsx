@@ -62,6 +62,13 @@ describe("Data Gap Report", () => {
     expect(item(el, "guard.obstacle_clearance").textContent).toContain("Guard/g1");
   });
 
+  it("counts the kinds of gap without the readable category, in the singular for one", () => {
+    expect(show(REPORT).querySelector("summary")!.textContent).toContain("(6 kinds of gap)");
+    const one = { ...REPORT, categories: REPORT.categories.filter((c) => ["readable", "missing_data"].includes(c.id)) };
+    act(() => root?.unmount()); host?.remove();
+    expect(show(one).querySelector("summary")!.textContent).toContain("(1 kind of gap)");
+  });
+
   it("lists every category in the given order and says none for the empty ones", () => {
     const el = show(REPORT);
     const titles = [...el.querySelectorAll(".gap-category summary strong")].map((e) => e.textContent);

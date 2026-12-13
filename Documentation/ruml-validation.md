@@ -99,6 +99,19 @@ no person needs to decide. Every exception and derogation keeps its own nodes.
 Order (Rule JSON 3.0 section 4.6): applying `not_applicable` exception, applicability, `review`, `replace`, alternatives OR-ed with the requirement. When every exception condition is decided the status is read directly from engine nodes;
 only when a whole-rule exception's condition is undefined is it taken both ways (every combination, as the oracle does) and the status stands if all combinations agree, otherwise UNKNOWN_APPLICABILITY or UNKNOWN. This only recombines node
 values. Derogations on a single node are encoded in Kleene logic inside the tree. `check_operators` verifies every operator node against its children; a contradiction raises `EngineProtocolError`.
+When the status stands in every combination, the deciding node is the one of the combination in which no undecided exception applies: a status that holds anyway is never explained by an exception that may not apply (before
+2026-12-13 the first combination was used, so e.g. a rule whose applicability is false and whose `not_applicable` derogation is undecided was reported as "an exception makes it not applicable"; status unchanged, only the deciding
+node and that sentence).
+
+### 2.7 Values for the explanation (`explain.py`)
+
+The engine reports a status per node, not the numbers a comparison used. To explain a result, the converter records for every leaf the terms it reads or computes (`convert.Term`: facts, constants of the rule, arithmetic, `min` / `max`,
+aggregates, with their Rule JSON text) and its comparisons. These are kept on `Conversion.nodes`, never in the RUML document, so documents, their hashes and statuses are unchanged. After a rule is evaluated, the pipeline sends the same
+engine one more request per evaluated object, the explain request (case id `…#explain`): the document's datapoints with one leaf `guard ? value : null` per term and the same inputs. The engine reports each value in the node reason
+(`the expression yielded a non-boolean value: <JSON>`). A value it cannot compute (missing input) is `null`, shown as unknown. Numbers are the engine's integers divided by the term's exact denominator and shown in the unit of their
+resolution (m, m², °, s, days, dates); nothing is computed in Python or in the browser. The explain request never decides or changes a status, and if it fails the values are left out (`explainNote`). Records carry `objectName`,
+`inputValues` (the inputs in readable units with the datapoint names), `terms`, `leaves` (terms and comparisons per leaf path), `explainResponseSha256` and `explainNote`; node traces carry each node's `operator`. Only `RumlCliEngine`
+(`supports_explain`) answers explain requests; test doubles are not asked.
 
 ## 3. Setup
 
@@ -112,6 +125,10 @@ docker build -t odos-backend:ruml-base ./backend
 docker build -f backend/ruml-cli/Dockerfile --build-arg BACKEND_IMAGE=odos-backend:ruml-base -t odos-backend-ruml:local-only ./backend
 docker compose -f compose.yaml -f compose.ruml.yml up --build        # the whole stack with the engine, local only
 ```
+
+**Semantic model in Docker.** The image ships no model. Mount a directory holding the pinned model's real files (a Hugging Face snapshot copied with `cp -RL`: the cache stores weights as symlinks, which a bind mount of the snapshot
+alone leaves dangling) and name it: `-v /path/potion-multilingual-128M:/models/twin-mapping:ro -e ODOS_TWIN_MAPPING_MODEL_DIR=/models/twin-mapping`, or `ODOS_TWIN_MAPPING_MODEL_HOST_DIR=/path/... docker compose -f compose.yaml -f
+compose.ruml.yml -f compose.potion.yml up`. `/api/twin-mapping/status` then reports `semantic.state: available`.
 
 `compose.ruml.yml` uses that Dockerfile and tags `odos-backend-ruml:local-only`. Only then does `/api/ruml/status` report `available`; without it the RUML panel says the engine is not enabled (inputs can still be checked). Approved rules of
 a document also need the review store (`ODOS_DATABASE_ENABLED=1`, PostgreSQL), as the rule review itself.
@@ -160,10 +177,11 @@ Only rules of `type: requirement` are converted, with modalities `must`, `must_n
 | `and` / `or` / `not`, `known`, comparisons, `between`, `in` / `not_in` | Kleene logic (RUML AND/OR/NOT_AND in `complete` mode); one dimension per comparison; `known` is never unknown |
 | `+ - * /`, `min max abs`, rational constants | exact integers; `*` and `/` only by exact constants; constants kept as fractions and compared by cross-multiplication; every bound checked to stay <= 2^53 |
 | `all` / `any` / `none` | exact Kleene per item: each item condition becomes a "definitely true" and a "definitely false" test; `all` is false if some item is definitely false, unknown if some item is not definitely true |
-| `count`, `sum`, `min`, `max` over items | guarded by the collection's recorded flag, at least one item and every used field on every item; unknown otherwise |
+| `count`, `sum`, `min`, `max` over items | guarded by the collection's recorded flag, at least one item and every used field on every item; unknown otherwise. A `sum` of one item field is exact for the values read: the binding refuses the list (`out_of_bounds`, unknown) when the magnitudes together exceed 2^53 - 1; a sum of a compound item expression is refused when the largest permitted values could exceed it |
 | `lookup` (one key), derived facts (`definition` + `means`) | choice chain over the rows (a key not in the table is null); inlined with cycle check, a condition-valued fact expanded in place |
 | `cases`, `==` / `!=` of two conditions | strict if-then-else chain (an undecided earlier `when` gives unknown; no `else` and no case holds: unknown, noted on the rule); Kleene equivalence |
-| relation paths and aggregates, `{rule, is: applicable or met, for}` | datapoints from the related object (an aggregate over a relation is a set of at most one object); the referenced rule is inlined, depth <= 8 |
+| relation paths and aggregates, `{rule, is: applicable or met, for}` | datapoints from the related object (an aggregate over a relation is a set of at most one object); the referenced rule is inlined, depth <= 8. A `for` whose relation or collection is declared on the other rule's object and leads to the subject (`platform_edge.guardrail` in a rule about the guardrail) is read from the other end: the rule's outcome for the object whose relation holds this one (Rule JSON finding `rule_of_whole`; an object held by no such object, or by several, is unknown) |
+| a `collection` the twin records as one reference | read as a set of one object; an omitted reference is unknown, or no object when the reviewer's reading of the property is "omitted means none" (`missing: none`); a value that is no reference of the twin is refused (`wrong_type`) |
 | `evidence`, `action`, `judgement` / `unresolved` | presence datapoint plus one per stated item (absent false, all stated true, an item not stated false, else unknown); boolean datapoint; `null` leaf giving REVIEW |
 | exceptions `not_applicable`, `alternative`, `replace`, `review`; derogations; scopes | own nodes, nested cancels one level deep; targets as `odos.rule_json.model.resolve_targets` resolves them (ambiguous ones become review; subtype-specific changes use an `is_<subtype>` datapoint answered from the confirmed class mapping); a `for` restricts only the objects it names |
 | dates and durations | days since 1970-01-01; `date +- days`, `date - date`; literals `{"date"}`, `{"duration": "PnD"/"PnW"}` |
@@ -177,9 +195,19 @@ mm^2 (<= 10^14 steps, 1 km^2), angle 1 micro-degree, time 1 microsecond, dimensi
 and withheld** (`refused_number` with `not_exact`, `out_of_bounds`, `wrong_dimension`, `unknown_unit` or `offset_unit`): the datapoint is missing and the result undecided. Nothing is rounded. A refused constant in a rule makes the rule
 unsupported.
 
+A scope about another kind of object that governs a rule through a declared relation of the rule's subject (`stufe.zugangsobjekt`) is decided for the related object (Rule JSON 3.0, scopes): its conditions are read through the relation, it
+is unknown while that object is not recorded, and it does not restrict an object known to have none (since 2026-12-12; the real engine agrees with the oracle on sampled and pinned objects, `test_ruml_engine_differential`).
+
+A rule may name a fact of another object without a path. (1) **The one related object:** the subject has exactly one relation to that kind of object (`maschine.montageanleitung`), and `montageanleitung.beigefuegt` is read as
+`maschine.montageanleitung.beigefuegt` (the same document as the written path). (2) **The whole of a part** (`fact_of_whole` in the rule validator: a smoke section and `notwendiger_flur.ist_offener_gang`): with exactly one collection of the whole
+whose items are the subject (`notwendiger_flur.rauchabschnitte`), the fact is read from the one twin object whose collection holds the part (a `via` step `^<collection>`). The mapping needs that relation or collection; the generator asks for it.
+No object lists the part, or the whole does not record the fact: unknown. Several objects list it: refused for that object (`not_unique`). Several candidate relations or collections: the rule is refused (`fact of another object`). Since
+2026-12-12; decided, boundary and undecided cases agree with the oracle on the real engine (`test_ruml_engine_mapping`, `test_ruml_engine_differential`).
+
 ### 4.3 Refused explicitly (`Unsupported`: status NEEDS_REVIEW, engine not called)
 
-* product or division of two measured values; multi-key `lookup` or a lookup keyed by a measured value; `evidence.assess`; action time limits (`within`, `for`, `before`, `from`); scopes through relations;
+
+* product or division of two measured values; multi-key `lookup` or a lookup keyed by a measured value; `evidence.assess`; action time limits (`within`, `for`, `before`, `from`);
 * `cases` inside an item predicate, aggregate body, lookup key or two-valued test; recursive rule references, derived-fact cycles, nested aggregates, outer facts inside item predicates; facts of another object; aggregates over a
   non-collection and non-relation;
 * two `replace` exceptions at once; derogation targets inside a quantifier body or that cannot be resolved;
@@ -218,6 +246,8 @@ One JSON file per rule set and twin schema: data, never code; the docstring of `
   an omitted reference or Set means none), `requires` / `requiresFor` / `sameAs`, and `derive`: read by the binding `present` (closed world), `exists` (open world), `referencedBy`, `positive` and the aggregates `count`, `sum`, `min`, `max`,
   `any`, `every` over the list at `path` with `item` and optional `where` (open world: an omitted list or an item without its value leaves the result unknown unless an item decides it; an empty recorded list gives 0 / 0 / false / true);
   computed inside the RUML document `series`, `difference`, `nonEmpty`, `allOf`, `calendarSpan`.
+* **Nested item (one level).** For `sum`, `min`, `max` the `item` may be one aggregate over a list of each item, `{path, derive: sum|min|max|count, item, where}`: "the shortest route" is `{"path": ["routes"], "derive": "min",
+  "item": {"path": ["segments"], "derive": "sum", "item": ["length_m"]}}`. This is another number than the flat `routes[] → segments` aggregate (one total, or one single segment, over all routes); neither is ever substituted for the other.
 * `sharedWith`: a class is mapped to several entities only if every one lists the others (a person's statement), resolved per rule by its subject. `byClass` reads a default through a relation or replaces it per class. Binding formats
   1.0/1.1 are still read and compile into the same `TwinBinding`.
 * Binder issue codes: `unconfirmed_mapping`, `unmapped`, `refused_number`, `not_unique`, `missing_reference`, `wrong_item_type`, `wrong_type`, `unmapped_value`, `too_many_items`. A reference to a missing object, to the wrong class or to
@@ -229,7 +259,7 @@ One JSON file per rule set and twin schema: data, never code; the docstring of `
 **Errors:** classes and properties exist (inherited included), relation paths pass through classes, list steps only on lists, `series`/`nonEmpty` end on a list, `values` keys are enum values, a quantity declares its unit, entities and facts
 exist in the rule set, a plain scalar reading does not end on a property that may hold several values (cardinality from the schema), no share between sub- and supertype. **Warnings:** a declared unit contradicting a property-name suffix,
 unmapped enum values, a relation read from a list. A run refuses a mapping with errors. `compile_mapping` yields the `TwinBinding`, the `Realisation`s, the withheld entries (`unconfirmed`, `unconfirmed_types`) and the canonical hash
-(`mappingId`, `mappingSha256` in every record).
+(`mappingId`, `mappingSha256` in every record). A plain open-world path that some classes of an entity carry and others do not is a warning for the others (their objects stay without the fact, undecided); a path no class carries, or a closed-world reading of it, is an error.
 
 ### 5.3 Without an ontology: the generator (`twin_mapping`)
 
@@ -248,7 +278,24 @@ model, candidates with evidence and gate results, coverage). The generator never
 * **Fact statuses:** `proposed` (one candidate leads clearly); `ambiguous` (several about equal, a person chooses); `unresolved` (candidates pass the gates but none has enough evidence, or an unknown unit or unmatched categorical values);
   `unsupported` (the value would be a product of two recorded quantities); `not_in_twin` and `not_recorded` (missing data: no compatible property exists, or it exists but no object records it; decided by the gates alone, never by a score);
   `entity_unresolved` (the fact's entity has no proposed class). Every candidate that passes the gates is kept (`moreCandidates` up to 60, entity alternatives up to 40) so a person can search beyond the first five.
-* **Not generated:** series, differences, calendar spans, products, closed-world readings, `byClass`, nested aggregates. Such facts end `unresolved` or missing and are written by hand.
+* **Readings a person must choose (offered, never preselected):** for a list reached through another list, the per-item total (`min` / `max` of each item's `sum`, see 5.1) beside the flat total and the flat single item; for a boolean fact
+  and an enum of at most 8 values none of which is worded like the fact (another language), one value table per value (`{value: true, others: false}`); for a yes/no fact worded as a negation ("ohne Fenster", "not accessible"; negating
+  words of six languages) on a property that is not, the reading and its opposite (the value table `{"true": false, "false": true}` over the reading; a list read as `nonEmpty` has no opposite and is marked). The interface states each
+  reading in words. A product of two numbers of a list's items is reported as `unsupported` only when the list is named like the fact.
+* **Classes of no subtype (`exact`).** Where every subtype of an entity has classes and the schema shows that a class of the entity is none of them and no superclass of them, the generator proposes it as `exact` (5.1), so a rule about a
+  subtype reports such objects as not applicable instead of "needs data". It is part of the entity's proposal: a person confirms it.
+* **Supertypes and subtypes (since 2026-12-12).** Classes set for a supertype, also by a person, that its subtype entities realise go to the subtypes (one class, one entity; the objects stay objects of the supertype). A property that only a
+  class of a subtype records is offered as a candidate for the supertype's fact, marked as such, and never proposed: the reviewer chooses it if the rules read the fact on those objects. The runner-up of an entity ignores classes another,
+  unrelated entity already holds. Every constant a fact is compared with belongs to its demand, also the first, so a series reading is offered where the rules compare each value.
+* **A measure and its reference.** A quantity fact worded "<measure> above / below / between <reference>" ("Höhe über Standfläche") whose leading property shares words only with the reference may record that reference (an elevation of the surface) and not the measure. It is shown with a warning and not preselected; the measure may be a `difference` of two properties.
+* **Has at least one.** A list read as `nonEmpty` ranks lower when its items record yes/no properties of their own ("a fixed and grip-secure handrail" against handrails with `fixed` and `grip_secure`): that an item exists says less than
+  the fact, so it is not preselected on its own; the same holds for a single reference read as `exists`.
+* **A relation and a list.** A `relation` fact is one object (Rule JSON 3.0). A list in the twin that holds at most one object per object is offered for it with a warning; where some object records several, nothing is offered and the fact is
+  `unsupported` (not `not_in_twin`): the twin has the objects, and which one a relation means is never guessed. Rules that mean all of them declare a `collection` (extraction prompt 17 says so; since 2026-12-12 the merge of an extraction declares a relation that the rules only count or quantify as a collection). A `collection` fact is also offered a single reference of the twin, read as a set of at most one object.
+* **Words across languages (since 2026-12-12).** The phrase vector of a compound term of one language is often far from the phrase of another language that means the same ("lichte Durchgangsbreite" and "door clear width"). The semantic evidence is therefore the better of the phrase comparison and a word-by-word comparison (`Similarity.aligned`): compounds are also read as the vocabulary words they are made of, each word counts with its closest word of the other text, in both directions. For a class, its documentation is compared only as a whole: a description that merely mentions the term ("a test run of a self-closing leaf") is no evidence that the class is the term. A fact text that only repeats a part of another one (the label "to be lit" beside the name "has a window to be lit") is not scored on its own.
+* **A word another property carries.** When the leading candidate does not carry a content word of the fact and another property of the class does ("window" for a candidate that reads the lamps, with a `window_count` beside it), nothing is preselected: the fact is `unresolved` and the reason names the word and the property.
+* **Entity names:** a word that the texts of several classes share (the qualifier of "necessary corridor") weighs less than a word of one class.
+* **Not generated:** series, differences, calendar spans, products, closed-world readings, `byClass`. Such facts end `unresolved` or missing and are written by hand or composed by the assistant.
 * **Deterministic fallback.** The semantic model is optional and its weights are not shipped. Without it the ranking uses lexical, type, unit, structural and instance evidence and says so in `proposal.configuration.semanticNote`; this is
   not an error. A model that is *named* but missing is reported unavailable (`/api/twin-mapping/status`). Models are pinned by repository, revision and weights hash (`potion-multilingual-128M` recommended,
   `paraphrase-multilingual-MiniLM-L12-v2`, `multilingual-e5-small`), `safetensors` only, never downloaded, no remote code, no new Python dependency. The similarity is a ranking score from 0 to 1, shown as a plain number.
@@ -258,11 +305,12 @@ model, candidates with evidence and gate results, coverage). The generator never
 
 * **Assistant (`assist.py`).** Off by default. The request field `assistant` is `off` (default), `dry-run` (builds every request, estimates tokens and cost, sends nothing; always allowed) or `on` (needs the operator's
   `ODOS_TWIN_MAPPING_ASSIST=bedrock`, else `assistant_unavailable`). It handles only facts left `ambiguous`, `unresolved` or `not_in_twin`, through the existing Bedrock client: it may pick a candidate that passed the gates, compose a
-  reading from six closed operations (`valueTable`, `difference`, `calendarSpan`, `allOf`, `filter`, `series`) over verified schema paths, or answer `missing` / `unsure`. It sends the minimum (fact declarations, at most two rule texts per
+  reading from seven closed operations (`valueTable`, `difference`, `calendarSpan`, `allOf` over boolean paths or listed candidates, `filter`, `series`, `perItemTotal`: the nested item of 5.1) over verified schema paths, or answer
+  `missing` / `unsure`. It sends the minimum (fact declarations, at most two rule texts per
   fact, candidates with gate results, schema names and documentation, declared enum values; never twin objects, identifiers, numbers, dates or outcomes). The answer is a forced tool call whose schema enumerates the ids it may use; every
   proposal is re-checked (`parse_mapping`, `check_mapping`, units, declared values) and an invalid one is dropped. A valid one becomes one more candidate (`source: assistant`), **never preselected, never confirmed**, without changing a
   fact's status; `missing` is advice only a person can confirm. Budgets are enforced before each request: USD limit (default 0.50 per proposal request), 40 requests, 2 000 output tokens per request, bounded retries; answers are cached by
-  the hash of model, prompt version and request. **Advisory only:** its precision criterion was not met (section 8).
+  the hash of model, prompt version and request. An answer whose reason names other paths (`P<n>`) than its composition reads is dropped as self-contradicting. **Advisory only:** its precision criterion was not met (section 8). A composed value is checked with the classes the reviewer declared as shared (`sharedWith`), so it is not refused for them.
 * **Review (`POST /api/twin-mapping/review`, stateless).** Entities: `confirm`, `correct` (other classes, optional `sharedWith`), `reject`, `reset`. Facts: `confirm`, `choose` (another candidate by id), `correct` (a value spec the person
   wrote), `missing` (the person confirms the data is not in the twin), `reject`, `reset`. Only `confirm`, `choose` and `correct` give `confirmed`, each naming a review (reviewer, date, scope); a candidate the person did not choose never
   becomes confirmed. Afterwards `check_mapping` runs; the result carries issues and coverage. Two steps: first the entities, then the facts regenerated on the confirmed classes (`entityClasses`). There is no "accept all".
@@ -276,7 +324,7 @@ The producer is `odos.ontology_mapping.rule_alignment` (the semantic ontology ma
 
 | State | Condition | Effect |
 |---|---|---|
-| `confirmed` | all checks below hold | entity entry `confirmed` with review `anchor-<definitionId>` (reviewer, date, `source: odos-rule-alignment`, term, relation, ontology SHA-256, fingerprints) |
+| `confirmed` (verified) | all checks below hold | classes preselected; the entry stays `proposed`; review `anchor-<definitionId>` (reviewer, date, `source: odos-rule-alignment`, term, relation, ontology SHA-256, fingerprints) kept in `reviews` and `provenance.anchors` |
 | `proposed` | consistent but unverifiable: schema file hash unknown (no `twinSchema`, or inferred), alignment names no rule set, or rules extracted with another `mappingSetId` | classes preselected, entry `proposed`, warning in `checks` |
 | `overridden` | `entityClasses` names classes for the entity | the person's choice wins |
 | rejected | `not_in_rule_set`, `conflict`, `contradictory`, `unconfirmed`, `stale`, `ontology_version`, `wrong_document`, `unknown_class`, `invalid` | no anchor; the class is a pointer under `proposal.anchors.hints`; generator scoring decides |
@@ -285,13 +333,15 @@ The producer is `odos.ontology_mapping.rule_alignment` (the semantic ontology ma
 Checks for `confirmed`: (1) **same ontology file:** `ontology.sha256` equals the SHA-256 of the uploaded `twinSchema` bytes (identical bytes mean the terms and cardinalities the person saw); a different file makes every anchor
 `ontology_version` (not applied, a person decides). (2) **same rule set:** `ruleSet.document` equals the rule set's document id and, if given, `ruleSet.sha256` its canonical SHA-256 (`canonical_sha256`: sorted keys, no spaces, UTF-8);
 another document is `wrong_document`, another version `stale`, a differing `mappingSetId` leaves anchors only `proposed`. Stale alignments are rejected, never reused. (3) **direction:** `skos:exactMatch` is `equivalent`, `skos:narrowMatch`
-is `subset`; broad, close and related matches are hints and never classes. (4) every backing mapping has reviewer, decision time and both fingerprints on this ontology version, comes from a definition that governs the whole document, and
+is `subset`; broad, close and related matches are hints and never classes. A reviewed close match is evidence for its class in the ranking (`ontologyHint`, since 2026-12-12): the class can lead and be proposed, with a note that it is no equivalence, and a person confirms it as any other proposal. (4) every backing mapping has reviewer, decision time and both fingerprints on this ontology version, comes from a definition that governs the whole document, and
 agrees with the others and with the entity's `concept`. (5) the class exists in the schema's namespace.
 
 Effects: the classes are the anchored class and its subclasses minus subtrees another anchor claims, limited to classes with objects. A `subset` anchor sets `predicate_id: skos:narrowMatch`, a note and `partial: true`, and is counted in
-`entitiesPartial` and a run's `inputs.mapping.partialEntities`: other kinds of the entity are not evaluated. Fact records are hints for the property step only (evidence 0.9, `anchorHints`); a path that fails a gate is never proposed. A run
-lists `inputs.mapping.anchoredEntities`. **A confirmed anchor and a confirmed twin mapping stay distinct:** an anchor confirms at most what an entity *is* (its classes); paths, units, value tables, cardinality, derivations and missing-data
-readings stay with the gates, `check_mapping` and the reviewer, and every fact is confirmed by a person. **The no-ontology workflow is unchanged:** without `alignment` the mapping and proposal are identical to before; the mapping id
+`entitiesPartial` and a run's `inputs.mapping.partialEntities` once confirmed: other kinds of the entity are not evaluated. Fact records are hints for the property step only (evidence 0.9, `anchorHints`); a path that fails a gate is never
+proposed. **An anchor never confirms a twin mapping:** every entity and fact needs the reviewer's decision, `parse_mapping` refuses an entry confirmed by an anchor review, and a run lists `inputs.mapping.anchoredEntities` (with
+`confirmedBy`, `confirmedOn`) only for entities a person confirmed. Without an uploaded `alignment`, and when the application gives `create_router` its optional `job_alignment` port (the ontology
+mapping component does), a document's rules get the alignment of its reviewed ontology mappings, computed for exactly the rule set used
+(`configuration.anchors.source: document`); `useJobOntology=true` (only with the `job_ontology` port, otherwise refused as `invalid_request`) makes the document's TerminusDB ontology the twin schema, so the anchors can be verified without a second upload. **The no-ontology workflow is unchanged:** without `alignment` the mapping and proposal are identical to before; the mapping id
 includes the alignment hash only when one is given.
 
 ## 6. Validation workflow and API
@@ -302,7 +352,8 @@ A run reads one of: a document's **approved** rules (default; `rulesJobId` with 
 and stale rules left out; needs the database); the document's **draft** rules (`ruleSet=draft`, experimental, the unreviewed `rules.json`, labelled "DRAFT rules, not approved" on the panel, the run summary and each finding, with Rule
 Review's decisions shown read-only); or an **uploaded** Rule JSON 3.0 file (`rules`; its own review state is reported, not filtered; `ruleSet` is refused with it). The export is all-or-nothing in this code (`ExportBlocked` when any accepted
 rule or scope cannot be exported): RUML passes this on as `approved_export_blocked` (422, the blocking rules as `issues`) or `no_approved_rules`, never falls back to drafts and never substitutes a subset. If the rule review later offers a
-partial, self-contained export, a run may use it only when the user chooses it explicitly; this consumer does not acknowledge a partial export by itself.
+partial export, the panel shows the rules it leaves out and asks; only then is `acknowledgeExclusions` (the plan's SHA-256) sent (`approved_export_partial` 422 without it, `export_plan_changed` 409 when the plan changed meanwhile, both
+with `exportPlan`). The run reports `exportSha256` and `coverage` in `inputs.ruleSource` and a `coverageNote` naming the rules not validated.
 
 ### 6.2 Endpoints
 
@@ -319,10 +370,10 @@ All experimental. Errors answer `{detail, code, issues}` with the code also in `
 | `POST /api/twin-mapping/proposals` | `{mapping, proposal}`; stateless |
 | `POST /api/twin-mapping/review` | JSON `{mapping, proposal, decisions, reviewer, date?, scope?}`: reviewed mapping, issues, coverage |
 
-Multipart fields of `check` and `validations`: `rulesJobId` or `rules`, `ruleSet`, `twin`, `mapping`, `twinSchema` (optional; enables `check_mapping`), `ruleIds` (comma-separated) and, for `validations`, `clock` (`YYYY-MM-DDTHH:MM:SSZ`).
-Fields of `proposals`: `rules` or `rulesJobId` (+`ruleSet`), `twin`, `twinSchema`, `ruleIds`, `entityClasses` (JSON entity to classes), `semantic` (`auto`|`off`), `sharedClasses` (`true`), `assistant`, `alignment`. Codes: `engine_disabled`,
+Multipart fields of `check` and `validations`: `rulesJobId` or `rules`, `ruleSet`, `acknowledgeExclusions`, `twin`, `mapping`, `twinSchema` (optional; enables `check_mapping`), `ruleIds` (comma-separated) and, for `validations`, `clock` (`YYYY-MM-DDTHH:MM:SSZ`).
+Fields of `proposals`: `rules` or `rulesJobId` (+`ruleSet`), `twin`, `twinSchema`, `ruleIds`, `entityClasses` (JSON entity to classes), `semantic` (`auto`|`off`), `sharedClasses` (`true`), `assistant`, `alignment`, `useJobOntology` (`true`), `acknowledgeExclusions`. Codes: `engine_disabled`,
 `engine_unavailable` (503); `missing_twin`, `missing_mapping`, `invalid_rules`, `invalid_twin`, `invalid_mapping`, `invalid_schema`, `invalid_request`, `invalid_alignment`, `invalid_review`, `no_rules`, `no_approved_rules`,
-`approved_export_blocked`, `entity_class_conflict` (with classes and entities), `assistant_unavailable` (422); `generator_error` (500, a generator defect, with its reason); oversize (413); `busy` (429: more than
+`approved_export_blocked`, `approved_export_partial`, `job_ontology_incompatible`, `export_plan_changed` (409), `entity_class_conflict` (with classes and entities), `assistant_unavailable` (422); `generator_error` (500, a generator defect, with its reason); oversize (413); `busy` (429: more than
 3 runs queued or running). Limits: 20 MB per JSON file, twin 50 MB and 200 000 objects, review body 60 MB.
 
 ### 6.3 Run lifecycle and outcomes
@@ -333,7 +384,7 @@ one worker and keeps the newest 20 runs and results **in memory only** (gone aft
 
 Per-rule outcome: `evaluated` (the engine ran for at least one object), `not_evaluated` (unsupported construct), `unmapped_subject` (the mapping says nothing about the subject), `unconfirmed_mapping` (the subject's mapping is unconfirmed or
 too coarse: objects only need data), `no_twin_objects`, `error` (e.g. a rejected document). `rules` counts them; `conclusion` is `inconclusive` with a `conclusionReason` when no rule was evaluated: compliance counts stay 0 and nothing reads
-as a pass. Records keep rule id and hash, source element ids, document id and hash, converter version, mapping id and hash, a deterministic evaluation id, the inputs with their twin evidence, binding and engine input issues, every node's
+as a pass. Records keep rule id and hash, source element ids, document id and hash, converter version, mapping id and hash, a deterministic evaluation id, the inputs with their twin evidence, binding and engine input issues (a finding's text names each distinct issue once), every node's
 status, reason, role and pointer, the engine response hash and the engine provenance.
 
 ### 6.4 Data Gap Report (`gaps`)
@@ -349,8 +400,17 @@ The Validation step has an engine selector: SHACL (default, the existing preview
 schema inputs with a live input check, then runs with progress. The results page shows an "Inconclusive" alert when nothing was evaluated, the run summary (engine build, reference time, rule outcomes, per-rule rollup, withheld entries, open
 assumptions, Data Gap Report) and per finding the RUML status, deciding node, node trace, source references, inputs read from the twin and provenance. While no mapping file is chosen, "Generate mapping proposals" leads through coverage by
 status; entities (confirm, correct with class search, reject); "Propose facts for the confirmed classes"; facts grouped Proposed / Ambiguous / Unresolved / Missing data with evidence and candidate search (confirm, reject, "Data missing"); a
-reviewer name and "Apply decisions"; then "Export mapping" or "Use for RUML validation" (disabled while errors exist). The page sets no reference time (the run's start is used) and does not yet upload an alignment or show anchors (section
-9).
+reviewer name and "Apply decisions"; then "Export mapping" or "Use for RUML validation" (disabled while errors exist). For a document with an ontology (when the semantic ontology mapping component is installed and wired), the proposals use its reviewed mappings and, for a TerminusDB ontology, offer it as the twin
+schema; anchored entities show their ontology review and "preselected, your confirmation is required". A partial approved export is shown with the rules it leaves out and runs only after "Validate the N exportable rules only"; the results
+repeat which rules were not validated. The page sets no reference time (the run's start is used).
+
+Per finding, the results page is compact (the finding fits one screen). The two cards carry the comparison: the requirement card shows the required value with its operator and the legal text, the twin card the object by name and the actual
+value, with the shortfall or margin as the difference of the two engine values (exact decimal arithmetic on the reported texts). A computed value shows a one-line calculation in usual notation with the properties' names, then the engine's
+values, then the engine's result; the intermediate steps are expandable. When a result rests on several conditions, a table lists condition, required, actual and result, marked "all of these must hold" or "alternatives"; a failed
+requirement is red, while a case that was not selected or an exception that does not apply is neutral ("Not selected", "Does not apply"). Aggregates show their result with the contributing objects expandable. Missing data that prevents a
+decision is a visible box; unknown values that decided nothing are in a collapsed section. Collapsed by default: applicability, case selection and exceptions; full reasoning; values read from the twin; technical details (RUML status,
+node trace, raw inputs, provenance, extraction diagnostics). The run summary is one collapsed line. The sidebar searches by rule id, legal paragraph ("§ 6" matches that paragraph exactly), object name or id, and rule text, filters by
+paragraph and status, and lists the matching findings; previous / next, the list and every panel always show the same finding. The notation (`formula.ts`) only re-prints the rule's own arithmetic text; values are never computed in the browser.
 
 ## 7. Reproducibility and testing
 
@@ -391,14 +451,15 @@ confirms exactly what equals the gold; "top-1" means the preselected reading equ
 | Generator, blind fixtures `rack-it`, `clinic-nl` (confirmed entities) | top-1 9/16 and 12/16; derived facts reachable 6/7 and 6/6; 0 wrong |
 | Real engine, generated mapping | the unreviewed mapping decides 0 object-rule pairs in all 6 cases; accept-every-suggestion stress: 0 contradictions with the gold results |
 | Assistant, 8 fictional fixtures, 24 runs, 351 gold facts | automatic top-1 112 (deterministic), 175 (with embeddings), 175 (with assistant); reviewer-assisted 213; 14.6 % of checked suggestions wrong (strict) against a criterion of 10 %: **not met**; about USD 0.8 per pass |
-| Anchors, 8 fixtures, simulated reviewer | FTS-1 producer alignment: entity decisions 12 to 8, coverage unchanged; oracle anchors (upper bound): readable facts 0-3 to 8-14 on the cross-language cases |
+| Anchors, 8 fixtures, simulated reviewer | FTS-1 producer alignment (measured when anchors still confirmed; now they only preselect, so every entity needs a decision): entity decisions 12 to 8, coverage unchanged; oracle anchors (upper bound): readable facts 0-3 to 8-14 on the cross-language cases |
 | Seeded defects, 10 types, local non-public extraction and twin | 2 of 10 detected even with a perfect reviewer; the rest blocked upstream (rules, unsupported computations) |
 
 ## 9. Known limitations and open items
 
 * **Refused constructs** (4.3) give NEEDS_REVIEW, never a pass; FTS-1: 2 of 25 rules (a derogation rule, a definition) do not convert. Converter conservatism: booleans as `in` operands or in two-valued tests are evaluated strictly (sound,
   possibly less decisive); a derogation on a single node is exact only while its condition occurs once in the tree; an object classified only as a supertype of a change's subtype stays undecided where the oracle applies the change; derived
-  facts always use `means`; areas above 1 km^2 are refused; the 1 micrometre length grid is a prototype default (no per-rule resolution policy).
+  facts always use `means`; areas above 1 km^2 are refused; the 1 micrometre length grid is a prototype default (no per-rule resolution policy). A fact of a subtype read in a rule about its supertype, and a fact of another object reached by
+  several relations or collections, stay refused. A fact the twin does not record cannot be stated by the reviewer (no constant values in the contract): an exception that depends on it leaves the rule undecided.
 * **Unconfirmed entries are withheld:** they and entries resting on an open assumption never decide. In the FTS-1 mapping two proposed readings stay open (fall height = platform height, coverage = at least one assigned guardrail) and their
   facts are withheld.
 * **Single-object limits:** an aggregate over a relation reads at most one object (several: `not_unique`; a missing reference or another class: unknown). One twin class realises one entity unless a person declares `sharedWith`. The twin
@@ -410,9 +471,9 @@ confirms exactly what equals the gold; "top-1" means the preselected reading equ
   model is optional and **not shipped** (0.7-0.8 GB memory when used), so cross-language twins get few proposals without it.
 * **Assistant:** off by default and advisory; the precision criterion was not met and it adds no defect type beyond the embedding candidates; one wrong suggestion can hide a defect, hence none is ever preselected or confirmed; it maps no
   entities and ignores facts the generator proposes. Data leaves the machine only in `on` mode (EU Bedrock).
-* **Anchors are API-only:** the page neither uploads an alignment nor shows `anchoredEntities` / `partialEntities`, and no server path builds the alignment for a job; an alignment without a `ruleSet` block leaves anchors `proposed`; the
-  twin schema must be the very ontology file that was reviewed. A SHACL compiler for the same mapping is not built.
-* **Upstream (not changed here):** a single unresolved dependency blocks the whole approved export (no approved rule set, no validation); extraction names entities and facts differently per run, so a mapping fits one extraction (use
+* **Anchors:** the page builds no alignment file upload (the document's own alignment is used where the ontology mapping component provides it); an alignment without a `ruleSet` block leaves anchors `proposed`; the twin schema must be the very ontology file that was reviewed (a
+  non-TerminusDB ontology cannot be). A SHACL compiler for the same mapping is not built.
+* **Upstream (not changed here):** an invalid accepted rule still blocks the approved export (a partial export needs the user's confirmation); extraction names entities and facts differently per run, so a mapping fits one extraction (use
   proposals); dropped or wrong extracted rules reach the engine as written.
 * **Placement debt:** the mapping contract (`parse_mapping`, `check_mapping`, `InvalidBinding`, the twin reader) still lives in `ruml/`; `convert.py` (about 1 900 lines) and `generate.py` (about 1 300) are large.
 * **Engine and operations:** bus factor one (single maintainer, one release, no repository); the x86_64 binary was only built under emulation; each batch starts a process.

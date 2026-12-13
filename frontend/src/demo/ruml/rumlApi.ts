@@ -5,14 +5,36 @@ import type { ValidationFinding, ValidationReport } from "../RuleValidationResul
 
 const API = "/api/ruml";
 
-/** An error answer of the RUML API with the backend's reasons (`issues`), e.g. why a mapping does not fit. */
+/** The approved export's plan (Rule Review): which accepted rules it can export and which it leaves out, and why. */
+export interface ExportPlan {
+  status: string;
+  planSha256: string;
+  acceptedCount: number;
+  exportableCount: number;
+  excluded: { id: string; reasons: { code: string; message?: string }[]; rootCauses: string[] }[];
+  message?: string | null;
+}
+
+/** An error answer of the RUML API with the backend's reasons (`issues`), e.g. why a mapping does not fit. A partial
+ *  approved export (422 `approved_export_partial`) or a changed plan (409 `export_plan_changed`) carries the plan. */
 export class RumlHttpError extends HttpError {
   issues: MappingIssue[];
-  constructor(message: string, status: number, code: string | undefined, issues: MappingIssue[]) {
+  exportPlan: ExportPlan | null;
+  constructor(message: string, status: number, code: string | undefined, issues: MappingIssue[], exportPlan: ExportPlan | null = null) {
     super(message, status, code);
     this.name = "RumlHttpError";
     this.issues = issues;
+    this.exportPlan = exportPlan;
   }
+}
+
+/** The error of a failed answer, read from its body (shared by the RUML and the twin-mapping API). */
+export async function errorOf(res: Response, what: string): Promise<RumlHttpError> {
+  const body = await res.json().then((b: { detail?: unknown; code?: unknown; issues?: unknown; exportPlan?: unknown }) => b, () => null);
+  const detail = typeof body?.detail === "string" ? body.detail : `The ${what} request failed (HTTP ${res.status}).`;
+  const code = res.headers.get("X-ODOS-Error") ?? (typeof body?.code === "string" ? body.code : undefined);
+  const plan = body?.exportPlan && typeof body.exportPlan === "object" ? body.exportPlan as ExportPlan : null;
+  return new RumlHttpError(detail, res.status, code ?? undefined, Array.isArray(body?.issues) ? body.issues as MappingIssue[] : [], plan);
 }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
@@ -22,12 +44,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new UnreachableError();
   }
-  if (!res.ok) {
-    const body = await res.json().then((b: { detail?: unknown; code?: unknown; issues?: unknown }) => b, () => null);
-    const detail = typeof body?.detail === "string" ? body.detail : `The RUML request failed (HTTP ${res.status}).`;
-    const code = res.headers.get("X-ODOS-Error") ?? (typeof body?.code === "string" ? body.code : undefined);
-    throw new RumlHttpError(detail, res.status, code ?? undefined, Array.isArray(body?.issues) ? body.issues as MappingIssue[] : []);
-  }
+  if (!res.ok) throw await errorOf(res, "RUML");
   return res.json() as Promise<T>;
 }
 
@@ -73,6 +90,10 @@ export interface MappingSummary {
   unconfirmedTypes: Record<string, string>;
   assumptions: Record<string, { status: string; risk: string; text: string }>;
   issues: MappingIssue[];
+  /** entities whose class a person confirmed after an ontology anchor preselected it, with both reviews */
+  anchoredEntities?: Record<string, { termId?: string; relation?: string; definitionId?: string; reviewer?: string; confirmedBy?: string; confirmedOn?: string }>;
+  /** entities mapped to a narrower class: the objects outside it are not covered */
+  partialEntities?: Record<string, string>;
 }
 
 /** Which rules of a document are validated: its approved rules (the default), or, only when chosen, its unreviewed drafts. */
@@ -82,10 +103,22 @@ export interface ReviewCounts { approved: number; reviewed: number; draft: numbe
 /** Draft rules of a document: Rule Review's decisions (read only); absent when they could not be read. */
 export interface ReviewDecisionCounts { accepted: number; rejected: number; pending: number }
 
+/** Whether an approved export holds every accepted rule; a partial one names those it left out (they are not validated). */
+export interface RuleCoverage {
+  status: "complete" | "partial" | "unknown";
+  acceptedRules?: number;
+  exportedRules?: number;
+  excludedRules?: { id: string; reasons: string[]; rootCauses: string[] }[];
+  planSha256?: string;
+  acknowledged?: boolean;
+}
+
 export interface RunInputs {
   ruleSource: { kind: "job" | "upload"; ruleSet: RuleSetChoice | "upload"; review: ReviewCounts; decisions?: ReviewDecisionCounts;
     name: string; sha256: string;
-    jobId: string | null; rules: number; document: string | null };
+    jobId: string | null; rules: number; document: string | null;
+    /** an approved export: its identity (X-ODOS-Rules-SHA256) and the coverage it declares */
+    exportSha256?: string; coverage?: RuleCoverage };
   twin: { kind: string; name: string; sha256: string; objects: number };
   mapping: MappingSummary;
   schema: { name: string; sha256: string } | null;
@@ -112,9 +145,21 @@ export interface RumlRun {
   /** inconclusive: no rule was evaluated, so the run says nothing about compliance */
   conclusion?: "conclusive" | "inconclusive" | null;
   conclusionReason?: string | null;
+  /** a partial approved export: the accepted rules it left out were not validated */
+  coverageNote?: string | null;
 }
 
-export interface NodeTrace { path: string; role: string; label: string; status: string; reason?: string | null; src: string[] }
+export interface NodeTrace { path: string; role: string; label: string; status: string; reason?: string | null; src: string[];
+  expression?: string | null; /** AND / OR / NOT_AND / NOT_OR of an operator node; absent for a leaf */ operator?: string | null }
+
+/** A value a leaf read or computed for this object (backend explain.py). `source` engine: computed by the RUML engine in a
+ *  separate explain request (never used for the status); rule: a constant of the rule; none: not available. `value` null
+ *  with source engine: the engine could not compute it (missing input). */
+export interface TermValue { id: string; label: string; kind: string; source: "engine" | "rule" | "none"; value: string | null;
+  approximate?: boolean; unit: string | null }
+export interface LeafExplanation { path: string; terms: string[]; comparisons: { op: string; left: string; right: string }[] }
+/** An input as the engine received it, with the datapoint's name and, for a quantity, its readable value. */
+export interface InputValue { name: string; fact: string | null; kind: string; value?: unknown; approximate?: boolean; unit?: string | null; items?: number }
 export interface InputIssue { source: "binding" | "engine"; datapoint?: string | null; fact?: string | null; code?: string | null; message: string }
 
 export interface RumlRecord {
@@ -141,6 +186,13 @@ export interface RumlRecord {
   mappingId: string | null;
   mappingSha256: string | null;
   engine: EngineProvenance | null;
+  // explanation (absent in results of older runs)
+  objectName?: string | null;
+  inputValues?: Record<string, InputValue>;
+  terms?: Record<string, TermValue>;
+  leaves?: LeafExplanation[];
+  explainResponseSha256?: string | null;
+  explainNote?: string | null;
 }
 
 export interface RuleOutcome {
@@ -173,16 +225,24 @@ export interface RumlRunResult { run: RumlRun; report: BackendReport; records: R
 
 /** The inputs of a check or a run: the rule source is a document's rules (approved or draft) or a Rule JSON file. */
 export interface RumlInputs {
-  rules: { jobId: string; ruleSet: RuleSetChoice } | { file: File };
+  /** acknowledge: the planSha256 of a partial approved export the user confirmed (never set without the user) */
+  rules: { jobId: string; ruleSet: RuleSetChoice; acknowledge?: string | null } | { file: File };
   twin: File;
   mapping: File;
   schema?: File | null;
 }
 
+/** The rule source as form fields (shared with the twin-mapping API). */
+export function appendRules(data: FormData, rules: RumlInputs["rules"]) {
+  if ("jobId" in rules) {
+    data.append("rulesJobId", rules.jobId); data.append("ruleSet", rules.ruleSet);
+    if (rules.ruleSet === "approved" && rules.acknowledge) data.append("acknowledgeExclusions", rules.acknowledge);
+  } else data.append("rules", rules.file, rules.file.name);
+}
+
 function form(inputs: RumlInputs): FormData {
   const data = new FormData();
-  if ("jobId" in inputs.rules) { data.append("rulesJobId", inputs.rules.jobId); data.append("ruleSet", inputs.rules.ruleSet); }
-  else data.append("rules", inputs.rules.file, inputs.rules.file.name);
+  appendRules(data, inputs.rules);
   data.append("twin", inputs.twin, inputs.twin.name);
   data.append("mapping", inputs.mapping, inputs.mapping.name);
   if (inputs.schema) data.append("twinSchema", inputs.schema, inputs.schema.name);
@@ -220,8 +280,8 @@ export function recordOf(result: RumlRunResult, finding: ValidationFinding): Rum
 }
 
 /** A user-facing message of an API error, keeping the backend's own wording. */
-export function rumlProblem(e: unknown): { message: string; code?: string; issues?: MappingIssue[] } {
-  if (e instanceof RumlHttpError) return { message: e.message, code: e.code, issues: e.issues };
+export function rumlProblem(e: unknown): { message: string; code?: string; issues?: MappingIssue[]; exportPlan?: ExportPlan | null } {
+  if (e instanceof RumlHttpError) return { message: e.message, code: e.code, issues: e.issues, exportPlan: e.exportPlan };
   if (e instanceof HttpError) return { message: e.message, code: e.code };
   return { message: e instanceof Error ? e.message : String(e) };
 }

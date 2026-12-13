@@ -103,10 +103,13 @@ describe("mapping proposals", () => {
     const missingRow = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.colour"))!;
     await act(async () => { ([...missingRow.querySelectorAll("button")].find((b) => b.textContent === "Data missing") as HTMLButtonElement).click(); });
     const input = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    expect(button("Apply").disabled).toBe(true);  // decisions, but no reviewer yet: the page says what is missing
+    expect(container.textContent).toContain("Enter your name to apply");
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Test Reviewer");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    expect(container.textContent).not.toContain("Enter your name to apply");
     await act(async () => { button("Apply").click(); });
     await flush();
     const sent = JSON.parse(calls.find((c) => c.url.endsWith("/review"))!.init!.body as string);
@@ -296,6 +299,63 @@ describe("mapping proposals", () => {
   });
 });
 
+describe("review progress and readings in words", () => {
+  const progress = () => container.querySelector("p.tm-progress")!.textContent!;
+  const click = async (fact: string, label: string) => {
+    const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes(fact))!;
+    await act(async () => { ([...row.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement).click(); });
+  };
+
+  it("counts the user's decisions as they are made, while the generator's line stays as generated", async () => {
+    await setup();
+    const generated = container.querySelector("p.tm-summary:not(.tm-progress)")!.textContent!;
+    expect(generated).toContain("3 facts needed by the rules");
+    expect(progress()).toContain("0 fact readings confirmed, 0 marked as missing data, 0 rejected, 3 undecided");
+    await click("cable.cross_section", "Confirm");
+    await click("cable.colour", "Data missing");
+    expect(progress()).toContain("1 fact reading confirmed, 1 marked as missing data, 0 rejected, 1 undecided");
+    expect(container.querySelector("p.tm-summary:not(.tm-progress)")!.textContent).toBe(generated);  // never restated
+  });
+
+  it("shows the applied review instead of the pending decisions once it is applied", async () => {
+    review = { ...review, coverage: { entitiesConfirmed: 1, factsConfirmed: 1, factsReadable: 1, factsNeeded: 3, factsUnmapped: 1 } };
+    await setup();
+    await click("cable.cross_section", "Confirm");
+    await click("cable.colour", "Data missing");
+    const input = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Test Reviewer");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { button("Apply").click(); });
+    await flush();
+    expect(progress()).toBe("Applied review: 1 of 3 needed facts can be read, 1 confirmed as missing data, 1 still open.");
+  });
+
+  it("tells a per-item total, a total over all lists and a single item apart in words, and names what a value table reads as true", async () => {
+    const nested = cand("c-n", ["routes"], 0.3, { kind: "derived", value: { path: ["routes"], derive: "min", unit: "m",
+      item: { path: ["segments"], derive: "sum", item: ["segment_length_m"] } } });
+    const flatSum = cand("c-s", ["routes[]", "segments"], 0.3, { kind: "derived", value: { path: ["routes[]", "segments"], derive: "sum", item: ["segment_length_m"], unit: "m" } });
+    const flatMin = cand("c-m", ["routes[]", "segments"], 0.3, { kind: "derived", value: { path: ["routes[]", "segments"], derive: "min", item: ["segment_length_m"], unit: "m" } });
+    const table = cand("c-t", ["exit_kind"], 0.3, { value: { path: ["exit_kind"], values: { direct: true, via_hall: false } } });
+    const negated = cand("c-o", ["window_count"], 0.3, { kind: "derived", value: { path: ["window_count"], derive: "positive", values: { true: false, false: true } } });
+    const before = GENERATED.proposal.facts["cable.length"];
+    GENERATED.proposal.facts["cable.length"] = { ...before, candidates: [nested, flatSum, flatMin, table, negated] };
+    try {
+      await setup();
+      const row = [...container.querySelectorAll("tr")].find((r) => r.textContent?.includes("cable.length"))!;
+      const options = [...row.querySelectorAll("option")].map((o) => o.textContent!);
+      expect(options.some((o) => o.startsWith("routes [m] (smallest per-item value; per item: total segment_length_m of its segments)"))).toBe(true);
+      expect(options.some((o) => o.startsWith("routes (each) → segments [m] (total segment_length_m, all lists added together)"))).toBe(true);
+      expect(options.some((o) => o.startsWith("routes (each) → segments [m] (smallest segment_length_m, one single item of all lists)"))).toBe(true);
+      expect(options.some((o) => o.startsWith("exit_kind (true when direct)"))).toBe(true);
+      expect(options.some((o) => o.startsWith("window_count (more than zero) (the opposite: true when this is not so)"))).toBe(true);
+    } finally {
+      GENERATED.proposal.facts["cable.length"] = before;
+    }
+  });
+});
+
 describe("mapping proposals on the RUML panel", () => {
   it("offers proposals next to the manual upload and checks the reviewed mapping with the inferred schema", async () => {
     const { RumlValidationPanel, newRumlChoice } = await import("./RumlValidationPanel");
@@ -422,5 +482,72 @@ describe("language-model assistant", () => {
     await setup();
     expect(container.textContent).toContain("Nothing was sent");
     expect(container.textContent).toContain("an estimated $0.01");
+  });
+});
+
+describe("a document with an ontology", () => {
+  const ONTOLOGY = { id: "o", title: "Fictional school", version: "1", format: "terminusdb", filename: "school.json", sha256: "5".repeat(64),
+    termCount: 30, termKinds: {}, warnings: [] };
+  const anchored: Generated = { ...GENERATED, proposal: { ...GENERATED.proposal,
+    entities: { ...GENERATED.proposal.entities, cable: { ...GENERATED.proposal.entities.cable, note: "preselected from a reviewed ontology mapping",
+      anchor: { state: "confirmed", reuse: "equivalent", relation: "skos:exactMatch", termId: "https://example.invalid/schema#Leitung", coverage: "full",
+        definitionId: "def-1", citation: "§ 2 (1)", review: { reviewer: "Reviewer A", decidedAt: "2026-12-11T10:00:00Z" } } } },
+    configuration: { ...GENERATED.proposal.configuration, anchors: { source: "document" } },
+    inputs: { schemaInferred: false, schemaSource: "document-ontology" } } };
+  const jobRules = { jobId: "j1", ruleSet: "approved" as const, acknowledge: null };
+
+  async function render(ontology = ONTOLOGY, schema: File | null = null, onUse = vi.fn()) {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url.endsWith("/status")) return json({ generator: "g", semantic: { state: "off", reason: "off", model: null } });
+      if (url.endsWith("/proposals")) return json(anchored);
+      if (url.endsWith("/review")) return json(review);
+      return json({ detail: "unexpected" }, 500);
+    }));
+    await act(async () => { root.render(<MappingProposals rules={jobRules} twinFile={twin} schemaFile={schema} jobOntology={ontology} onUse={onUse} />); });
+    await flush();
+    return onUse;
+  }
+
+  it("uses the document's TerminusDB ontology as the twin schema without a second upload, and hands it on", async () => {
+    const onUse = await render();
+    expect(container.textContent).toContain("This document has an ontology (school.json)");
+    await act(async () => { button("Generate mapping proposals").click(); });
+    await flush();
+    const body = calls.find((c) => c.url.endsWith("/proposals"))!.init!.body as FormData;
+    expect(body.get("useJobOntology")).toBe("true");
+    expect(body.get("twinSchema")).toBeNull();
+    expect(container.textContent).toContain("The twin schema is the document's ontology.");
+    // the anchor preselects and explains; it confirms nothing
+    expect(container.textContent).toContain("ontology anchor skos:exactMatch Leitung · definition § 2 (1), reviewed by Reviewer A on 2026-12-11");
+    expect(container.textContent).toContain("preselected, your confirmation is required");
+    expect(button("Apply").disabled).toBe(true);
+    const row = [...container.querySelectorAll("tr")].find((r) => r.querySelector("code")?.textContent === "cable")!;
+    const confirm = [...row.querySelectorAll("button")].find((x) => x.textContent === "Confirm")!;
+    await act(async () => { confirm.click(); });
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Reviewer name"]')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "R"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button("Apply").click(); });
+    await flush();
+    const sent = JSON.parse(calls.find((c) => c.url.endsWith("/review"))!.init!.body as string);
+    expect(sent.decisions).toEqual([{ kind: "entity", name: "cable", decision: "confirm" }]); // the user's own decision
+    await act(async () => { button("Use for RUML validation").click(); });
+    expect((onUse.mock.calls[0][1] as File).name).toBe("school.json");
+  });
+
+  it("an explicit schema file wins, and another ontology format cannot be the twin schema", async () => {
+    await render(ONTOLOGY, new File(["[]"], "schema.json"));
+    expect(container.textContent).toContain("The twin schema file chosen above is used instead.");
+    await act(async () => { button("Generate mapping proposals").click(); });
+    await flush();
+    expect((calls.find((c) => c.url.endsWith("/proposals"))!.init!.body as FormData).get("useJobOntology")).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+    calls = [];
+    await render({ ...ONTOLOGY, format: "turtle", filename: "school.ttl" });
+    expect(container.textContent).toContain("It is not a TerminusDB schema (turtle)");
+    await act(async () => { button("Generate mapping proposals").click(); });
+    await flush();
+    expect((calls.find((c) => c.url.endsWith("/proposals"))!.init!.body as FormData).get("useJobOntology")).toBeNull();
   });
 });

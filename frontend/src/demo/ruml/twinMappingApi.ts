@@ -1,7 +1,7 @@
 // Client of the experimental mapping generator (backend/src/odos/validation/twin_mapping/router.py, /api/twin-mapping).
 // Stateless: the generated mapping and its proposal record live in the browser until the user exports or uses them.
 import { HttpError, UnreachableError } from "../live";
-import { RumlHttpError, type MappingIssue, type RumlInputs } from "./rumlApi";
+import { RumlHttpError, appendRules, errorOf, type ExportPlan, type MappingIssue, type RuleCoverage, type RumlInputs } from "./rumlApi";
 
 const API = "/api/twin-mapping";
 
@@ -12,12 +12,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new UnreachableError();
   }
-  if (!res.ok) {
-    const body = await res.json().then((b: { detail?: unknown; code?: unknown; issues?: unknown }) => b, () => null);
-    const detail = typeof body?.detail === "string" ? body.detail : `The mapping request failed (HTTP ${res.status}).`;
-    const code = res.headers.get("X-ODOS-Error") ?? (typeof body?.code === "string" ? body.code : undefined);
-    throw new RumlHttpError(detail, res.status, code ?? undefined, Array.isArray(body?.issues) ? body.issues as MappingIssue[] : []);
-  }
+  if (!res.ok) throw await errorOf(res, "mapping");
   return res.json() as Promise<T>;
 }
 
@@ -32,10 +27,12 @@ export type AssistantChoice = "off" | "dry-run" | "on";
 export type FactStatus = "proposed" | "ambiguous" | "unresolved" | "unsupported" | "not_in_twin" | "not_recorded" | "entity_unresolved";
 export type EntityStatus = "proposed" | "ambiguous" | "unresolved" | "covered_by_subtypes";
 
+/** an item value that is itself an aggregate over a list of the item (one level): the total of each route's segments */
+export interface NestedItem { path: string[]; derive: string; item?: string[]; where?: { path: string[]; equals: unknown }[] }
 export interface Candidate {
   id: string;
   kind: "direct" | "relational" | "derived";
-  value: { path?: string[]; unit?: string; values?: Record<string, unknown>; derive?: string; item?: string[];
+  value: { path?: string[]; unit?: string; values?: Record<string, unknown>; derive?: string; item?: string[] | NestedItem;
     where?: { path: string[]; equals: unknown }[] };
   objectIds: string[];
   score: number;
@@ -97,6 +94,22 @@ export interface EntityProposal {
   alternatives: { classes: string[]; via: string; score: number; features: Record<string, number> }[];
   moreAlternatives?: { classes: string[]; via: string; score: number }[];
   sharedWith?: string[];
+  /** a reviewed ontology mapping preselected these classes; the entity still needs the user's confirmation */
+  anchor?: EntityAnchor;
+  partial?: boolean;
+}
+
+/** An ontology anchor: a person's review of a definition-to-ontology mapping, from the document's ontology mapping. */
+export interface EntityAnchor {
+  /** confirmed: verified against this twin schema (the reviewed ontology file); otherwise why it is only a hint */
+  state: string;
+  reuse?: string;
+  relation?: string;
+  termId?: string;
+  coverage?: "full" | "partial";
+  definitionId?: string;
+  citation?: string;
+  review?: { reviewer: string; decidedAt: string };
 }
 
 export interface FactNeed { entity: string; label: string; type: string; unit?: string; items?: string; rules: string[] }
@@ -110,8 +123,11 @@ export interface Proposal {
   facts: Record<string, FactProposal>;
   demand: { entities: Record<string, { label: string }>; facts: Record<string, FactNeed> };
   schemaDocuments: unknown[];
-  configuration: { semanticModel: { key: string } | null; semanticNote: string | null };
-  inputs: { schemaInferred: boolean };
+  configuration: { semanticModel: { key: string } | null; semanticNote: string | null;
+    anchors?: { source?: "upload" | "document" | null; counts?: Record<string, number> } | null };
+  inputs: { schemaInferred: boolean; schemaSource?: "upload" | "document-ontology" | "inferred";
+    ruleSource?: { jobId: string | null; ruleSet: string; exportSha256?: string; coverage?: RuleCoverage } };
+  checks?: { severity: string; where: string; message: string }[];
   timing: { totalSeconds: number };
   assistant?: AssistantReport;
 }
@@ -136,16 +152,18 @@ export interface ProposalInputs {
   sharedClasses?: boolean;
   /** off (default), dry-run (estimate, send nothing) or on (ask the language-model assistant about the open facts) */
   assistant?: AssistantChoice;
+  /** the document's own ontology (a TerminusDB schema) is the twin schema, instead of a schema file */
+  useJobOntology?: boolean;
 }
 
 export const twinMappingStatus = () => call<TwinMappingStatus>(`${API}/status`);
 
 export function generateProposals(inputs: ProposalInputs): Promise<Generated> {
   const data = new FormData();
-  if ("jobId" in inputs.rules) { data.append("rulesJobId", inputs.rules.jobId); data.append("ruleSet", inputs.rules.ruleSet); }
-  else data.append("rules", inputs.rules.file, inputs.rules.file.name);
+  appendRules(data, inputs.rules);
   data.append("twin", inputs.twin, inputs.twin.name);
   if (inputs.schema) data.append("twinSchema", inputs.schema, inputs.schema.name);
+  else if (inputs.useJobOntology) data.append("useJobOntology", "true");
   if (inputs.entityClasses && Object.keys(inputs.entityClasses).length) data.append("entityClasses", JSON.stringify(inputs.entityClasses));
   if (inputs.sharedClasses) data.append("sharedClasses", "true");
   if (inputs.assistant && inputs.assistant !== "off") data.append("assistant", inputs.assistant);
@@ -168,10 +186,10 @@ export function schemaClasses(p: Proposal): { id: string; abstract: boolean; lab
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-export interface Problem { message: string; code?: string; issues?: MappingIssue[] }
+export interface Problem { message: string; code?: string; issues?: MappingIssue[]; exportPlan?: ExportPlan | null }
 
 export function problemOf(e: unknown): Problem {
-  if (e instanceof RumlHttpError) return { message: e.message, code: e.code, issues: e.issues };
+  if (e instanceof RumlHttpError) return { message: e.message, code: e.code, issues: e.issues, exportPlan: e.exportPlan };
   if (e instanceof HttpError) return { message: e.message };
   return { message: e instanceof Error ? e.message : String(e) };
 }

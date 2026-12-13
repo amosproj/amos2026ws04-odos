@@ -308,3 +308,62 @@ describe("validation engine selector", () => {
       "the twin has no object of its subject", "execution error (DocumentRejected)"]) expect(text()).toContain(reason);
   });
 });
+
+describe("partial approved export", () => {
+  const PLAN = { status: "partial", planSha256: "a1".repeat(32), acceptedCount: 3, exportableCount: 1, message: null,
+    excluded: [{ id: "r-2-1", reasons: [{ code: "dependency_rejected" }], rootCauses: ["def-1"] },
+               { id: "r-2-2", reasons: [{ code: "dependency_rejected" }], rootCauses: ["def-1"] }] };
+  const partial = () => json({ detail: "Only 1 of 3 accepted rules can be exported.", code: "approved_export_partial", issues: [],
+    exportPlan: PLAN, needsAcknowledgement: true }, 422, { "X-ODOS-Error": "approved_export_partial" });
+  const COVERED: RunInputs = { ...INPUTS, ruleSource: { ...INPUTS.ruleSource, rules: 1, exportSha256: "e".repeat(64),
+    coverage: { status: "partial", acceptedRules: 3, exportedRules: 1, planSha256: PLAN.planSha256, acknowledged: true,
+      excludedRules: [{ id: "r-2-1", reasons: ["dependency_rejected"], rootCauses: ["def-1"] }, { id: "r-2-2", reasons: ["dependency_rejected"], rootCauses: ["def-1"] }] } } };
+
+  it("is never confirmed automatically: the user sees what is left out and confirms it, and the plan travels with each request", async () => {
+    let answers = [partial, () => json(COVERED)];
+    install("available", { check: () => (answers.length > 1 ? answers.shift()! : answers[0])(),
+      result: { ...RESULT, run: { ...RESULT.run, inputs: COVERED, coverageNote: "Partial approved export: 2 accepted rule(s) were left out and not validated (r-2-1, r-2-2)." } } });
+    await openValidation();
+    await chooseRumlFiles();
+    expect(text()).toContain("Partial approved export.");
+    expect(text()).toContain("Only 1 of 3 accepted rules can be exported.");
+    expect(text()).toContain("r-2-1 depends on a rejected rule (because of def-1)");
+    expect(text()).toContain("not be validated");
+    expect(button("Run RUML validation")!.disabled).toBe(true);
+    expect(backend.forms[0].get("acknowledgeExclusions")).toBeNull(); // nothing was acknowledged for the user
+
+    await click("Validate the 1 exportable rules only");
+    expect(backend.forms[1].get("acknowledgeExclusions")).toBe(PLAN.planSha256);
+    expect(text()).toContain("Partial rule set: 1 of 3 accepted rules are validated. Not validated: r-2-1, r-2-2.");
+    expect(text()).toContain("Partial export confirmed");
+    await click("Run RUML validation");
+    await vi.waitFor(() => expect(text()).toContain("Compliance Validation Results"), { timeout: 4000 });
+    expect(backend.forms.at(-1)!.get("acknowledgeExclusions")).toBe(PLAN.planSha256);
+    expect(text()).toContain("Partial rule set. Partial approved export: 2 accepted rule(s) were left out and not validated (r-2-1, r-2-2).");
+    answers = [];
+  });
+
+  it("a changed plan withdraws the confirmation and asks again", async () => {
+    const changed = () => json({ detail: "The export plan changed since the partial export was confirmed.", code: "export_plan_changed",
+      exportPlan: { ...PLAN, planSha256: "b2".repeat(32) }, needsAcknowledgement: true }, 409, { "X-ODOS-Error": "export_plan_changed" });
+    // the backend: without a confirmation the (new) partial plan, with the old one 409, with the new one the inputs
+    const plan2 = { ...PLAN, planSha256: "b2".repeat(32) };
+    install("available", { check: () => {
+      const ack = backend.forms.at(-1)!.get("acknowledgeExclusions");
+      if (ack === plan2.planSha256) return json(INPUTS);
+      if (ack) return changed();
+      const first = backend.forms.length === 1;
+      return json({ detail: "partial", code: "approved_export_partial", exportPlan: first ? PLAN : plan2, needsAcknowledgement: true }, 422);
+    } });
+    await openValidation();
+    await chooseRumlFiles();
+    await click("Validate the 1 exportable rules only");
+    expect(text()).toContain("The export plan changed since you confirmed it.");
+    expect(text()).not.toContain("Partial export confirmed");
+    expect(button("Run RUML validation")!.disabled).toBe(true);
+    await click("Validate the 1 exportable rules only");
+    expect(backend.forms.at(-1)!.get("acknowledgeExclusions")).toBe("b2".repeat(32)); // only the plan the user saw last
+    expect(text()).not.toContain("The export plan changed");
+    expect(button("Run RUML validation")!.disabled).toBe(false);
+  });
+});

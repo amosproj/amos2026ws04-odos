@@ -740,3 +740,79 @@
 .vr-finding-meta { margin: 8px 0 0; color: var(--muted, #667085); font-size: 12px; overflow-wrap: anywhere; }
 /* a validation engine reports what it read as a sentence, not as one short value */
 .vr-property-box.vr-property-text strong { font-size: 15px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
+
+/* finder: search, paragraph filter and the list of findings (engine results) */
+.vr-finder { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--vr-border); }
+.vr-search { display: grid; gap: 5px; font-size: 12px; color: var(--vr-muted); }
+.vr-search input, .vr-search select { width: 100%; padding: 8px 10px; border: 1px solid var(--vr-border); border-radius: 7px; background: var(--vr-bg); color: var(--vr-text); font: inherit; font-size: 13px; }
+.vr-search input:focus-visible, .vr-search select:focus-visible { outline: 2px solid var(--vr-accent); outline-offset: 1px; }
+.vr-finding-count { font-size: 12px; color: var(--vr-muted); }
+.vr-finding-list { display: grid; gap: 2px; max-height: 460px; overflow-y: auto; padding-right: 2px; }
+.vr-finding-row { display: flex; align-items: flex-start; gap: 9px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--vr-text); text-align: left; font-size: 12px; }
+.vr-finding-row:hover { background: #103341; }
+.vr-finding-row-active { background: #07514d; border-color: var(--vr-accent); }
+.vr-finding-row-text { display: grid; min-width: 0; }
+.vr-finding-row-text small { color: var(--vr-muted); font-size: 11px; }
+.vr-finding-row-text span { overflow: hidden; color: var(--vr-muted); text-overflow: ellipsis; white-space: nowrap; }
+.vr-dot { flex: 0 0 9px; width: 9px; height: 9px; margin-top: 4px; border-radius: 50%; background: currentColor; }
+.vr-not_applicable { color: #9aa3ad; }
+.vr-property-text strong { display: block; margin-bottom: 6px; font-size: 16px; }
+
+/* dark technical sections (previously light accordions) */
+.vr-page .vr-code { border-color: var(--vr-border); background: var(--vr-panel-2); color: var(--vr-text); }
+.vr-page .vr-code summary { color: var(--vr-accent); }
+.vr-page .vr-code small { color: var(--vr-muted); }
+.vr-page .ruml-details .vr-code, .vr-page .ruml-run .vr-code { color: var(--vr-text); }
+.vr-page .ruml-details .vr-code code, .vr-page .ruml-run .vr-code code { color: var(--vr-text); background: #0c3242; }
+.vr-page .ruml-details .vr-code .ruml-facts dt { color: var(--vr-muted); }
+.vr-page .ruml-run { border-color: var(--vr-border); background: var(--vr-panel); }
+.vr-page .ruml-run-details summary { color: var(--vr-text); font-weight: 400; }
+.vr-page .ruml-run-details summary strong { color: var(--vr-accent); }
+
+/* compact layout of an engine's results: the finding fits one screen, evidence is folded away */
+.vr-compact .vr-content { padding: 12px 22px 10px; }
+.vr-compact .vr-intro { margin-bottom: 8px; }
+.vr-compact .vr-intro h1 { margin: 0; font-size: 20px; gap: 8px; }
+.vr-compact .vr-shield { font-size: 24px; }
+.vr-compact .vr-intro p { display: none; }
+.vr-compact .vr-source-card { min-width: 0; padding: 6px 10px; gap: 8px; }
+.vr-compact .vr-source-card small { margin-top: 1px; }
+.vr-compact .vr-source-icon { font-size: 18px; }
+.vr-compact .vr-summary { grid-template-columns: auto repeat(4, auto) 1fr; gap: 10px 22px; padding: 8px 16px; margin-bottom: 12px; border-radius: 10px; }
+.vr-compact .vr-donut { width: 44px; height: 44px; flex-basis: 44px; }
+.vr-compact .vr-donut::after { inset: 8px; }
+.vr-compact .vr-total { gap: 10px; }
+.vr-compact .vr-total strong, .vr-compact .vr-metric strong { display: inline; font-size: 18px; }
+.vr-compact .vr-total span, .vr-compact .vr-metric span:not(.vr-round), .vr-compact .vr-metric small { display: inline; margin: 0 0 0 4px; font-size: 12px; }
+.vr-compact .vr-metric { min-height: 0; gap: 8px; padding-left: 12px; }
+.vr-compact .vr-round { width: 26px; height: 26px; flex-basis: 26px; font-size: 14px; }
+.vr-compact .vr-needs-metric { padding: 4px 10px; }
+.vr-compact .vr-main-button { justify-self: end; padding: 8px 14px; }
+.vr-compact .vr-layout { gap: 14px; }
+.vr-compact .vr-sidebar { padding: 12px 10px; }
+.vr-compact .vr-sidebar h2 { margin: 0 6px 10px; font-size: 15px; }
+.vr-compact .vr-filter { padding: 7px 10px; }
+.vr-compact .vr-filter-symbol { width: 22px; height: 22px; flex-basis: 22px; font-size: 13px; }
+.vr-compact .vr-filter strong { padding: 2px 9px; }
+.vr-compact .vr-finder { margin-top: 10px; padding-top: 10px; }
+.vr-compact .vr-finding-list { max-height: 300px; }
+.vr-compact .vr-sidebar-note { display: none; }
+.vr-compact .vr-review { padding: 12px 16px; }
+.vr-compact .vr-review-top { margin-bottom: 10px; }
+.vr-compact .vr-comparison { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 10px; align-items: stretch; }
+.vr-compact .vr-comparison h3 { margin: 0 0 6px; font-size: 12px; color: var(--vr-muted); font-weight: 600; }
+.vr-compact .vr-requirement-box, .vr-compact .vr-property-box { min-height: 0; padding: 10px 12px; }
+.vr-compact .vr-requirement-box { font-size: 14px; line-height: 1.45; align-items: stretch; justify-content: flex-start; }
+.vr-compact .vr-property-box { text-align: left; align-items: stretch; justify-content: flex-start; }
+.vr-compact .vr-property-text strong { margin: 0; font-size: 15px; }
+.vr-compact .vr-finding-meta { margin: 4px 0 0; }
+.vr-clamp { overflow-wrap: anywhere; }
+.vr-clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.vr-clamp-toggle { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--vr-accent); font-size: 12px; }
+.vr-compact .vr-assessment { gap: 10px; margin: 8px 0; padding: 6px 12px; }
+.vr-compact .vr-assessment-symbol { width: 26px; height: 26px; flex-basis: 26px; font-size: 15px; }
+.vr-compact .vr-assessment div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.vr-compact .vr-assessment p { margin: 0; }
+.vr-compact .vr-actions { gap: 8px; margin-top: 10px; }
+.vr-compact .vr-actions button { min-width: 0; padding: 6px 14px; }
+.vr-compact .vr-footer { padding-top: 8px; padding-bottom: 8px; }

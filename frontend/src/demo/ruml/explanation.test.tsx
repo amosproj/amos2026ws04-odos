@@ -1,0 +1,176 @@
+// @vitest-environment jsdom
+// The explanation of RUML results: the legal place of a finding, the conditions that justify a status, the values the
+// engine reported (never computed here), and finding them on the results page by search, paragraph and list.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { RuleValidationResults, type ValidationReport } from "../RuleValidationResults";
+import { decisiveChecks, legalPlace, summarize, whyTree } from "./explanation";
+import { exactDifference, formula, readableTerm } from "./formula";
+import { RumlFindingDetails, rumlCardExtras, rumlDescribe } from "./RumlResultDetails";
+import type { RumlRecord, RumlRunResult, TermValue } from "./rumlApi";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const term = (id: string, label: string, value: string | null, extra: Partial<TermValue> = {}): TermValue =>
+  ({ id, label, kind: "number", source: "engine", value, unit: "m", ...extra });
+const node = (path: string, role: string, label: string, status: string, operator: string | null = null) =>
+  ({ path, role, label, status, operator, src: [], reason: null, expression: null });
+
+/** A distance rule (fictional): depth >= max(0.4 * (height + roof / 3), 3 m); applicability holds. */
+function distanceRecord(objectId: string, depth: string, status: "COMPLIANT" | "NON_COMPLIANT"): RumlRecord {
+  const holds = status === "COMPLIANT" ? "true" : "false";
+  return {
+    ruleId: "r-6-5", objectId, objectName: `Wall ${objectId.split("/")[1]}`, twinType: "Wall", entity: "aussenflaeche", status,
+    validationStatus: status === "COMPLIANT" ? "pass" : "fail", decidingNodePath: "1.2", explanation: "", src: ["doc/teil-2/par-6/abs-5"],
+    ruleSha256: "a", rumlDocumentId: "d", rumlDocumentSha256: "b", evaluationId: "e", engineResponseSha256: "c", converterVersion: "x",
+    mappingId: null, mappingSha256: null, engine: null, inputs: {}, inputIssues: [], unsupported: [],
+    nodes: [
+      node("1", "root", "root", holds, "AND"),
+      node("1.1", "applicability", "Anwendbarkeit", "true", "AND"),
+      node("1.1.1", "condition", "wand.aussen", "true"),
+      node("1.2", "requirement", "Tiefe", holds, "OR"),
+      node("1.2.1", "cases-branch", "Fall 1", "false", "AND"),
+      node("1.2.1.1", "cases-when", "Fall 1: wand.klein", "false"),
+      node("1.2.1.2", "cases-then", "dann: (wand.tiefe >= 3 m)", "true"),
+      node("1.2.2", "part", "sonst: (wand.tiefe >= max((0.4 * (wand.hoehe + (wand.dach / 3))), 3 m)", holds),
+    ],
+    leaves: [{ path: "1.2.2", terms: ["t1", "t2", "t3", "t4", "t5"], comparisons: [{ op: ">=", left: "wand.tiefe", right: "max((0.4 * (wand.hoehe + (wand.dach / 3))), 3 m)" }] }],
+    terms: {
+      t1: term("t1", "wand.tiefe", depth), t2: term("t2", "wand.hoehe", "9"), t3: term("t3", "(wand.dach / 3)", "1.5"),
+      t4: term("t4", "(0.4 * (wand.hoehe + (wand.dach / 3)))", "4.2"), t5: term("t5", "max((0.4 * (wand.hoehe + (wand.dach / 3))), 3 m)", "4.2"),
+    },
+    inputValues: { wand__tiefe: { name: "Tiefe der Abstandsfläche", fact: "wand.tiefe", kind: "quantity", value: depth, unit: "m" } },
+    inputEvidence: { wand__tiefe: { fact: "wand.tiefe", path: ["depth_m"], value: depth, sources: [objectId] } },
+  };
+}
+
+function missingRecord(): RumlRecord {
+  return { ...distanceRecord("Stair/s1", "0", "COMPLIANT"), ruleId: "r-33-1", objectId: "Stair/s1", objectName: "Main stair", status: "UNKNOWN",
+    validationStatus: "needs_data", src: ["doc/teil-3/par-33/abs-1"], decidingNodePath: "1.2", terms: {}, leaves: [],
+    nodes: [node("1", "root", "root", "undefined", "AND"), node("1.1", "applicability", "A", "true"), node("1.2", "requirement", "treppe.rettungsweg", "undefined")],
+    inputIssues: [{ source: "binding", datapoint: "treppe__rettungsweg", fact: "treppe.rettungsweg", code: "unbound", message: "no twin binding for treppe.rettungsweg" }] };
+}
+
+const records = [distanceRecord("Wall/north", "5", "COMPLIANT"), distanceRecord("Wall/south", "4.19", "NON_COMPLIANT"), missingRecord()];
+const findingOf = (r: RumlRecord) => ({ id: `ruml:${r.ruleId}:${r.objectId}`, ruleId: r.ruleId, title: `rule ${r.ruleId}`,
+  status: r.validationStatus!, explanation: r.explanation, expected: `Text of ${r.ruleId}`, observed: "applicability (1.1) = true",
+  provenance: { elementIds: r.src, focusNodeIri: r.objectId } });
+const RESULT = { records, rules: [], run: {} as RumlRunResult["run"],
+  report: { twinName: "t", ruleSourceName: "r", summary: {}, findings: records.map(findingOf) } } as unknown as RumlRunResult;
+
+describe("explanation helpers", () => {
+  it("reads the legal place of a source element", () => {
+    expect(legalPlace("doc/teil-2/par-6/abs-5")).toEqual({ label: "§ 6 Abs. 5", paragraph: "§ 6" });
+    expect(legalPlace("eu/art-12/abs-2")).toEqual({ label: "Art. 12 Abs. 2", paragraph: "Art. 12" });
+    expect(legalPlace("doc/r-7.2.1")).toBeNull();
+  });
+
+  it("justifies a status by the conditions that decide it, with the engine's values", () => {
+    const fail = records[1];
+    const tree = whyTree(fail, "1.2")!;
+    // a false OR: every alternative failed, so all are listed; the case that did not apply shows its false condition
+    expect(tree.children.map((c) => c.node.path)).toEqual(["1.2.1", "1.2.2"]);
+    expect(tree.children[0].children.map((c) => c.node.path)).toEqual(["1.2.1.1"]);
+    const [c] = decisiveChecks(fail);
+    expect(c.node.path).toBe("1.2.2"); // the requirement itself, not the case selection
+    expect(c.left?.value).toBe("4.19");
+    expect(c.right?.value).toBe("4.2");
+    expect(c.calc.map((t) => t.value)).toEqual(["1.5", "4.2", "4.2"]);
+  });
+
+  it("puts the one comparison a result rests on into the cards, with the shortfall, and marks a missing value as blocking", () => {
+    const s = summarize(records[1]);
+    expect(s.single).toMatchObject({ required: "≥ 4.2 m", actual: "4.19 m", tone: "bad", result: "Fails" });
+    expect(s.single!.shortfall).toEqual({ text: "0.01 m below the requirement", fails: true });
+    expect(s.single!.calc!.symbolic).toBe("max(0.4 · (Hoehe + Dach / 3), 3 m)"); // a fact without a datapoint name shows its last segment
+    expect(summarize(records[0]).single!.shortfall).toEqual({ text: "0.8 m above the requirement", fails: false }); // a met requirement is not shown as a failure
+    const missing = summarize(records[2]);
+    expect(missing.blocking).toEqual(["no twin binding for treppe.rettungsweg"]);
+    expect(missing.nonDecisive).toEqual([]);
+    expect(summarize(records[1]).blocking).toEqual([]);
+  });
+});
+
+describe("formulas", () => {
+  const names = new Map([["gebaeude.wandhoehe", "Wandhöhe"], ["gebaeude.dachhoehe", "Dachhöhe"]]);
+  const text = "max((0.4 * (gebaeude.wandhoehe + (gebaeude.dachhoehe / 3))), 3 m)";
+
+  it("shows an arithmetic term with names, usual notation and only the needed parentheses", () => {
+    expect(formula(text, names, new Map())!.symbolic).toBe("max(0.4 · (Wandhöhe + Dachhöhe / 3), 3 m)");
+    const values = new Map([["gebaeude.wandhoehe", "9 m"], ["gebaeude.dachhoehe", "4.5 m"]]);
+    expect(formula(text, names, values)!.numeric).toBe("max(0.4 · (9 m + 4.5 m / 3), 3 m)");
+    expect(formula("(a.b - (c.d - e.f))", new Map(), new Map())!.symbolic).toBe("B − (D − F)"); // the right operand keeps its parentheses
+  });
+
+  it("leaves what is not arithmetic as it is, and names aggregates in words", () => {
+    expect(formula("count $item in gebaeude.nutzungseinheiten: wahr", names, new Map())).toBeNull();
+    expect(readableTerm("sum $item in gebaeude.nutzungseinheiten: $item.brutto_grundflaeche", new Map([["gebaeude.nutzungseinheiten", "Nutzungseinheiten"]])))
+      .toBe("Sum of Brutto grundflaeche over Nutzungseinheiten");
+    expect(readableTerm("gebaeude.wandhoehe", names)).toBe("Wandhöhe");
+  });
+
+  it("subtracts two reported values exactly, as text", () => {
+    expect(exactDifference("4.2", "4.19")).toBe("0.01");
+    expect(exactDifference("4.19", "4.2")).toBe("-0.01");
+    expect(exactDifference("644", "400")).toBe("244");
+    expect(exactDifference("0.1", "0.3")).toBe("-0.2");
+    expect(exactDifference("2026-01-01", "3")).toBeNull();
+  });
+});
+
+describe("results page", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  beforeEach(() => { host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
+  afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+  const report: ValidationReport = { schemaVersion: "1.0", source: "evaluator", engine: "ruml", twinName: "t", ruleSourceName: "r",
+    findings: RESULT.report.findings };
+  const render = () => act(() => root.render(
+    <RuleValidationResults report={report} onBack={() => {}} describe={rumlDescribe(RESULT)}
+      cardExtras={(f) => rumlCardExtras(RESULT, f)}
+      renderDetails={(f) => <RumlFindingDetails result={RESULT} finding={f} />} />));
+  const type = (el: HTMLInputElement | HTMLSelectElement, value: string) => act(() => {
+    const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLSelectElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event(el instanceof HTMLInputElement ? "input" : "change", { bubbles: true }));
+  });
+  const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".vr-finding-row")];
+  const review = () => host.querySelector(".vr-review")!.textContent!;
+
+  it("explains a failed calculation with actual and required values, and never shows the internal node summary", () => {
+    render();
+    act(() => [...host.querySelectorAll<HTMLButtonElement>(".vr-filter")].find((b) => b.textContent!.includes("Non-compliant"))!.click());
+    expect(review()).toContain("§ 6 Abs. 5 · r-6-5");
+    expect(review()).toContain("Wall south");
+    expect(host.querySelector(".ruml-actual")!.textContent).toContain("4.19 m");
+    expect(host.querySelector(".ruml-need")!.textContent).toContain("≥ 4.2 m");
+    expect(host.querySelector(".ruml-actual")!.textContent).toContain("0.01 m below the requirement");
+    expect(host.querySelector(".ruml-calc-line")!.textContent).toContain("= 4.2 m");
+    expect(host.querySelector(".ruml-details > .ruml-table")).toBeNull(); // one comparison: no second copy of it below the cards
+    expect(review()).not.toContain("applicability (1.1)");
+  });
+
+  it("finds findings by paragraph, object and rule, and every panel follows the selection", () => {
+    render();
+    act(() => [...host.querySelectorAll<HTMLButtonElement>(".vr-filter")].find((b) => b.textContent!.includes("All"))!.click());
+    expect(rows()).toHaveLength(3);
+    type(host.querySelector<HTMLInputElement>(".vr-search input")!, "§ 6");
+    expect(rows().map((r) => r.textContent)).toEqual(["§ 6 Abs. 5 r-6-5Wall north", "§ 6 Abs. 5 r-6-5Wall south"]);
+    act(() => rows()[1].click());
+    expect(review()).toContain("Wall south");
+    expect(host.querySelector(".ruml-actual")!.textContent).toContain("4.19 m");
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Previous rule"]')!.click());
+    expect(review()).toContain("Wall north");
+    expect(host.querySelector(".ruml-actual")!.textContent).toContain("5 m");
+    expect(rows()[0].getAttribute("aria-selected")).toBe("true");
+
+    type(host.querySelector<HTMLInputElement>(".vr-search input")!, "");
+    type(host.querySelector<HTMLSelectElement>(".vr-search select")!, "§ 33");
+    expect(rows()).toHaveLength(1);
+    expect(review()).toContain("Main stair"); // the selection moved to the only visible finding
+    expect(host.querySelector(".ruml-blocking")!.textContent).toContain("no twin binding for treppe.rettungsweg");
+    expect(host.querySelector(".ruml-actual")).toBeNull(); // nothing was compared
+  });
+});

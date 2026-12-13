@@ -13,7 +13,7 @@ import type { DemoResult } from "./fixtures";
 import { entryOf, fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
-import { RumlFindingDetails, RumlRunSummary } from "./ruml/RumlResultDetails";
+import { RumlFindingDetails, RumlRunSummary, rumlCardExtras, rumlDescribe } from "./ruml/RumlResultDetails";
 import { rumlReport } from "./ruml/rumlApi";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
@@ -267,6 +267,8 @@ if (
         header={validationHeader(result, pdfUrl)}
         banner={kept.results?.ruml && <RumlRunSummary result={kept.results.ruml} />}
         renderDetails={kept.results?.ruml ? (finding) => <RumlFindingDetails result={kept.results!.ruml!} finding={finding} /> : undefined}
+        describe={kept.results?.ruml ? rumlDescribe(kept.results.ruml) : undefined}
+        cardExtras={kept.results?.ruml ? (finding) => rumlCardExtras(kept.results!.ruml!, finding) : undefined}
         initialPlace={kept.results?.place}
         onPlaceChange={(place) => { if (kept.results) kept.results.place = place; }}
         onBack={() => {
