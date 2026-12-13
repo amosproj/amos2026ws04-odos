@@ -69,23 +69,32 @@ def trigrams(text: str) -> frozenset[str]:
     return frozenset(s[i:i + 3] for i in range(len(s) - 2))
 
 
-def overlap(a: frozenset[str], b: frozenset[str]) -> float:
-    """Overlap coefficient |A ∩ B| / min(|A|, |B|), 0 for an empty side."""
-    return len(a & b) / min(len(a), len(b)) if a and b else 0.0
+def overlap(a: frozenset[str], b: frozenset[str], weight: dict[str, float] | None = None) -> float:
+    """Overlap coefficient |A ∩ B| / min(|A|, |B|), 0 for an empty side. With `weight` (per stem, 1 where not given)
+    the sizes are sums of weights: a word many candidates share counts less than one that tells them apart."""
+    if not a or not b:
+        return 0.0
+    if weight is None:
+        return len(a & b) / min(len(a), len(b))
+
+    def size(x: frozenset[str]) -> float:
+        return sum(weight.get(w, 1.0) for w in x)
+
+    return size(a & b) / min(size(a), size(b))
 
 
 def dice(a: frozenset[str], b: frozenset[str]) -> float:
     return 2 * len(a & b) / (len(a) + len(b)) if a and b else 0.0
 
 
-def lexical(fact_texts: list[str], prop_texts: list[str]) -> float:
+def lexical(fact_texts: list[str], prop_texts: list[str], weight: dict[str, float] | None = None) -> float:
     """How well the words of a fact (name, label, symbol) match the words of a twin property (name, documentation,
-    class): the better of stem overlap and the trigram similarity of the two names (cognates such as
-    categorie/category). In [0, 1]."""
+    class): the better of stem overlap (see `overlap` for `weight`) and the trigram similarity of the two names
+    (cognates such as categorie/category). In [0, 1]."""
     fs = frozenset().union(*(stems(t) for t in fact_texts)) if fact_texts else frozenset()
     ps = frozenset().union(*(stems(t) for t in prop_texts)) if prop_texts else frozenset()
     name = dice(trigrams(fact_texts[0]), trigrams(prop_texts[0])) if fact_texts and prop_texts else 0.0
-    return max(overlap(fs, ps), name)
+    return max(overlap(fs, ps, weight), name)
 
 
 def _known(symbol: str) -> str | None:
@@ -137,10 +146,12 @@ def dimension(symbol: str | None) -> tuple | None:
 AGGREGATE_CUES = {
     "sum": {"total", "sum", "overall", "combined", "gesamt", "insgesamt", "summe", "gesamte", "totale", "somma",
             "complessivo", "complessiva", "totaal", "som", "suma", "somme", "cumule"},
-    "max": {"highest", "maximum", "max", "largest", "greatest", "top", "hochste", "hoechste", "maximal", "grosste",
-            "massimo", "massima", "piu alto", "hoogste", "maximaal", "maximo", "maxima", "plus haut", "plus grand"},
-    "min": {"lowest", "minimum", "min", "smallest", "least", "niedrigste", "minimal", "kleinste", "geringste", "minimo",
-            "minima", "piu basso", "laagste", "minimaal", "plus bas", "plus petit"},
+    "max": {"highest", "maximum", "max", "largest", "greatest", "top", "longest", "farthest", "furthest", "hochste",
+            "hoechste", "maximal", "grosste", "langste", "weiteste", "massimo", "massima", "piu alto", "hoogste",
+            "maximaal", "maximo", "maxima", "plus haut", "plus grand"},
+    "min": {"lowest", "minimum", "min", "smallest", "least", "shortest", "nearest", "closest", "niedrigste", "minimal",
+            "kleinste", "geringste", "kurzeste", "nachste", "nachstgelegene", "minimo", "minima", "piu basso",
+            "laagste", "minimaal", "plus bas", "plus petit"},
     "count": {"number", "count", "amount", "quantity", "anzahl", "zahl", "numero", "quantita", "aantal", "nombre",
               "cantidad"},
     "all": {"all", "every", "each", "alle", "aller", "jede", "jeder", "jedes", "samtliche", "tutti", "tutte", "ogni",
@@ -149,6 +160,41 @@ AGGREGATE_CUES = {
              "una", "uno", "qualche", "almeno", "een", "enig", "minstens", "alguno", "alguna", "algun", "une",
              "quelque", "au moins"},
 }
+
+
+# Words that turn a statement into its opposite ("without windows", "nicht begehbar"); the same six languages, folded.
+# A fact worded with one is true when the thing is absent: a reading that is true when it is present states the opposite.
+NEGATIONS = ("ohne", "kein", "keine", "keinen", "keinem", "keiner", "keines", "nicht", "without", "no", "not", "non",
+             "none", "sans", "pas", "aucun", "aucune", "senza", "nessun", "nessuna", "nessuno", "zonder", "geen", "niet",
+             "sin", "ningun", "ninguna", "ninguno")
+
+
+def negation(texts: list[str]) -> str | None:
+    """The first negating word (`NEGATIONS`) in texts, as a whole word, or None."""
+    for text in texts:
+        found = next((w for w in words(text) if w in NEGATIONS), None)
+        if found:
+            return found
+    return None
+
+
+# Words that introduce what a measure is taken from or against ("Höhe über Standfläche", "clearance above the floor");
+# the same six languages, folded. What follows names the reference, not the measured thing.
+RELATING = ("uber", "oberhalb", "unter", "unterhalb", "gegenuber", "zwischen", "above", "below", "beneath", "between",
+            "relative", "dessus", "dessous", "entre", "sopra", "sotto", "tra", "boven", "onder", "tussen", "sobre", "bajo")
+
+
+def measured_against(text: str) -> tuple[frozenset[str], frozenset[str], str] | None:
+    """For a label worded "<measure> <relating word> <reference>" (`RELATING`): the stems of the measure, the stems of
+    the reference and the reference phrase. None for any other label."""
+    ws = words(text)
+    at = next((i for i, w in enumerate(ws) if i and w in RELATING), None)
+    if at is None:
+        return None
+    head, tail = stems(" ".join(ws[:at])), stems(" ".join(ws[at + 1:]))
+    raw = text.split()
+    k = next((i for i, w in enumerate(raw) if i and fold(w).strip(".,;:()") == ws[at]), None)
+    return (head, tail, " ".join(raw[k:]) if k is not None else " ".join(ws[at:])) if head and tail else None
 
 
 def cues(texts: list[str]) -> set[str]:

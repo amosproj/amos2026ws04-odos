@@ -186,6 +186,50 @@ def test_a_composed_value_table_becomes_a_candidate_that_only_a_person_confirms(
     compile_mapping(review.mapping)
 
 
+def test_a_composed_value_is_accepted_when_a_person_declared_a_class_shared_by_two_entities():
+    """The value check builds a mapping of the one fact; entities that share a class by the reviewer's declaration must
+    not make every composition invalid ("class … is already mapped to entity …")."""
+    rules, twin, sch, gold = case("robot-twin02")
+    cell = gold["entities"]["cell"]["classes"]
+    other = next(e for e, d in rules["entities"].items() if e != "cell" and d.get("is") != "cell" and rules["entities"]["cell"].get("is") != e)
+
+    def decide(f):
+        if f["fact"] != "cell.hand_guided":
+            return None
+        return {"fact": f["id"], "answer": "compose", "reason": "hand-held and hand-guided both mean hand-guided",
+                "compose": {"operation": "valueTable", "paths": [path_id(f, "guidance")], "valueTable": [
+                    {"twinValue": "hand_held", "factValue": True}, {"twinValue": "hand_guided", "factValue": True},
+                    {"twinValue": "fixed", "factValue": False}]}}
+
+    _, p = generate(rules, twin, sch, created="2026-12-11", assistant=Assistant(Scripted(decide), AssistSettings(), None),
+                    entity_classes={"cell": cell, other: cell}, shared_classes=True)
+    a = p["facts"]["cell.hand_guided"]["assistant"]
+    assert a["state"] == "answered" and a.get("suggestion"), a
+
+
+def test_a_composition_whose_reason_is_about_another_path_is_rejected():
+    """The model argues with one path and composes another (seen live on 2026-12-12): the answer contradicts itself, so
+    it becomes no candidate. A reason that names the path it reads, or no path at all, is accepted as before."""
+    def decide(other: bool):
+        def answer(f):
+            if f["fact"] != "cell.hand_guided":
+                return None
+            pid = path_id(f, "guidance")
+            cited = next(p["id"] for p in f["paths"] if p["id"] != pid) if other else pid
+            return {"fact": f["id"], "answer": "compose", "reason": f"path {cited} records how the cell is guided",
+                    "compose": {"operation": "valueTable", "paths": [pid], "valueTable": [
+                        {"twinValue": "hand_held", "factValue": True}, {"twinValue": "hand_guided", "factValue": True},
+                        {"twinValue": "fixed", "factValue": False}]}}
+        return answer
+
+    _, p, _, _ = run("robot-twin02", decide(True))
+    rec = p["facts"]["cell.hand_guided"]["assistant"]
+    assert rec["state"] == "rejected" and "the reason names" in rec["rejected"] and "the composition reads" in rec["rejected"], rec
+    assert not any(c.get("source") == "assistant" for c in p["facts"]["cell.hand_guided"]["candidates"])
+    _, p, _, _ = run("robot-twin02", decide(False))
+    assert p["facts"]["cell.hand_guided"]["assistant"]["state"] == "answered"
+
+
 def test_a_composed_difference_is_checked_for_units():
     def decide(f):
         if f["fact"] != "guard.height":
@@ -214,6 +258,103 @@ def test_a_composed_series_reads_every_measurement():
     fact = p["facts"]["gate.closing_time"]
     cand = next(c for c in fact["candidates"] if c["id"] == fact["assistant"]["suggestion"])
     assert cand["value"] == gold["facts"]["gate.closing_time"]["value"]
+
+
+def _tours(decide):
+    """An invented depot whose tours consist of legs: the fact is the shortest tour, each tour the total of its legs."""
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+              {"@type": "Class", "@id": "Depot", "tours": {"@type": "Set", "@class": "Tour"}},
+              {"@type": "Class", "@id": "Tour", "legs": {"@type": "Set", "@class": "Leg"}},
+              {"@type": "Class", "@id": "Leg", "leg_length_m": {"@type": "Optional", "@class": "xsd:decimal"}}]
+    twin = [{"@type": "Depot", "@id": "Depot/d", "tours": ["Tour/a", "Tour/b"]},
+            {"@type": "Tour", "@id": "Tour/a", "legs": ["Leg/1", "Leg/2"]}, {"@type": "Tour", "@id": "Tour/b", "legs": ["Leg/3"]},
+            {"@type": "Leg", "@id": "Leg/1", "leg_length_m": 10.5}, {"@type": "Leg", "@id": "Leg/2", "leg_length_m": 30},
+            {"@type": "Leg", "@id": "Leg/3", "leg_length_m": 12}]
+    rules = {"schemaVersion": "3.0", "document": {"id": "t"}, "entities": {"depot": {"label": "depot"}},
+             "facts": {"depot.x": {"label": "way to the gate", "type": "quantity", "unit": "m"}},
+             "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "depot", "src": ["t"],
+                        "require": {"op": "<=", "args": [{"fact": "depot.x"}, {"q": "35", "unit": "m"}]}}]}
+    model = Scripted(decide)
+    _, p = generate(rules, twin, schema, entity_classes={"depot": ["Depot"]}, assistant=Assistant(model, AssistSettings(retries=0)))
+    return p["facts"]["depot.x"], model
+
+
+def test_a_composed_per_item_total_reads_each_lists_own_total_and_then_the_smallest():
+    def decide(f):
+        p = next(p for p in f["paths"] if p["path"] == "tours[] → legs")
+        item = next(i["id"] for i in p["items"] if i["name"] == "leg_length_m")
+        return {"fact": f["id"], "answer": "compose", "reason": "the shortest tour",
+                "compose": {"operation": "perItemTotal", "paths": [p["id"]], "item": item, "aggregate": "min"}}
+
+    fact, model = _tours(decide)
+    assert "perItemTotal" in model.calls[0]["system"] and "perItemTotal" in json.dumps(model.calls[0]["tool"])
+    cand = next(c for c in fact["candidates"] + fact.get("moreCandidates", []) if c["id"] == fact["assistant"]["suggestion"])
+    assert cand["value"] == {"path": ["tours"], "derive": "min", "unit": "m",
+                             "item": {"path": ["legs"], "derive": "sum", "item": ["leg_length_m"]}}
+    assert fact["chosen"] != cand["id"]  # a suggestion only: a person confirms it
+
+
+@pytest.mark.parametrize("change,why", [
+    ({"aggregate": "any"}, "aggregate min"),  # which total is meant must be said
+    ({"aggregate": None}, "aggregate min"),
+    ({"item": None}, "perItemTotal needs one list path"),
+])
+def test_a_per_item_total_that_does_not_say_what_it_reads_is_rejected(change, why):
+    def decide(f):
+        p = next(p for p in f["paths"] if p["path"] == "tours[] → legs")
+        item = next(i["id"] for i in p["items"] if i["name"] == "leg_length_m")
+        compose = {"operation": "perItemTotal", "paths": [p["id"]], "item": item, "aggregate": "min", **change}
+        return {"fact": f["id"], "answer": "compose", "reason": "x", "compose": {k: v for k, v in compose.items() if v is not None}}
+
+    fact, _ = _tours(decide)
+    assert fact["assistant"]["state"] == "rejected" and why in fact["assistant"]["rejected"]
+
+
+def test_all_of_may_combine_boolean_candidates_and_only_direct_readings():
+    """A fact that names two properties at once ("fixed and slip-resistant") where the twin records each on the items of a
+    list: all of the two candidates; a candidate that is itself a combination is no operand."""
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+              {"@type": "Class", "@id": "Ramp", "rails": {"@type": "Set", "@class": "Rail"}},
+              {"@type": "Class", "@id": "Rail", "fixed": "xsd:boolean", "slip_resistant": "xsd:boolean"}]
+    twin = [{"@type": "Ramp", "@id": "Ramp/r", "rails": ["Rail/1", "Rail/2"]},
+            {"@type": "Rail", "@id": "Rail/1", "fixed": True, "slip_resistant": True},
+            {"@type": "Rail", "@id": "Rail/2", "fixed": True, "slip_resistant": False}]
+    rules = {"schemaVersion": "3.0", "document": {"id": "t"}, "entities": {"ramp": {"label": "ramp"}},
+             "facts": {"ramp.x": {"label": "rail fixed and slip resistant", "type": "boolean"}},
+             "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "ramp", "src": ["t"],
+                        "require": {"fact": "ramp.x"}}]}
+
+    def run_with(pick):
+        def decide(f):
+            ids = [cand_id(f, r) for r in pick]
+            return {"fact": f["id"], "answer": "compose", "reason": "both", "compose": {"operation": "allOf", "candidates": ids}}
+        model = Scripted(decide)
+        mapping, p = generate(rules, twin, schema, entity_classes={"ramp": ["Ramp"]}, created="2026-12-11",
+                              assistant=Assistant(model, AssistSettings(retries=0)))
+        return p["facts"]["ramp.x"], p, mapping
+
+    fact, p, mapping = run_with(["every(rails) of item fixed", "every(rails) of item slip_resistant"])
+    assert fact["assistant"]["state"] == "answered", fact["assistant"]
+    cand = next(c for c in fact["candidates"] + fact.get("moreCandidates", []) if c["id"] == fact["assistant"]["suggestion"])
+    assert cand["value"] == {"derive": "allOf", "operands": [{"path": ["rails"], "derive": "every", "item": ["fixed"]},
+                                                              {"path": ["rails"], "derive": "every", "item": ["slip_resistant"]}]}
+    # the confirmed reading compiles and is checked like any other mapping
+    review = apply_review(mapping, p, [{"kind": "fact", "name": "ramp.x", "decision": "choose", "candidate": cand["id"]}],
+                          reviewer="t", date="2026-12-11")
+    assert review.mapping["facts"]["ramp.x"]["value"] == cand["value"] and not [i for i in review.issues if i["severity"] == "error"]
+    compile_mapping(review.mapping)
+    fact, _, _ = run_with(["every(rails) of item fixed", "every(rails) of item fixed"])
+    assert fact["assistant"]["state"] == "rejected" and "twice" in fact["assistant"]["rejected"]
+
+
+def test_a_per_item_total_needs_a_path_through_one_other_list():
+    def decide(f):
+        p = next(p for p in f["paths"] if p["path"] == "tours")
+        return {"fact": f["id"], "answer": "compose", "reason": "x",
+                "compose": {"operation": "perItemTotal", "paths": [p["id"]], "aggregate": "min", **({"item": p["items"][0]["id"]} if p.get("items") else {})}}
+
+    fact, _ = _tours(decide)
+    assert fact["assistant"]["state"] == "rejected"
 
 
 @pytest.mark.parametrize("compose,why", [
@@ -392,7 +533,7 @@ def test_a_bedrock_error_stops_the_assistant_and_keeps_the_proposal():
 # ── API ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def _rules(job_id: str, rule_set: str) -> tuple[bytes, str]:
+def _rules(job_id: str, rule_set: str, acknowledge: str | None = None) -> tuple[bytes, str]:
     return CASES["robot-twin02"][0].read_bytes(), "x.rules.json"
 
 

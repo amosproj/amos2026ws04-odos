@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -163,6 +164,11 @@ class StaticEmbedder:
         self.vectors = mapped
         unk = self.tokenizer.token_to_id("[UNK]")
         self.unk = unk if unk is not None else self.tokenizer.token_to_id("<unk>")
+
+    def is_word(self, text: str) -> bool:
+        """The model's vocabulary holds `text` as one token: it has a vector of its own, not one averaged from pieces."""
+        ids = self.tokenizer.encode(text, add_special_tokens=False).ids
+        return len(ids) == 1 and ids[0] != self.unk
 
     def embed(self, texts: list[str]):
         np = self._np
@@ -305,15 +311,119 @@ def calibrate(embedder: Embedder) -> Calibration:
     return Calibration(statistics.quantiles(unrelated, n=10)[-1], statistics.median(related))
 
 
+_WORD = re.compile(r"[^\W\d_]+")
+_LINKING = ("", "s", "n", "en", "es", "e")  # letters that join the parts of a compound ("Sicherheit-s-beleuchtung")
+MIN_COMPOUND, MIN_PART = 8, 4
+
+
 class Similarity:
     """Cosine similarities of texts under one embedder, with an embedding cache (texts are embedded once), and
-    `evidence`: the similarity rescaled to the model's own scale (see `evidence`)."""
+    `evidence`: the similarity rescaled to the model's own scale (see `evidence`). `aligned` compares two texts word by
+    word, with compounds also read as their parts: a phrase vector of a compound term of one language is often far
+    from the phrase of another language that means the same, while its words are close to that phrase's words."""
 
     def __init__(self, embedder: Embedder):
         self.embedder = embedder
         self._cache: dict[str, object] = {}
         self._baseline: dict[str, float] = {}
         self._cal: Calibration | None = None
+        self._aligned_cal: Calibration | None = None
+        self._parts: dict[str, tuple[str, ...]] = {}
+        self._units: dict[str, list] = {}
+        self._unit_words: dict[str, list[str]] = {}
+
+    @property
+    def aligned_calibration(self) -> Calibration:
+        """The scale of `aligned` on the calibration set, as `calibration` is the scale of the phrase cosine."""
+        if self._aligned_cal is None:
+            import itertools
+            import statistics
+
+            related = [self.aligned(a, b) for row in CALIBRATION for a, b in itertools.combinations(row, 2)]
+            unrelated = [self.aligned(a, b) for r1, r2 in itertools.combinations(CALIBRATION, 2) for a in r1 for b in r2]
+            self._aligned_cal = Calibration(statistics.quantiles(unrelated, n=10)[-1], statistics.median(related))
+        return self._aligned_cal
+
+    def parts(self, word: str) -> tuple[str, ...]:
+        """The words a compound is made of, when the model's vocabulary knows each of them as a word ("durchgangsbreite"
+        -> "durchgang", "breite"); else the word itself. The split with the fewest parts is taken. Models that cannot
+        say what a word is (no `is_word`) split nothing."""
+        if word not in self._parts:
+            is_word = getattr(self.embedder, "is_word", None)
+            found: tuple[str, ...] = (word,)
+            if is_word is not None and len(word) >= MIN_COMPOUND and not is_word(word):
+                best: tuple[str, ...] | None = None
+                for i in range(MIN_PART, len(word) - MIN_PART + 1):
+                    if not is_word(word[i:]):
+                        continue
+                    for link in _LINKING:
+                        left = word[:i - len(link)] if link and word[:i].endswith(link) else (word[:i] if not link else "")
+                        if len(left) < MIN_PART:
+                            continue
+                        head = (left,) if is_word(left) else self.parts(left)
+                        if (len(head) > 1 or is_word(left)) and (best is None or len(head) + 1 < len(best)):
+                            best = (*head, word[i:])
+                found = best or found
+            self._parts[word] = found
+        return self._parts[word]
+
+    def _text_units(self, text: str) -> list:
+        """Per content word of a text: (vector of the word, matrix of the vectors of its parts)."""
+        if text not in self._units:
+            import numpy as np
+
+            from odos.validation.twin_mapping.text import FUNCTION_WORDS, fold
+
+            words = [w for w in _WORD.findall(text.replace("_", " ").lower()) if len(w) >= 3 and fold(w) not in FUNCTION_WORDS]
+            split = [self.parts(w) for w in words]
+            self.prepare([*words, *(p for ps in split for p in ps)])
+            self._units[text] = [(self.vector(w), np.stack([self.vector(p) for p in ps])) for w, ps in zip(words, split)]
+            self._unit_words[text] = [p for ps in split for p in ps]
+        return self._units[text]
+
+    def word_cover(self, a: str, b: str) -> list[tuple[str, float]]:
+        """Per content word of a (the parts of a compound one by one): the cosine of its closest word of b."""
+        import numpy as np
+
+        ua, ub = self._text_units(a), self._text_units(b)
+        words = self._unit_words[a]
+        if not ub:
+            return [(w, 0.0) for w in words]
+        other = np.concatenate([np.concatenate([w[None, :], ps]) for w, ps in ub])
+        return list(zip(words, (float(x) for _, ps in ua for x in (other @ ps.T).max(axis=0))))
+
+    def aligned(self, a: str, b: str) -> float:
+        """How well the words of a and b pair up, 0..1 on the cosine scale: each word counts with its closest word of
+        the other text (a compound with the better of itself and the mean of its parts), averaged over the words of a
+        and over the words of b, and the two averages combined as their harmonic mean. A text that only shares one
+        word with a longer one scores low; word order does not count."""
+        import numpy as np
+
+        ua, ub = self._text_units(a), self._text_units(b)
+        if not ua or not ub:
+            return 0.0
+
+        def side(left: list, right: list) -> float:
+            other = np.concatenate([np.concatenate([w[None, :], ps]) for w, ps in right])
+            return float(np.mean([max(float((other @ w).max()), float((other @ ps.T).max(axis=0).mean())) for w, ps in left]))
+
+        x, y = max(side(ua, ub), 0.0), max(side(ub, ua), 0.0)
+        return 2 * x * y / (x + y) if x + y > 0 else 0.0
+
+    def aligned_evidence(self, a: str, b: str, pool: list[str], pool_id: str | None = None) -> float:
+        """`evidence` on the word-by-word comparison: 0 at the larger of the unrelated level and the median of a over
+        the pool, 1 at a typical translation. Ranks candidates; decides nothing on its own."""
+        key = f"aligned\x00{pool_id or self.pool_id(pool)}\x00{a}"
+        if key not in self._baseline:
+            import statistics
+
+            self._baseline[key] = statistics.median([self.aligned(a, t) for t in pool]) if pool else -1.0
+        cal = self.aligned_calibration
+        base = max(cal.unrelated, self._baseline[key])
+        span = cal.related - base
+        if span <= 0.02:
+            return 0.0
+        return max(0.0, min(1.0, (self.aligned(a, b) - base) / span))
 
     @property
     def calibration(self) -> Calibration:

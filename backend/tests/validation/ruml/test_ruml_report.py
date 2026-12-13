@@ -11,7 +11,7 @@ from odos.validation.ruml.engine import parse_response, RumlCliEngine
 from odos.validation.ruml.errors import DocumentRejected, EngineProtocolError, EngineUnavailable
 from odos.validation.ruml.gaps import CATEGORIES, classify_unmapped
 from odos.validation.ruml.pipeline import run_ruml_validation
-from odos.validation.ruml.report import derive_status, TO_VALIDATION_STATUS
+from odos.validation.ruml.report import derive_status, to_finding, TO_VALIDATION_STATUS
 import pytest
 
 from .canned import consistent_statuses
@@ -292,6 +292,17 @@ def test_binding_issues_are_explained(spec_rules, binding, make_stair):
     (rec,) = result.records
     assert rec.status == "UNKNOWN" and rec.inputIssues[0].code == "refused_number"
     assert "Input issues" in rec.explanation and "not a whole number" in rec.explanation
+
+
+def test_an_issue_several_datapoints_share_is_shown_once_in_the_finding(spec_rules, binding, make_stair):
+    conv = convert_rule(spec_rules, RULE)
+    result = run(spec_rules, make_stair("s", [("172", "300.00001")]), binding,
+                 CannedEngine(conv, {"ModelStair/s": {"1": "undefined", "1.2": "undefined"}}))
+    (rec,) = result.records
+    first = rec.inputIssues[0]
+    rec.inputIssues = [first, first.model_copy(update={"datapoint": "another"}), first.model_copy(update={"datapoint": "third"})]
+    finding = to_finding(rec, None)
+    assert "1 input issue(s)" in finding.observed and finding.observed.count(first.message) == 1
 
 
 def test_unsupported_rules_are_needs_review_and_never_evaluated(spec_rules, binding, twin03):

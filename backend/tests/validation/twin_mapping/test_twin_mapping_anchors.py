@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from odos.validation.ruml.errors import InvalidBinding
 from odos.validation.ruml.mapping import check_mapping, compile_mapping, parse_mapping
 from odos.validation.shared.anchors import AnchorContractError, canonical_sha256, resolve, summarize_mapping
 from odos.validation.shared.twin_schema import MANY, ONE, OPTIONAL, Schema, cardinality
@@ -58,17 +59,18 @@ def test_the_fixture_is_bound_to_this_rule_set_and_this_ontology_file(fts1):
     assert alignment["ruleSet"] == {"document": rules["document"]["id"], "sha256": canonical_sha256(rules)}
 
 
-# ── confirmed anchors: the person's review is reused, never repeated ─────────────────────────────────────────────────
+# ── verified anchors preselect classes with the person's ontology review as provenance; they never confirm ──────────
 
-def test_a_verified_exact_anchor_confirms_the_class_mapping_with_the_persons_review(fts1):
+def test_a_verified_exact_anchor_preselects_the_class_and_keeps_the_review_as_provenance(fts1):
     mapping, proposal = run(fts1)
     assert {n for n, s in states(proposal).items() if s == "confirmed"} == CONFIRMED
     entry = mapping["entities"]["stair"]
     block = entry["mapping"]
     assert entry["classes"] == ["ModelStair"]
-    assert block["status"] == "confirmed" and block["predicate_id"] == "skos:exactMatch"
+    assert block["status"] == "proposed" and "review" not in block and block["predicate_id"] == "skos:exactMatch"
     assert block["subject_concept"] == NS + "ModelStair" and block["mapping_justification"] == "semapv:MappingReview"
-    review = mapping["reviews"][block["review"]]
+    assert all(e["mapping"]["status"] == "proposed" for e in mapping["entities"].values())
+    review = mapping["reviews"][mapping["provenance"]["anchors"]["stair"]]
     assert review["reviewer"] == "Simulated reviewer (fixture)" and review["date"] == "2026-12-11"
     assert review["source"] == "odos-rule-alignment" and review["definitionId"] == "def-fts1-3-1"
     assert review["ontologySha256"] == SCHEMA_SHA and len(review["objectFingerprint"]) == 16
@@ -85,9 +87,9 @@ def test_facts_stay_proposed_so_a_generated_mapping_with_anchors_still_decides_n
     mapping, _ = run(fts1)
     assert all(f["mapping"]["status"] == "proposed" for f in mapping["facts"].values())
     binding = compile_mapping(mapping)
-    assert binding.entities["stair"] == ("ModelStair",)  # the class is bound ...
-    assert not binding.facts  # ... and no reading is: every value stays withheld
-    assert "Facts are proposed" in mapping["note"]
+    assert binding.unconfirmed_types["ModelStair"] == "stair"  # the preselected class is withheld until confirmed ...
+    assert not binding.facts  # ... and so is every reading
+    assert "Every entry is proposed" in mapping["note"]
 
 
 def test_the_proposal_records_the_alignment_ontology_and_schema(fts1):
@@ -99,7 +101,7 @@ def test_the_proposal_records_the_alignment_ontology_and_schema(fts1):
     assert proposal["inputs"]["alignmentSha256"] == conf["alignmentSha256"]
     assert mapping["id"].endswith(conf["alignmentSha256"][:8])  # another mapping than the one generated without anchors
     cov = proposal["coverage"]
-    assert (cov["entitiesAnchored"], cov["entitiesAnchorConfirmed"], cov["entitiesPartial"]) == (5, 5, 1)
+    assert (cov["entitiesAnchored"], cov["entitiesAnchorVerified"], cov["entitiesPartial"]) == (5, 5, 1)
     assert not proposal["checks"] or all(c["where"] != "anchors" for c in proposal["checks"])
 
 
@@ -109,7 +111,7 @@ def test_a_narrower_class_is_partial_and_never_the_entitys_whole_extension(fts1)
     mapping, proposal = run(fts1)
     entry = mapping["entities"]["step"]
     assert entry["classes"] == ["StairStep"]  # ladder rungs are steps too, but the review says nothing about them
-    assert entry["mapping"]["predicate_id"] == "skos:narrowMatch" and entry["mapping"]["status"] == "confirmed"
+    assert entry["mapping"]["predicate_id"] == "skos:narrowMatch" and entry["mapping"]["status"] == "proposed"
     assert "subject_concept" not in entry["mapping"]  # a subset never writes a concept
     assert "not covered" in entry["note"] and "narrower" in entry["note"]
     info = proposal["entities"]["step"]
@@ -117,8 +119,11 @@ def test_a_narrower_class_is_partial_and_never_the_entitys_whole_extension(fts1)
     assert "not covered" in info["note"]
     stair = proposal["entities"]["stair"]
     assert "partial" not in stair and stair["anchor"]["coverage"] == "full"
-    assert review_coverage(mapping)["entitiesPartial"] == 1
-    assert summarize_mapping(mapping)["partialEntities"] == {"step": entry["note"]}
+    assert review_coverage(mapping)["entitiesPartial"] == 0  # nothing is confirmed yet
+    confirmed = apply_review(mapping, proposal, [{"kind": "entity", "name": "step", "decision": "confirm"}],
+                             reviewer="Test Reviewer", date="2026-12-12").mapping
+    assert review_coverage(confirmed)["entitiesPartial"] == 1
+    assert summarize_mapping(confirmed)["partialEntities"] == {"step": entry["note"]}
 
 
 def test_equivalent_and_subset_differ_only_in_relation_and_coverage(fts1):
@@ -147,6 +152,24 @@ def test_a_scoped_definition_a_close_match_and_producer_conflicts_give_no_anchor
     for name in ("damage", "passage", "edge", "guard"):
         assert "anchor" not in proposal["entities"][name]  # the generator's own scoring decides, as without anchors
         assert mapping["entities"].get(name, {}).get("mapping", {}).get("status") != "confirmed"
+
+
+def test_a_reviewed_close_match_is_evidence_for_its_class_and_never_a_preselection(fts1):
+    """`passage` has a reviewed closeMatch to GuardrailPassage: no anchor, but the class is ranked with full name
+    evidence, the note names the reviewed mapping, and the entry is proposed like any other (a person confirms it)."""
+    mapping, proposal = run(fts1)
+    entity = proposal["entities"]["passage"]
+    assert entity["classes"] == ["GuardrailPassage"] and "anchor" not in entity and not entity.get("reviewed")
+    assert entity["features"]["ontologyHint"] == 1.0 and "skos:closeMatch" in entity["note"] and "no equivalence" in entity["note"]
+    assert mapping["entities"]["passage"]["mapping"]["status"] == "proposed"
+    # without the alignment the class has no such evidence
+    _, plain = generate(fts1[0], fts1[1], fts1[2], created="2026-12-11")
+    assert "ontologyHint" not in plain["entities"]["passage"]["features"]
+    # a hint for a class that the twin does not have changes nothing
+    alignment = copy.deepcopy(fts1[4])
+    alignment["entities"]["passage"]["definitions"][0]["mappings"][0]["termId"] += "Missing"
+    _, other = run(fts1, alignment)
+    assert "ontologyHint" not in other["entities"]["passage"]["features"]
 
 
 def test_a_broad_match_is_never_promoted(fts1):
@@ -288,7 +311,8 @@ def test_two_entities_anchored_to_one_class_need_a_declared_share(fts1):
         run(fts1, alignment)
     mapping, _ = run(fts1, alignment, shared_classes=True)
     assert mapping["entities"]["gate"]["sharedWith"] == ["sliding_lock"]
-    assert mapping["entities"]["sliding_lock"]["mapping"]["status"] == "confirmed"
+    assert mapping["entities"]["sliding_lock"]["mapping"]["status"] == "proposed"
+    assert mapping["provenance"]["anchors"]["sliding_lock"] == "anchor-def-fts1-3-7b"
 
 
 def test_a_persons_own_class_choice_wins_over_an_anchor(fts1):
@@ -410,14 +434,27 @@ def test_resolve_carves_subtrees_another_anchor_claims(fts1):
 
 # ── a simulated review needs fewer decisions, and the RUML result keeps the provenance ──────────────────────────────
 
-def test_confirmed_anchors_spare_the_reviewer_their_entity_decisions(fts1):
+def test_anchors_preselect_but_every_entity_still_needs_a_persons_decision(fts1):
     _, _, _, gold, _ = fts1
-    _, plain = generate(fts1[0], fts1[1], fts1[2], created="2026-12-11")
     mapping, anchored = run(fts1)
-    need = lambda p, m: [d for d in simulate_review(p, gold) if d["kind"] == "entity" and not (  # noqa: E731
-        d["decision"] == "confirm" and (m["entities"].get(d["name"]) or {}).get("mapping", {}).get("status") == "confirmed")]
-    assert len(need(anchored, mapping)) < len(need(plain, {"entities": {}}))
-    assert summarize_mapping(mapping)["anchoredEntities"]["stair"]["definitionId"] == "def-fts1-3-1"
+    decisions = [d for d in simulate_review(anchored, gold) if d["kind"] == "entity"]
+    by_name = {d["name"]: d["decision"] for d in decisions}
+    exact = {n for n, a in anchored["anchors"]["entities"].items() if a["state"] == "confirmed" and a.get("reuse") == "equivalent"}
+    assert exact and all(by_name[n] == "confirm" for n in exact)  # the exact anchors preselected the gold classes ...
+    assert by_name["step"] == "correct"  # ... a narrower one only its subset: the person widens it if the twin allows
+    assert summarize_mapping(mapping)["anchoredEntities"] == {}  # nothing counts as reviewed before a decision
+    reviewed = apply_review(mapping, anchored, decisions, reviewer="Test Reviewer", date="2026-12-12").mapping
+    stair = summarize_mapping(reviewed)["anchoredEntities"]["stair"]
+    assert stair["definitionId"] == "def-fts1-3-1" and stair["reviewer"] == "Simulated reviewer (fixture)"
+    assert stair["confirmedBy"] == "Test Reviewer" and stair["confirmedOn"] == "2026-12-12"
+
+
+def test_the_contract_refuses_an_entry_confirmed_only_by_an_ontology_anchor(fts1):
+    mapping, _ = run(fts1)
+    forged = copy.deepcopy(mapping)
+    forged["entities"]["stair"]["mapping"].update(status="confirmed", review=mapping["provenance"]["anchors"]["stair"])
+    with pytest.raises(InvalidBinding, match="twin-mapping review"):
+        parse_mapping(forged)
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -427,7 +464,7 @@ def client(monkeypatch):
     monkeypatch.setenv("ODOS_TWIN_MAPPING_MODEL", "off")
     monkeypatch.delenv("ODOS_TWIN_MAPPING_RERANK", raising=False)
 
-    def job_rules(job_id: str, rule_set: str) -> tuple[bytes, str]:
+    def job_rules(job_id: str, rule_set: str, acknowledge: str | None = None) -> tuple[bytes, str]:
         raise HTTPException(409, "no rules")
 
     app = FastAPI()
@@ -445,11 +482,13 @@ def _files(schema: bool = True, alignment: bytes | None = None) -> dict:
     return files
 
 
-def test_api_confirms_anchors_when_the_schema_file_is_the_reviewed_ontology(client):
+def test_api_verifies_anchors_when_the_schema_file_is_the_reviewed_ontology(client):
     res = client.post("/api/twin-mapping/proposals", files=_files())
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["mapping"]["entities"]["stair"]["mapping"]["status"] == "confirmed"
+    assert body["mapping"]["entities"]["stair"]["mapping"]["status"] == "proposed"
+    assert body["mapping"]["provenance"]["anchors"]["stair"] in body["mapping"]["reviews"]
+    assert body["proposal"]["anchors"]["entities"]["stair"]["state"] == "confirmed"
     assert body["proposal"]["configuration"]["anchors"]["schemaSha256"] == SCHEMA_SHA
 
 

@@ -46,6 +46,7 @@ import itertools
 from odos.validation.ruml.convert import APPLICABILITY_PATH, REQUIREMENT_PATH, Conversion
 from odos.validation.ruml.engine import EngineResponse
 from odos.validation.ruml.errors import EngineProtocolError
+from odos.validation.ruml.explain import LeafExplanation, TermValue
 from odos.validation.shared.models import FindingProvenance, ValidationFinding, ValidationStatus
 
 RumlStatus = Literal["COMPLIANT", "NON_COMPLIANT", "NOT_APPLICABLE", "UNKNOWN_APPLICABILITY", "UNKNOWN", "REVIEW",
@@ -95,6 +96,7 @@ class NodeTrace(BaseModel):
     pointer: str | None = None
     src: list[str] = Field(default_factory=list)
     expression: str | None = None
+    operator: str | None = None  # AND / OR / NOT_AND / NOT_OR of an operator node; None for a leaf
 
 
 class InputIssue(BaseModel):
@@ -153,6 +155,14 @@ class RumlEvaluationRecord(BaseModel):
     mappingId: str | None = None  # the external twin mapping the inputs were read with (phase 3)
     mappingSha256: str | None = None
     engine: EngineProvenance | None = None  # set on results the engine produced (phase 4)
+    # explanation only, never used for the status (explain.py): the twin object's name, the inputs as the engine received
+    # them in readable units, the terms of the leaves with the values the engine computed in a separate explain request
+    objectName: str | None = None
+    inputValues: dict = Field(default_factory=dict)
+    terms: dict[str, TermValue] = Field(default_factory=dict)
+    leaves: list[LeafExplanation] = Field(default_factory=list)
+    explainResponseSha256: str | None = None
+    explainNote: str | None = None
 
 
 def check_operators(conv: Conversion, nodes: dict[str, str], case_id: str) -> None:
@@ -239,7 +249,11 @@ def derive_status(conv: Conversion, response: EngineResponse) -> tuple[RumlStatu
         for i, v in zip(open_, combo):
             flags[i] = v
         status, path = _outcome(plan, val, [ch for ch, f in zip(changes, flags) if f])
-        outcomes.setdefault(status, (status, path))
+        # the deciding node of a status is the one of the combination in which no undecided exception applies (the last
+        # one): it holds without assuming any of them, so "an exception makes it not applicable" is never said of an
+        # exception that is undecided
+        if status not in outcomes or not any(combo):
+            outcomes[status] = (status, path)
     if len(outcomes) == 1:
         status, path = next(iter(outcomes.values()))
         explanation = EXPLANATIONS.get(status, "")
@@ -336,7 +350,7 @@ def node_traces(conv: Conversion, response: EngineResponse | None) -> list[NodeT
         out.append(NodeTrace(path=path, role=info.role, label=info.label,
                              status=response.node_statuses.get(path, "missing") if response else "not_evaluated",
                              reason=response.node_reasons.get(path) if response else None,
-                             pointer=info.pointer, src=list(info.src), expression=info.expression))
+                             pointer=info.pointer, src=list(info.src), expression=info.expression, operator=info.operator))
     return out
 
 
@@ -350,7 +364,8 @@ def to_finding(record: RumlEvaluationRecord, rule_text: str | None) -> Validatio
         if "1.3" in by_path:
             observed += f", no person needed (1.3) = {by_path['1.3']}"
         if record.inputIssues:
-            observed += f"; {len(record.inputIssues)} input issue(s): " + "; ".join(i.message for i in record.inputIssues[:3])
+            messages = list(dict.fromkeys(i.message for i in record.inputIssues))  # one fact read by several datapoints
+            observed += f"; {len(messages)} input issue(s): " + "; ".join(messages[:3])
     elif record.unsupported:
         observed = "not evaluated: " + "; ".join(u["reason"] for u in record.unsupported[:3])
     return ValidationFinding(

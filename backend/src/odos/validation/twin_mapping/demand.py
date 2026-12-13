@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from odos.rule_json.model import derived_facts, lineage
+from odos.rule_json.model import derived_facts, implied_links, lineage
 
 COMPARISONS = {"==", "!=", "<", "<=", ">", ">=", "between", "in", "not_in"}
 ROLE_OF_KEY = {"when": "condition", "unless": "condition", "require": "requirement", "exceptions": "exception",
@@ -198,6 +198,8 @@ class _Walker:
             for a in node["args"]:
                 if isinstance(a, dict) and isinstance(a.get("fact"), str):
                     facts, problem = self.resolve(a["fact"], scope)
+                    if facts and not problem:
+                        self.need(facts[-1], rule, role)  # the first comparison of a fact comes before its own node is visited
                     if facts and not problem and facts[-1] in self.facts:
                         target = self.facts[facts[-1]]
                         target.constants.extend(lit for lit in literals if lit not in target.constants)
@@ -221,6 +223,9 @@ def analyse(ruleset: dict, rule_ids: list[str] | None = None) -> Demand:
         for key in ("when", "unless", "require", "exceptions"):
             if key in rule:
                 w.visit(rule[key], {}, rule, ROLE_OF_KEY[key])
+        for link in sorted(implied_links(ruleset, rule)):  # read without being named: a scope's relation, a whole's collection
+            if link in w.decls:
+                w.need(link, rule, "condition")
     for scope in ruleset.get("scopes") or []:
         if isinstance(scope, dict):
             for key in ("when", "unless", "for"):

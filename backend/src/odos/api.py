@@ -653,10 +653,13 @@ def delete_job(job_id: str) -> Response:
     return Response(status_code=204)
 
 
-def _job_rules(job_id: str, rule_set: str) -> tuple[bytes, str]:
-    """A completed job's rules for the optional RUML validation (read only; see odos.validation.ruml.router). "approved":
-    the rule review's approved export (accepted rules and edits; rejected and pending rules are left out), which needs the
-    database like the review itself; "draft": the extraction's `rules.json` as it is. One never stands in for the other."""
+def _job_rules(job_id: str, rule_set: str, acknowledge: str | None = None) -> tuple[bytes, str]:
+    """A completed job's rules for the optional RUML validation and twin mapping (read only). "approved": the rule
+    review's approved export (accepted rules and edits; rejected and pending rules are left out), which needs the
+    database like the review itself; a partial export only with `acknowledge`, the planSha256 a person confirmed, as for
+    `GET .../rule-reviews/approved-export`. "draft": the extraction's `rules.json` as it is. One never stands in for the
+    other. Refusals are `RumlInputError`s: 422 `approved_export_blocked` / `approved_export_partial` (with the
+    `exportPlan`), 409 `export_plan_changed`."""
     job = _job(job_id)
     path = _storage / job.id / RULE_JSON
     if job.status != "completed" or not path.is_file():
@@ -666,12 +669,22 @@ def _job_rules(job_id: str, rule_set: str) -> tuple[bytes, str]:
         return path.read_bytes(), f"{stem}.draft.rules.json"
     job, directory = _review_job(job_id)
     try:
-        approved = _review_db(lambda: rv.approved_export(job.id, directory))
+        approved = _review_db(lambda: rv.approved_export(job.id, directory, acknowledge))
     except rv.ExportBlocked as blocked:
+        plan = blocked.plan.summary() if blocked.plan else None
+        issues = [{"severity": "error", "where": b["id"], "message": str(b["issues"][0]) if b.get("issues") else ""}
+                  for b in blocked.invalid[:10]]
+        if blocked.needs_acknowledgement and plan:
+            raise RumlInputError("approved_export_partial", f"Only {plan['exportableCount']} of {plan['acceptedCount']} accepted rules "
+                                 "can be exported. Confirm the partial export to continue: the rules it leaves out are not "
+                                 "validated.", issues=issues, extra={"exportPlan": plan, "needsAcknowledgement": True}) from None
         raise RumlInputError("approved_export_blocked", "The approved rules of this document cannot be exported yet, so nothing was "
                              "validated. Resolve the problems in Rule Review, or choose the draft rules (experimental, unreviewed).",
-                             issues=[{"severity": "error", "where": b["id"], "message": str(b["issues"][0]) if b.get("issues") else ""}
-                                     for b in blocked.invalid[:10]]) from None
+                             issues=issues, extra={"exportPlan": plan, "needsAcknowledgement": False}) from None
+    except rv.PlanChanged as changed:
+        raise RumlInputError("export_plan_changed", "The export plan changed since the partial export was confirmed (a decision "
+                             "or the rules changed). Check which rules are left out and confirm again.", status=409,
+                             extra={"exportPlan": changed.plan.summary(), "needsAcknowledgement": True}) from None
     return json.dumps(approved, ensure_ascii=False).encode("utf-8"), f"{stem}.approved.rules.json"
 
 

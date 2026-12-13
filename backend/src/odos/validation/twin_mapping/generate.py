@@ -48,12 +48,17 @@ from odos.validation.twin_mapping.demand import Demand, FactNeed, analyse
 from odos.validation.twin_mapping.profile import MAX_DISTINCT, PropInfo, TwinProfile, _plain, today
 from odos.validation.twin_mapping.semantic import Similarity
 from odos.validation.shared.anchors import AnchorSet, resolve as resolve_anchors
-from odos.validation.twin_mapping.text import cues, dice, dimension, fold, lexical, stems, trigrams, words
+from odos.validation.twin_mapping.text import (
+    cues, dice, dimension, fold, lexical, measured_against, negation, stems, trigrams, words,
+)
 
 GENERATOR = "odos-twin-mapping-generator/0.2"
 PROPOSAL_FORMAT = "odos-mapping-proposal"
 PROPOSAL_VERSION = "0.2"
 FACT_STATUSES = ("proposed", "ambiguous", "unresolved", "unsupported", "not_in_twin", "not_recorded", "entity_unresolved")
+MAX_TRUE_VALUES = 8  # a boolean fact is read from an enum without a matching value only when it has this few values
+OWNED_SHARE = 0.6  # of the similarity of a typical translation: a word this close to a property's name is carried by it
+OWNED_MARGIN = 0.15  # ... and not by a candidate that is this much further from the word
 ANCHOR_EVIDENCE = 0.9  # evidence of a property a reviewed ontology mapping names for the fact (it still passes every gate)
 
 
@@ -206,6 +211,7 @@ def _ratio(twin_unit: str, rule_unit: str) -> Fraction | None:
 
 
 HOP = 0.8  # ranking discount per reference step
+HINT_EVIDENCE = 1.0  # name evidence of a class that a reviewed, non-equivalent ontology mapping names for the entity
 DOC_WEIGHT = 0.8  # a match found only in documentation counts a little less than one in a name or label
 
 
@@ -232,7 +238,12 @@ class Scorer:
 
     @staticmethod
     def fact_texts(need: FactNeed) -> list[str]:
-        return _unique([_humane(need.name.split(".", 1)[1]), strip_note(need.label), need.symbol or ""])
+        """The fact's name, label and symbol. A text that only repeats a part of another one ("to be lit" beside "has
+        a window to be lit") is left out: alone it names something more general than the fact, and a property that
+        matches only that part (the lamps of a room) is not the fact."""
+        texts = _unique([_humane(need.name.split(".", 1)[1]), strip_note(need.label), need.symbol or ""])
+        words = [stems(t) for t in texts]
+        return [t for t, w in zip(texts, words) if not w or not any(w < other for other in words)]
 
     @staticmethod
     def path_names(pi: PathInfo, paths: Paths) -> list[str]:
@@ -246,16 +257,25 @@ class Scorer:
         return pi.prop.doc if pi.prop and pi.prop.doc else ""
 
     @staticmethod
-    def lexical(left: list[str], names: list[str], doc: str) -> float:
-        return max(lexical(left, names), DOC_WEIGHT * lexical(left, [doc]) if doc else 0.0)
+    def lexical(left: list[str], names: list[str], doc: str, weight: dict[str, float] | None = None) -> float:
+        return max(lexical(left, names, weight), DOC_WEIGHT * lexical(left, [doc], weight) if doc else 0.0)
 
-    def semantic(self, left: list[str], names: list[str], doc: str, pool: list[str]) -> float | None:
+    def semantic(self, left: list[str], names: list[str], doc: str, pool: list[str], words_in_doc: bool = True) -> float | None:
+        """`words_in_doc`: whether the words of the term are also looked for one by one in the documentation. That
+        finds what a property records ("usable cabin width in metres"); for a class it would find every class whose
+        description mentions the term ("a test run of a self-closing leaf"), so classes are compared as wholes there."""
         if self.sim is None:
             return None
-        pid = self.sim.pool_id(pool)
-        best = max((self.sim.evidence(a, b, pool, pid) for a in left for b in names), default=0.0)
+        sim = self.sim
+        pid = sim.pool_id(pool)
+
+        def both(a: str, b: str) -> float:  # the phrases as wholes, or their words paired (compound terms across languages)
+            return max(sim.evidence(a, b, pool, pid), sim.aligned_evidence(a, b, pool, pid))
+
+        best = max((both(a, b) for a in left for b in names), default=0.0)
         if doc:
-            best = max(best, DOC_WEIGHT * max(self.sim.evidence(a, doc, pool, pid) for a in left))
+            in_doc = both if words_in_doc else lambda a, b: self.sim.evidence(a, b, pool, pid)  # type: ignore[union-attr]
+            best = max(best, DOC_WEIGHT * max(in_doc(a, doc) for a in left))
         return best
 
 
@@ -314,6 +334,7 @@ class Generator:
             alignment, ruleset, self.profile.schema_documents, entity_classes=self.overrides,
             schema_sha256=schema_sha256, inferred=self.profile.inferred)
         self._evidence: dict[tuple, tuple[float, dict]] = {}
+        self._fact_class: dict[str, str] = {}  # fact -> the class its candidates were read from
         self._pools: dict[str, list[str]] = {}
         self._fit: dict[tuple, float] = {}
         self._agg_ev: dict[tuple[str, str], tuple[float, dict]] = {}  # (fact, candidate id) -> evidence of a derivation
@@ -370,10 +391,19 @@ class Generator:
             if pi.kind != "ref":
                 return [], {**gates, "type": f"fail: {pi.kind} is not a reference to an object"}
             many = pi.end_list or pi.fanout
-            if (t == "relation") == many:
-                return [], {**gates, "cardinality": f"fail: {'several references' if many else 'a single reference'}, the fact is a {t}"}
+            if t == "collection" and not many:
+                # the rules count or quantify the objects; a twin that records at most one is read as a set of one
+                gates["cardinality"] = "ok: a single reference in the twin, read as a set of at most one object"
             if t == "relation" and multi:
-                return [], {**gates, "cardinality": f"fail: {multi} objects have several values; a relation needs one"}
+                # the twin has the objects; what stands in the way is the fact's declared type (Rule JSON 3.0: a
+                # relation is at most one object), so this is no missing data (see `run`: `unsupported`)
+                return [], {**gates, "cardinality": f"fail: {multi} objects record several here; the rules declare a relation "
+                                                    "(one object), and a relation with several objects is refused"}
+            if t == "relation" and many:
+                # a list in the twin's schema that never holds more than one object here is that object (the binding
+                # reads a list of one); a later twin with several is refused there (`not_unique`), never guessed
+                gates["cardinality"] = ("warning: a list in the twin, with at most one object per object here; the rules "
+                                        "declare a relation (one object), and several would be refused")
             targets = assigned.get(need.items or "", [])
             if targets and pi.end_range is None:
                 return [], {**gates, "target": f"fail: the reference's target class is unknown, so it cannot be a class of {need.items}"}
@@ -394,8 +424,52 @@ class Generator:
                if pi.kind == "ref" and (pi.end_list or pi.fanout) and pi.end_range else [])
         scalar, sgates = self.scalar_readings(need, pi, classes, gates, kind, multi)
         if scalar or agg:
-            return scalar + agg, (sgates if scalar else agg[0][3])
+            return self.polarity(need, pi, scalar + agg), (sgates if scalar else agg[0][3])
         return [], sgates
+
+    def polarity(self, need: FactNeed, pi: PathInfo, readings: list[tuple[dict, str, float, dict]]) -> list:
+        """A yes/no fact worded as a negation ("ohne Fenster", "nicht begehbar") read from a property that is not: the
+        reading that is true when the thing is there states the opposite. Its opposite (the contract's value table
+        over the reading) is offered beside it, and which of the two the twin property means is a person's choice;
+        nothing is preselected for such a fact (see `run`). A reading the contract cannot turn round is marked."""
+        word = negation(Scorer.fact_texts(need)) if need.type == "boolean" else None
+        if not word or not pi.path or negation([_humane(pi.path[-1].lstrip("^").removesuffix("[]"))]):
+            return readings
+        said = f"the fact is worded as a negation ({word!r})"
+        out = []
+        for spec, kind, prior, gates in readings:
+            table, derive, opposite = spec.get("values"), spec.get("derive"), None
+            if table is None and derive in (None, "positive", "any", "every") and (derive or pi.kind == "boolean"):
+                opposite = {**spec, "values": {"true": False, "false": True}}
+            elif table is not None and derive is None and "values" not in gates and all(isinstance(v, bool) for v in table.values()):
+                opposite = {**spec, "values": {k: not v for k, v in table.items()}}  # a value matched by name: the others
+            if opposite is None:
+                if table is None:
+                    gates = {**gates, "polarity": f"warning: {said}; this reading is true when the twin records one, and the "
+                                                  "mapping contract has no opposite of it"}
+                out.append((spec, kind, prior, gates))
+                continue
+            key = (need.name, candidate_id(spec))
+            if key in self._agg_ev:
+                self._agg_ev[(need.name, candidate_id(opposite))] = self._agg_ev[key]
+            out.append((opposite, "derived", prior, {**gates, "polarity": f"choose: {said}; this reading is the opposite of the "
+                                                                            "twin value (true when the twin says no)"}))
+            out.append((spec, kind, prior, {**gates, "polarity": f"choose: {said}; this reading is true when the twin value is: "
+                                                                  "right only if the twin property is itself the negation"}))
+        return out
+
+    def reference_only(self, need: FactNeed, cand: Candidate) -> str | None:
+        """The reference phrase of a quantity fact worded "<measure> above/below/between <reference>" whose candidate
+        property (name and documentation) shares words with the reference and none with the measure; else None."""
+        ref = measured_against(strip_note(need.label)) if need.type == "quantity" else None
+        last = cand.object_ids[-1] if cand.object_ids else ""
+        if ref is None or "." not in last or cand.value.get("derive") == "difference":
+            return None
+        cls, name = last.split(".", 1)
+        info = self.profile.props(cls).get(name)
+        said = stems(" ".join([_humane(name), info.doc if info and info.doc else ""]))
+        head, tail, phrase = ref
+        return phrase if said & tail and not said & (head | stems(_humane(need.name.split(".", 1)[1]))) else None
 
     def scalar_readings(self, need: FactNeed, pi: PathInfo, classes: list[str], gates: dict, kind: str,
                         multi: int) -> tuple[list[tuple[dict, str, float, dict]], dict]:
@@ -438,15 +512,32 @@ class Generator:
                 gates["type"] = "ok: boolean"
                 out.append(({"path": pi.path}, kind, 1.0, dict(gates)))
             elif pi.end_list:
-                g = {**gates, "type": "ok: a list, read as 'has at least one' (nonEmpty)"}
-                out.append(({"path": pi.path, "derive": "nonEmpty"}, "derived", 0.8, g))
+                # as for a single reference (below): items that record yes/no properties of their own usually state
+                # the fact themselves ("a fixed handrail": `fixed` of a handrail); that one exists is the weaker reading
+                own = pi.kind == "ref" and bool(pi.end_range) and pi.end_range in self.profile.schema.classes and any(
+                    i.kind == "boolean" for i in self.profile.props(pi.end_range or "").values())
+                g = {**gates, "type": "ok: a list, read as 'has at least one' (nonEmpty)"
+                                      + ("; its items record yes/no properties of their own, check them first" if own else "")}
+                out.append(({"path": pi.path, "derive": "nonEmpty"}, "derived", 0.5 if own else 0.8, g))
             elif pi.kind in ("enum", "text"):
                 values = self.values_of(pi, classes)
                 if not values:
                     return [], {**gates, "type": f"fail: {pi.kind} without a known set of values"}
                 best = self.true_value(need, values)
-                if best is None:
+                if best is None and (pi.kind != "enum" or len(values) > MAX_TRUE_VALUES):
                     return [], {**gates, "type": f"fail: no value of {', '.join(map(str, values[:6]))} matches {need.label!r}"}
+                if best is None:
+                    # a declared enum with a few values can state the fact although no value is worded like it (another
+                    # language, another vocabulary): each value is offered as the one that means true, ranked by how
+                    # close its name is, never proposed on that alone. Which value it is, a person decides.
+                    for v in values:
+                        spec = {"path": pi.path, "values": {str(x): x == v for x in values}}
+                        vev, vfeats = self.value_evidence(need, pi, classes[0], v)
+                        self._agg_ev[(need.name, candidate_id(spec))] = (vev, vfeats)
+                        g = {**gates, "type": f"ok: {pi.kind} read through a value table: {v!r} means true, the other values false",
+                             "values": "choose: no value is worded like the fact; which value (or values) means it is a person's decision"}
+                        out.append((spec, "derived", 0.5, g))
+                    return out, gates
                 g = {**gates, "type": f"ok: {pi.kind} read through a value table: {best!r} means true, the other values false"}
                 out.append(({"path": pi.path, "values": {str(v): v == best for v in values}}, "derived", 0.8, g))
             elif pi.kind == "ref" and not pi.end_list:
@@ -555,8 +646,14 @@ class Generator:
         base = {**gates, "cardinality": f"ok: the items of the list {' → '.join(pi.path)} ({self.paths.label(item_cls)})"}
         out: list[tuple[dict, str, float, dict]] = []
 
+        list_doc = pi.prop.doc if pi.prop and pi.prop.doc else ""  # what the list itself is documented to hold
+
         def add(spec: dict, prior: float, note: str, names: list[str], doc: str = "") -> None:
             ev, feats = self.agg_evidence(need, item_cls, names, doc)
+            if list_doc and list_doc != doc:  # "segments ...; their sum is the escape distance" names the derived value
+                lev, lfeats = self.agg_evidence(need, item_cls, names, list_doc)
+                if lev > ev:
+                    ev, feats = lev, {**lfeats, "listDoc": 1.0}
             self._agg_ev[(need.name, candidate_id(spec))] = (ev, {**feats, **({"cue": 1.0} if prior >= 0.85 else {})})
             out.append((spec, "derived", prior, {**base, "type": f"ok: {note}; open world: an omitted list, or an item "
                                                                   "without the value, leaves it unknown"}))
@@ -566,6 +663,7 @@ class Generator:
                 [list_name, f"number of {list_name}"])
         if t == "quantity" and need.unit:
             want = cue & {"sum", "min", "max"}
+            split = self.nested_split(pi)
             for name, info in sorted(props.items()):
                 if (info.kind not in ("number", "integer") or info.is_list or not info.unit
                         or dimension(info.unit) != dimension(need.unit)):
@@ -574,9 +672,23 @@ class Generator:
                     prior = (0.9 if d in want else 0.25) if want else 0.55
                     if d == "sum" and pi.fanout:
                         prior *= 0.7  # a total over the items of several lists
+                    across = " of all lists together" if pi.fanout else ""
                     add({"path": pi.path, "derive": d, "item": [name], "unit": info.unit}, prior,
-                        {"sum": "the total", "max": "the largest", "min": "the smallest"}[d] + f" {name} of the items",
-                        [_humane(name), f"{list_name} {_humane(name)}"], info.doc)
+                        {"sum": "the total", "max": "the largest single", "min": "the smallest single"}[d]
+                        + f" {name} of the items{across}", [_humane(name), f"{list_name} {_humane(name)}"], info.doc)
+                if split:
+                    # the items sit in one list per outer item (the segments of each route): the smallest / largest
+                    # per-list total ("the shortest route") is another value than the total over all lists or one
+                    # item's extreme. Offered beside them and told apart in words; which one a rule means is the
+                    # reviewer's decision, never substituted here.
+                    outer, inner = split
+                    each, parts = _humane(outer[-1]), _humane(inner[-1])
+                    for d in ("min", "max"):
+                        prior = (0.9 if d in want else 0.25) if want else 0.55
+                        add({"path": outer, "derive": d, "item": {"path": inner, "derive": "sum", "item": [name]}, "unit": info.unit},
+                            prior, f"per item of {each}: the total {name} of its {parts}; then the "
+                                   f"{'smallest' if d == 'min' else 'largest'} of these totals (not one total across {each})",
+                            [_humane(name), f"{list_name} {_humane(name)}"], info.doc)
         if t == "boolean":
             quant = cue & {"all", "some"}
             for name, info in sorted(props.items()):
@@ -604,6 +716,16 @@ class Generator:
                             f"some item with {name} = {best!r} has {bname} true",
                             [f"{_humane(str(best))} {_humane(bname)}", _humane(str(best))])
         return out
+
+    @staticmethod
+    def nested_split(pi: PathInfo) -> tuple[list[str], list[str]] | None:
+        """(path to the outer list, path from each of its items to the item's own list) when `pi` passes through
+        exactly one list before it ends at a list; None otherwise (aggregates are nested one level only)."""
+        through = [i for i, step in enumerate(pi.path) if step.endswith("[]")]
+        if len(through) != 1 or not pi.end_list or through[0] == len(pi.path) - 1:
+            return None
+        k = through[0]
+        return pi.path[:k] + [pi.path[k][:-2]], pi.path[k + 1:]
 
     def where_value(self, need: FactNeed, values: list) -> object | None:
         """The one value of a categorical item property that the fact's label names ("safety" in "has safety lighting"):
@@ -634,10 +756,21 @@ class Generator:
                 out[base] = out.get(base, 0) + exp
             return tuple(sorted((k, v) for k, v in out.items() if v))
 
+        left = Scorer.fact_texts(need)
+
+        def named(texts: list[str]) -> float:
+            sem = max((self.scorer.sim.cosine(a, b) for a in left for b in texts if a and b), default=0.0) \
+                if self.scorer.sim is not None else 0.0
+            return max(Scorer.lexical(left, texts, ""), sem)
+
         for cls in classes:
+            # the object's own measures first (a hall's area is its width times its length); the items of one of its
+            # lists only when the list is named like the fact: any two lengths multiply to an area, and a building's
+            # "total area of its units" is not the product of its lift cabins' width and depth
             spots = [("", self.profile.props(cls))]
             spots += [(f"{n}[] → ", self.profile.props(i.range)) for n, i in sorted(self.profile.props(cls).items())
-                      if i.kind == "ref" and i.is_list and i.range and i.range in self.profile.schema.classes]
+                      if i.kind == "ref" and i.is_list and i.range and i.range in self.profile.schema.classes
+                      and named(_unique([_humane(n), _humane(i.range), self.paths.label(i.range)])) >= self.settings.evidence_floor]
             for where, props in spots:
                 nums: list[tuple[str, tuple]] = []
                 for n, i in sorted(props.items()):
@@ -690,6 +823,15 @@ class Generator:
             table[str(tv)] = original
         return table, unmatched
 
+    def value_evidence(self, need: FactNeed, pi: PathInfo, cls: str, value: object) -> tuple[float, dict]:
+        """Evidence that `value` of the categorical property at `pi` is the one that states the boolean fact: the
+        property's own evidence, raised by how close the value's name is to the fact's wording."""
+        ev, feats = self.evidence(need, pi, cls)
+        texts = [need.name.split(".", 1)[1], need.label]
+        close = max(lexical(texts, [str(value)]),
+                    self.scorer.sim.cosine(need.label, _humane(str(value))) if self.scorer.sim is not None else 0.0)
+        return max(ev, close), {**feats, "value": max(0.0, close)}
+
     def true_value(self, need: FactNeed, values: list) -> object | None:
         texts = [need.name.split(".", 1)[1], need.label]
         scored = []
@@ -721,6 +863,13 @@ class Generator:
         classes = [c for c in self.profile.schema.classes if c not in self.generic and self.class_set(c)]
         texts = {c: self.class_texts(c) for c in classes}
         pool = _unique([t for names, doc in texts.values() for t in [*names, doc]])
+        # a word that the texts of several classes use tells them apart less than a word of one class: the qualifier
+        # of "necessary corridor" is in the description of every "necessary …" class, "corridor" in one
+        used: dict[str, int] = {}
+        for names, doc in texts.values():
+            for stem in frozenset().union(*(stems(t) for t in [*names, doc])):
+                used[stem] = used.get(stem, 0) + 1
+        weight = {stem: 1 / n for stem, n in used.items()}
         out: dict[str, list[dict]] = {}
         for name, need in self.demand.entities.items():
             left = _unique([_humane(name), strip_note(need.label)])
@@ -728,17 +877,23 @@ class Generator:
             incoming = [f for f in self.demand.facts.values()
                         if f.items == name and f.type in ("relation", "collection") and assigned.get(f.entity)]
             scored = []
+            # a reviewed ontology mapping that is no equivalence (closeMatch, broadMatch, …) preselects nothing, but a
+            # person did say that the term and the class belong together: evidence for the class, as strong as its name
+            hinted = {h.get("class"): h for h in (self.anchors.hints.get(name, []) if self.anchors else []) if h.get("class")}
             for c in classes:
                 names, doc = texts[c]
-                lex = Scorer.lexical(left, names, doc)
-                sem = self.scorer.semantic(left, names, doc, pool)
+                lex = Scorer.lexical(left, names, doc, weight)
+                sem = self.scorer.semantic(left, names, doc, pool, words_in_doc=False)
                 # the stronger signal counts, agreement of both breaks ties (a model saturates on near-synonyms)
                 name_ev = lex if sem is None else 0.85 * max(lex, sem) + 0.15 * min(lex, sem)
+                if c in hinted:
+                    name_ev = max(name_ev, HINT_EVIDENCE)
                 support = self.support(name, own, incoming, self.class_set(c), assigned) if own or incoming else None
                 score = name_ev if support is None else 0.5 * name_ev + 0.5 * support
                 feats = {"lexical": lex, **({"semantic": sem} if sem is not None else {}),
-                         **({"support": support} if support is not None else {})}
-                scored.append({"classes": self.class_set(c), "via": c, "score": score, "features": feats})
+                         **({"support": support} if support is not None else {}), **({"ontologyHint": 1.0} if c in hinted else {})}
+                scored.append({"classes": self.class_set(c), "via": c, "score": score, "features": feats,
+                               **({"hint": hinted[c]} if c in hinted else {})})
             scored.sort(key=lambda s: (-round(s["score"], 6), -len(s["classes"]), s["via"]))  # ties: the wider class set
             out[name] = scored
         return out
@@ -822,8 +977,8 @@ class Generator:
             for c in classes:
                 taken.setdefault(c, set()).add(name)
             review = anchor.definitions[0]["review"]
-            note = (f"classes from a reviewed ontology mapping ({anchor.relation} {anchor.term_id}; reviewed by "
-                    f"{review['reviewer']} on {review['decidedAt'][:10]})")
+            note = (f"preselected from a reviewed ontology mapping ({anchor.relation} {anchor.term_id}; reviewed by "
+                    f"{review['reviewer']} on {review['decidedAt'][:10]}); confirm it here to use it")
             if anchor.state != "confirmed":
                 note += "; not confirmed here: " + "; ".join(anchor.unverified)
             if anchor.partial:
@@ -861,18 +1016,26 @@ class Generator:
                 added = True
                 for c in option["classes"]:
                     taken.setdefault(c, set()).add(name)
-                runner = next((s for s in cands[name] if s is not option and not set(s["classes"]) & set(option["classes"])), None)
+                # the next best class that could still be chosen: one that realises another entity already cannot
+                runner = next((s for s in cands[name] if s is not option and not set(s["classes"]) & set(option["classes"])
+                               and not any(o != name and not self.related(o, name) for c in s["classes"] for o in taken.get(c, ()))),
+                              None)
                 ambiguous = runner is not None and runner["score"] >= option["score"] - self.settings.entity_margin
+                hint = option.get("hint")
+                notes = [f"{runner['via']} is about as well supported"] if runner is not None and ambiguous else []
+                if hint:
+                    notes.append(f"a reviewed ontology mapping ({hint.get('relation')} {hint.get('curie') or hint.get('termId')}) "
+                                 "points to this class; it is no equivalence, so check that the class holds what the rules mean")
                 info[name] = {"status": "ambiguous" if ambiguous else "proposed", "classes": list(option["classes"]),
                               "via": option["via"], "score": option["score"], "features": option["features"], "round": round_,
-                              "note": f"{runner['via']} is about as well supported" if runner is not None and ambiguous else None}
+                              "note": "; ".join(notes) or None}
             if not added:
                 break
         for name in list(assigned):  # carve the classes of subtype entities out of their supertypes'
             need = self.demand.entities.get(name)
-            # a person's own classes stay as chosen; an anchored class set gives the classes its subtype entities realise
-            # to them, like any proposal (objects of a subtype are still of the entity through `is`)
-            if not need or (info[name].get("reviewed") and not info[name].get("anchor")):
+            # a class set gives the classes its subtype entities realise to them, also one a person chose (objects of a
+            # subtype are still of the entity through `is`, so nothing of the choice is lost; one class, one entity)
+            if not need:
                 continue
             below = {c for s in need.subtypes for c in assigned.get(s, [])}
             if below & set(assigned[name]):
@@ -949,16 +1112,30 @@ class Generator:
         strict = own or sub[:1]
         lenient = [c for c in own + sub if c not in strict]
         cls = strict[0]
-        for pi in self.paths.from_class(cls):
+        self._fact_class[need.name] = cls
+        # what only the classes of a subtype entity record (rules about the subtype read it through the entity): the
+        # subtype class's own properties, never proposed by themselves (not readable on the entity's other classes)
+        further = [(pi, [c], [k for k in own + sub if k != c]) for c in own + sub if c != cls
+                   for pi in self.paths.from_class(c) if not pi.hops and self.profile.schema.walk(cls, pi.path)[2]]
+        done: set[tuple[str, ...]] = set()
+        for pi, strict, lenient in [*((pi, strict, lenient) for pi in self.paths.from_class(cls)), *further]:
+            if strict[0] != cls:
+                if tuple(pi.path) in done:
+                    continue
+                done.add(tuple(pi.path))
             specs, gates = self.readings(need, pi, strict, assigned, lenient)
-            ev, feats = self.evidence(need, pi, cls)
+            ev, feats = self.evidence(need, pi, strict[0])
             if not specs:
+                if strict[0] != cls:
+                    continue
                 # a number whose unit is not known is not ruled out: it keeps the fact from being called missing
                 undetermined = (str(gates.get("unit", "")).startswith("fail: unit unknown")
                                 or str(gates.get("values", "")).startswith("fail: unknown which twin value"))
+                # a relation the twin records several objects for: its type, not the data, stands in the way
+                several = need.type == "relation" and " record several here" in str(gates.get("cardinality", ""))
                 if (ev >= self.settings.evidence_floor or undetermined) and len(failed) < 40:
                     failed.append({"path": pi.path, "evidence": round(ev, 4), "gates": gates,
-                                   **({"undetermined": True} if undetermined else {})})
+                                   **({"undetermined": True} if undetermined else {}), **({"several": True} if several else {})})
                 continue
             classes = strict + self.readable(lenient, pi.path)
             stats = [self.profile.stats(c, pi.path) for c in classes]
@@ -982,6 +1159,8 @@ class Generator:
                 cev, cfeats = self._agg_ev.get((need.name, candidate_id(spec)), (ev, feats))
                 if by_class:
                     g["subtypes"] = "ok: " + "; ".join(f"{c} through {' → '.join(v['from'])}" for c, v in sorted(by_class.items()))
+                if strict[0] != cls:
+                    g["onlyOn"] = f"note: a property of {strict[0]} only (a class of a subtype entity or a further class)"
                 if stuck:
                     g["coverage"] = (f"fail: not readable on {', '.join(stuck)} (classes of a subtype entity), and no single "
                                      "reference leads from them to the data")
@@ -1060,10 +1239,72 @@ class Generator:
         order = {id(c): i for i, c in enumerate(cands)}
         return sorted(kept, key=lambda c: order[id(c)])
 
+    def other_property(self, need: FactNeed, best: Candidate) -> tuple[str, str] | None:
+        """A word of the fact that the candidate does not carry and another property of the class does ("window" in
+        "has a window for lighting", for a candidate that reads the lamps): the fact is then about that other
+        property too, and the candidate alone is not it. Words that name the subject itself do not count. Needs the
+        semantic model (words of two languages are compared); without it nothing is found."""
+        sim, cls = self.scorer.sim, self._fact_class.get(need.name)
+        if sim is None or cls is None:
+            return None
+        texts = Scorer.fact_texts(need)
+        text = max(texts, key=lambda t: len(stems(t)), default="")
+
+        def strings(x: object) -> list[str]:
+            if isinstance(x, dict):
+                return [t for v in x.values() for t in strings(v)]
+            if isinstance(x, list):
+                return [t for v in x for t in strings(v)]
+            return [_humane(x.lstrip("^").removesuffix("[]"))] if isinstance(x, str) else []
+
+        steps = {name.lstrip("^").removesuffix("[]") for name in self._steps(best.value)}
+        own = " ".join(_unique([*strings(best.value), *(self._step_docs(cls, best.value))]))
+        subject = " ".join(_unique([_humane(need.entity), strip_note(self.demand.entities[need.entity].label)
+                                    if need.entity in self.demand.entities else "", *self.class_texts(cls)[0]]))
+        others = _unique([_humane(pi.path[-1]) for pi in self.paths.from_class(cls)
+                          if pi.path[-1].lstrip("^").removesuffix("[]") not in steps])
+        owned = OWNED_SHARE * sim.aligned_calibration.related
+        mine, theirs = dict(sim.word_cover(text, own)), dict(sim.word_cover(text, subject))
+        own_stems = stems(own)
+        for word, covered in mine.items():
+            if theirs.get(word, 0.0) >= owned or stems(word) & own_stems:
+                continue
+            other, score = max(((o, dict(sim.word_cover(word, o)).get(word, 0.0)) for o in others),
+                               key=lambda pair: pair[1], default=("", 0.0))
+            if score >= owned and covered <= score - OWNED_MARGIN:
+                return word, other
+        return None
+
+    @staticmethod
+    def _steps(value: object) -> list[str]:
+        """Every property name a candidate's reading uses (path, item and filter steps)."""
+        if isinstance(value, dict):
+            return [s for k, v in value.items() if k in ("path", "item", "where") for s in Generator._steps(v)]
+        if isinstance(value, list):
+            return [s for v in value for s in (Generator._steps(v) if not isinstance(v, str) else [v])]
+        return []
+
+    def _step_docs(self, cls: str, value: dict) -> list[str]:
+        path = [s for s in value.get("path", []) if isinstance(s, str)]
+        return [pi.prop.doc for pi in self.paths.from_class(cls) if pi.path == path and pi.prop and pi.prop.doc]
+
     def classify(self, need: FactNeed, cands: list[Candidate]) -> tuple[str, str, Candidate | None]:
+        status, reason, best = self._classify(need, cands)
+        if status == "proposed" and best is not None and (found := self.other_property(need, best)):
+            return "unresolved", (f"the fact names '{found[0]}', which the leading candidate does not carry and "
+                                  f"'{found[1]}' does: it may be about that property; choose the reading"), None
+        return status, reason, best
+
+    def _classify(self, need: FactNeed, cands: list[Candidate]) -> tuple[str, str, Candidate | None]:
         if not cands:
             return "not_in_twin", (f"no property of a compatible type{' and unit' if need.unit else ''} on the entity's classes "
                                    f"or within {self.settings.max_hops} references of them"), None
+        # a property only a further class records never leads by itself: a person decides whether that is the reading
+        first = [c for c in cands if "onlyOn" not in c.gates]
+        if not first:
+            return "unresolved", ("only the classes of a subtype entity record something that fits; choose it if the "
+                                  "rules read the fact on those objects"), None
+        cands = first
         best = cands[0]
         if best.partial:
             return "unresolved", ("the best candidate fits the entity's own classes but not those of its subtype "
@@ -1071,12 +1312,18 @@ class Generator:
         if best.kind == "derived" and best.hops:
             return "unresolved", ("the best candidate derives the value from another object's data; that changes its "
                                   "meaning too easily to propose it, check it"), None
+        if str(best.gates.get("values", "")).startswith("choose"):
+            return "unresolved", ("a categorical property may state this, but none of its values is worded like the fact: "
+                                  "choose the value that means it, or mark the data as missing"), None
         # a property of another object needs stronger evidence: its name alone says nothing about the way there
         if best.evidence < self.settings.evidence_floor + self.settings.hop_penalty * best.hops:
             # elimination: the one reference to the item entity's class; or the one property of a compatible unit
             # or value set when the names also point that way (alone it misleads where the data is missing)
             relation = need.type in ("relation", "collection") and best.features.get("structure", 0.0) >= 0.8
-            if best.filled and (relation or (best.features.get("structure", 0.0) >= 0.6
+            # ... and only while no other reading that passes the gates (a derived or related one included) has at
+            # least its evidence: a room's only length is not its distance to an exit when a route's segments fit better
+            leads = not any(c.evidence >= best.evidence and c.value != best.value for c in cands[1:])
+            if best.filled and (relation or (best.features.get("structure", 0.0) >= 0.6 and leads
                                              and best.evidence >= self.settings.elimination_floor)):
                 return "proposed", ("the only reference to the item's class" if relation else
                                     "the only property of a compatible type and unit, with weak name evidence") + \
@@ -1120,6 +1367,19 @@ class Generator:
                     status, chosen = "ambiguous", None
                     reason = (f"the rule's wording suggests a {rival.value['derive']} over several items, and a single "
                               "property was found as well; choose the reading that is meant")
+            if status in ("proposed", "ambiguous") and any("polarity" in c.gates for c in passed):
+                # which of a reading and its opposite the twin property means is not decided by a score
+                status, chosen = "ambiguous", None
+                reason = (f"the fact is worded as a negation ({negation(Scorer.fact_texts(need))!r}): choose the reading that "
+                          "states it and not its opposite (each candidate says which it is)")
+            if status == "proposed" and chosen is not None and (ref := self.reference_only(need, chosen)):
+                # the property shares words only with what the measure is taken from: it may record that reference
+                # (an elevation of the surface, not the height above it), so it is shown and not preselected
+                chosen.gates["reference"] = (f"warning: worded like what the fact is measured from ({ref!r}), not like the "
+                                             "measure itself; it may record that reference, and the measure a difference")
+                status, chosen = "ambiguous", None
+                reason = (f"the leading property is worded like what the fact is measured from ({ref!r}), not like the "
+                          "measure itself: check that it records the measure (a difference of two values may be meant)")
             if status == "not_in_twin" and any(f.get("undetermined") for f in failed):
                 status, reason = "unresolved", ("no candidate passes the checks, but a property of a compatible type could "
                                                 "hold the value (its unit or its values are not known); check it")
@@ -1130,6 +1390,12 @@ class Generator:
                     status, reason = "unsupported", (f"the value would be computed as {product}, a product the mapping "
                                                      "contract does not offer; it is not proposed (the twin may record "
                                                      "it under another name, or a person confirms it is missing)")
+            several = [f for f in failed if f.get("several")]
+            if status == "not_in_twin" and several:
+                status, reason = "unsupported", (
+                    f"the twin records several objects here ({' → '.join(several[0]['path'])}), and the rules declare "
+                    f"{name} as a relation: one object. A relation with several objects is not read (which one is meant is "
+                    "never guessed). Rules that mean all of them declare the fact as a collection.")
             if status == "not_in_twin":
                 reason += f" ({', '.join(classes)})"
                 if entity_info.get(need.entity, {}).get("status") == "ambiguous":
@@ -1144,9 +1410,25 @@ class Generator:
                            "nearMisses": failed}
             if self.anchors and need.name in self.anchors.fact_hints:
                 facts[name]["anchorHints"] = self.anchors.fact_hints[need.name]
+        for name, info in entity_info.items():
+            exact = self.exact_classes(name, assigned) if info.get("classes") else []
+            if exact:
+                info["exact"] = exact
         t2 = time.perf_counter()
         timing = {"entitiesSeconds": round(t1 - t0, 3), "factsSeconds": round(t2 - t1, 3)}
         return assigned, {"entities": entity_info, "facts": facts, "timing": timing}
+
+    def exact_classes(self, entity: str, assigned: dict[str, list[str]]) -> list[str]:
+        """The entity's own classes whose objects the twin schema shows to be of none of its subtype entities (the
+        mapping contract's `exact`: a platform is not a stair). Only when every subtype entity the rules use has
+        classes of its own, and the class is none of them and no superclass of one: an object of a class the subtypes'
+        classes inherit from may still be one of them, and so may any object while a subtype has no class."""
+        need = self.demand.entities.get(entity)
+        own, subs = assigned.get(entity, []), (need.subtypes if need else [])
+        if not own or not subs or any(not assigned.get(s) for s in subs):
+            return []
+        theirs = {c for s in subs for c in assigned[s]}
+        return [c for c in own if c not in theirs and not self.profile.schema.subclasses(c) & theirs]
 
 
 def _target(gates: dict) -> str | None:
@@ -1166,28 +1448,32 @@ def _justification(features: dict, floor: float) -> str:
 
 def build_mapping(ruleset: dict, profile: TwinProfile, assigned: dict[str, list[str]], result: dict, *,
                   mapping_id: str, created: str, settings: Settings, anchors: AnchorSet | None = None) -> dict:
-    """The proposals as an `odos-twin-mapping` 0.1 document: every entry `proposed`, except an entity's class mapping
-    that a confirmed reviewed ontology anchor carries (it names that review); facts without a proposal are listed under
-    `unmapped` with the reason (`missing data`, `unresolved`, ...)."""
+    """The proposals as an `odos-twin-mapping` 0.1 document: every entry `proposed`; facts without a proposal are listed
+    under `unmapped` with the reason (`missing data`, `unresolved`, ...). An entity whose classes a reviewed ontology anchor
+    preselected is proposed too: the anchor says what the term means, not that the twin binds it, so a person confirms
+    the entry like any other. A verified anchor's review is kept in `reviews` and named in `provenance.anchors` (entity
+    -> review), as the reason for the preselection; it never confirms an entry (the mapping contract refuses that)."""
     entities: dict = {}
     reviews: dict = {}
+    anchored: dict[str, str] = {}
     for name, info in result["entities"].items():
         anchor = anchors.anchors.get(name) if anchors and info.get("anchor") else None
         if anchor is not None and info["classes"]:
-            confirmed = anchor.state == "confirmed"
-            if confirmed:
+            if anchor.state == "confirmed" and anchor.review_id:
                 reviews[anchor.review_id] = anchor.review_entry()
+                anchored[name] = anchor.review_id
             entities[name] = {"classes": info["classes"], **({"sharedWith": info["sharedWith"]} if info.get("sharedWith") else {}),
+                              **({"exact": info["exact"]} if info.get("exact") else {}),
                               **({"note": anchor.coverage_note()} if anchor.partial else {}),
                               "mapping": {
                 "predicate_id": anchor.relation, "object_id": list(info["classes"]),
-                "mapping_justification": "semapv:MappingReview", "status": "confirmed" if confirmed else "proposed",
-                **({"review": anchor.review_id} if confirmed else {}),
+                "mapping_justification": "semapv:MappingReview", "status": "proposed",
                 **({"subject_concept": anchor.term_id} if anchor.reuse == "equivalent" else {}),
                 "comment": info["note"]}}
             continue
         if info["status"] in ("proposed", "ambiguous") and info["classes"]:
             entities[name] = {"classes": info["classes"], **({"sharedWith": info["sharedWith"]} if info.get("sharedWith") else {}),
+                              **({"exact": info["exact"]} if info.get("exact") else {}),
                               "mapping": {
                 "predicate_id": "skos:closeMatch", "object_id": list(info["classes"]),
                 "mapping_justification": _justification(info.get("features") or {}, settings.entity_floor), "status": "proposed",
@@ -1214,7 +1500,7 @@ def build_mapping(ruleset: dict, profile: TwinProfile, assigned: dict[str, list[
             "ruleSet": {"document": str(doc.get("id") if isinstance(doc, dict) else doc or "unknown")},
             "ontology": {"schema": profile.namespace, "format": "inferred-from-instances" if profile.inferred else "terminusdb-schema"},
             "twin": {"format": "terminusdb-documents", "references": "string-id"},
-            "provenance": {"method": "generated", "generator": GENERATOR, "created": created},
+            "provenance": {"method": "generated", "generator": GENERATOR, "created": created, **({"anchors": anchored} if anchored else {})},
             "reviews": reviews, "entities": entities, "facts": facts, "unmapped": unmapped}
 
 
@@ -1230,10 +1516,10 @@ def coverage(result: dict, demand: Demand) -> dict:
             "actions": len(demand.actions), "entities": len(ents),
             "entitiesProposed": sum(1 for e in ents.values() if e["status"] in ("proposed", "ambiguous") and e["classes"]),
             "entitiesUnresolved": sum(1 for e in ents.values() if e["status"] == "unresolved"),
-            # reviewed ontology anchors: confirmed (the person's review is reused) and partial (a narrower class; the
-            # entity is never counted as covered in full)
+            # entities preselected by reviewed ontology anchors, the anchors verified against this rule set and ontology
+            # file, and partial ones (a narrower class; the entity is never counted as covered in full). All stay proposed.
             "entitiesAnchored": sum(1 for e in ents.values() if e.get("anchor")),
-            "entitiesAnchorConfirmed": sum(1 for e in ents.values() if (e.get("anchor") or {}).get("state") == "confirmed"),
+            "entitiesAnchorVerified": sum(1 for e in ents.values() if (e.get("anchor") or {}).get("state") == "confirmed"),
             "entitiesPartial": sum(1 for e in ents.values() if e.get("partial"))}
 
 
@@ -1248,8 +1534,8 @@ def generate(ruleset: dict, objects: list[dict], schema_documents: list[dict] | 
     mapping is the same with or without it.
 
     `alignment` (optional): an `odos-rule-alignment` document with reviewed ontology anchors (`shared.anchors`), and
-    `schema_sha256` the SHA-256 of the twin schema file's bytes. A confirmed anchor's entity class mapping is
-    `confirmed` with the person's review (it is not reviewed twice); every fact stays `proposed` and passes every gate.
+    `schema_sha256` the SHA-256 of the twin schema file's bytes. An anchor preselects an entity's classes and keeps its
+    provenance; the entry stays `proposed` until a person confirms it. Every fact stays `proposed` and passes every gate.
     Raises `shared.anchors.AnchorContractError` for a document of another format or major version."""
     started = time.perf_counter()
     gen = Generator(ruleset, objects, schema_documents, rule_ids=rule_ids, similarity=similarity,
@@ -1268,8 +1554,8 @@ def generate(ruleset: dict, objects: list[dict], schema_documents: list[dict] | 
     mapping = build_mapping(ruleset, gen.profile, assigned, result, mapping_id=mapping_id, created=created, settings=settings,
                             anchors=gen.anchors)
     if gen.anchors and mapping["reviews"]:
-        mapping["note"] = ("Generated proposals. Facts are proposed and withheld until a person confirms them; entity classes "
-                           "marked confirmed carry the review of a reviewed ontology mapping (see reviews).")
+        mapping["note"] = ("Generated proposals. Every entry is proposed and withheld until a person confirms it; entity classes "
+                           "preselected by a reviewed ontology mapping name its review in provenance.anchors.")
     parse_mapping(mapping)  # the generator's own output must be a valid mapping; a failure here is a bug
     issues = [{"severity": i.severity, "where": i.where, "message": i.message}
               for i in check_mapping(mapping, gen.profile.schema_documents, ruleset)]

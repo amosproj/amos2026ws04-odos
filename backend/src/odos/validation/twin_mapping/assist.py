@@ -38,6 +38,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -45,7 +46,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from odos.validation.ruml.errors import InvalidBinding
-from odos.validation.ruml.mapping import check_mapping, parse_mapping
+from odos.validation.ruml.mapping import REALISED, check_mapping, parse_mapping
 from odos.validation.twin_mapping.generate import _sha, candidate_id
 from odos.validation.twin_mapping.text import dimension
 
@@ -57,10 +58,10 @@ ENV_PRICE_IN = "ODOS_TWIN_MAPPING_ASSIST_PRICE_INPUT"  # USD per million input t
 ENV_PRICE_OUT = "ODOS_TWIN_MAPPING_ASSIST_PRICE_OUTPUT"  # USD per million output tokens
 ENV_CACHE = "ODOS_TWIN_MAPPING_ASSIST_CACHE"  # directory of the answer cache (default: in memory only)
 MODES = ("off", "dry-run", "bedrock")
-PROMPT_VERSION = "odos-mapping-assist/1"
+PROMPT_VERSION = "odos-mapping-assist/2"
 TOOL_NAME = "submit_mapping_suggestions"
 ANSWERS = ("candidate", "compose", "missing", "unsure")
-OPERATIONS = ("valueTable", "difference", "calendarSpan", "allOf", "filter", "series")
+OPERATIONS = ("valueTable", "difference", "calendarSpan", "allOf", "filter", "series", "perItemTotal")
 TARGET_STATUSES = ("ambiguous", "unresolved", "not_in_twin")
 DEFAULT_MAX_USD = 0.50
 
@@ -271,11 +272,16 @@ Compose operations:
 a boolean fact); list only the pairs you are sure of.
 - difference: two number paths [minuend, subtrahend] in the same unit, for a quantity that is their difference.
 - calendarSpan: two date paths [start, end], for a period in calendar years or months.
-- allOf: two or more boolean paths that must all hold, for a boolean fact.
+- allOf: two or more boolean readings that must all hold, for a boolean fact that names several properties at once \
+("fixed and slip-resistant"): boolean paths (paths) and / or listed candidates of this fact (candidates).
 - filter: one list path P, an item property I and one of its listed values (equals); aggregate "any" (some item \
 matches, boolean fact) or "count" (how many items match, number fact); optionally item: a boolean item property \
 that the matching item must have true (only with any).
-- series: one list path P of repeated measurements and its number item property I, for a quantity that every measurement must satisfy."""
+- series: one list path P of repeated measurements and its number item property I, for a quantity that every measurement must satisfy.
+- perItemTotal: one list path P that passes through one other list (written "outer[] → inner") and a number item \
+property I of the inner items; aggregate "min" or "max". For each item of the outer list the values of I over its own \
+inner list are added up; the fact is the smallest (min) or the largest (max) of these totals. Use it for the shortest \
+or longest of several routes, runs or chains that each consist of measured parts; never for a total over all of them."""
 
 
 def _tool(fact_ids: list[str], cand_ids: list[str], path_ids: list[str], item_ids: list[str], n: int,
@@ -288,11 +294,13 @@ def _tool(fact_ids: list[str], cand_ids: list[str], path_ids: list[str], item_id
     compose: dict = {"operation": {"type": "string", "enum": list(OPERATIONS)}}
     if path_ids:
         compose["paths"] = {"type": "array", "items": {"type": "string", "enum": path_ids}, "minItems": 1, "maxItems": 4}
+    if cand_ids:
+        compose["candidates"] = {"type": "array", "items": {"type": "string", "enum": cand_ids}, "minItems": 1, "maxItems": 4}
     if item_ids:
         compose["filterItem"] = {"type": "string", "enum": item_ids}
         compose["item"] = {"type": "string", "enum": item_ids}
     compose["equals"] = value
-    compose["aggregate"] = {"type": "string", "enum": ["any", "count"]}
+    compose["aggregate"] = {"type": "string", "enum": ["any", "count", "min", "max"]}
     compose["valueTable"] = {"type": "array", "maxItems": 24, "items": {
         "type": "object", "additionalProperties": False, "required": ["twinValue", "factValue"],
         "properties": {"twinValue": value, "factValue": fact_value}}}
@@ -525,7 +533,11 @@ class Assistant:
             body = " → ".join(v.get("path") or [])
         d = v.get("derive")
         extra = ""
-        if v.get("item"):
+        if isinstance(v.get("item"), dict):  # each item's number is an aggregate over a list of the item
+            inner = v["item"]
+            extra += (f" of, per item, {inner['derive']}({' → '.join(inner['path'])})"
+                      + (f" of item {' → '.join(inner['item'])}" if inner.get("item") else ""))
+        elif v.get("item"):
             extra += f" of item {' → '.join(v['item'])}"
         if v.get("where"):
             extra += " where " + " and ".join(f"{' → '.join(w['path'])} = " + (repr(w["equals"]) if shares else "a recorded label")
@@ -677,6 +689,11 @@ class Assistant:
                         raise _Invalid("the candidate id is not one of this fact's candidates")
                     record["suggestion"] = cand["id"]
                 elif kind == "compose":
+                    used = [str(x) for x in (sug.get("compose") or {}).get("paths") or []]
+                    cited = set(re.findall(r"\bP\d+\b", reason or ""))
+                    if cited and used and not cited & set(used):
+                        # the stated reason is about another path than the one composed: the answer contradicts itself
+                        raise _Invalid(f"the reason names {', '.join(sorted(cited))}, the composition reads {', '.join(used)}")
                     spec, object_ids, gates = self.compose(gen, b, name, sug.get("compose") or {})
                     self.check(gen, assigned, ruleset, name, spec)
                     record["suggestion"] = self._add_candidate(gen, assigned, info, name, spec, object_ids, gates, reason)
@@ -752,12 +769,25 @@ class Assistant:
             gates["type"] = "ok: calendar span between two dates"
             return {"derive": "calendarSpan", "operands": [{"path": o.path} for o in opts]}, [".".join(o.path) for o in opts], gates
         if op == "allOf":
-            if t != "boolean" or len(opts) < 2 or any(o.kind != "boolean" for o in opts):
-                raise _Invalid("allOf needs a boolean fact and two or more boolean paths")
-            if len({tuple(o.path) for o in opts}) != len(opts):
-                raise _Invalid("allOf names a path twice")
-            gates["type"] = f"ok: all of {len(opts)} booleans"
-            return {"derive": "allOf", "operands": [{"path": o.path} for o in opts]}, [".".join(o.path) for o in opts], gates
+            # operands: boolean paths, and candidates of this fact that read one boolean directly (an operand is never
+            # itself a computed combination, see `mapping._value`)
+            picked = []
+            for cid in c.get("candidates") or []:
+                owner, cand = b.cands.get(cid, (None, None))
+                if cand is None or owner != name:
+                    raise _Invalid(f"{cid} is not one of this fact's candidates")
+                value = cand["value"]
+                if value.get("derive") in REALISED or "operands" in value:
+                    raise _Invalid(f"{cid} is itself a combination; allOf combines direct readings")
+                picked.append(value)
+            if t != "boolean" or len(opts) + len(picked) < 2 or any(o.kind != "boolean" for o in opts):
+                raise _Invalid("allOf needs a boolean fact and two or more boolean paths or candidates")
+            operands = [{"path": o.path} for o in opts] + [dict(v) for v in picked]
+            if len({json.dumps(o, sort_keys=True) for o in operands}) != len(operands):
+                raise _Invalid("allOf names a reading twice")
+            gates["type"] = f"ok: all of {len(operands)} booleans"
+            return ({"derive": "allOf", "operands": operands},
+                    [".".join(o.path) for o in opts] + [".".join(v.get("path") or []) for v in picked], gates)
         if op == "filter":
             agg = c.get("aggregate")
             if len(opts) != 1 or opts[0].kind != "list":
@@ -790,14 +820,38 @@ class Assistant:
             gates["type"] = f"ok: every measurement of {it.name} in {it.unit} (series)"
             return ({"path": opts[0].path, "derive": "series", "item": [it.name], "reading": "every", "unit": it.unit},
                     [".".join(opts[0].path)], gates)
+        if op == "perItemTotal":
+            it = b.items.get(c.get("item") or "")
+            agg = c.get("aggregate")
+            if len(opts) != 1 or opts[0].kind != "list" or it is None or it.path_id != opts[0].id:
+                raise _Invalid("perItemTotal needs one list path and a number property of its items")
+            through = [i for i, step in enumerate(opts[0].path) if step.endswith("[]")]
+            if len(through) != 1 or through[0] == len(opts[0].path) - 1:
+                raise _Invalid("perItemTotal needs a list path that passes through exactly one other list (outer[] → inner)")
+            if agg not in ("min", "max"):
+                raise _Invalid("perItemTotal needs aggregate min (the smallest total) or max (the largest total)")
+            if t != "quantity" or it.kind not in ("number", "integer") or not it.unit:
+                raise _Invalid("perItemTotal reads a quantity from a number item with a known unit")
+            if dimension(it.unit) != dimension(need.unit):
+                raise _Invalid(f"{it.unit} is not a unit of the same kind as {need.unit}")
+            k = through[0]
+            outer, inner = [*opts[0].path[:k], opts[0].path[k][:-2]], opts[0].path[k + 1:]
+            gates["type"] = (f"ok: per item of {' → '.join(outer)}: the total {it.name} of its {' → '.join(inner)}; then the "
+                             f"{'smallest' if agg == 'min' else 'largest'} of these totals (not one total across all of them)")
+            return ({"path": outer, "derive": agg, "item": {"path": inner, "derive": "sum", "item": [it.name]}, "unit": it.unit},
+                    [".".join(opts[0].path)], gates)
         raise _Invalid(f"unknown operation {op!r}")
 
     @staticmethod
     def check(gen, assigned: dict, ruleset: dict, name: str, spec: dict) -> None:
         """The mapping contract's own checks on the one entry: structure (`parse_mapping`) and schema paths, units and
         values (`check_mapping`, errors only)."""
-        entities = {e: {"classes": list(cs), "mapping": {"predicate_id": "skos:closeMatch", "object_id": list(cs),
-                                                        "mapping_justification": "semapv:UnspecifiedMatching", "status": "proposed"}}
+        # entities whose classes overlap share them here (a person's declared share, or a carve the proposal makes
+        # later): what is checked is the one fact's value, not who owns a class
+        shared = {e: sorted(o for o, ocs in assigned.items() if o != e and set(ocs) & set(cs)) for e, cs in assigned.items() if cs}
+        entities = {e: {"classes": list(cs), **({"sharedWith": shared[e]} if shared[e] else {}),
+                        "mapping": {"predicate_id": "skos:closeMatch", "object_id": list(cs),
+                                    "mapping_justification": "semapv:UnspecifiedMatching", "status": "proposed"}}
                     for e, cs in assigned.items() if cs}
         doc = {"mappingFormat": "odos-twin-mapping", "mappingVersion": "0.1", "id": "assistant-check",
                "ruleSet": {"document": "check"},

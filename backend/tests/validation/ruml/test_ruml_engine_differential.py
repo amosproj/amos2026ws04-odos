@@ -8,6 +8,7 @@ from collections import Counter
 import copy
 from decimal import Decimal
 import json
+import re
 
 from odos.validation.ruml.binding import bind_object, TwinIndex, validate_inputs
 from odos.validation.ruml.convert import convert_rule
@@ -70,6 +71,51 @@ def test_exceptions_and_derogations_agree_with_the_oracle(spec_rules, engine):
     pairs, wrong = differential(ruleset, SYNTHETIC, engine, n=40, seed=7)
     assert not wrong, wrong[:5]
     assert {"REVIEW", "NOT_APPLICABLE", "COMPLIANT", "NON_COMPLIANT", "UNKNOWN"} <= {e for e, _ in pairs}
+
+
+def shelves(scope: dict | None = None) -> dict:
+    """An invented rule set: a shelf belongs to one depot, and the document applies to heated depots that are not mobile."""
+    scope = scope or {"when": {"fact": "depot.heated"}, "unless": [{"fact": "depot.mobile", "src": "doc/a"}]}
+    return {"schemaVersion": "3.0", "document": {"id": "t", "language": "en"},
+            "entities": {"shelf": {"label": "shelf"}, "depot": {"label": "depot"}},
+            "facts": {"shelf.depot": {"label": "depot", "type": "relation", "items": "depot"},
+                      "shelf.height": {"label": "height", "type": "quantity", "unit": "m"},
+                      "depot.heated": {"label": "heated", "type": "boolean"}, "depot.mobile": {"label": "mobile", "type": "boolean"}},
+            "scopes": [{"id": "s-1", "governs": "document", "subject": "depot", "src": ["doc/a"], "text": "heated depots", **scope}],
+            "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "shelf", "src": ["doc/b"], "text": "height",
+                       "require": {"op": "<=", "args": [{"fact": "shelf.height"}, q(2, "m")]}}]}
+
+
+def test_a_scope_decided_for_the_related_object_agrees_with_the_oracle(engine):
+    """A rule about shelves under a scope about depots: the scope is read through `shelf.depot`. Unknown while the depot is
+    not recorded, not restricting for a shelf known to have none, decided by the depot's facts otherwise."""
+    ruleset = shelves()
+    conv = convert_rule(ruleset, "r1")
+    assert conv.supported, conv.unsupported
+    assert any("heated" in d for d in conv.datapoints) and conv.relation_targets == {"shelf.depot": "depot"}
+    pairs, wrong = differential(ruleset, ["r1"], engine, n=120, seed=11)
+    assert not wrong, wrong[:5]
+    assert {"COMPLIANT", "NON_COMPLIANT", "NOT_APPLICABLE", "UNKNOWN_APPLICABILITY"} <= {e for e, _ in pairs}, pairs
+    # pinned by hand, each a single object
+    rs = oracle.RuleSet(ruleset)
+
+    def shelf(depot=None) -> dict:
+        facts: dict = {"shelf.height": q(3, "m")}  # above the 2 m the rule allows
+        if depot is not None:
+            facts["shelf.depot"] = depot if isinstance(depot, list) else {"entity": "depot", "facts": depot}
+        return {"entity": "shelf", "facts": facts}
+
+    for obj, expected in [
+        (shelf({"depot.heated": True, "depot.mobile": False}), "NON_COMPLIANT"),
+        (shelf({"depot.heated": False, "depot.mobile": False}), "NOT_APPLICABLE"),
+        (shelf({"depot.heated": True, "depot.mobile": True}), "NOT_APPLICABLE"),
+        (shelf({"depot.heated": True}), "UNKNOWN_APPLICABILITY"),  # whether the depot is mobile: not recorded
+        (shelf(), "UNKNOWN_APPLICABILITY"),  # which depot: not recorded
+        (shelf([]), "NON_COMPLIANT"),  # known to belong to no depot: the scope does not restrict it
+    ]:
+        assert oracle.evaluate(rs, rs.rules["r1"], obj)["status"] == expected, obj
+        response = engine.evaluate([EngineRequest("pin", EVAL_ID, conv.document, encode(conv, obj))])[0]
+        assert response.valid and derive_status(conv, response)[0] == expected, (obj, derive_status(conv, response))
 
 
 PINNED = {  # independent readings of twin 03 (non_compliant variant of the FTS suite); see the RUML phase 2 report
@@ -465,3 +511,68 @@ def test_where_the_oracle_over_applies_a_subtype_change(spec_rules):
                                                    "access_component.model_category": "dauerhafter Zugang"}}
     assert oracle.evaluate(rs, rs.rules["r-4.1.2"], obj)["status"] == "NOT_APPLICABLE"
     assert expected_coarse(rs, obj) == "UNKNOWN"
+
+
+def racks() -> dict:
+    """An invented rule set: the floor areas of the crates on a rack must together stay within 400 m2."""
+    total = {"op": "sum", "over": "rack.crates", "as": "$c", "args": [{"fact": "$c.area"}]}
+    return {"schemaVersion": "3.0", "document": {"id": "t", "language": "en"},
+            "entities": {"rack": {"label": "rack"}, "crate": {"label": "crate"}},
+            "facts": {"rack.crates": {"label": "crates", "type": "collection", "items": "crate"},
+                      "crate.area": {"label": "floor area", "type": "quantity", "unit": "m2"}},
+            "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "rack", "src": ["doc/a"], "text": "area",
+                       "require": {"op": "<=", "args": [total, q(400, "m2")]}}]}
+
+
+def test_a_total_over_a_list_agrees_with_the_oracle(engine):
+    """`sum` over a collection under the default numeric policy: the document sums whole steps, and the exactness of the
+    total is checked on the values read (binding), not refused for the largest values a list could hold."""
+    ruleset = racks()
+    conv = convert_rule(ruleset, "r1")
+    assert conv.supported, conv.unsupported
+    assert conv.datapoints["rack__crates"].exact_totals == {"area"}
+    pairs, wrong = differential(ruleset, ["r1"], engine, n=150, seed=5)
+    assert not wrong, wrong[:5]
+    assert {"COMPLIANT", "NON_COMPLIANT", "UNKNOWN"} <= {e for e, _ in pairs}, pairs
+    rs = oracle.RuleSet(ruleset)
+
+    def rack(*areas) -> dict:
+        crates = [{"entity": "crate", "facts": {} if a is None else {"crate.area": q(a, "m2")}} for a in areas]
+        return {"entity": "rack", "facts": {"rack.crates": crates}}
+
+    for obj, expected in [
+        (rack(150, 250), "COMPLIANT"),            # exactly 400 m2
+        (rack(150, Decimal("250.00000001")), "NON_COMPLIANT"),  # one step (0.01 mm2) above
+        (rack(400), "COMPLIANT"),
+        (rack(150, None), "UNKNOWN"),             # one crate without an area: the total is not known
+        (rack(), "UNKNOWN"),                      # no crate: nothing to total (Rule JSON 3.0: unknown)
+        ({"entity": "rack", "facts": {}}, "UNKNOWN"),  # the crates are not recorded
+    ]:
+        assert oracle.evaluate(rs, rs.rules["r1"], obj)["status"] == expected, obj
+        response = engine.evaluate([EngineRequest("pin", EVAL_ID, conv.document, encode(conv, obj))])[0]
+        assert response.valid and derive_status(conv, response)[0] == expected, (obj, derive_status(conv, response))
+
+
+def test_a_fact_of_the_one_related_object_reads_like_the_written_path():
+    """`depot.heated` in a rule about a shelf with the single relation `shelf.depot` is read as `shelf.depot.heated`:
+    both spellings give the same document, so the agreement of the written path with the oracle carries over. Two
+    relations to depots: which depot is meant is not decided, and the rule stays refused."""
+    def ruleset(fact: str) -> dict:
+        rs = shelves()
+        rs.pop("scopes")
+        rs["rules"][0]["exceptions"] = [{"when": {"fact": fact}, "effect": "not_applicable", "text": "heated", "src": "doc/b"}]
+        return rs
+
+    implied, written = convert_rule(ruleset("depot.heated"), "r1"), convert_rule(ruleset("shelf.depot.heated"), "r1")
+    assert implied.supported and written.supported, (implied.unsupported, written.unsupported)
+    assert next(dp for dp in implied.datapoints.values() if dp.fact == "depot.heated").via == ("shelf.depot",)
+    # identifiers are derived from the rule as written (a hash): everything else is the same document
+    def shape(conv) -> str:
+        text = json.dumps(conv.document, sort_keys=True).replace("shelf.depot.heated", "depot.heated")  # the label quotes the rule
+        return re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64}", "#", text)
+
+    assert shape(implied) == shape(written) and "via_shelf__depot__depot__heated" in shape(implied)
+    twice = ruleset("depot.heated")
+    twice["facts"]["shelf.former_depot"] = {"label": "former depot", "type": "relation", "items": "depot"}
+    conv = convert_rule(twice, "r1")
+    assert not conv.supported and "2 relations or collections lead to 'depot'" in conv.unsupported[0].reason

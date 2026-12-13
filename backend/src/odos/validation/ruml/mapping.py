@@ -41,7 +41,11 @@ A value (`value`, `present`, a state, an operand, a `byClass` entry) is read wit
     `every` (of `item`, each item's boolean; without `item`: whether some / every item matches `where`) -- read by
     the binding, open world: an omitted list, an item without its value or an item whose `where` value is not
     recorded leaves the result unknown, unless the result is decided anyway (`any` with a true item, `every` with a
-    false one); an empty recorded list is a count of 0, a sum of 0, `any` false and `every` true;
+    false one); an empty recorded list is a count of 0, a sum of 0, `any` false and `every` true.
+    For `sum` / `min` / `max`, `item` may instead be one nested aggregate `{"path": [...], "derive": "sum" | "min" |
+    "max" | "count", "item": [...], "where": [...]}` read on each item: the item's number is computed from a list of
+    its own first (the shortest route is `min` over the routes of the `sum` of each route's segment lengths, which is
+    not the `sum` over `routes[]` → segments, the total of all routes). One level only;
   - `series` (`item`: path from each measurement to its value; `reading: "every"`), `difference` (two `operands`),
     `nonEmpty` (the list at `path` has an item), `allOf` (all boolean `operands` hold), `calendarSpan` (two date
     `operands`, start and end: a duration in calendar years / months, compared with month-end clamping, see
@@ -66,6 +70,7 @@ from dataclasses import dataclass
 from odos.validation.ruml.binding import EvidenceBinding, FactBinding, TwinBinding
 from odos.validation.ruml.convert import Realisation, canonical_sha256
 from odos.validation.ruml.errors import InvalidBinding
+from odos.validation.shared.anchors import FORMAT as ANCHOR_FORMAT
 from odos.validation.shared.twin_schema import Schema
 
 MAPPING_FORMAT = "odos-twin-mapping"
@@ -112,6 +117,11 @@ def _mapping_block(where: str, block: object, reviews: dict) -> str:
         raise InvalidBinding(f"{where}: status must be one of {', '.join(STATUSES)}")
     if status == "confirmed" and block.get("review") not in reviews:
         raise InvalidBinding(f"{where}: a confirmed entry must name its review (one of `reviews`)")
+    if status == "confirmed" and (reviews[block["review"]] or {}).get("source") == ANCHOR_FORMAT:
+        # a reviewed ontology anchor settles what a term means, not how the twin records it: only a person's review of
+        # the twin mapping itself confirms an entry
+        raise InvalidBinding(f"{where}: a confirmed entry needs a person's twin-mapping review; the review of an ontology "
+                             "anchor only preselects")
     if "review" in block and block["review"] not in reviews:
         raise InvalidBinding(f"{where}: unknown review {block['review']!r}")
     conf = block.get("confidence")
@@ -156,9 +166,12 @@ def _value(where: str, spec: object, *, operand: bool = False) -> dict:
             raise InvalidBinding(f"{where}: referencedBy needs {{classes: [...], property: ...}} and no `path`")
     elif not _is_path(spec.get("path")):
         raise InvalidBinding(f"{where}: `path` must be a non-empty list of property names")
-    if derive in ("series", "sum", "min", "max") and not _is_path(spec.get("item")):
+    nested = derive in ("sum", "min", "max") and isinstance(spec.get("item"), dict)
+    if nested:
+        _nested_item(f"{where} item", spec["item"])
+    if derive in ("series", "sum", "min", "max") and not nested and not _is_path(spec.get("item")):
         raise InvalidBinding(f"{where}: derive {derive} needs `item` (the path of each item's value)")
-    if "item" in spec and (derive not in ("series", "sum", "min", "max", "any", "every") or not _is_path(spec["item"])):
+    if "item" in spec and not nested and (derive not in ("series", "sum", "min", "max", "any", "every") or not _is_path(spec["item"])):
         raise InvalidBinding(f"{where}: `item` (path of each item's value) is used with derive series, sum, min, max, any "
                              "and every, and only there")
     if "where" in spec:
@@ -190,6 +203,28 @@ def _value(where: str, spec: object, *, operand: bool = False) -> dict:
     if same and (len(_paths(where, same, "sameAs")) != 2):
         raise InvalidBinding(f"{where}: sameAs needs exactly two paths")
     return spec
+
+
+NESTED_KEYS = {"path", "derive", "item", "where"}
+NESTED_DERIVATIONS = ("sum", "min", "max", "count")
+
+
+def _nested_item(where: str, spec: dict) -> None:
+    """An item value computed from a list of the item: one aggregate, never a further nested one."""
+    if set(spec) - NESTED_KEYS or spec.get("derive") not in NESTED_DERIVATIONS:
+        raise InvalidBinding(f"{where}: a nested item is {{path, derive ({', '.join(NESTED_DERIVATIONS)}), item, where}}")
+    if not _is_path(spec.get("path")):
+        raise InvalidBinding(f"{where}: `path` (the item's own list) must be a non-empty list of property names")
+    if spec["derive"] == "count":
+        if "item" in spec:
+            raise InvalidBinding(f"{where}: count reads no `item`")
+    elif not _is_path(spec.get("item")):
+        raise InvalidBinding(f"{where}: derive {spec['derive']} needs `item`, the path of each inner item's number "
+                             "(an aggregate is nested one level only)")
+    conds = spec.get("where")
+    if conds is not None and (not isinstance(conds, list) or not conds or not all(
+            isinstance(c, dict) and set(c) == {"path", "equals"} and _is_path(c["path"]) for c in conds)):
+        raise InvalidBinding(f"{where}: `where` is a list of {{path, equals}}")
 
 
 def _by_class(where: str, entry: dict, default: dict) -> dict[str, dict]:
@@ -308,15 +343,21 @@ def _fact_binding(name: str, spec: dict, by_class: dict[str, dict] | None = None
     operands = tuple(_fact_binding(f"{name} operand {i + 1}", {**({"unit": spec["unit"]} if "unit" in spec else {}), **op})
                      for i, op in enumerate(spec.get("operands") or []))
     ref = spec.get("referencedBy")
+    item = spec.get("item")
+    inner = None
+    if isinstance(item, dict):  # each item's number is an aggregate over a list of the item (checked by `_nested_item`)
+        inner = FactBinding(f"{name} (each item)", tuple(item["path"]), None, None, item["derive"], (), tuple(item.get("item") or ()),
+                            where=tuple((tuple(c["path"]), c["equals"]) for c in item.get("where") or ()))
+        item = None
     return FactBinding(
         name, tuple(spec.get("path") or ()), spec.get("unit"), spec.get("values"),
-        derive if derive in READ_DERIVATIONS else None, (), tuple(spec.get("item") or ()), spec.get("missing", "unknown"),
+        derive if derive in READ_DERIVATIONS else None, (), tuple(item or ()), spec.get("missing", "unknown"),
         tuple(tuple(p) for p in spec.get("requires") or ()), tuple(tuple(p) for p in spec.get("sameAs") or ()),
         {str(k): tuple(tuple(p) for p in v) for k, v in (spec.get("requiresFor") or {}).items()},
         {cls: _fact_binding(f"{name} ({cls})", s) for cls, s in (by_class or {}).items()},
         derive if derive in REALISED else None, operands,
         (tuple(ref["classes"]), ref["property"]) if ref else None,
-        tuple((tuple(c["path"]), c["equals"]) for c in spec.get("where") or ()))
+        tuple((tuple(c["path"]), c["equals"]) for c in spec.get("where") or ()), inner)
 
 
 def compile_mapping(data: dict) -> TwinBinding:
@@ -467,7 +508,26 @@ def check_mapping(data: dict, schema_documents: list[dict], ruleset: dict | None
                 _, _, problem = schema.walk(end, cond["path"]) if end in schema.classes else (None, False, f"{end!r} is not a class")
                 if problem:
                     err(where, f"where from {end}: {problem}")
-            if "item" in spec:
+            if isinstance(spec.get("item"), dict):  # each item's number is an aggregate over a list of the item
+                inner = spec["item"]
+                iend, ilist, problem = schema.walk(end, inner["path"]) if end in schema.classes else (None, False, f"{end!r} is not a class")
+                if problem:
+                    err(where, f"item list from {end}: {problem}")
+                elif not ilist:
+                    err(where, f"item {inner['derive']} needs a list at the end of {' → '.join(inner['path'])} (from {end})")
+                elif iend is not None and iend in schema.classes:
+                    for cond in inner.get("where") or []:
+                        if problem := schema.walk(iend, cond["path"])[2]:
+                            err(where, f"item where from {iend}: {problem}")
+                    if "item" in inner:
+                        if problem := schema.walk(iend, inner["item"])[2]:
+                            err(where, f"item value from {iend}: {problem}")
+                        _check_unit(where, inner["item"][-1], spec.get("unit"), warn)
+                if fact_type == "quantity" and "unit" not in spec:
+                    err(where, "a quantity needs the unit of its twin value")
+                if fact_type == "quantity" and inner["derive"] == "count":
+                    err(where, "a count of items is a plain number, the fact is a quantity")
+            elif "item" in spec:
                 _, _, problem = schema.walk(end, spec["item"]) if end in schema.classes else (None, False, f"{end!r} is not a class")
                 if problem:
                     err(where, f"item from {end}: {problem}")
@@ -510,8 +570,19 @@ def check_mapping(data: dict, schema_documents: list[dict], ruleset: dict | None
                     err(where, f"byClass {cls!r} is not a class of the twin schema")
                 elif classes and cls not in classes:
                     warn(where, f"byClass {cls!r} is not a class mapped to {owner!r} or a subtype")
+            default = f["value"]
+            # An open-world value read by a plain path that some classes of the entity carry and others do not (a supertype
+            # mapped to several classes): objects of the others do not record the fact, which stays missing (unknown) for
+            # them. No class carries it: the path is wrong (an error, below).
+            open_world = isinstance(default, dict) and default.get("derive") in (None, "exists") and default.get("missing") != "none" \
+                and isinstance(default.get("path"), list)
+            carried = [c for c in classes if open_world and not schema.walk(c, default["path"])[2]] if section == "facts" else []
             for cls in classes if section == "facts" else []:
                 spec = by_class.get(cls) or by_class.get(next((a for a in schema.ancestors(cls) if a in by_class), ""), f["value"])
+                if spec is default and carried and cls not in carried:
+                    warn(f"{where} ({cls})", f"path from {cls}: {schema.walk(cls, default['path'])[2]}; other classes of {owner!r} "
+                                             f"carry it ({', '.join(carried)}): the fact stays missing for {cls} objects")
+                    continue
                 check_value(f"{where} ({cls})", cls, spec, (decl or {}).get("type"))
     return issues  # evidence paths are not checked here: evidence keys are ids inside rules, not schema terms
 

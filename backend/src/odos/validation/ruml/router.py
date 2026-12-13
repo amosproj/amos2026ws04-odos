@@ -10,6 +10,10 @@
                                                 approved export, accepted edits included, rejected and pending rules left out)
                                                 or, only when asked for with `ruleSet=draft` (experimental), its unreviewed
                                                 extraction; a failing approved export is an error, never a fallback to drafts.
+                                                A partial approved export (some accepted rules cannot be exported) is used
+                                                only with `acknowledgeExclusions` = the `planSha256` a person confirmed (422
+                                                `approved_export_partial` with the `exportPlan` otherwise; 409
+                                                `export_plan_changed` when the confirmed plan is no longer the current one).
                                                 `twin` (TerminusDB documents, a JSON array), `mapping` (odos-twin-mapping),
                                                 optional `twinSchema` (TerminusDB schema documents: the mapping is checked against
                                                 it), `ruleIds` (comma-separated subset), `clock` (reference time).
@@ -32,10 +36,11 @@ from fastapi.responses import JSONResponse
 from odos.validation.ruml.binding import MAX_TWIN_BYTES, MAX_TWIN_OBJECTS
 from odos.validation.ruml.convert import CONVERTER_VERSION
 from odos.validation.ruml.service import (MAX_JSON_BYTES, RuleSet, RumlInputError, RumlRun, RumlRunner, RumlRunResult, RunInputs,
-                                          parse_clock, prepare, summarize)
+                                          acknowledgement, parse_clock, prepare, summarize)
 
-JobRules = Callable[[str, Literal["approved", "draft"]], tuple[bytes, str]]
-"""job id, which rules -> (a Rule JSON 3.0 rule set as bytes, display name); raises HTTPException or RumlInputError"""
+JobRules = Callable[[str, Literal["approved", "draft"], str | None], tuple[bytes, str]]
+"""job id, which rules, the confirmed planSha256 of a partial approved export (or None) -> (a Rule JSON 3.0 rule set as
+bytes, display name); raises HTTPException or RumlInputError"""
 
 
 async def _read(upload: UploadFile, what: str, limit: int) -> bytes:
@@ -46,7 +51,7 @@ async def _read(upload: UploadFile, what: str, limit: int) -> bytes:
 
 
 def _error(exc: RumlInputError) -> JSONResponse:
-    return JSONResponse({"detail": exc.message, "code": exc.code, "issues": exc.issues}, status_code=exc.status,
+    return JSONResponse({"detail": exc.message, "code": exc.code, "issues": exc.issues, **exc.extra}, status_code=exc.status,
                         headers={"X-ODOS-Error": exc.code})
 
 
@@ -58,7 +63,7 @@ def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
     run_state: RumlRunner = router.runner  # type: ignore[attr-defined]
 
     async def _prepare(rules: UploadFile | None, rules_job_id: str | None, rule_set: str | None, twin: UploadFile | None,
-                       mapping: UploadFile | None, schema: UploadFile | None, rule_ids: str | None):
+                       mapping: UploadFile | None, schema: UploadFile | None, rule_ids: str | None, acknowledge: str | None):
         if (rules is None) == (not rules_job_id):
             raise RumlInputError("invalid_request", "Give the rules either as a document's rules (rulesJobId) or as a "
                                  "Rule JSON 3.0 file (rules), not both.")
@@ -66,6 +71,7 @@ def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
             raise RumlInputError("invalid_request", "ruleSet must be \"approved\" (the default) or \"draft\" (experimental).")
         if rules is not None and rule_set is not None:
             raise RumlInputError("invalid_request", "ruleSet applies to a document's rules (rulesJobId), not to an uploaded file.")
+        acknowledged = acknowledgement(acknowledge, rules_job_id, rule_set)
         if twin is None:
             raise RumlInputError("missing_twin", "Choose a digital twin (TerminusDB documents as JSON).")
         if mapping is None:
@@ -74,7 +80,7 @@ def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
         chosen: RuleSet
         if rules_job_id:
             chosen = "draft" if rule_set == "draft" else "approved"
-            rules_bytes, rules_name = job_rules(rules_job_id, chosen)
+            rules_bytes, rules_name = job_rules(rules_job_id, chosen, acknowledged)
         else:
             assert rules is not None
             chosen, rules_bytes, rules_name = "upload", await _read(rules, "rules", MAX_JSON_BYTES), rules.filename or "rules.json"
@@ -99,9 +105,10 @@ def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
     async def check(rules: UploadFile | None = File(default=None), rulesJobId: str | None = Form(default=None),  # noqa: N803
                     ruleSet: str | None = Form(default=None),  # noqa: N803
                     twin: UploadFile | None = File(default=None), mapping: UploadFile | None = File(default=None),
-                    twinSchema: UploadFile | None = File(default=None), ruleIds: str | None = Form(default=None)):  # noqa: N803
+                    twinSchema: UploadFile | None = File(default=None), ruleIds: str | None = Form(default=None),  # noqa: N803
+                    acknowledgeExclusions: str | None = Form(default=None)):  # noqa: N803
         try:
-            return summarize(await _prepare(rules, rulesJobId, ruleSet, twin, mapping, twinSchema, ruleIds))
+            return summarize(await _prepare(rules, rulesJobId, ruleSet, twin, mapping, twinSchema, ruleIds, acknowledgeExclusions))
         except RumlInputError as exc:
             return _error(exc)
 
@@ -110,11 +117,12 @@ def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
                     ruleSet: str | None = Form(default=None),  # noqa: N803
                     twin: UploadFile | None = File(default=None), mapping: UploadFile | None = File(default=None),
                     twinSchema: UploadFile | None = File(default=None), ruleIds: str | None = Form(default=None),  # noqa: N803
-                    clock: str | None = Form(default=None)):
+                    clock: str | None = Form(default=None), acknowledgeExclusions: str | None = Form(default=None)):  # noqa: N803
         try:
             run_state.require_engine()  # before reading the files: nothing can run without it
             reference = parse_clock(clock)
-            return run_state.submit(await _prepare(rules, rulesJobId, ruleSet, twin, mapping, twinSchema, ruleIds), reference)
+            return run_state.submit(await _prepare(rules, rulesJobId, ruleSet, twin, mapping, twinSchema, ruleIds,
+                                                   acknowledgeExclusions), reference)
         except RumlInputError as exc:
             return _error(exc)
 

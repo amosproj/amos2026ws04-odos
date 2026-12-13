@@ -17,7 +17,7 @@ import pytest
 
 from odos.validation.twin_mapping import generate, semantic
 from odos.validation.twin_mapping.assist import Assistant, AssistSettings, DryRun
-from tests.validation.twin_mapping.conftest import BACKEND, case
+from .conftest import BACKEND, case
 
 MODEL = "eu.anthropic.claude-sonnet-4-6"  # a priced model id: the dry run sends nothing
 CASES = ["electrical-de", "gewaesser-en", "records-fr", "rack-it", "clinic-nl"]

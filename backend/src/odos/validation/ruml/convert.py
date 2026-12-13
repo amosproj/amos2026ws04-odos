@@ -39,6 +39,8 @@ Supported (everything else is recorded as `Unsupported` and the rule becomes nee
 * leaves: `evidence` (present + stated items), `action` (without time limits), `judgement` and `unresolved`
   ("a person must decide", REVIEW);
 * `{rule, is: applicable|met, for: relation path}`: the referenced rule is inlined for the related object (cycle check);
+  a relation or collection declared on the referenced rule's object that leads to the subject is read from the other
+  end (`rule_of_whole`): for the one object that refers to the subject through it;
 * exceptions `not_applicable`, `alternative`, `replace` (one at a time), `review`, with nested cancelling exceptions;
   derogations (rule, node or element target, as `odos.rule_json.model.resolve_targets` resolves them);
 * scopes restricting the subject or a supertype by `when` / `unless` / `for`;
@@ -60,12 +62,16 @@ from odos.rule_json import units
 from odos.rule_json.model import (
     derived_facts,
     governing_scopes,
+    implied_link,
     is_a,
     lineage,
+    object_links,
     primary_elements,
+    related,
     resolve_targets,
     rules_by_id,
     scope_relation,
+    whole_links,
     within,
 )
 from odos.validation.ruml import expressions as X
@@ -171,6 +177,8 @@ class DatapointSpec:
     state: str | None = None  # an evidence item that must be stated
     part: str | None = None  # a realised fact: minuend | subtrahend | operand:<i> | series | items
     to_one: bool = False  # a collection read from a relation fact: at most one object (Rule JSON 3.0 aggregates)
+    exact_totals: set[str] = field(default_factory=set)  # item fields the document sums: the binding refuses a total of
+    #                                                      magnitudes above 2^53 - 1 (the sum would not be exact)
 
     def identity(self) -> tuple:
         return (self.source, self.fact, self.ref, self.state, self.via, self.kind, self.part, self.to_one)
@@ -201,6 +209,34 @@ class NodeInfo:
     review: str | None = None  # set on leaves that stand for "a person must decide"
     children: tuple[str, ...] = ()  # child paths
     operator: str | None = None  # AND / OR / NOT_AND / NOT_OR; None for a leaf
+    terms: tuple["Term", ...] = ()  # the values this leaf reads and computes (explanation only, see `Term`)
+    comparisons: tuple["Comparison", ...] = ()  # the comparisons this leaf makes, by the labels of their operands
+
+
+@dataclass(frozen=True)
+class Term:
+    """A value a leaf reads or computes: a fact, a constant of the rule, or an arithmetic, extreme or aggregate term of
+    it (`label` is its Rule JSON text). For the explanation of a result only, never for a status: `expression` is the
+    guarded integer-valued JSONata of the value (`guard ? value : null`), which the pipeline asks the same engine to
+    evaluate in a separate explain request; the engine's value is `value / den` steps of `resolution`. A constant has
+    no expression: `constant` is its exact value (steps for a number, the text for a text)."""
+
+    pointer: str
+    label: str
+    kind: str  # number | text
+    expression: str | None = None
+    den: int = 1
+    resolution: Resolution | None = None
+    constant: object = None
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """`left op right` of a leaf, by the labels of the terms compared (`in`: right is the list of options)."""
+
+    op: str
+    left: str
+    right: str
 
 
 @dataclass
@@ -298,8 +334,12 @@ def datapoint_id(name: str) -> str:
     return out if re.match(r"^[a-z_]", out) else "f_" + out
 
 
+WHOLE = "^"  # a step of `via`: from a part to the object whose collection (the fact named after it) holds the part
+
+
 def via_prefix(via: tuple[str, ...]) -> str:
-    return "" if not via else "via_" + "_".join(datapoint_id(v) for v in via) + "__"
+    return "" if not via else "via_" + "_".join(
+        "whole_of_" + datapoint_id(v[1:]) if v.startswith(WHOLE) else datapoint_id(v) for v in via) + "__"
 
 
 class _Converter:
@@ -324,6 +364,10 @@ class _Converter:
         self.seen_ids: set[str] = set()
         self.relation_targets: dict[str, str] = {}  # `id`s of the rule's expression nodes that were converted
         self.notes: list[str] = []  # readings the document makes that a reader of its result must know
+        # explanation only (never part of the document): the terms and comparisons of each leaf, by node key
+        self._terms: list[Term] | None = None
+        self._cmps: list[Comparison] | None = None
+        self.explains: dict[str, tuple[tuple[Term, ...], tuple[Comparison, ...]]] = {}
 
     # ── nodes ─────────────────────────────────────────────────────────────────────────────────────────────────────────
     def _add(self, node: dict, role: str, pointer: str | None, src=(), expression: str | None = None,
@@ -428,9 +472,34 @@ class _Converter:
             ctx = _Ctx(owner, ctx.via + chain, ctx.stack)
         else:
             owner = segs[0]
-            self._owner_check(owner, ctx, fact, pointer)
+            if ctx.subject and owner not in lineage(self.entities, ctx.subject):
+                ctx = self._whole_ctx(owner, ctx, fact, pointer)
         name, decl, derived = self._fact_decl(owner, segs[-1], pointer)
         return name, decl, derived, ctx
+
+    def facts_decl(self, name: str) -> dict:
+        return (self.rs.get("facts") or {}).get(name) or {}
+
+    def _whole_ctx(self, owner: str, ctx: _Ctx, fact: str, pointer: str) -> _Ctx:
+        """The context a fact of ANOTHER entity is read in when the rule names it without a path. Through the single
+        relation of the subject to that object (`maschine.montageanleitung` for `montageanleitung.beigefuegt`): the one
+        related object. Else the whole a part belongs to (Rule JSON 3.0 `fact_of_whole`): a rule about a smoke section
+        reads a fact of its corridor, the one object whose collection holds the part; the binding finds it (unknown
+        when no such object is recorded, refused when several hold the part). Neither unique: refused, which object
+        is meant is not decided here."""
+        found = implied_link(self.rs, ctx.subject, owner)
+        if found is None:
+            several = object_links(self.rs, ctx.subject, owner) or whole_links(self.rs, ctx.subject, owner)
+            raise _Unsupported(pointer, "fact of another object", f"{fact!r} is not a fact of {ctx.subject!r} or a supertype"
+                               + (f", and {len(several)} relations or collections lead to {owner!r} ({', '.join(several)})"
+                                  if several else ""))
+        kind, link = found
+        if kind == "object":  # the one related object, as if the rule had written `subject.relation.property`
+            self.relation_targets[link] = self.facts_decl(link)["items"]
+            return _Ctx(owner, ctx.via + (link,), ctx.stack)
+        step = WHOLE + link
+        self.relation_targets[step] = link.split(".", 1)[0]
+        return _Ctx(owner, ctx.via + (step,), ctx.stack)
 
     def scalar(self, fact: str, ctx: _Ctx, pointer: str) -> DatapointSpec | tuple[str, _Ctx]:
         """The datapoint of a scalar fact, or ("derived", ctx) for a fact a definition rule defines."""
@@ -499,6 +568,27 @@ class _Converter:
         return _Val(X.Num(f.numerator), "number", res, abs(f.numerator), f.denominator)
 
     def value(self, x: object, pointer: str, ctx: _Ctx, env: dict) -> _Val:
+        v = self._value(x, pointer, ctx, env)
+        plain_number = isinstance(x, (int, float)) and not isinstance(x, bool)
+        if self._terms is not None and not env and (isinstance(x, dict) or plain_number) and v.kind in ("number", "text") \
+                and not v.choices:
+            self._terms.append(self._term(x, pointer, v))
+        return v
+
+    def _term(self, x: object, pointer: str, v: _Val) -> Term:
+        label = _describe(x)
+        if isinstance(v.expr, X.Num):
+            return Term(pointer, label, v.kind, None, v.den, v.resolution, Fraction(v.expr.value, v.den))
+        if isinstance(v.expr, X.Str):
+            return Term(pointer, label, v.kind, constant=v.expr.value)
+        tests = tuple(v.guards) + tuple(X.Exists(X.Ref(r)) for r in sorted(_scalar_refs(v.expr)))
+        try:
+            text: str | None = X.check_leaf(X.Cond(X.And(tests) if tests else X.Bool(True), v.expr, X.Null()), self._declared())
+        except Exception:  # noqa: BLE001 - a term that cannot be asked safely is simply not explained
+            text = None
+        return Term(pointer, label, v.kind, text, v.den, v.resolution)
+
+    def _value(self, x: object, pointer: str, ctx: _Ctx, env: dict) -> _Val:
         if isinstance(x, _Bound):
             return self.value(x.expr, x.pointer, x.ctx, env)
         if isinstance(x, bool):
@@ -855,6 +945,12 @@ class _Converter:
         if not used:
             raise _Unsupported(pointer, op, "an item expression that uses no field of the item")
         bound = item.bound * (coll.max_items or 0) if op == "sum" else item.bound
+        if op == "sum" and bound > SAFE_INTEGER and isinstance(item.expr, X.Field) and item.den == 1:
+            # The largest permitted values on the largest permitted list would leave the exact range, the values a twin
+            # records do not: the total of one field is checked where the items are read (`exact_totals`), which
+            # refuses the list instead of summing beyond 2^53 - 1. Every partial sum the engine forms is then exact.
+            coll.exact_totals.add(item.expr.name)
+            bound = SAFE_INTEGER
         self._check_bound(bound, pointer, op)
         guards = (recorded, X.NonEmpty(src), X.ItemsHave(src, used))
         return _Val(X.AggFn(op, src, item.expr), "number", item.resolution, bound, item.den, guards)
@@ -909,6 +1005,8 @@ class _Converter:
         if op in self.COMPARE:
             a, b = (self.value(v, f"{pointer}/args/{i}", ctx, env) for i, v in enumerate(args))
             vals += [a, b]
+            if self._cmps is not None and not env:
+                self._cmps.append(Comparison(op, _describe(args[0]), _describe(args[1])))
             return self.compare(op, a, b, pointer)
         if op == "between":
             lo, mid, hi = (self.value(v, f"{pointer}/args/{i}", ctx, env) for i, v in enumerate(args))
@@ -918,6 +1016,9 @@ class _Converter:
                 raise _Unsupported(pointer, "between", f"bounds {bounds!r}")
             if mid.choices:
                 raise _Unsupported(pointer, "between", "a lookup as the tested value of `between`")
+            if self._cmps is not None and not env:
+                self._cmps += [Comparison("<=" if bounds[0] == "[" else "<", _describe(args[0]), _describe(args[1])),
+                               Comparison("<=" if bounds[1] == "]" else "<", _describe(args[1]), _describe(args[2]))]
             low = self.compare("<=" if bounds[0] == "[" else "<", lo, mid, pointer)
             high = self.compare("<=" if bounds[1] == "]" else "<", mid, hi, pointer)
             if lo.choices or hi.choices:
@@ -928,6 +1029,8 @@ class _Converter:
                 raise _Unsupported(pointer, op, f"`{op}` needs a value and a literal list")
             v = self.value(args[0], f"{pointer}/args/0", ctx, env)
             vals.append(v)
+            if self._cmps is not None and not env:
+                self._cmps.append(Comparison(op, _describe(args[0]), _describe(args[1])))
             options = [self.value(o, f"{pointer}/args/1/{i}", ctx, env) for i, o in enumerate(args[1])]
             if not options:
                 body: object = X.Bool(False)
@@ -1035,15 +1138,25 @@ class _Converter:
                 if _is_condition(definition.expr):  # a boolean fact defined by a condition: that condition, in place
                     return self.condition(definition, definition.pointer, role, label, definition.ctx, src)
         vals: list[_Val] = []
-        body = self.predicate(x, pointer, ctx, {}, vals)
+        saved = (self._terms, self._cmps)
+        self._terms, self._cmps = [], []
+        try:
+            body = self.predicate(x, pointer, ctx, {}, vals)
+        finally:
+            terms, cmps = self._terms or [], self._cmps or []
+            self._terms, self._cmps = saved
+        explain = (tuple(dict.fromkeys(terms)), tuple(dict.fromkeys(cmps)))
         guards = list(_merge(vals))
         refs = sorted(_scalar_refs(body))
         series = sorted({self.series_fields[f] for f in _fields(body) if f in self.series_fields})
         if series:
-            return self.series_leaf(body, series, guards, refs, pointer, role, label, src)
-        tests = tuple(guards) + tuple(X.Exists(X.Ref(r)) for r in refs)
-        guard: object = X.And(tests) if tests else X.Bool(True)
-        return self.leaf(X.Cond(guard, body, X.Null()), label, role, pointer, src)
+            key = self.series_leaf(body, series, guards, refs, pointer, role, label, src)
+        else:
+            tests = tuple(guards) + tuple(X.Exists(X.Ref(r)) for r in refs)
+            guard: object = X.And(tests) if tests else X.Bool(True)
+            key = self.leaf(X.Cond(guard, body, X.Null()), label, role, pointer, src)
+        self.explains[key] = explain
+        return key
 
     def series_leaf(self, body: object, series: list[str], guards: list, refs: list[str], pointer: str, role: str,
                     label: str, src) -> str:
@@ -1288,7 +1401,12 @@ class _Converter:
         chain: tuple[str, ...] = ()
         reached = ctx.subject
         if x.get("for"):
-            chain, reached = self.relation_chain(x["for"], ctx, pointer)
+            inverse = self._inverse_link(x["for"], ctx, target)
+            if inverse:  # the relation is declared on the other rule's object and leads here: read from the other end
+                chain, reached = (WHOLE + x["for"],), inverse
+                self.relation_targets[chain[0]] = reached
+            else:
+                chain, reached = self.relation_chain(x["for"], ctx, pointer)
         key = f"rule:{target_id}@{'/'.join(ctx.via + chain)}"
         # Any repetition of a rule on the reference path is refused: through relations it could expand without end
         # (the oracle stops only when it meets the same object again, which a conversion cannot know).
@@ -1317,6 +1435,18 @@ class _Converter:
         else:
             node = self.operator("AND", [node], label, role, pointer, src)
         return node
+
+    def _inverse_link(self, path: str, ctx: _Ctx, target: dict) -> str | None:
+        """The owner of `path` when a rule reference names a relation or collection of the referenced rule's object
+        that leads to this rule's subject (Rule JSON 3.0 `rule_of_whole`: "the guard a platform edge requires" names
+        `edge.guard` in a rule about the guard). The referenced rule is then read for the one object that refers to the
+        subject through it; the binding finds it (unknown when none is recorded or several refer to it)."""
+        decl, owner = self.facts_decl(path), path.split(".", 1)[0]
+        if (path.count(".") == 1 and decl.get("type") in ("relation", "collection") and ctx.subject
+                and not related(self.entities, ctx.subject, owner) and related(self.entities, target.get("subject"), owner)
+                and is_a(self.entities, ctx.subject, decl.get("items"))):
+            return owner
+        return None
 
     def _met(self, target: dict, ctx: _Ctx, tpointer: str) -> str:
         """`is: met` = the referenced rule is COMPLIANT: OR(AND(app, req), AND(app, NOT app)). The second branch keeps
@@ -1797,8 +1927,29 @@ def _duration_days(text: object, pointer: str) -> int:
 
 
 def _scope_node(c: _Converter, rule: dict, scope: dict, pointer: str, ctx: _Ctx) -> str | None:
-    if scope_relation(c.rs, rule, scope):
-        raise _Unsupported(pointer, "scope through relation", f"scope {scope.get('id')} governs the rule through a relation")
+    """The node of a scope that governs `rule`. A scope about another kind of object that reaches the rule through a
+    declared relation of the rule's subject (`stufe.zugangsobjekt`) is decided for the related object (Rule JSON 3.0,
+    scopes): its conditions are read through the relation, it stays unknown while that object is not recorded, and it
+    does not restrict an object that is known to have none."""
+    link = scope_relation(c.rs, rule, scope)
+    if not link:
+        return _scope_holds(c, scope, pointer, ctx)
+    other = ((c.rs.get("facts") or {}).get(link) or {}).get("items")
+    if not isinstance(other, str):
+        raise _Unsupported(pointer, "scope through relation", f"{link} names no entity")
+    c.relation_targets[link] = other
+    there = _Ctx(other, ctx.via + (link,), ctx.stack)
+    inner = _scope_holds(c, scope, pointer, there)
+    if inner is None:
+        return None
+    r = X.Ref(c._boolean_dp(there, "relation", link, f"{link} vorhanden", pointer).id)
+    none = c.leaf(X.Cond(X.And((X.Exists(r),)), X.Cmp("=", r, X.Bool(False)), X.Null()), f"{link}: kein Objekt erfasst",
+                  "relation", pointer)
+    return c.operator("OR", [none, inner], f"Geltungsbereich {scope.get('id')} über {link}", f"scope:{scope.get('id')}", pointer,
+                      c._src(scope))
+
+
+def _scope_holds(c: _Converter, scope: dict, pointer: str, ctx: _Ctx) -> str | None:
     target = scope.get("subject")
     if target and ctx.subject and not is_a(c.entities, ctx.subject, target):
         if is_a(c.entities, target, ctx.subject):
@@ -1861,8 +2012,9 @@ def _finalize(conv: Conversion, c: _Converter, ruleset: dict, rule: dict, root: 
                                  "present) and the exception nodes, not from this root. Evaluate in complete mode."})
         node = {"id": uuid4_from(f"{seed}:{path}"), **node, "metadata": {"odos": odos}}
         nodes[new_key[old]] = node
+        terms, comparisons = c.explains.get(old, ((), ()))
         conv.nodes[path] = NodeInfo(path, new_key[old], role, node["label"], pointer, tuple(src), expression, review, children,
-                                    node.get("operator"))
+                                    node.get("operator"), terms, comparisons)
     conv.plan = {
         "modality": plan["modality"],
         "applicability": [paths[k] for k in plan.get("applicability", [])],
@@ -1935,4 +2087,4 @@ def _datapoints_payload(datapoints: dict[str, DatapointSpec]) -> dict:
 
 __all__ = ["APPLICABILITY_PATH", "CONVERTER_VERSION", "DEFAULT_LIMITS", "REQUIREMENT_PATH", "REVIEW_PATH", "Conversion",
            "DatapointSpec", "Limits", "NodeInfo", "Realisation", "Unsupported", "canonical_sha256", "convert_rule",
-           "datapoint_id", "uuid4_from", "via_prefix"]
+           "datapoint_id", "uuid4_from", "via_prefix", "WHOLE"]

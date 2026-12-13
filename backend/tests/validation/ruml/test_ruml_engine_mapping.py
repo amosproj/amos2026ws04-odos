@@ -19,6 +19,7 @@ import json
 import os
 
 from odos.validation.ruml.binding import load_twin, parse_binding
+from odos.validation.ruml.convert import convert_rule
 from odos.validation.ruml.engine import ENV_REQUIRE_PROVENANCE
 from odos.validation.ruml.mapping import compile_mapping
 from odos.validation.ruml.pipeline import run_ruml_validation
@@ -359,3 +360,153 @@ def test_synthetic_robot_rules_agree_with_an_independent_reading(engine):
         ("t-instructions", "RobotManipulator/spare"): "NON_COMPLIANT",  # not incorporated, instructions not enclosed
         ("t-manipulator-before-cell", "RobotManipulator/early"): "NON_COMPLIANT"}  # 2025-01-14 < 2025-01-01 + 14 days
     assert set(seen.values()) >= {"COMPLIANT", "NON_COMPLIANT", "NOT_APPLICABLE", "UNKNOWN", "UNKNOWN_APPLICABILITY"}
+
+
+# ── a fact of the whole a part belongs to (Rule JSON 3.0 `fact_of_whole`) ─────────────────────────────────────────────
+def _tunnels() -> tuple[dict, dict]:
+    """Invented: a tunnel is divided into bays. A bay must be at most 30 m long; not in a tunnel that is open to the sky.
+    The rule is about the bay and reads `tunnel.open`, a fact of the tunnel whose `bays` hold the bay."""
+    from .test_ruml_mapping import _mapping
+
+    rules = {"schemaVersion": "3.0", "document": {"id": "t", "language": "en"},
+             "entities": {"tunnel": {"label": "tunnel"}, "bay": {"label": "bay"}},
+             "facts": {"tunnel.bays": {"label": "bays", "type": "collection", "items": "bay"},
+                       "tunnel.open": {"label": "open to the sky", "type": "boolean"},
+                       "bay.length": {"label": "length", "type": "quantity", "unit": "m"}},
+             "rules": [{"id": "r-bay", "type": "requirement", "modality": "must", "subject": "bay", "src": ["doc/a"], "text": "length",
+                        "require": {"op": "<=", "args": [{"fact": "bay.length"}, {"value": 30, "unit": "m"}]},
+                        "exceptions": [{"when": {"fact": "tunnel.open"}, "effect": "not_applicable", "text": "open tunnels", "src": "doc/a"}]}]}
+    mapping = _mapping({"tunnel": {"classes": ["Tunnel"]}, "bay": {"classes": ["Bay"]}},
+                       {"tunnel.bays": {"path": ["bays"]}, "tunnel.open": {"path": ["open"]}, "bay.length": {"path": ["length_m"], "unit": "m"}})
+    return rules, mapping
+
+
+def test_a_rule_about_a_part_reads_a_fact_of_its_whole(engine):
+    """Each expectation is read by hand from the twin: the bay's tunnel is the one tunnel that lists it. A bay no tunnel
+    lists, a bay two tunnels list and a tunnel that does not say whether it is open leave the rule undecided: never a
+    pass or a fail from a guessed whole."""
+    rules, mapping = _tunnels()
+    conv = convert_rule(rules, "r-bay")
+    assert conv.supported, conv.unsupported
+    assert next(dp for dp in conv.datapoints.values() if dp.fact == "tunnel.open").via == ("^tunnel.bays",)
+    bay = lambda i, m: {"@type": "Bay", "@id": f"Bay/{i}", "length_m": m}  # noqa: E731
+    twin = [{"@type": "Tunnel", "@id": "Tunnel/closed", "open": False, "bays": ["Bay/short", "Bay/long", "Bay/shared"]},
+            {"@type": "Tunnel", "@id": "Tunnel/open", "open": True, "bays": ["Bay/long-in-open", "Bay/shared"]},
+            {"@type": "Tunnel", "@id": "Tunnel/silent", "bays": ["Bay/long-in-silent", "Bay/short-in-silent"]},
+            bay("short", 12), bay("long", 31), bay("long-in-open", 80), bay("shared", 80), bay("orphan", 80),
+            bay("long-in-silent", 80), bay("short-in-silent", 12), bay("boundary", 30)]
+    twin[0]["bays"].append("Bay/boundary")
+    got = statuses(rules, "r-bay", twin, compile_mapping(mapping), engine)
+    assert got == {"Bay/short": "COMPLIANT",             # 12 m in the closed tunnel
+                   "Bay/boundary": "COMPLIANT",          # exactly 30 m
+                   "Bay/long": "NON_COMPLIANT",          # 31 m in the closed tunnel
+                   "Bay/long-in-open": "NOT_APPLICABLE",  # its tunnel is open: the exception applies
+                   "Bay/shared": "UNKNOWN",              # two tunnels list it: which one is its whole is not decided
+                   "Bay/orphan": "UNKNOWN",              # no tunnel lists it
+                   "Bay/long-in-silent": "UNKNOWN",      # its tunnel does not say whether it is open
+                   "Bay/short-in-silent": "UNKNOWN"}, got
+    # the same rule with the tunnel's fact written on the bay, decided by the Rule JSON 3.0 oracle: the whole of a bay
+    # is the single tunnel that lists it, and its fact is unknown without one
+    flat = copy.deepcopy(rules)
+    flat["facts"]["bay.tunnel_open"] = {"label": "tunnel open", "type": "boolean"}
+    flat["rules"][0]["exceptions"][0]["when"] = {"fact": "bay.tunnel_open"}
+    rs = oracle.RuleSet(flat)
+    for obj in (o for o in twin if o["@type"] == "Bay"):
+        holders = [t for t in twin if t["@type"] == "Tunnel" and obj["@id"] in t["bays"]]
+        facts = {"bay.length": {"value": obj["length_m"], "unit": "m"}}
+        if len(holders) == 1 and "open" in holders[0]:
+            facts["bay.tunnel_open"] = holders[0]["open"]
+        assert oracle.evaluate(rs, rs.rules["r-bay"], {"entity": "bay", "facts": facts})["status"] == got[obj["@id"]], obj["@id"]
+
+
+def test_a_fact_of_a_whole_is_refused_when_several_collections_lead_to_it():
+    rules, _ = _tunnels()
+    rules["facts"]["tunnel.spare_bays"] = {"label": "spare bays", "type": "collection", "items": "bay"}
+    conv = convert_rule(rules, "r-bay")
+    assert not conv.supported and conv.unsupported[0].construct == "fact of another object"
+    assert "2 relations or collections lead to 'tunnel'" in conv.unsupported[0].reason
+
+
+# ── a rule read for the object that refers to the subject (Rule JSON 3.0 `rule_of_whole`) ─────────────────────────────
+def _docks() -> tuple[dict, dict]:
+    """Invented: a dock deeper than 3 m must have a fender, and the fender such a dock requires must be at least 20 cm
+    thick. The second rule is about the fender and names `dock.fender`, the relation of the dock that leads to it."""
+    from .test_ruml_mapping import _mapping
+
+    rules = {"schemaVersion": "3.0", "document": {"id": "t", "language": "en"},
+             "entities": {"dock": {"label": "dock"}, "fender": {"label": "fender"}},
+             "facts": {"dock.fender": {"label": "fender", "type": "relation", "items": "fender"},
+                       "dock.depth": {"label": "depth", "type": "quantity", "unit": "m"},
+                       "fender.thickness": {"label": "thickness", "type": "quantity", "unit": "cm"}},
+             "rules": [{"id": "r-dock", "type": "requirement", "modality": "must", "subject": "dock", "src": ["doc/a"], "text": "fender",
+                        "when": {"op": ">", "args": [{"fact": "dock.depth"}, {"value": 3, "unit": "m"}]},
+                        "require": {"op": ">=", "args": [{"op": "count", "over": "dock.fender", "as": "$f", "args": [True]}, 1]}},
+                       {"id": "r-fender", "type": "requirement", "modality": "must", "subject": "fender", "src": ["doc/b"], "text": "thickness",
+                        "when": {"rule": "r-dock", "is": "applicable", "for": "dock.fender"},
+                        "require": {"op": ">=", "args": [{"fact": "fender.thickness"}, {"value": 20, "unit": "cm"}]}}]}
+    mapping = _mapping({"dock": {"classes": ["Dock"]}, "fender": {"classes": ["Fender"]}},
+                       {"dock.fender": {"path": ["fender"]}, "dock.depth": {"path": ["depth_m"], "unit": "m"},
+                        "fender.thickness": {"path": ["thickness_cm"], "unit": "cm"}})
+    return rules, mapping
+
+
+def test_a_rule_is_read_for_the_object_that_refers_to_the_subject(engine):
+    """Each expectation is read by hand from the twin: the dock of a fender is the one dock whose `fender` it is. A
+    fender no dock names, one two docks name and a dock without a depth leave the rule undecided."""
+    rules, mapping = _docks()
+    conv = convert_rule(rules, "r-fender")
+    assert conv.supported, conv.unsupported
+    assert next(dp for dp in conv.datapoints.values() if dp.fact == "dock.depth").via == ("^dock.fender",)
+    fender = lambda i, cm: {"@type": "Fender", "@id": f"Fender/{i}", "thickness_cm": cm}  # noqa: E731
+    twin = [{"@type": "Dock", "@id": "Dock/deep", "depth_m": 4, "fender": "Fender/thin"},
+            {"@type": "Dock", "@id": "Dock/deep-2", "depth_m": 3.5, "fender": "Fender/thick"},
+            {"@type": "Dock", "@id": "Dock/limit", "depth_m": 3, "fender": "Fender/thin-at-limit"},
+            {"@type": "Dock", "@id": "Dock/silent", "fender": "Fender/thin-at-silent"},
+            {"@type": "Dock", "@id": "Dock/a", "depth_m": 5, "fender": "Fender/shared"},
+            {"@type": "Dock", "@id": "Dock/b", "depth_m": 1, "fender": "Fender/shared"},
+            fender("thin", 12), fender("thick", 20), fender("thin-at-limit", 12), fender("thin-at-silent", 12), fender("shared", 12),
+            fender("spare", 12)]
+    got = statuses(rules, "r-fender", twin, compile_mapping(mapping), engine)
+    assert got == {"Fender/thin": "NON_COMPLIANT",             # its dock is 4 m deep and it is 12 cm thick
+                   "Fender/thick": "COMPLIANT",                # exactly 20 cm
+                   "Fender/thin-at-limit": "NOT_APPLICABLE",   # 3 m is not deeper than 3 m
+                   "Fender/thin-at-silent": "UNKNOWN_APPLICABILITY",  # its dock states no depth
+                   "Fender/shared": "UNKNOWN_APPLICABILITY",   # two docks name it: which one is meant is not decided
+                   "Fender/spare": "UNKNOWN_APPLICABILITY"}, got  # no recorded dock names it
+    # the same rule with the dock's depth written on the fender, decided by the Rule JSON 3.0 oracle
+    flat = copy.deepcopy(rules)
+    flat["facts"]["fender.dock_depth"] = {"label": "depth of its dock", "type": "quantity", "unit": "m"}
+    flat["rules"][1]["when"] = {"op": ">", "args": [{"fact": "fender.dock_depth"}, {"value": 3, "unit": "m"}]}
+    rs = oracle.RuleSet(flat)
+    for obj in (o for o in twin if o["@type"] == "Fender"):
+        docks = [d for d in twin if d["@type"] == "Dock" and d["fender"] == obj["@id"]]
+        facts = {"fender.thickness": {"value": obj["thickness_cm"], "unit": "cm"}}
+        if len(docks) == 1 and "depth_m" in docks[0]:
+            facts["fender.dock_depth"] = {"value": docks[0]["depth_m"], "unit": "m"}
+        assert oracle.evaluate(rs, rs.rules["r-fender"], {"entity": "fender", "facts": facts})["status"] == got[obj["@id"]], obj["@id"]
+
+
+def test_a_relation_that_does_not_lead_to_the_subject_is_still_refused():
+    rules, _ = _docks()
+    rules["entities"]["buoy"] = {"label": "buoy"}
+    rules["facts"]["dock.fender"]["items"] = "buoy"
+    conv = convert_rule(rules, "r-fender")
+    assert not conv.supported and conv.unsupported[0].construct == "fact of another object"
+
+
+def test_a_collection_the_twin_records_as_one_reference_is_a_set_of_one(engine):
+    """`dock.fender` declared as a collection (the rules only count it) and recorded as a single reference: the dock
+    with a fender has one, the dock whose twin says nothing about a fender is undecided, and with the reviewer's
+    "omitted means none" it has none."""
+    rules, mapping = _docks()
+    rules["facts"]["dock.fender"]["type"] = "collection"
+    twin = [{"@type": "Dock", "@id": "Dock/with", "depth_m": 4, "fender": "Fender/a"},
+            {"@type": "Dock", "@id": "Dock/silent", "depth_m": 4},
+            {"@type": "Dock", "@id": "Dock/shallow", "depth_m": 2},
+            {"@type": "Fender", "@id": "Fender/a", "thickness_cm": 25}]
+    assert statuses(rules, "r-dock", twin, compile_mapping(mapping), engine) == {
+        "Dock/with": "COMPLIANT", "Dock/silent": "UNKNOWN", "Dock/shallow": "NOT_APPLICABLE"}
+    mapping["facts"]["dock.fender"]["value"]["missing"] = "none"
+    assert statuses(rules, "r-dock", twin, compile_mapping(mapping), engine)["Dock/silent"] == "NON_COMPLIANT"
+    # the fender rule reads the dock from the other end, through the same single reference
+    assert statuses(rules, "r-fender", twin, compile_mapping(mapping), engine) == {"Fender/a": "COMPLIANT"}

@@ -11,11 +11,13 @@ No LLM, no network, no database. The same inputs give byte-identical engine requ
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 from odos.validation.ruml.binding import BoundObject, TwinBinding, TwinIndex, bind_object, subject_objects, validate_inputs
 from odos.validation.ruml.convert import CONVERTER_VERSION, Conversion, canonical_sha256, convert_rule, uuid4_from
 from odos.validation.ruml.engine import EngineRequest, EngineResponse, RumlEngine
 from odos.validation.ruml.errors import DocumentRejected, EngineProtocolError
+from odos.validation.ruml.explain import EXPLAIN_SUFFIX, engine_values, explain_requests, explained_terms, leaf_explanations, number_display
 from odos.validation.ruml.report import (
     TO_VALIDATION_STATUS,
     EngineProvenance,
@@ -52,7 +54,58 @@ def _base_record(conv: Conversion, obj: dict, entity: str | None, binding: TwinB
     return {"ruleId": conv.rule_id, "objectId": obj.get("@id", "?"), "twinType": obj.get("@type"), "entity": entity,
             "src": conv.src, "ruleSha256": conv.rule_sha256, "converterVersion": CONVERTER_VERSION,
             "rumlDocumentId": conv.document["metadata"]["id"] if conv.document else None,
-            "rumlDocumentSha256": conv.document_sha256, "mappingId": binding.source_id, "mappingSha256": binding.source_sha256}
+            "rumlDocumentSha256": conv.document_sha256, "mappingId": binding.source_id, "mappingSha256": binding.source_sha256,
+            "objectName": _name(obj)}
+
+
+def _name(obj: dict) -> str | None:
+    for key in ("name", "label", "title", "identifier"):
+        if isinstance(obj.get(key), str) and obj[key].strip():
+            return obj[key].strip()
+    return None
+
+
+def input_values(conv: Conversion, inputs: dict) -> dict:
+    """The inputs as the engine received them, with the datapoint's name and, for a quantity, its readable value."""
+    out = {}
+    for dp_id, raw in inputs.items():
+        spec = conv.datapoints.get(dp_id)
+        if spec is None or spec.kind == "recorded":
+            continue
+        entry: dict = {"name": spec.label, "fact": spec.fact, "kind": spec.kind}
+        if isinstance(raw, int) and not isinstance(raw, bool) and spec.resolution is not None:
+            text, approx, unit = number_display(Fraction(raw), spec.resolution)
+            entry.update({"value": text, "approximate": approx, "unit": unit})
+        elif isinstance(raw, list):
+            entry.update({"items": len(raw)})
+        else:
+            entry["value"] = raw
+        out[dp_id] = entry
+    return out
+
+
+def explain(conv: Conversion, engine: RumlEngine, requests: list[EngineRequest]) -> tuple[dict[str, dict], dict[str, str], str | None]:
+    """The explain request (explain.py) for the evaluated objects: case id -> term values, case id -> response hash, and
+    a note when it could not be answered. Never raises: the explanation is optional, the result is already fixed."""
+    if not requests or not getattr(engine, "supports_explain", False):
+        return {}, {}, None
+    terms = explained_terms(conv)
+    probes = explain_requests(conv, terms, requests)
+    if not probes:
+        return {}, {}, None
+    try:
+        answers = engine.evaluate(probes)
+    except Exception as exc:  # noqa: BLE001 - any failure only leaves the values out
+        return {}, {}, f"the explain request could not be answered ({type(exc).__name__}); values are not shown"
+    if len(answers) != len(probes):
+        return {}, {}, "the explain request was answered incompletely; values are not shown"
+    values, hashes = {}, {}
+    for probe, answer in zip(probes, answers):
+        case = probe.case_id.removesuffix(EXPLAIN_SUFFIX)
+        if answer.case_id == probe.case_id and answer.valid:
+            values[case] = engine_values(terms, answer)
+            hashes[case] = answer.raw_sha256
+    return values, hashes, None
 
 
 def run_ruml_validation(ruleset: dict, rule_id: str, twin: list[dict], binding: TwinBinding, engine: RumlEngine, *,
@@ -76,6 +129,7 @@ def run_ruml_validation(ruleset: dict, rule_id: str, twin: list[dict], binding: 
     index = TwinIndex(twin)
     requests: list[EngineRequest] = []
     bound_by_case: dict[str, BoundObject] = {}
+    objects_by_case: dict[str, dict] = {}
     for obj, entity, classified in candidates:
         if not classified:
             why = (f"the mapping of twin class {obj.get('@type')!r} to {entity!r} is not confirmed, so it is not used"
@@ -91,6 +145,7 @@ def run_ruml_validation(ruleset: dict, rule_id: str, twin: list[dict], binding: 
         if case_id in bound_by_case:
             raise ValueError(f"duplicate twin object id {bound.object_id!r}")
         bound_by_case[case_id] = bound
+        objects_by_case[case_id] = {**obj, "@id": bound.object_id, "@type": bound.twin_type}
         requests.append(EngineRequest(case_id, evaluation_id(conv, bound.object_id, bound.inputs), conv.document, bound.inputs))
 
     responses = engine.evaluate(requests)
@@ -98,6 +153,7 @@ def run_ruml_validation(ruleset: dict, rule_id: str, twin: list[dict], binding: 
     engine_build = EngineProvenance(**provenance()) if callable(provenance) and requests else None
     if len(responses) != len(requests):
         raise EngineProtocolError(f"engine returned {len(responses)} results for {len(requests)} requests")
+    explained, explain_hashes, explain_note = explain(conv, engine, requests)
     for req, resp in zip(requests, responses):
         if resp.case_id != req.case_id:
             raise EngineProtocolError(f"engine result {resp.case_id!r} does not match request {req.case_id!r}")
@@ -120,9 +176,12 @@ def run_ruml_validation(ruleset: dict, rule_id: str, twin: list[dict], binding: 
         issues += [InputIssue(source="engine", datapoint=(i.get("path") or "").lstrip("/") or None, code=i.get("rule"),
                               message=str(i.get("message"))) for i in resp.input_issues]
         if issues and status in ("UNKNOWN", "UNKNOWN_APPLICABILITY"):
-            explanation += " Input issues: " + "; ".join(i.message for i in issues[:5])
+            explanation += " Input issues: " + "; ".join(list(dict.fromkeys(i.message for i in issues))[:5])
+        terms, leaves = leaf_explanations(conv, explained.get(req.case_id) if explain_hashes else None)
         records.append(RumlEvaluationRecord(
-            **_base_record(conv, {"@id": bound.object_id, "@type": bound.twin_type}, bound.entity, binding),
+            **_base_record(conv, objects_by_case[req.case_id], bound.entity, binding),
+            inputValues=input_values(conv, req.inputs), terms=terms, leaves=leaves,
+            explainResponseSha256=explain_hashes.get(req.case_id), explainNote=explain_note,
             status=status, validationStatus=TO_VALIDATION_STATUS[status], decidingNodePath=path, explanation=explanation,
             evaluationId=req.evaluation_id, rootStatus=resp.node_statuses.get("1"), nodes=node_traces(conv, resp),
             inputs=req.inputs, inputEvidence=bound.evidence, inputIssues=issues, engineResponseSha256=resp.raw_sha256,

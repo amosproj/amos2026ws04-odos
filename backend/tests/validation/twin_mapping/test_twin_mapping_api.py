@@ -16,7 +16,7 @@ from .conftest import case, CASES, gold_entities, make_client
 NO_MODEL = {"ODOS_TWIN_MAPPING_MODEL": "off"}
 
 
-def job_rules(job_id: str, rule_set: str) -> tuple[bytes, str]:
+def job_rules(job_id: str, rule_set: str, acknowledge: str | None = None) -> tuple[bytes, str]:
     if job_id == "electrical":
         return CASES["electrical-de"][0].read_bytes(), f"electrical.{rule_set}.rules.json"
     raise HTTPException(409, "This document has no extracted rules.")
@@ -137,7 +137,7 @@ def test_check_mapping_without_a_rule_set_checks_each_fact_on_its_own_entity():
     assert [i for i in check_mapping(gold, schema) if i.severity == "error"] == []
 
 
-def _blocked(job_id: str, rule_set: str) -> tuple[bytes, str]:
+def _blocked(job_id: str, rule_set: str, acknowledge: str | None = None) -> tuple[bytes, str]:
     if rule_set == "approved":
         raise RumlInputError("approved_export_blocked", "The approved rules cannot be exported yet.",
                              issues=[{"severity": "error", "where": "r-1", "message": "scope undecided"}])

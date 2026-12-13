@@ -449,3 +449,70 @@ def test_positive_reads_a_count_as_has_at_least_one():
         obj = {"@id": "o", "@type": "Owner", **({"n": raw} if raw is not None else {})}
         value, _, _ = _read(TwinIndex([obj]), obj, FactBinding("f", ("n",), derive="positive"))
         assert known(value) == expected
+
+
+# ── an item value that is itself an aggregate (the shortest tour: min over the tours of the sum of each tour's legs) ──
+
+TOURS = {
+    "t1": {"@id": "t1", "@type": "Tour", "legs": ["l1", "l2"]},
+    "t2": {"@id": "t2", "@type": "Tour", "legs": ["l3"]},
+    "t3": {"@id": "t3", "@type": "Tour", "legs": ["l4", "l5"]},  # l5 has no length
+    "t4": {"@id": "t4", "@type": "Tour"},  # legs not recorded
+    "t5": {"@id": "t5", "@type": "Tour", "legs": []},
+    "l1": {"@id": "l1", "@type": "Leg", "length_m": Decimal("10.5")}, "l2": {"@id": "l2", "@type": "Leg", "length_m": Decimal("30")},
+    "l3": {"@id": "l3", "@type": "Leg", "length_m": Decimal("12")}, "l4": {"@id": "l4", "@type": "Leg", "length_m": Decimal("1")},
+    "l5": {"@id": "l5", "@type": "Leg"},
+}
+
+
+def tours(derive: str, refs: list[str], inner: str = "sum"):
+    obj = {"@id": "o", "@type": "Depot", "tours": refs}
+    index = TwinIndex([obj, *copy.deepcopy(list(TOURS.values()))])
+    per_tour = FactBinding("f (each item)", ("legs",), derive=inner, item_path=() if inner == "count" else ("length_m",))
+    value, sources, _ = _read(index, obj, FactBinding("f", ("tours",), "m", derive=derive, item_binding=per_tour))
+    return value, sources
+
+
+def test_a_nested_aggregate_reads_each_items_own_total_first():
+    assert tours("min", ["t1", "t2"])[0] == Decimal("12")  # the shortest tour, not the shortest leg (10.5)
+    assert tours("max", ["t1", "t2"])[0] == Decimal("40.5")  # the longest tour, not the total of all legs (52.5)
+    assert tours("sum", ["t1", "t2"])[0] == Decimal("52.5")
+    assert tours("max", ["t1", "t2"], inner="count")[0] == Decimal(2)
+    value, sources = tours("min", ["t1", "t2"])
+    assert set(sources) == {"o", "t1", "t2", "l1", "l2", "l3"}  # every object the value was computed from is evidence
+
+
+def test_a_nested_aggregate_keeps_the_open_world():
+    assert known(tours("min", ["t1", "t3"])[0]) is None  # a leg of t3 has no length: t3's total is unknown, so is the minimum
+    assert known(tours("min", ["t1", "t4"])[0]) is None  # t4 does not record its legs
+    assert tours("min", ["t1", "t5"])[0] == Decimal(0)  # a recorded empty list is a total of 0 (as for a plain sum)
+    assert known(tours("min", [])[0]) is None  # the extreme of no tours is unknown
+
+
+def test_a_total_beyond_the_exact_range_is_refused_where_the_items_are_read():
+    """A rule sums one field over a list: 90 areas of 1 km2 (9 * 10^15 steps of 0.01 mm2) are still exact, 91 are not.
+    The list is then not given to the engine at all (unknown), never summed inexactly."""
+    rules = {"schemaVersion": "3.0", "document": {"id": "t", "language": "en"},
+             "entities": {"rack": {"label": "rack"}, "crate": {"label": "crate"}},
+             "facts": {"rack.crates": {"label": "crates", "type": "collection", "items": "crate"},
+                       "crate.area": {"label": "floor area", "type": "quantity", "unit": "m2"}},
+             "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "rack", "src": ["doc/a"], "text": "area",
+                        "require": {"op": "<=", "args": [{"op": "sum", "over": "rack.crates", "as": "$c", "args": [{"fact": "$c.area"}]},
+                                                         {"value": 400, "unit": "m2"}]}}]}
+    conv = convert_rule(rules, "r1")
+    assert conv.supported, conv.unsupported
+    binding = parse_binding({"bindingVersion": "1.0", "entities": {"rack": ["Rack"], "crate": ["Crate"]},
+                             "facts": {"rack.crates": {"path": ["crates"]}, "crate.area": {"path": ["area_m2"], "unit": "m2"}}})
+
+    def bound(n: int):
+        twin = [{"@type": "Rack", "@id": "Rack/r", "crates": [f"Crate/{i}" for i in range(n)]}] + \
+               [{"@type": "Crate", "@id": f"Crate/{i}", "area_m2": 1_000_000} for i in range(n)]
+        return bind_object(conv, binding, TwinIndex(twin), twin[0], rules["entities"])
+
+    ok = bound(90)
+    assert not ok.issues and len(ok.inputs["rack__crates"]) == 90
+    validate_inputs(conv, ok.inputs)
+    refused = bound(91)
+    assert [i.code for i in refused.issues] == ["out_of_bounds"] and "rack__crates" not in refused.inputs
+    with pytest.raises(InvalidInputs, match="total"):
+        validate_inputs(conv, {**ok.inputs, "rack__crates": ok.inputs["rack__crates"] + [{"area": 10**14}]})

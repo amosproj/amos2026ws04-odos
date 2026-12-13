@@ -449,3 +449,290 @@ def test_unknown_chosen_classes_are_refused():
     rules, twin, schema, _ = case("rack-it")
     with pytest.raises(ValueError, match="does not have"):
         generate(rules, twin, schema, entity_classes={"rack": ["NoSuchClass"]})
+
+
+# ── per-list totals, enum values that state a boolean, and elimination (invented data) ───────────────────────────────
+
+DEPOT_SCHEMA = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+                {"@type": "Class", "@id": "Depot", "tours": {"@type": "Set", "@class": "Tour"}, "gate_width_m": "xsd:decimal",
+                 "gate_kind": {"@type": "Optional", "@class": "GateKind"}},
+                {"@type": "Enum", "@id": "GateKind", "@value": ["qorv", "zmel", "tyxa"]},
+                {"@type": "Class", "@id": "Tour", "legs": {"@type": "Set", "@class": "Leg"}},
+                {"@type": "Class", "@id": "Leg", "leg_length_m": {"@type": "Optional", "@class": "xsd:decimal"}}]
+DEPOT_TWIN = [{"@type": "Depot", "@id": "Depot/d", "tours": ["Tour/a", "Tour/b"], "gate_width_m": 4, "gate_kind": "qorv"},
+              {"@type": "Tour", "@id": "Tour/a", "legs": ["Leg/1", "Leg/2"]}, {"@type": "Tour", "@id": "Tour/b", "legs": ["Leg/3"]},
+              {"@type": "Leg", "@id": "Leg/1", "leg_length_m": 10.5}, {"@type": "Leg", "@id": "Leg/2", "leg_length_m": 30},
+              {"@type": "Leg", "@id": "Leg/3", "leg_length_m": 12}]
+
+
+def _depot(fact: dict, arg: object) -> dict:
+    return {"schemaVersion": "3.0", "document": {"id": "t"}, "entities": {"depot": {"label": "depot"}}, "facts": {"depot.x": fact},
+            "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "depot", "src": ["t"],
+                       "require": {"op": "<=", "args": [{"fact": "depot.x"}, arg]}}]}
+
+
+def test_a_per_list_total_is_offered_beside_the_total_of_all_lists_and_never_substituted():
+    rules = _depot({"label": "shortest tour leg length", "type": "quantity", "unit": "m"}, {"q": "35", "unit": "m"})
+    mapping, p = generate(rules, DEPOT_TWIN, DEPOT_SCHEMA, entity_classes={"depot": ["Depot"]})
+    f = p["facts"]["depot.x"]
+    values = [c["value"] for c in f["candidates"] + f.get("moreCandidates", [])]
+    per_tour = {"path": ["tours"], "derive": "min", "unit": "m", "item": {"path": ["legs"], "derive": "sum", "item": ["leg_length_m"]}}
+    flat_total = {"path": ["tours[]", "legs"], "derive": "sum", "item": ["leg_length_m"], "unit": "m"}
+    flat_min = {"path": ["tours[]", "legs"], "derive": "min", "item": ["leg_length_m"], "unit": "m"}
+    assert per_tour in values and flat_total in values and flat_min in values
+    assert {**per_tour, "derive": "max"} in values
+    # which of them the rule means is a person's choice: a value derived from other objects is never the suggestion
+    assert f["status"] in ("unresolved", "ambiguous") and f["chosen"] is None and "depot.x" not in mapping["facts"]
+    by_value = {json.dumps(c["value"], sort_keys=True): c for c in f["candidates"] + f.get("moreCandidates", [])}
+    told = by_value[json.dumps(per_tour, sort_keys=True)]["gates"]["type"]
+    assert "per item of tours" in told and "smallest of these totals" in told and "not one total across tours" in told
+    assert "all lists together" in by_value[json.dumps(flat_total, sort_keys=True)]["gates"]["type"]
+    # the cue "shortest" ranks the two smallest readings above the totals, and equally
+    assert by_value[json.dumps(per_tour, sort_keys=True)]["score"] > by_value[json.dumps(flat_total, sort_keys=True)]["score"]
+    # a person's choice of the per-tour reading gives a mapping that passes every check
+    chosen = by_value[json.dumps(per_tour, sort_keys=True)]["id"]
+    reviewed = apply_review(mapping, p, [{"kind": "entity", "name": "depot", "decision": "confirm"},
+                                         {"kind": "fact", "name": "depot.x", "decision": "choose", "candidate": chosen}],
+                            reviewer="t", date="2026-12-12")
+    assert reviewed.mapping["facts"]["depot.x"]["value"] == per_tour
+    assert not [i for i in check_mapping(reviewed.mapping, p["schemaDocuments"], rules) if i.severity == "error"]
+
+
+def test_an_enum_can_state_a_boolean_although_no_value_is_worded_like_it():
+    rules = _depot({"label": "opens straight to the yard", "type": "boolean"}, True)
+    rules["rules"][0]["require"] = {"op": "==", "args": [{"fact": "depot.x"}, True]}
+    mapping, p = generate(rules, DEPOT_TWIN, DEPOT_SCHEMA, entity_classes={"depot": ["Depot"]})
+    f = p["facts"]["depot.x"]
+    tables = [c["value"]["values"] for c in f["candidates"] + f.get("moreCandidates", []) if c["value"].get("path") == ["gate_kind"]]
+    assert sorted(next(k for k, v in t.items() if v) for t in tables) == ["qorv", "tyxa", "zmel"]  # one candidate per value
+    assert all(sum(t.values()) == 1 for t in tables)
+    assert f["chosen"] is None and "depot.x" not in mapping["facts"]  # offered, never proposed on a name alone
+
+
+def test_a_qualifier_that_several_classes_share_does_not_outweigh_the_word_that_names_the_object():
+    """'Grenda vlok' (a qualified kind of vlok): two classes are described as 'Grenda …', one as a vlok. The qualifier
+    is in the texts of several classes, so it tells them apart less than the noun: the vlok class leads (without the
+    weighting all three had the same name evidence, one matching word of two each)."""
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+              {"@type": "Class", "@id": "Zarb", "@documentation": {"@comment": "Vlok or walkway: a horizontal passage between two rooms of one level."}, "open": "xsd:boolean"},
+              {"@type": "Class", "@id": "Mulk", "@documentation": {"@comment": "Grenda shaft: a vertical duct for cables and pipes through every level."}, "open": "xsd:boolean"},
+              {"@type": "Class", "@id": "Tirn", "@documentation": {"@comment": "Grenda hoist: a lifting device for loads, fixed to the ceiling."}, "open": "xsd:boolean"}]
+    twin = [{"@type": "Zarb", "@id": "Zarb/1", "open": True}, {"@type": "Mulk", "@id": "Mulk/1", "open": True},
+            {"@type": "Tirn", "@id": "Tirn/1", "open": False}]
+    rules = {"schemaVersion": "3.0", "document": {"id": "t"}, "entities": {"grenda_vlok": {"label": "Grenda vlok"}},
+             "facts": {"grenda_vlok.open": {"label": "open", "type": "boolean"}},
+             "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "grenda_vlok", "src": ["t"],
+                        "require": {"fact": "grenda_vlok.open"}}]}
+    _, p = generate(rules, twin, schema)
+    e = p["entities"]["grenda_vlok"]
+    by_class = {a["via"]: a["features"]["lexical"] for a in e["alternatives"]}
+    assert e["alternatives"][0]["via"] == "Zarb" and by_class["Zarb"] > 1.5 * by_class["Mulk"] and by_class["Mulk"] == by_class["Tirn"]
+
+
+def _yard(fact_label: str, list_name: str = "hoists") -> tuple[dict, list, list]:
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+              {"@type": "Class", "@id": "Yard", list_name: {"@type": "Set", "@class": "Hoist"}, "name": "xsd:string"},
+              {"@type": "Class", "@id": "Hoist", "cage_width_m": "xsd:decimal", "cage_depth_m": "xsd:decimal"}]
+    twin = [{"@type": "Yard", "@id": "Yard/1", "name": "north", list_name: ["Hoist/1"]},
+            {"@type": "Hoist", "@id": "Hoist/1", "cage_width_m": 1.2, "cage_depth_m": 2.0}]
+    rules = {"schemaVersion": "3.0", "document": {"id": "t"}, "entities": {"yard": {"label": "Yard"}},
+             "facts": {"yard.x": {"label": fact_label, "type": "quantity", "unit": "m2"}},
+             "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "yard", "src": ["t"],
+                        "require": {"op": "<=", "args": [{"fact": "yard.x"}, {"value": 400, "unit": "m2"}]}}]}
+    return rules, twin, schema
+
+
+def test_a_product_over_the_items_of_a_list_is_named_only_when_the_list_is_named_like_the_fact():
+    # any two lengths multiply to an area: the cages of a yard's hoists are not "the paved area of its plots" ...
+    _, p = generate(*_yard("paved area of all plots"), entity_classes={"yard": ["Yard"]})
+    f = p["facts"]["yard.x"]
+    assert f["status"] in ("not_in_twin", "unresolved") and "product" not in f["reason"] and "cage" not in f["reason"]
+    # ... but they are what "the cage area of its hoists" would be computed from, which the contract does not offer
+    _, p = generate(*_yard("cage area of all hoists"), entity_classes={"yard": ["Yard"]})
+    f = p["facts"]["yard.x"]
+    assert f["status"] == "unsupported" and "hoists[] → cage_depth_m × hoists[] → cage_width_m" in f["reason"] and not f["chosen"]
+
+
+def _bays(bays: dict[str, list[str]]) -> tuple[dict, list, list]:
+    """A depot whose rules declare its bays as a relation (one object) and quantify over it; the twin records a list."""
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+              {"@type": "Class", "@id": "Depot", "bays": {"@type": "Set", "@class": "Bay"}}, {"@type": "Class", "@id": "Bay", "length_m": "xsd:decimal"}]
+    twin = [{"@type": "Depot", "@id": d, "bays": b} for d, b in bays.items()]
+    twin += [{"@type": "Bay", "@id": b, "length_m": 4.0} for b in sorted({b for bs in bays.values() for b in bs})]
+    rules = {"schemaVersion": "3.0", "document": {"id": "t"}, "entities": {"depot": {"label": "Depot"}, "bay": {"label": "Bay"}},
+             "facts": {"depot.bays": {"label": "bays", "type": "relation", "items": "bay"},
+                       "bay.length": {"label": "length", "type": "quantity", "unit": "m"}},
+             "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "depot", "src": ["t"],
+                        "require": {"op": "all", "over": "depot.bays", "as": "$item",
+                                    "args": [{"op": "<=", "args": [{"fact": "$item.length"}, {"value": 30, "unit": "m"}]}]}}]}
+    return rules, twin, schema
+
+
+def test_several_objects_for_a_relation_are_no_missing_data_and_the_reason_names_the_declared_type():
+    """The twin has the objects; a relation is one object (Rule JSON 3.0), so the reading is refused, never guessed. The
+    proposal says so instead of 'not in twin'."""
+    rules, twin, schema = _bays({"Depot/a": ["Bay/1", "Bay/2"], "Depot/b": ["Bay/3"]})
+    _, p = generate(rules, twin, schema, entity_classes={"depot": ["Depot"], "bay": ["Bay"]}, created="2026-12-11")
+    f = p["facts"]["depot.bays"]
+    assert f["status"] == "unsupported" and f["chosen"] is None and not f["candidates"]
+    assert "several objects" in f["reason"] and "collection" in f["reason"] and "bays" in f["reason"]
+    assert f["nearMisses"][0]["path"] == ["bays"] and "relation" in f["nearMisses"][0]["gates"]["cardinality"]
+
+
+def test_a_list_that_never_holds_more_than_one_object_can_be_a_relation_with_a_warning():
+    rules, twin, schema = _bays({"Depot/a": ["Bay/1"], "Depot/b": ["Bay/3"]})
+    mapping, p = generate(rules, twin, schema, entity_classes={"depot": ["Depot"], "bay": ["Bay"]}, created="2026-12-11")
+    f = p["facts"]["depot.bays"]
+    cand = next(c for c in f["candidates"] if c["value"] == {"path": ["bays"]})
+    assert cand["gates"]["cardinality"].startswith("warning: a list in the twin") and f["status"] in ("proposed", "ambiguous", "unresolved")
+    review = apply_review(mapping, p, [{"kind": "entity", "name": "depot", "decision": "confirm"}, {"kind": "entity", "name": "bay", "decision": "confirm"},
+                                       {"kind": "fact", "name": "depot.bays", "decision": "choose", "candidate": cand["id"]},
+                                       *([{"kind": "fact", "name": "bay.length", "decision": "confirm"}] if p["facts"]["bay.length"]["chosen"] else [])],
+                          reviewer="t", date="2026-12-11")
+    assert not [i for i in review.issues if i["severity"] == "error"], review.issues
+    compile_mapping(review.mapping)
+
+
+def test_a_list_whose_items_record_yes_no_properties_is_not_preselected_as_has_at_least_one():
+    """'has a locked and sealed hatch' against hatches that record `locked` and `sealed`: that a hatch exists says less
+    than the fact, so 'at least one' is not proposed on its own; with plain items it still is."""
+    def run(item_props: dict, label: str):
+        schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+                  {"@type": "Class", "@id": "Tank", "hatches": {"@type": "Set", "@class": "Hatch"}},
+                  {"@type": "Class", "@id": "Hatch", **item_props}]
+        twin = [{"@type": "Tank", "@id": "Tank/1", "hatches": ["Hatch/1"]},
+                {"@type": "Hatch", "@id": "Hatch/1", **{k: (True if v == "xsd:boolean" else 1.0) for k, v in item_props.items()}}]
+        rules = {"schemaVersion": "3.0", "document": {"id": "t"}, "entities": {"tank": {"label": "Tank"}},
+                 "facts": {"tank.has_hatch": {"label": label, "type": "boolean"}},
+                 "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "tank", "src": ["t"],
+                            "require": {"fact": "tank.has_hatch"}}]}
+        return generate(rules, twin, schema, entity_classes={"tank": ["Tank"]}, created="2026-12-11")[1]["facts"]["tank.has_hatch"]
+
+    plain = run({"width_m": "xsd:decimal"}, "has a hatch")
+    assert plain["status"] == "proposed" and plain["candidates"][0]["value"] == {"path": ["hatches"], "derive": "nonEmpty"}
+    f = run({"locked": "xsd:boolean", "sealed": "xsd:boolean"}, "has a locked and sealed hatch")
+    listed = {json.dumps(c["value"], sort_keys=True): c for c in f["candidates"]}
+    weak = listed[json.dumps({"path": ["hatches"], "derive": "nonEmpty"}, sort_keys=True)]
+    assert "check them first" in weak["gates"]["type"]
+    assert f["chosen"] != weak["id"] and json.dumps({"path": ["hatches"], "derive": "any", "item": ["locked"]}, sort_keys=True) in listed
+
+
+def _shaft(prop: str, kind: str, values: list, fact: str = "ohne_fenster", label: str = "ohne Fenster") -> tuple[dict, list, list]:
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"}, {"@type": "Class", "@id": "Shaft", prop: kind}]
+    twin = [{"@type": "Shaft", "@id": f"Shaft/{k}", prop: v} for k, v in enumerate(values)]
+    rules = {"schemaVersion": "3.0", "document": {"id": "t"}, "entities": {"shaft": {"label": "Shaft"}},
+             "facts": {f"shaft.{fact}": {"label": label, "type": "boolean"}, "shaft.lit": {"label": "lit", "type": "boolean"}},
+             "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "shaft", "src": ["t"],
+                        "when": {"fact": f"shaft.{fact}"}, "require": {"fact": "shaft.lit"}}]}
+    return rules, twin, schema
+
+
+def test_a_fact_worded_as_a_negation_is_offered_with_the_opposite_reading_and_never_preselected():
+    """'ohne Fenster' against a window count: 'more than zero' states the opposite. Both readings are offered, each says
+    which it is, a person chooses; the chosen opposite reads a shaft with three windows as false and one with none as true."""
+    from odos.validation.ruml.binding import bind_object, TwinIndex
+    from odos.validation.ruml.convert import convert_rule
+
+    rules, twin, schema = _shaft("fenster_anzahl", "xsd:integer", [3, 0])
+    mapping, p = generate(rules, twin, schema, entity_classes={"shaft": ["Shaft"]}, created="2026-12-11")
+    f = p["facts"]["shaft.ohne_fenster"]
+    assert f["status"] == "ambiguous" and f["chosen"] is None and "negation" in f["reason"]
+    by_value = {json.dumps(c["value"], sort_keys=True): c for c in f["candidates"]}
+    plain = by_value[json.dumps({"path": ["fenster_anzahl"], "derive": "positive"}, sort_keys=True)]
+    opposite = by_value[json.dumps({"path": ["fenster_anzahl"], "derive": "positive", "values": {"true": False, "false": True}}, sort_keys=True)]
+    assert "opposite" in opposite["gates"]["polarity"] and "right only if" in plain["gates"]["polarity"]
+    review = apply_review(mapping, p, [{"kind": "entity", "name": "shaft", "decision": "confirm"},
+                                       {"kind": "fact", "name": "shaft.ohne_fenster", "decision": "choose", "candidate": opposite["id"]}],
+                          reviewer="t", date="2026-12-11")
+    assert not [i for i in review.issues if i["severity"] == "error"]
+    binding, conv, index = compile_mapping(review.mapping), convert_rule(rules, "r1"), TwinIndex(copy.deepcopy(twin))
+    read = {oid: next(v for k, v in bind_object(conv, binding, index, index.objects[oid], rules["entities"]).inputs.items()
+                      if "ohne_fenster" in k) for oid in ("Shaft/0", "Shaft/1")}
+    assert read == {"Shaft/0": False, "Shaft/1": True}
+
+
+def test_a_negated_fact_on_a_property_that_is_itself_the_negation_is_read_as_it_is():
+    rules, twin, schema = _shaft("ohne_fenster", "xsd:boolean", [True, False])
+    _, p = generate(rules, twin, schema, entity_classes={"shaft": ["Shaft"]}, created="2026-12-11")
+    f = p["facts"]["shaft.ohne_fenster"]
+    assert f["status"] == "proposed" and [c["value"] for c in f["candidates"]] == [{"path": ["ohne_fenster"]}]
+
+
+def test_a_reading_the_contract_cannot_turn_round_is_marked_and_not_preselected_for_a_negated_fact():
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+              {"@type": "Class", "@id": "Shaft", "fenster": {"@type": "Set", "@class": "Pane"}}, {"@type": "Class", "@id": "Pane", "w": "xsd:decimal"}]
+    twin = [{"@type": "Shaft", "@id": "Shaft/0", "fenster": ["Pane/1"]}, {"@type": "Pane", "@id": "Pane/1", "w": 1.0}]
+    rules = _shaft("x", "xsd:boolean", [])[0]
+    _, p = generate(rules, twin, schema, entity_classes={"shaft": ["Shaft"]}, created="2026-12-11")
+    f = p["facts"]["shaft.ohne_fenster"]
+    assert f["chosen"] is None and f["status"] != "proposed"
+    listed = next(c for c in f["candidates"] if c["value"] == {"path": ["fenster"], "derive": "nonEmpty"})
+    assert listed["gates"]["polarity"].startswith("warning") and "no opposite" in listed["gates"]["polarity"]
+
+
+def test_the_only_direct_property_is_not_proposed_when_a_derived_reading_fits_better():
+    rules = _depot({"label": "tour legs total length", "type": "quantity", "unit": "m"}, {"q": "35", "unit": "m"})
+    _, p = generate(rules, DEPOT_TWIN, DEPOT_SCHEMA, entity_classes={"depot": ["Depot"]})
+    f = p["facts"]["depot.x"]
+    assert f["chosen"] is None or p["facts"]["depot.x"]["candidates"][0]["value"] != {"path": ["gate_width_m"], "unit": "m"}
+    assert f["status"] != "proposed"
+
+
+def _fence(props: dict, label: str = "Höhe des Zauns über örtlichem Podest") -> tuple[dict, list, list]:
+    """An invented fence with numeric properties (name -> documentation) and one rule on its height above the podium."""
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+              {"@type": "Class", "@id": "Fence", "@documentation": {"@properties": props},
+               **{name: "xsd:decimal" for name in props}}]
+    twin = [{"@type": "Fence", "@id": f"Fence/{k}", **{name: 1000 + 10 * k + j for j, name in enumerate(props)}} for k in range(3)]
+    rules = {"schemaVersion": "3.0", "document": {"id": "t"}, "entities": {"fence": {"label": "Zaun"}},
+             "facts": {"fence.hoehe": {"label": label, "type": "quantity", "unit": "mm"}},
+             "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "fence", "src": ["t"],
+                        "require": {"op": ">=", "args": [{"fact": "fence.hoehe"}, {"value": 1100, "unit": "mm"}]}}]}
+    return rules, twin, schema
+
+
+def test_a_property_worded_like_the_reference_of_a_measure_is_not_preselected():
+    """'Höhe … über örtlichem Podest' against the elevation of the podium: the property shares words only with what the
+    height is measured from. It is shown with a warning and nothing is preselected; a property that names the measure
+    itself is still proposed."""
+    rules, twin, schema = _fence({"podium_level_mm": "Elevation of the local podium (örtliches Podest) in millimetres (mm)."})
+    _, p = generate(rules, twin, schema, entity_classes={"fence": ["Fence"]}, created="2026-12-12")
+    f = p["facts"]["fence.hoehe"]
+    assert f["status"] == "ambiguous" and f["chosen"] is None, f
+    assert "measured from ('über örtlichem Podest')" in f["reason"]
+    assert [c["value"]["path"] for c in f["candidates"] if "reference" in c["gates"]] == [["podium_level_mm"]]
+    rules, twin, schema = _fence({"podium_level_mm": "Elevation of the local podium (örtliches Podest) in millimetres (mm).",
+                                  "fence_height_mm": "Höhe des Zauns über dem örtlichen Podest in millimetres (mm)."})
+    _, p = generate(rules, twin, schema, entity_classes={"fence": ["Fence"]}, created="2026-12-12")
+    f = p["facts"]["fence.hoehe"]
+    chosen = next(c for c in f["candidates"] if c["id"] == f["chosen"])
+    assert f["status"] == "proposed" and chosen["value"]["path"] == ["fence_height_mm"] and "reference" not in chosen["gates"]
+
+
+def _walkways(stair_inherits: str = "Asset", lift_class: bool = True) -> tuple[dict, list, list]:
+    """Invented: platforms, stairs and lifts are access objects; one rule about stairs, one about lifts."""
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"}, {"@type": "Class", "@id": "Asset", "width_mm": "xsd:decimal"},
+              {"@type": "Class", "@id": "Deck", "@inherits": "Asset"}, {"@type": "Class", "@id": "Stair", "@inherits": stair_inherits},
+              *([{"@type": "Class", "@id": "Lift", "@inherits": "Asset"}] if lift_class else [])]
+    twin = [{"@type": "Deck", "@id": "Deck/1", "width_mm": 900}, {"@type": "Stair", "@id": "Stair/1", "width_mm": 800},
+            *([{"@type": "Lift", "@id": "Lift/1", "width_mm": 1200}] if lift_class else [])]
+    rule = lambda rid, subject: {"id": rid, "type": "requirement", "modality": "must", "subject": subject, "src": ["t"],  # noqa: E731
+                                 "require": {"op": ">=", "args": [{"fact": "access.width"}, {"value": 700, "unit": "mm"}]}}
+    rules = {"schemaVersion": "3.0", "document": {"id": "t"},
+             "entities": {"access": {"label": "Access"}, "stair": {"label": "Stair", "is": "access"}, "lift": {"label": "Lift", "is": "access"}},
+             "facts": {"access.width": {"label": "width", "type": "quantity", "unit": "mm"}},
+             "rules": [rule("r1", "stair"), rule("r2", "lift")]}
+    return rules, twin, schema
+
+
+def test_a_class_the_schema_shows_to_be_of_no_subtype_is_proposed_as_exact():
+    """A deck is no stair and no lift where those have classes of their own that do not inherit from it: the mapping
+    proposes the deck class as `exact`, so rules about stairs do not ask whether a deck is one. Not while a subtype
+    entity has no class, and not for a class the subtype's class inherits from (such an object may still be one)."""
+    classes = {"access": ["Deck"], "stair": ["Stair"], "lift": ["Lift"]}
+    mapping, _ = generate(*_walkways(), entity_classes=classes, created="2026-12-12")
+    assert mapping["entities"]["access"]["exact"] == ["Deck"] and "exact" not in mapping["entities"]["stair"]
+    mapping, _ = generate(*_walkways(lift_class=False), entity_classes={"access": ["Deck"], "stair": ["Stair"]}, created="2026-12-12")
+    assert "exact" not in mapping["entities"]["access"]  # a deck may be a lift: the twin has no class for lifts
+    mapping, _ = generate(*_walkways(stair_inherits="Deck"), entity_classes=classes, created="2026-12-12")
+    assert "exact" not in mapping["entities"]["access"]  # a stair is a deck in this schema

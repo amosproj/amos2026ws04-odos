@@ -76,7 +76,7 @@ import datetime
 import re
 
 from odos.rule_json.model import is_a
-from odos.validation.ruml.convert import Conversion, DatapointSpec, Realisation
+from odos.validation.ruml.convert import WHOLE, Conversion, DatapointSpec, Realisation
 from odos.validation.ruml.errors import InvalidBinding, InvalidInputs
 from odos.validation.ruml.numeric import SAFE_INTEGER, RefusedValue, to_steps
 
@@ -106,6 +106,7 @@ class FactBinding:
     operands: tuple["FactBinding", ...] = ()  # difference (2), allOf (n)
     referenced_by: tuple[tuple[str, ...], str] | None = None  # derive referencedBy: (twin types, property)
     where: tuple[tuple[tuple[str, ...], object], ...] = ()  # aggregates: (path from each item, value it must equal)
+    item_binding: "FactBinding | None" = None  # sum / min / max: each item's number is itself an aggregate over a list of the item
 
     def for_type(self, twin_type: str | None) -> "FactBinding":
         return self.by_type.get(twin_type or "", self)
@@ -323,6 +324,27 @@ class TwinIndex:
             return value
         return self.objects.get(value) if isinstance(value, str) else None
 
+    def wholes(self, binding: "TwinBinding", entities: dict, link: str) -> dict[str, list[dict]]:
+        """Part id -> the objects whose collection `link` holds it (read once per twin and fact). An object whose
+        collection is not recorded, or cannot be read, holds nothing here: a part found nowhere has no known whole."""
+        cache = self.__dict__.setdefault("_wholes", {})
+        if link not in cache:
+            found: dict[str, list[dict]] = {}
+            fb, owner = binding.facts.get(link), link.split(".", 1)[0]
+            for obj in self.objects.values():
+                if fb is None or not binding.is_of(entities, obj.get("@type"), owner):
+                    continue
+                try:
+                    raw, _ = _walk(self, obj, fb.for_type(obj.get("@type")).path)
+                except _Refused:
+                    continue
+                for ref in raw if isinstance(raw, list) else [] if raw is _ABSENT else [raw]:
+                    part = self.resolve(ref)
+                    if part is not None and isinstance(part.get("@id"), str) and obj not in found.setdefault(part["@id"], []):
+                        found[part["@id"]].append(obj)
+            cache[link] = found
+        return cache[link]
+
 
 _ABSENT = object()
 
@@ -508,13 +530,13 @@ def _read(index: TwinIndex, obj: dict, binding: FactBinding) -> tuple[object, li
             continue
         if match is None:
             return _ABSENT, sources, fb  # whether the item counts is not recorded: the extreme is unknown
-        v, _ = _walk(index, item, fb.item_path)
+        v, read = _item_value(index, item, fb)
         if v is _ABSENT:
             return _ABSENT, sources, fb  # one item without the value: the extreme is unknown
         if not _number(v):
             raise _Refused("wrong_type", f"{fb.fact}: item value {v!r} is not a number")
         values.append(Decimal(str(v)))
-        sources.append(item.get("@id", "?"))
+        sources += [x for x in [item.get("@id", "?"), *read] if x not in sources]
     if not values:
         return _ABSENT, sources, fb  # the extreme of no values is unknown
     if fb.derive == "uniform":
@@ -526,6 +548,22 @@ def _read(index: TwinIndex, obj: dict, binding: FactBinding) -> tuple[object, li
 
 
 AGGREGATES = ("count", "sum", "any", "every")  # compiled mapping; min / max share the legacy code with `where` added
+
+
+def _item_value(index: TwinIndex, item: dict, fb: FactBinding) -> tuple[object, list[str]]:
+    """What one item of an aggregate contributes, and the further objects read for it: the value at `item_path`; or,
+    with `item_binding`, a number computed from a list of the item itself (the total length of one route's segments,
+    before the shortest route is taken); or True where the aggregate reads no value (count, `where` alone). The inner
+    aggregate keeps the open world: a list the item does not record, or an inner item without its value, leaves this
+    item's value unknown, and with it the outer result."""
+    if fb.item_binding is not None:
+        value, read, _ = _read(index, item, fb.item_binding)
+        if value is not _ABSENT and isinstance(value, int) and not isinstance(value, bool):
+            value = Decimal(value)
+        return value, [x for x in read if x != item.get("@id")]
+    if fb.item_path:
+        return _walk(index, item, fb.item_path)[0], []
+    return True, []
 
 
 def _aggregate(index: TwinIndex, raw: list, fb: FactBinding, sources: list[str]) -> tuple[object, list[str], FactBinding]:
@@ -551,9 +589,8 @@ def _aggregate(index: TwinIndex, raw: list, fb: FactBinding, sources: list[str])
                 break
         if member is False:
             continue
-        value: object = True
-        if fb.item_path:
-            value, _ = _walk(index, item, fb.item_path)
+        value, read = _item_value(index, item, fb)
+        sources += [x for x in read if x not in sources]
         if fb.derive in ("any", "every") and value is not _ABSENT and not isinstance(value, bool):
             raise _Refused("wrong_type", f"{fb.fact}: item value {value!r} is not a boolean")
         if fb.derive == "sum" and value is not _ABSENT and not _number(value):
@@ -584,6 +621,20 @@ def _follow(conv: Conversion, binding: TwinBinding, index: TwinIndex, obj: dict,
     """The object reached through the relation facts `via`: an object, _NONE (known: there is none) or _ABSENT."""
     current = obj
     for rel in via:
+        if rel.startswith(WHOLE):  # from a part to the one object whose collection holds it
+            link = rel[len(WHOLE):]
+            if binding.facts.get(link) is None:
+                bound.issue(_missing(binding, dp_id, link, link))
+                return _ABSENT
+            holders = index.wholes(binding, entities, link).get(current.get("@id") or "", [])
+            if len(holders) > 1:
+                bound.issue(BindingIssue(dp_id, link, "not_unique", f"{len(holders)} objects list {current.get('@id')} in {link}; "
+                                                                    "the rule reads a fact of the one it belongs to"))
+                return _ABSENT
+            if not holders:
+                return _ABSENT  # no recorded object lists it: which whole it belongs to is not known
+            current = holders[0]
+            continue
         fb = binding.facts.get(rel)
         if fb is None:
             bound.issue(_missing(binding, dp_id, rel, rel))
@@ -664,6 +715,8 @@ def bind_object(conv: Conversion, binding: TwinBinding, index: TwinIndex, obj: d
             continue
         if dp.kind == "collection" and dp.to_one:
             raw = _relation_items(dp, raw, fbt, bound, index, binding, entities)
+        if raw is _ABSENT and dp.kind == "collection" and fbt.missing == "none":
+            raw = []  # the reviewer's reading of this property: omitted means there is no such object
         if raw is _ABSENT:
             continue
         if dp.kind == "collection":
@@ -860,6 +913,8 @@ def _relation_items(dp: DatapointSpec, raw: object, fb: FactBinding, bound: Boun
 
 def _bind_collection(conv, dp: DatapointSpec, binding: TwinBinding, index: TwinIndex, raw, fb: FactBinding, sources,
                      bound: BoundObject, entities: dict) -> None:
+    if isinstance(raw, (str, dict)) and index.resolve(raw) is not None:
+        raw = [raw]  # a single reference of the twin is a set of one object
     if not isinstance(raw, list):
         bound.issue(BindingIssue(dp.id, dp.fact, "wrong_type", f"{dp.fact} must be a list, the twin has {type(raw).__name__}"))
         return
@@ -897,12 +952,23 @@ def _bind_collection(conv, dp: DatapointSpec, binding: TwinBinding, index: TwinI
                 bound.issue(BindingIssue(dp.id, fdp.fact, exc.code, exc.message, n))
         items.append(item)
         item_evidence.append({"ref": item_obj.get("@id"), "values": used})
+    for fid in sorted(dp.exact_totals):
+        if _magnitude(items, fid) > SAFE_INTEGER:
+            bound.issue(BindingIssue(dp.id, dp.fields[fid].fact, "out_of_bounds",
+                                     f"the total of {dp.fields[fid].fact} over {len(items)} items exceeds the exact range"))
+            return
     if not dp.single_object:
         bound.inputs[dp.id] = items
     elif items:  # one object (cardinality 0..1): the object itself; none: only the recorded flag
         bound.inputs[dp.id] = items[0]
     bound.inputs[dp.recorded_flag] = True
     bound.evidence[dp.id] = {"fact": dp.fact, "path": list(fb.path), "items": item_evidence, "sources": sources}
+
+
+def _magnitude(items: list, fid: str) -> int:
+    """The sum of the magnitudes of one whole-number field over the items: at most 2^53 - 1 means every partial sum of
+    the values is exact in an IEEE double."""
+    return sum(abs(i[fid]) for i in items if isinstance(i, dict) and isinstance(i.get(fid), int) and not isinstance(i.get(fid), bool))
 
 
 def _jsonable(v: object) -> object:
@@ -939,6 +1005,9 @@ def validate_inputs(conv: Conversion, inputs: dict) -> None:
                     raise InvalidInputs(f"{dp_id}[{n}] has undeclared fields {sorted(extra)}")
                 for fid, fv in item.items():
                     _check_scalar(dp.fields[fid], fv, f"{dp_id}[{n}].{fid}")
+            for fid in sorted(dp.exact_totals):
+                if _magnitude(value, fid) > SAFE_INTEGER:
+                    raise InvalidInputs(f"the total of {dp_id}.{fid} exceeds the safe bound")
         elif dp.kind == "recorded":
             if value is not True:
                 raise InvalidInputs(f"{dp_id} may only be true (absent means: not recorded)")

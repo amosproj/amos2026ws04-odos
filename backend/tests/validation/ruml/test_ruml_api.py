@@ -96,7 +96,7 @@ class Jobs:
     def __init__(self):
         self.calls: list[tuple[str, str]] = []
 
-    def __call__(self, job_id: str, rule_set: str):
+    def __call__(self, job_id: str, rule_set: str, acknowledge: str | None = None):
         self.calls.append((job_id, rule_set))
         if job_id == "with-rules":
             return (_approved_spec(), "fts1.approved.rules.json") if rule_set == "approved" else (SPEC_RULES.read_bytes(), "fts1.draft.rules.json")

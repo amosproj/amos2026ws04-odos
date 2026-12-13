@@ -8,8 +8,9 @@ consumer side: Documentation/ruml-validation.md §5.5). This module does not imp
 
 `resolve` checks every anchor against the rule set and the twin schema and sorts it into one state:
 
-* `confirmed`: everything is verified, so the entity's class mapping may carry the person's review instead of asking
-  for it again. That needs all of:
+* `confirmed` (a verified anchor): everything is verified, so the entity's classes are preselected with the person's
+  ontology review as their provenance. The twin-mapping entry still stays `proposed`: an anchor settles what a term
+  means, not how the twin records it, and only a person's review of the twin mapping confirms it. Verifying needs:
   - the twin schema file is the ontology file the person reviewed on (`ontology.sha256` equals the SHA-256 of the
     schema file's bytes). Identical bytes mean identical terms, so the decision's term and definition fingerprints are
     still the ones the person saw, and so is every property cardinality;
@@ -21,8 +22,8 @@ consumer side: Documentation/ruml-validation.md §5.5). This module does not imp
     definition that applies to the whole document, and agrees with the others and with the entity's `concept`;
   - the class exists in the twin schema's namespace.
 * `proposed`: reusable and consistent, but not verifiable here (the schema file's hash is not known, the alignment does
-  not name its rule set, or the rules were extracted with another mapping set): the classes are preselected and a person
-  confirms them. A warning in `checks` says why.
+  not name its rule set, or the rules were extracted with another mapping set): the classes are preselected without the
+  review as provenance. A warning in `checks` says why.
 * rejected, with a `code` and a reason, and the class shown to the reviewer as a pointer only:
   `not_in_rule_set`, `conflict` (the producer found several terms, a disagreeing `concept` or a hierarchy contradiction),
   `contradictory` (the record contradicts itself, a scoped definition was promoted, or `concept` names another term),
@@ -361,17 +362,24 @@ def resolve(alignment: object, ruleset: dict, schema_documents: list[dict], *, s
 
 
 def summarize_mapping(mapping: dict) -> dict:
-    """For a validation result (any engine): the entities whose confirmed class mapping carries a reviewed ontology
-    anchor (with the review), and the partial ones (narrower class: other kinds of the entity are not evaluated)."""
+    """For a validation result (any engine): the entities a reviewed ontology anchor preselected and a person then
+    confirmed in the twin mapping (`provenance.anchors`: entity -> the anchor's review; the confirming review is the
+    person's), and the partial ones (narrower class: other kinds of the entity are not evaluated)."""
     reviews = mapping.get("reviews") or {}
+    provenance = mapping.get("provenance")
+    found = provenance.get("anchors") if isinstance(provenance, dict) else None
+    preselected: dict = found if isinstance(found, dict) else {}
     anchored, partial = {}, {}
     for name, entry in sorted((mapping.get("entities") or {}).items()):
         block = entry.get("mapping") or {} if isinstance(entry, dict) else {}
-        review = reviews.get(block.get("review")) if block.get("status") == "confirmed" else None
-        if isinstance(review, dict) and review.get("source") == FORMAT:
-            anchored[name] = {"review": block["review"], "reviewer": review.get("reviewer"), "date": review.get("date"),
-                              "relation": review.get("relation"), "termId": review.get("termId"),
-                              "definitionId": review.get("definitionId"), "ontologySha256": review.get("ontologySha256")}
-        if block.get("status") == "confirmed" and block.get("predicate_id") == "skos:narrowMatch":
+        confirmed = block.get("status") == "confirmed"
+        anchor = reviews.get(preselected.get(name))
+        if confirmed and isinstance(anchor, dict) and anchor.get("source") == FORMAT:
+            by = reviews.get(block.get("review")) or {}
+            anchored[name] = {"review": preselected[name], "reviewer": anchor.get("reviewer"), "date": anchor.get("date"),
+                              "relation": anchor.get("relation"), "termId": anchor.get("termId"),
+                              "definitionId": anchor.get("definitionId"), "ontologySha256": anchor.get("ontologySha256"),
+                              "confirmedBy": by.get("reviewer"), "confirmedOn": by.get("date")}
+        if confirmed and block.get("predicate_id") == "skos:narrowMatch":
             partial[name] = entry.get("note") or "narrower class: other kinds of this entity are not evaluated"
     return {"anchoredEntities": anchored, "partialEntities": partial}

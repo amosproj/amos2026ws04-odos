@@ -399,3 +399,54 @@ def test_where_and_item_are_only_allowed_with_aggregates():
         parse_mapping(_mapping({"e": {"classes": ["A"]}}, {"e.f": {"path": ["x"], "where": [{"path": ["k"], "equals": "v"}]}}))
     with pytest.raises(InvalidBinding):
         parse_mapping(_mapping({"e": {"classes": ["A"]}}, {"e.f": {"path": ["xs"], "derive": "sum"}}))  # sum needs item
+
+
+def test_an_item_may_be_one_nested_aggregate_and_no_more():
+    nested = {"path": ["tours"], "derive": "min", "unit": "m", "item": {"path": ["legs"], "derive": "sum", "item": ["length_m"]}}
+    binding = compile_mapping(_mapping({"e": {"classes": ["Depot"]}}, {"e.f": nested}))
+    inner = binding.facts["e.f"].item_binding
+    assert inner is not None and inner.derive == "sum" and inner.path == ("legs",) and inner.item_path == ("length_m",)
+    assert binding.facts["e.f"].item_path == ()
+    for bad in ({**nested, "derive": "any"},  # a boolean aggregate reads no computed number
+                {**nested, "item": {"path": ["legs"], "derive": "sum"}},  # the inner sum needs its item
+                {**nested, "item": {"path": ["legs"], "derive": "sum", "item": {"path": ["x"], "derive": "sum", "item": ["y"]}}},  # one level
+                {**nested, "item": {"path": ["legs"], "derive": "every", "item": ["ok"]}},
+                {**nested, "item": {"path": ["legs"], "derive": "count", "item": ["length_m"]}},
+                {**nested, "item": {"path": ["legs"], "derive": "sum", "item": ["length_m"], "unit": "m"}}):
+        with pytest.raises(InvalidBinding):
+            parse_mapping(_mapping({"e": {"classes": ["Depot"]}}, {"e.f": bad}))
+
+
+def test_a_nested_aggregate_is_checked_against_the_schema():
+    schema = [{"@type": "@context", "@base": "b/", "@schema": "s#"},
+              {"@type": "Class", "@id": "Depot", "tours": {"@type": "Set", "@class": "Tour"}},
+              {"@type": "Class", "@id": "Tour", "legs": {"@type": "Set", "@class": "Leg"}, "driver": "xsd:string"},
+              {"@type": "Class", "@id": "Leg", "length_m": {"@type": "Optional", "@class": "xsd:decimal"}}]
+    rules = {"entities": {"e": {}}, "facts": {"e.f": {"type": "quantity", "unit": "m"}}}
+
+    def errors(item: dict, **more) -> list[str]:
+        spec = {"path": ["tours"], "derive": "min", "unit": "m", "item": item, **more}
+        return [i.message for i in check_mapping(_mapping({"e": {"classes": ["Depot"]}}, {"e.f": spec}), schema, rules) if i.severity == "error"]
+
+    assert not errors({"path": ["legs"], "derive": "sum", "item": ["length_m"]})
+    assert any("item list" in m for m in errors({"path": ["stops"], "derive": "sum", "item": ["length_m"]}))
+    assert any("needs a list" in m for m in errors({"path": ["driver"], "derive": "sum", "item": ["length_m"]}))
+    assert any("item value" in m for m in errors({"path": ["legs"], "derive": "sum", "item": ["width_m"]}))
+    assert any("plain number" in m for m in errors({"path": ["legs"], "derive": "count"}))
+
+
+def test_a_path_only_some_classes_of_an_entity_carry_is_a_warning_for_the_others():
+    """An entity mapped to several twin classes, a value only some of them record: the others stay without the fact
+    (a warning, their objects are undecided). A path no class carries, or a closed-world reading of it, stays an error."""
+    schema = [{"@type": "@context", "@schema": "https://example.invalid/s#", "@base": "https://example.invalid/d/"},
+              {"@type": "Class", "@id": "Ramp", "clear_width_mm": "xsd:decimal"}, {"@type": "Class", "@id": "Hatch", "locked": "xsd:boolean"}]
+    rules = {"schemaVersion": "3.0", "entities": {"access": {"label": "access"}},
+             "facts": {"access.width": {"label": "width", "type": "quantity", "unit": "mm"}, "access.locked": {"label": "locked", "type": "boolean"}}}
+    entities = {"access": {"classes": ["Ramp", "Hatch"]}}
+    issues = check_mapping(_mapping(entities, {"access.width": {"path": ["clear_width_mm"], "unit": "mm"}}), schema, rules)
+    assert [(i.severity, i.where) for i in issues] == [("warning", "fact access.width (Hatch)")]
+    assert "stays missing for Hatch objects" in issues[0].message and "Ramp" in issues[0].message
+    wrong = check_mapping(_mapping(entities, {"access.width": {"path": ["clear_width"], "unit": "mm"}}), schema, rules)
+    assert sorted((i.severity, i.where) for i in wrong) == [("error", "fact access.width (Hatch)"), ("error", "fact access.width (Ramp)")]
+    closed = check_mapping(_mapping(entities, {"access.locked": {"path": ["locked"], "derive": "present"}}), schema, rules)
+    assert ("error", "fact access.locked (Ramp)") in [(i.severity, i.where) for i in closed]  # absent would read as false

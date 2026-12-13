@@ -37,6 +37,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from odos.rule_json import export_plan
 from odos.rule_json.schemas import describe_schema_error, file_version, rule_set_validator
 from odos.validation.ruml.binding import MAX_TWIN_BYTES, TwinBinding, TwinTooLarge, check_twin
 from odos.validation.ruml.convert import CONVERTER_VERSION, _elements, canonical_sha256
@@ -61,11 +62,12 @@ ENGINE_FAILURES = (EngineUnavailable, EngineTimeout, EngineProtocolError)
 
 
 class RumlInputError(Exception):
-    """An input the run cannot start with; `status` is the HTTP status the router answers with."""
+    """An input the run cannot start with; `status` is the HTTP status the router answers with, `extra` further fields of
+    the answer (e.g. the `exportPlan` a partial approved export needs confirmed)."""
 
-    def __init__(self, code: str, message: str, *, status: int = 422, issues: list[dict] | None = None):
+    def __init__(self, code: str, message: str, *, status: int = 422, issues: list[dict] | None = None, extra: dict | None = None):
         super().__init__(message)
-        self.code, self.message, self.status, self.issues = code, message, status, issues or []
+        self.code, self.message, self.status, self.issues, self.extra = code, message, status, issues or [], extra or {}
 
 
 # ── engine state ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -317,6 +319,7 @@ class RumlRun(BaseModel):
     rules: RuleCounts | None = None  # per outcome, when completed
     conclusion: Literal["conclusive", "inconclusive"] | None = None  # when completed; inconclusive: no rule was evaluated
     conclusionReason: str | None = None
+    coverageNote: str | None = None  # a partial approved export: the accepted rules it left out were not validated
 
 
 class RumlRunResult(BaseModel):
@@ -330,6 +333,44 @@ class RumlRunResult(BaseModel):
     gaps: GapReport | None = None  # why rules could or could not be evaluated (see `gaps`)
 
 
+PLAN_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def acknowledgement(value: str | None, rules_job_id: str | None, rule_set: str | None) -> str | None:
+    """`acknowledgeExclusions` of a request: a person's confirmation of a partial approved export (the planSha256 they
+    saw). Never made up here: passed on only as given, and only for a document's approved rules."""
+    if not value:
+        return None
+    if not PLAN_SHA256.match(value):
+        raise RumlInputError("invalid_request", "acknowledgeExclusions must be the planSha256 (64 hex digits) of the export plan.")
+    if not rules_job_id or rule_set == "draft":
+        raise RumlInputError("invalid_request", "acknowledgeExclusions applies to a document's approved rules only.")
+    return value
+
+
+def export_identity(ruleset: dict, rule_set: RuleSet) -> dict:
+    """An approved export's identity (`exportSha256`, the `X-ODOS-Rules-SHA256` of the export) and the rule coverage it
+    declares: `complete`, or `partial` with the accepted rules the export left out (they are not validated). Draft rules
+    have neither; an uploaded file has them when it is an approved export."""
+    if rule_set == "draft":
+        return {}
+    coverage = export_plan.coverage(ruleset)
+    if rule_set == "upload" and coverage["status"] == "unknown":
+        return {}
+    return {"exportSha256": canonical_sha256(ruleset), "coverage": coverage}
+
+
+def coverage_note(ruleset: dict) -> str | None:
+    """What a partial approved export leaves out, said with every result: those accepted rules were not validated."""
+    coverage = export_plan.coverage(ruleset)
+    if coverage["status"] != "partial":
+        return None
+    left_out = [e["id"] for e in coverage.get("excludedRules") or []]
+    shown = ", ".join(left_out[:10]) + (f" and {len(left_out) - 10} more" if len(left_out) > 10 else "")
+    return (f"Partial approved export: {len(left_out)} accepted rule(s) were left out and not validated ({shown}). "
+            "Nothing here says whether the twin complies with them.")
+
+
 def summarize(prepared: PreparedRun) -> RunInputs:
     """What a run reads, as shown before and with its result: sources, sizes, hashes and the withheld mapping entries."""
     m = prepared.binding
@@ -338,7 +379,8 @@ def summarize(prepared: PreparedRun) -> RunInputs:
                     "review": review_counts(prepared.rules, prepared.rule_ids),
                     **({"decisions": decision_counts(prepared.review_decisions, prepared.rule_ids)}
                        if prepared.review_decisions is not None else {}),
-                    "document": (prepared.rules.get("document") or {}).get("id")},
+                    "document": (prepared.rules.get("document") or {}).get("id"),
+                    **export_identity(prepared.rules, prepared.rule_set)},
         twin={**prepared.twin_source.__dict__, "objects": len(prepared.twin)},
         mapping=MappingSummary(id=m.source_id, name=prepared.mapping_source.name, sha256=prepared.mapping_source.sha256,
                                confirmedFacts=len(m.facts), unconfirmed=dict(m.unconfirmed), unconfirmedTypes=dict(m.unconfirmed_types),
@@ -448,6 +490,7 @@ class RumlRunner:
     def submit(self, prepared: PreparedRun, clock: str | None = None) -> RumlRun:
         self.require_engine()
         run = RumlRun(id=uuid.uuid4().hex, status="queued", createdAt=_now(), inputs=summarize(prepared), clock=clock,
+                      coverageNote=coverage_note(prepared.rules) if prepared.rule_set != "draft" else None,
                       progress={"done": 0, "total": len(prepared.rule_ids), "currentRule": None})
         with self._lock:
             if sum(1 for r in self._runs.values() if r.status in ("queued", "running")) > MAX_QUEUED:

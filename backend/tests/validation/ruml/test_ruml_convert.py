@@ -168,6 +168,30 @@ def test_a_scope_for_condition_restricts_only_the_objects_it_names(spec_rules):
     assert {"scope-for", "scope-holds"} <= roles
 
 
+def test_a_scope_about_another_object_is_decided_through_the_declared_relation():
+    """A rule about shelves under a scope about depots (`shelf.depot`): the scope's conditions are read through the
+    relation, and a shelf known to belong to no depot is not restricted. Evaluated against the oracle with the real
+    engine in test_ruml_engine_differential."""
+    ruleset = {"schemaVersion": "3.0", "document": {"id": "t", "language": "en"},
+               "entities": {"shelf": {"label": "shelf"}, "depot": {"label": "depot"}},
+               "facts": {"shelf.depot": {"label": "depot", "type": "relation", "items": "depot"},
+                         "shelf.height": {"label": "height", "type": "quantity", "unit": "m"},
+                         "depot.heated": {"label": "heated", "type": "boolean"}},
+               "scopes": [{"id": "s-1", "governs": "document", "subject": "depot", "src": ["doc/a"], "text": "heated depots",
+                           "when": {"fact": "depot.heated"}}],
+               "rules": [{"id": "r1", "type": "requirement", "modality": "must", "subject": "shelf", "src": ["doc/b"], "text": "height",
+                          "require": {"op": "<=", "args": [{"fact": "shelf.height"}, {"value": 2, "unit": "m"}]}}]}
+    conv = convert_rule(ruleset, "r1")
+    assert conv.supported, conv.unsupported
+    assert conv.relation_targets == {"shelf.depot": "depot"}
+    heated = next(dp for dp in conv.datapoints.values() if dp.fact == "depot.heated")
+    assert heated.via == ("shelf.depot",)  # read from the shelf's depot, not from the shelf
+    present = next(dp for dp in conv.datapoints.values() if dp.source == "relation")
+    assert present.via == ("shelf.depot",)
+    scope = next(n for n in conv.nodes.values() if n.role == "scope:s-1" and "über" in (n.label or ""))
+    assert scope.operator == "OR"  # no depot recorded as none, or the scope holds for the depot
+
+
 def test_unknown_rule_is_an_error(spec_rules):
     with pytest.raises(KeyError):
         convert_rule(spec_rules, "r-nope")

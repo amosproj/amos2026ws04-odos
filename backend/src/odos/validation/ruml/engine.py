@@ -77,6 +77,9 @@ class RumlEngine(Protocol):
 class RumlCliEngine:
     """Runs the CLI once per batch. `binary` defaults to $ODOS_RUML_CLI, `timeout_s` to $ODOS_RUML_CLI_TIMEOUT or 60 s."""
 
+    # it answers explain requests (explain.py): the value of a non-boolean leaf is reported in the node's reason
+    supports_explain = True
+
     def __init__(self, binary: str | os.PathLike | None = None, *, timeout_s: float | None = None, clock: str = DEFAULT_CLOCK,
                  provenance: str | os.PathLike | None = None, require_provenance: bool | None = None):
         configured = binary if binary is not None else os.environ.get(ENV_BINARY)
