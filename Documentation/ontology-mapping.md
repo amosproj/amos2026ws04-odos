@@ -72,22 +72,27 @@ Deleting the ontology returns every step to the state without one.
 ## 4. Matching
 
 Never a model or the network. A term is compared (term, citation form, aliases, definition text) with every ontology
-term's label, local name, synonyms, description and structure through a token and trigram index.
+term's label, local name, synonyms, description and structure through a token and trigram index. A symbol definition
+(`w`: "lichte Laufbreite") is compared by the quantity it stands for, and by its symbol.
 
 | Stage | Evidence | Score |
 |---|---|---|
 | Lexical | normalised label equality | 1.0 label, 0.95 other names |
 | Fuzzy | token and trigram Dice ≥ 0.72 | 0.85 × similarity |
-| Compound head | the shorter name is the head of the longer (`Treppenraum` → `Raum`) | 0.72, suggests broad or narrow |
+| Compound head | the shorter name is the head of the longer (`Treppenraum` → `Raum`); not one letter before a derivational ending (`rung` in `Umwehrung`), not the words of a symbol's meaning | 0.72, suggests broad or narrow |
 | Synonym / documentation | `@label`, `skos:altLabel`, documented names | 0.9 equal, 0.8 × similarity |
-| Description | the term's name occurs in the definition (or the reverse), inflections through a prefix index | 0.6–0.66 |
+| Description | the term's name occurs in the definition (or the reverse), inflections through a prefix index; not as a mere part of a hyphenated compound (`Anlage` in `WC-Anlage`), and not inside a longer term the same document defines (`Maschine` in "unvollständige Maschinen"); an elliptic compound is read written out (`EG-/EU-Baumusterprüfung`) | 0.6–0.66 |
+| Symbol | a symbol definition whose symbol the description introduces its quantity with ("Free distance g to …"): as written, a word of its own, in the first statement, not after a number, never a function word (`a`) | 0.62 |
 | Structural | named superclass, owning class, relation range, TF-IDF | +0.02 to +0.08, never alone above 0.6 |
 | Semantic (optional) | a `SemanticScorer` blended 0.7 / 0.3 | off |
 
 At least 0.55, at most five candidates, ties by TF-IDF closeness, then id; a relation property gives its evidence to its
 range class. The score is a similarity, not a probability. **The matcher never suggests `skos:exactMatch`**: equal names
 do not prove equal meaning, so only a reviewer with a comment can choose it. Warnings: alike scores, a property name
-shared by several classes, ambiguous, uncertain, repeated or scoped definitions, terms too short for name matching.
+shared by several classes, ambiguous, uncertain, repeated or scoped definitions, terms too short for name matching
+(a name of one or two letters that is no symbol definition). Matcher 1.2.0 (12 December 2026) added the symbol,
+longer-term, elliptic-compound and derivational-ending rules after a comparison with independent expectations on three
+documents.
 The output is deterministic across processes (a test runs several hash seeds). Embeddings were measured on three
 domains and gave no gain (section 12), so they stay off.
 
@@ -137,7 +142,9 @@ ontology versions.
 `llm_context.load` uses the mappings only while the stored definitions are current, and only **accepted decisions that
 still apply**. For each request, a definition's mappings are included when the target defines or uses the term, the
 definition's scope covers it, and they fit their own budget (`ONTOLOGY_CONTEXT_TOKEN_BUDGET` = 2,000 tokens); the legal
-context is never displaced, and a request that no longer fits is rebuilt without them. An entry carries the definition
+context is never displaced, and a request that no longer fits is rebuilt without them. A term counts as used in any
+inflection; a formula symbol only as written and as a word of its own ("die Steigung h muss", not "H", "hat", "24 h" or
+"a)"), and one that reads like a function word (`a`) only next to an operator. An entry carries the definition
 id, term, names, citation, scope, uncertainty, and per mapping the relation, CURIE, kind, label, owner, parents and range.
 **Ontology descriptions are never sent** (35 of 341 described terms in three fixture ontologies carry thresholds, duties or
 citations). The system note says the mappings are not legal text and `concept` must not be written. Without an ontology,
@@ -237,6 +244,12 @@ endpoint and consumer wiring come after that merge.
 - Matching uses names and descriptions, not meaning: on the test domains 1–4 of 12–14 expected mappings are missed.
   German and English stemming only. Decisions are per document.
 - Only defined terms are mapped. Entities and facts without a definition are bound by the twin-mapping step.
+- A term whose ontology element is documented in another language only finds no candidate ("Maschine" and a description
+  that says "machine"; "Sicherheitstreppenraum" and "safety stairwells"). Equal scores are common where several
+  descriptions use the same word; the reviewer chooses.
+- A request carries no twin structure for a mapped term: not whether a property holds one value or several, not the
+  relations that lead to a mapped class, not the values of an enum. A definitions clause that maps more terms than the
+  budget holds loses the last ones in that request (they are still sent where the terms are used).
 - Semantic coverage is not executable coverage: for the school twin, 81 of 123 needed facts are not recorded by the twin
   at all, 10 are judgements, 21 need derived readings and 11 are direct (RUML hand classification).
 - No benchmark shows that the mappings improve rule quality; the real-model run only shows they reach the right requests

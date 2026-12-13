@@ -198,6 +198,19 @@ def test_a_term_found_only_in_another_inflection_in_a_description_is_offered():
     assert s.candidates[0].evidence[0].measure == "term_inflection_in_description" and s.candidates[0].suggestedPredicate == "skos:relatedMatch"
 
 
+def test_a_term_that_is_only_a_part_of_a_hyphenated_compound_in_a_description_is_not_offered():
+    """'Anlagen' and a description that says 'Pumpen-Anlage': the compound names a narrower thing, so the class is no
+    candidate for the general term; the term as a word of its own, and the whole compound as a term, are found as before."""
+    ontology = parse_ontology(json.dumps(terminus(
+        {"@type": "Class", "@id": "PumpRoom", "@documentation": {"@comment": "Pumpenraum / Pumpen-Anlage; kein Lager."}},
+        {"@type": "Class", "@id": "Plant", "@documentation": {"@comment": "Eine Anlage im Sinne der Vorschrift."}})).encode(), "o.json")
+    general = Matcher(ontology).suggest(bare_definition("Anlagen", "Anlagen sind ortsfeste Einrichtungen."))
+    assert [c.objectId.rsplit("#", 1)[1] for c in general.candidates] == ["Plant"]
+    compound = Matcher(ontology).suggest(bare_definition("Pumpen-Anlage", "Eine Pumpen-Anlage fördert Wasser."))
+    assert [c.objectId.rsplit("#", 1)[1] for c in compound.candidates][:1] == ["PumpRoom"]
+    assert tx.names_phrase("zwei Türen und eine Brandschutz-Tür", tx.tokens("Tür")) and not tx.names_phrase("eine Brandschutz-Tür", tx.tokens("Tür"))
+
+
 def test_equal_scores_are_ordered_by_how_close_the_description_is_to_the_definition():
     ontology = parse_ontology(json.dumps(terminus(
         {"@type": "Class", "@id": "A", "@documentation": {"@comment": "Sonderbau label."}},
@@ -207,3 +220,87 @@ def test_equal_scores_are_ordered_by_how_close_the_description_is_to_the_definit
     s = Matcher(ontology).suggest(bare_definition("Sonderbauten", "Sonderbauten sind Anlagen und Räume besonderer Art oder Nutzung, die einen "
                                                   "der Tatbestände erfüllen: Hochhäuser, Garagen, Verkaufsstätten, Schulen, Krankenhäuser."))
     assert [c.objectId.rsplit("#", 1)[1] for c in s.candidates] == ["B", "A"] and s.candidates[0].score == s.candidates[1].score
+
+
+# ── matcher 1.2.0: symbols, elliptic compounds, longer terms of the same document, false compound heads ──────────────
+def symbol_definition(symbol: str, meaning: str) -> dict:
+    return {"id": f"def-{symbol}", "term": {"original": symbol, "aliases": [], "designations": []}, "kind": "symbol", "category": "symbol",
+            "definiens": {"text": meaning}, "text": f"{symbol} {meaning}", "scope": {"kind": "document"}, "provenance": {"anchorElementId": "t1"}}
+
+
+def local_ids(suggestion) -> list[str]:
+    return [c.objectId.rsplit("#", 1)[1] for c in suggestion.candidates]
+
+
+BELL_ONTOLOGY = terminus(
+    {"@type": "Class", "@id": "Bell", "rim_width_mm": {"@type": "Optional", "@class": "xsd:decimal"},
+     "swing_gap_mm": {"@type": "Optional", "@class": "xsd:decimal"}, "mass_kg": {"@type": "Optional", "@class": "xsd:decimal"},
+     "total_gap_mm": {"@type": "Optional", "@class": "xsd:decimal"},
+     "@documentation": {"@comment": "Glocke: a cast bell of the tower.", "@properties": {
+         "rim_width_mm": "Rim width b (Breite des Schlagrings) in millimetres (mm).",
+         "swing_gap_mm": "Free gap q to the yoke in millimetres (mm).",
+         "mass_kg": "Mass per 5 q of bronze in kilograms (kg).",
+         "total_gap_mm": "Sum of both gaps in millimetres (mm); equals 2 times the free gap q."}}})
+
+
+def test_a_symbol_is_matched_by_the_quantity_it_stands_for_and_by_the_symbol_a_description_introduces():
+    matcher = Matcher(parse_ontology(json.dumps(BELL_ONTOLOGY).encode(), "o.json"))
+    named = matcher.suggest(symbol_definition("b", "Breite des Schlagrings"))  # the description documents the quantity's name
+    assert local_ids(named) == ["Bell/rim_width_mm"] and named.candidates[0].suggestedPredicate == "skos:closeMatch"
+    assert {(e.measure, e.subjectField) for e in named.candidates[0].evidence} >= {("documented_name_equality", "symbol_meaning"),
+                                                                                  ("symbol_in_description", "symbol")}
+    # no documented name in the definition's language: only the symbol the description introduces its quantity with.
+    # "5 q" (a unit after a number) and "… the free gap q" in a later statement of another description do not introduce it
+    written = matcher.suggest(symbol_definition("q", "Freier Abstand zum Joch"))
+    assert local_ids(written) == ["Bell/swing_gap_mm"]
+    assert (written.candidates[0].suggestedPredicate, written.candidates[0].evidence[0].measure) == ("skos:relatedMatch", "symbol_in_description")
+    assert "term_too_short_for_matching" not in written.warnings
+    # case matters, and a symbol that reads like a function word is never looked up
+    assert matcher.suggest(symbol_definition("Q", "Wärmemenge im Turm")).status == "no_match"
+    article = matcher.suggest(symbol_definition("a", "Wärmemenge im Turm"))
+    assert article.status == "no_match" and "term_too_short_for_matching" not in article.warnings  # the quantity's name was tried
+    # a short term that is no symbol definition is still not matched by its letters
+    assert "term_too_short_for_matching" in matcher.suggest(bare_definition("q", "q ist der freie Abstand.")).warnings
+
+
+def test_the_words_of_a_symbols_meaning_are_no_compound_head():
+    """"Höhe der Brüstung über dem Boden" describes a quantity; that a documented name ends with its last words ("fester
+    Boden") makes that element neither narrower nor broader than the symbol."""
+    ontology = parse_ontology(json.dumps(terminus(
+        {"@type": "Class", "@id": "Floor", "@documentation": {"@comment": "Fußboden (fester Boden): the walking surface."}})).encode(), "o.json")
+    assert Matcher(ontology).suggest(symbol_definition("k", "Höhe der Brüstung über festem Boden")).status == "no_match"
+    assert local_ids(Matcher(ontology).suggest(bare_definition("Boden", "Boden ist die begehbare Fläche."))) == ["Floor"]  # a term still is
+
+
+def test_an_elliptic_compound_in_a_description_is_read_written_out():
+    ontology = parse_ontology(json.dumps(terminus(
+        {"@type": "Enum", "@id": "TestKind", "@value": ["first", "second"],
+         "@documentation": {"@comment": "Kind of test: Werk-/Turm-Klangprüfung; Sichtprüfung."}})).encode(), "o.json")
+    for term in ("Werk-Klangprüfung", "Turm-Klangprüfung"):
+        s = Matcher(ontology).suggest(bare_definition(term, f"Die {term} ist die Prüfung des Klangs."))
+        assert local_ids(s) == ["TestKind"] and s.candidates[0].evidence[0].measure == "term_phrase_in_description"
+    assert tx.expand_ellipsis("A-/B-/C-Wert und Vor- und Haupt-Probe") == "A-Wert / B-Wert / C-Wert und Vor-Probe und Haupt-Probe"
+    assert tx.expand_ellipsis("Ein- und Ausgänge, Pumpen-Anlage") == "Ein- und Ausgänge, Pumpen-Anlage"  # where the first divides is not known
+
+
+def test_a_description_that_uses_a_longer_term_of_the_document_does_not_use_the_term_inside_it():
+    """'Glocke' and 'gesprungene Glocke' are both defined: a description about 'gesprungene Glocken' names the longer
+    term. The class whose description uses the bare term is still found, and without the longer definition (another
+    document) the phrase counts as before."""
+    ontology = parse_ontology(json.dumps(terminus(
+        {"@type": "Class", "@id": "RepairNote", "@documentation": {"@comment": "Reparaturvermerk für gesprungene Glocken, issued by the founder."}},
+        {"@type": "Class", "@id": "Carillon", "@documentation": {"@comment": "Glockenspiel: mehr als eine Glocke an einem Rahmen."}})).encode(), "o.json")
+    bell = bare_definition("Glocke", "Eine Glocke ist ein gegossener Klangkörper.")
+    cracked = dict(bare_definition("gesprungene Glocke", "Eine gesprungene Glocke ist eine Glocke mit einem Riss."), id="def-2")
+    both = {s.term: local_ids(s) for s in suggest_all([bell, cracked], ontology)}
+    assert both == {"Glocke": ["Carillon"], "gesprungene Glocke": ["RepairNote"]}
+    assert set(local_ids(suggest_all([bell], ontology)[0])) == {"Carillon", "RepairNote"}
+
+
+def test_a_derivational_ending_with_one_letter_before_it_is_no_compound_head():
+    """'Verstrebung' ends with the letters of the English name 'rung', but '-ung' only derives the noun; a real compound
+    head of the same length ('Turmwand', 'wand') still makes the class broader."""
+    ontology = parse_ontology(json.dumps(terminus({"@type": "Class", "@id": "Rung"}, {"@type": "Class", "@id": "Wand"})).encode(), "o.json")
+    assert Matcher(ontology).suggest(bare_definition("Verstrebung", "Die Verstrebung steift den Glockenstuhl aus.")).status == "no_match"
+    wall = Matcher(ontology).suggest(bare_definition("Turmwand", "Die Turmwand trägt den Glockenstuhl."))
+    assert local_ids(wall) == ["Wand"] and wall.candidates[0].suggestedPredicate == "skos:broadMatch"

@@ -29,7 +29,7 @@ from pathlib import Path
 
 from odos.ontology_mapping import store
 from odos.ontology_mapping.model import Decision, Ontology
-from odos.ontology_mapping.text import tokens
+from odos.ontology_mapping.text import STOPWORDS, fold, tokens
 
 log = logging.getLogger("odos.ontology_mapping")
 
@@ -138,6 +138,9 @@ def applicable_entries(accepted: list[Decision], ontology: Ontology, definitions
         term = definition["term"]
         entries.append({"definitionId": definition["id"], "term": term["original"],
                         "names": [n for n in dict.fromkeys([term["original"], term.get("citationForm"), *term.get("aliases", [])]) if n],
+                        # the names that are formula symbols: looked for as written ("h", not "H" or "hat"); never sent
+                        "symbols": sorted({*([term["original"]] if definition.get("category") == "symbol" else []),
+                                           *(g["text"] for g in term.get("designations") or [] if g.get("type") == "symbol")}),
                         "elementId": definition["provenance"]["anchorElementId"],
                         "elementIds": definition["provenance"].get("elementIds", []),
                         "citation": definition["provenance"].get("citation"),
@@ -160,6 +163,25 @@ def _pattern(term: str) -> re.Pattern:
     return re.compile(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", re.IGNORECASE)
 
 
+_OPERATOR = r"[=+·×*/<>≤≥^]"
+
+
+def _symbol_pattern(symbol: str) -> re.Pattern:
+    """A formula symbol as a word of its own, written exactly as it is defined: "die Steigung h muss", "2 h + a", not
+    "H", "hat", a unit after a number ("24 h"), a list marker ("a)") or an abbreviation ("z. B."). A symbol that reads
+    like a function word ("a", "in") counts only next to an operator ("a = 260 mm")."""
+    s = re.escape(symbol)
+    if fold(symbol) in STOPWORDS:
+        return re.compile(rf"{_OPERATOR}\s*{s}(?![\w)])|(?<![\w.]){s}\s*{_OPERATOR}")
+    return re.compile(rf"(?<![\w.])(?<!\d)(?<!\d\s){s}(?![\w)]|\.\s?[^\W\d_])")
+
+
+def _used(entry: dict, wording: str) -> bool:
+    """Whether the wording uses one of the entry's names: a term in any inflection, a symbol as written."""
+    symbols = set(entry.get("symbols") or ())
+    return any(_symbol_pattern(n).search(wording) if n in symbols else len(n) >= 2 and _pattern(n).search(wording) for n in entry["names"])
+
+
 def select(context: OntologyContext | None, wording: str, framing: set[str], target_ids: set[str], supplied_ids: set[str],
            estimate_tokens) -> tuple[list[dict], list[dict]]:
     """(items for `context.ontologyMappings`, findings) for one target: the mappings of the terms it uses or defines,
@@ -170,7 +192,7 @@ def select(context: OntologyContext | None, wording: str, framing: set[str], tar
     items, findings, used = [], [], 0
     for entry in context.entries:  # type: ignore[union-attr]
         defines_here = bool(set(entry["elementIds"] or [entry["elementId"]]) & target_ids)
-        used_here = any(_pattern(n).search(wording) for n in entry["names"] if len(n) >= 2)
+        used_here = _used(entry, wording)
         if not (defines_here or used_here):
             continue
         governs = entry["scope"].get("governsElementId")
@@ -178,7 +200,7 @@ def select(context: OntologyContext | None, wording: str, framing: set[str], tar
             findings.append({"context": "ontology", "definitionId": entry["definitionId"], "status": "out_of_scope",
                              "reason": "The term is used, but its definition governs another part of the document"})
             continue
-        item = {k: v for k, v in entry.items() if k not in ("names", "elementIds")}
+        item = {k: v for k, v in entry.items() if k not in ("names", "elementIds", "symbols")}
         if entry["elementId"] in supplied_ids:
             item["definitionText"] = None
             item["definitionSupplied"] = "target" if entry["elementId"] in target_ids else "context"

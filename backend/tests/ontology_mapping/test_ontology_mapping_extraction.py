@@ -294,3 +294,34 @@ def test_a_concept_the_model_writes_is_removed():
     part, _, notes = finalize(answer, [], "par-2", 0, {"par-2/abs-2"})
     assert part.entities == {"raum": {"label": "Raum", "src": "par-2/abs-2"}}
     assert notes["conceptsRemoved"] == [{"kind": "entities", "name": "raum"}]
+
+
+def symbol_entry(symbol, **kw):
+    return {**entry(symbol, **kw), "symbols": [symbol]}
+
+
+@pytest.mark.parametrize("symbol, wording, used", [
+    ("q", "Bei jeder Glocke muss der Abstand q mindestens 40 mm betragen.", True),
+    ("q", "Die Größen q und r sind in Millimetern einzusetzen.", True),
+    ("q", "Mindestwert q [mm]", True),
+    ("q", "Der Abstand Q ist frei wählbar.", False),            # another symbol
+    ("q", "Die Quote wird quartalsweise geprüft.", False),      # no word of its own
+    ("q", "Der Abstand q_min ist einzuhalten.", False),         # another symbol with an index
+    ("q", "Je Glocke sind 5 q Bronze zu wiegen.", False),       # a unit after a number
+    ("q", "Es gilt Buchstabe q) entsprechend.", False),         # a list marker
+    ("z", "Glocken sind z. B. aus Bronze.", False),             # an abbreviation
+    ("a", "Es gilt 2 h + a = 630 mm.", True),                   # reads like a function word: only next to an operator
+    ("a", "Der Auftritt a muss tief genug sein.", False),
+    ("a", "This is a bell.", False),
+    ("t_K", "Die Klangzeit t_K darf 4 s nicht überschreiten.", True),
+    ("t_K", "Die Klangzeit T_K darf 4 s nicht überschreiten.", False),
+])
+def test_a_formula_symbol_is_used_where_it_is_written_as_a_word_of_its_own(symbol, wording, used):
+    items, findings = select(context(symbol_entry(symbol)), wording, set(), {"x"}, set(), estimate)
+    assert [i["term"] for i in items] == ([symbol] if used else []) and len(findings) == (1 if used else 0)
+    assert all("symbols" not in i and "names" not in i for i in items)  # how a mapping was selected is not sent
+
+
+def test_a_one_letter_name_that_is_no_symbol_is_still_not_looked_up():
+    items, _ = select(context(entry("q")), "Der Abstand q muss mindestens 40 mm betragen.", set(), {"x"}, set(), estimate)
+    assert items == []

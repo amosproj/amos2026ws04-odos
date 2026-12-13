@@ -71,3 +71,49 @@ def contains_phrase(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
     """The needle's tokens as a contiguous run of the haystack's tokens."""
     n = len(needle)
     return bool(n) and any(haystack[i:i + n] == needle for i in range(len(haystack) - n + 1))
+
+
+_HYPHENATED = re.compile(r"[^\W\d_]-[^\W\d_]")  # letters joined by a hyphen: one compound word
+_ELLIPSIS = re.compile(r"(?<![\w-])([^\W\d_]+)-\s*(/|und|oder|bzw\.|and|or)\s*((?:[^\W\d_]+-)+)([^\W\d_]+)")
+
+
+def expand_ellipsis(text: str) -> str:
+    """`EG-/EU-Prüfung`, `Vor- und Haupt-Prüfung` -> `EG-Prüfung / EU-Prüfung`, `Vor-Prüfung und Haupt-Prüfung`: the
+    head a hyphen stands for is written out, so that each compound can be found as a phrase. Only where the second
+    part writes its hyphen: where `Ein- und Ausgänge` divides cannot be told."""
+    for _ in range(4):  # `A-/B-/C-Wert`: one pair at a time
+        text, changed = _ELLIPSIS.subn(lambda m: f"{m.group(1)}-{m.group(4)} {m.group(2)} {m.group(3)}{m.group(4)}", text or "")
+        if not changed:
+            break
+    return text
+
+
+def covered(sequence: tuple[str, ...], phrases: tuple[tuple[str, ...], ...]) -> set[int]:
+    """The positions of `sequence` that lie inside an occurrence of one of the phrases."""
+    out: set[int] = set()
+    for phrase in phrases:
+        n = len(phrase)
+        for i in range(len(sequence) - n + 1):
+            if sequence[i:i + n] == phrase:
+                out.update(range(i, i + n))
+    return out
+
+
+def names_phrase(text: str, needle: tuple[str, ...], within: tuple[tuple[str, ...], ...] = ()) -> bool:
+    """`contains_phrase` on the tokens of `text`, without the runs that are only a part of one hyphenated compound: the
+    "Anlage" of "WC-Anlage" or the "Tür" of "Brandschutz-Tür" names another, narrower thing than the term "Anlage" or
+    "Tür". The whole compound, and a run across several words, count as before. A run inside an occurrence of one of
+    the longer phrases `within` (other terms the document defines: "unvollständige Maschine" for "Maschine") names
+    that other term and does not count either. An elliptic compound (`EG-/EU-Prüfung`) is read written out."""
+    n = len(needle)
+    words: list[tuple[str, int, int]] = []  # token, number of its word, tokens of that word if it is a compound (else 0)
+    for k, word in enumerate(expand_ellipsis(text or "").split()):
+        own = tokens(word)
+        words += [(t, k, len(own) if _HYPHENATED.search(word) else 0) for t in own]
+    other = covered(tuple(t for t, _, _ in words), within) if within else set()
+    for i in range(len(words) - n + 1):
+        run = words[i:i + n]
+        if tuple(t for t, _, _ in run) == needle and not (len({k for _, k, _ in run}) == 1 and run[0][2] > n) \
+                and not other.issuperset(range(i, i + n)):
+            return True
+    return False

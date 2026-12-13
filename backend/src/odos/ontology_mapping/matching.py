@@ -6,8 +6,10 @@ Stages (each adds evidence; the score is the strongest primary evidence plus sma
 2. fuzzy: token Dice and character-trigram Dice of the same names, and a compound or phrase head (`Schulgebäude` and
    `school building` end with `Gebäude` / `building`: the ontology term is narrower);
 3. synonym and description: the names an ontology documents in its comments (`Treppenraum / Treppenhaus: ...`,
-   parenthesised terms) and the term as a phrase of the description; the definition text and the description compared
-   by TF-IDF cosine (support only);
+   parenthesised terms) and the term as a phrase of the description (not inside a longer term the same document
+   defines); the definition text and the description compared by TF-IDF cosine (support only). A symbol definition is
+   compared by the quantity it stands for (`w`: "lichte Laufbreite") and by the symbol a description introduces its
+   quantity with ("Clear width w ...");
 4. structural: a superclass named in the defining expression (genus), the class a property belongs to named in the
    definition, a symbol definition and a property;
 5. semantic (optional, off by default): a pluggable scorer; see Documentation/ontology-mapping.md for the evaluation.
@@ -28,7 +30,7 @@ from typing import Protocol
 from odos.ontology_mapping import text as tx
 from odos.ontology_mapping.model import Candidate, Evidence, Ontology, OntologyTerm, Suggestion
 
-MATCHER_VERSION = "1.1.0"
+MATCHER_VERSION = "1.2.0"
 INFLECTION_PREFIX = 5
 CANDIDATE_THRESHOLD = 0.55
 MAX_CANDIDATES = 5
@@ -37,6 +39,10 @@ FUZZY_MIN = 0.72
 STRUCTURAL_BOOST = 0.08
 _LEAD_SPLIT = re.compile(r"\s*(?:/|,|;|\bor\b|\boder\b|\bbzw\.)\s*", re.I)
 _PAREN = re.compile(r"\(([^()]{2,80})\)")
+_ARTICLE = re.compile(r"^(?:der|die|das|den|dem|ein|eine|einen|the|an?)\s+", re.I)
+# endings that derive a noun from another word: the letters before them are no word of their own ("Umwehr-ung")
+_DERIVATION = ("ung", "heit", "keit", "schaft", "tion", "taet", "nis")
+SYMBOL_IN_DESCRIPTION = 0.62
 
 
 class SemanticScorer(Protocol):
@@ -69,6 +75,7 @@ def lead_terms(description: str | None) -> list[str]:
     parentheses (`... (notwendige Treppe)`): short phrases without digits or section signs."""
     if not description:
         return []
+    description = tx.expand_ellipsis(description)
     out: list[str] = []
     head = description.split(":", 1)[0] if ":" in description[:160] else ""
     head = _PAREN.sub(" ", head)
@@ -92,6 +99,7 @@ class _Target:
     leads: list[_Name]
     description_tokens: tuple[str, ...]
     vector: dict[str, float] = field(default_factory=dict)
+    introduction: str = ""  # the first statement of the description, without its parentheses
 
 
 def _target(term: OntologyTerm) -> _Target:
@@ -102,7 +110,8 @@ def _target(term: OntologyTerm) -> _Target:
         if (n := _name(field_, value)) and all(n.key != m.key or n.field != m.field for m in names):
             names.append(n)
     leads = [n for p in lead_terms(term.description) if (n := _name("description_lead_term", p))]
-    return _Target(term, names, leads, tx.tokens(term.description or ""))
+    introduction = " ".join(re.split(r"[;:]|\.\s", _PAREN.sub(" ", term.description or ""), maxsplit=1)[0].split())
+    return _Target(term, names, leads, tx.tokens(tx.expand_ellipsis(term.description or "")), introduction=introduction)
 
 
 def _subject_names(definition: dict) -> list[_Name]:
@@ -116,7 +125,26 @@ def _subject_names(definition: dict) -> list[_Name]:
             continue
         if (n := _name(field_, value)) and all(n.key != m.key for m in out):
             out.append(n)
+    if definition.get("category") == "symbol":
+        # "w: lichte Laufbreite": a symbol has no name of its own, the quantity it stands for has (a short phrase)
+        meaning = _ARTICLE.sub("", _definiens(definition))
+        if 1 <= len(meaning.split()) <= 8 and (n := _name("symbol_meaning", meaning)) and len(n.key) >= 4 and all(n.key != m.key for m in out):
+            out.append(n)
     return out
+
+
+def _symbol(definition: dict) -> str | None:
+    """The symbol a symbol definition defines, unless it reads like a function word ("a", "in")."""
+    symbol = ((definition.get("term") or {}).get("original") or "").strip()
+    if definition.get("category") != "symbol" or not (1 <= len(symbol) <= 6) or " " in symbol or tx.fold(symbol) in tx.STOPWORDS:
+        return None
+    return symbol
+
+
+def _introduces(introduction: str, symbol: str) -> bool:
+    """"Free distance g to the obstacle": the description introduces its quantity with the symbol, written as in the
+    definition (case matters: "h" is not "H"), after a word (not a number: "5 m" is a unit) and as a word of its own."""
+    return bool(re.search(rf"(?<=[^\W\d_][^\W\d_]\s){re.escape(symbol)}(?=[\s,)]|\.?$)", introduction))
 
 
 def _definiens(definition: dict) -> str:
@@ -156,6 +184,8 @@ def _head(subject: _Name, obj: _Name) -> str | None:
             return False
         if len(longer.tokens) > len(shorter.tokens) and longer.tokens[-len(shorter.tokens):] == shorter.tokens:
             return True
+        if any(shorter.key.endswith(d) and len(shorter.key) <= len(d) + 1 for d in _DERIVATION):
+            return False  # "rung" at the end of "Umwehrung" is one letter and the ending "-ung", not the word "rung"
         return len(longer.key) >= len(shorter.key) + 3 and longer.key.endswith(shorter.key)
     if ends(obj, subject):
         return "narrower"
@@ -193,8 +223,8 @@ class Matcher:
                 label_owners[tx.key(t.term.localName.split("/")[-1])].add(t.term.owner or "")
         self.shared_labels = {k for k, owners in label_owners.items() if len(owners) > 1}
 
-    def _blocked(self, names: list[_Name], definiens_tokens: tuple[str, ...]) -> set[str]:
-        out: set[str] = set()
+    def _blocked(self, names: list[_Name], definiens_tokens: tuple[str, ...], symbol: str | None = None) -> set[str]:
+        out: set[str] = {t.term.id for t in self.targets if _introduces(t.introduction, symbol)} if symbol else set()
         for n in names:
             for token in n.tokens:
                 out |= self.index.get("t:" + token, set()) | self.index.get("d:" + token, set())
@@ -212,21 +242,25 @@ class Matcher:
                 out |= self.index.get("t:" + token, set()) | self.index.get("d:" + token, set())
         return out
 
-    def suggest(self, definition: dict) -> Suggestion:
+    def suggest(self, definition: dict, defined: tuple[tuple[str, ...], ...] = ()) -> Suggestion:
+        """`defined`: the token runs of the other terms the document defines (`suggest_all`). A description that uses a
+        longer one of them ("unvollständige Maschine") does not use this term ("Maschine") there."""
         names = _subject_names(definition)
+        symbol = _symbol(definition)
         definiens = _definiens(definition)
         definiens_tokens = tx.tokens(definiens)
         warnings = _definition_warnings(definition)
         term_label = (definition.get("term") or {}).get("original") or ""
-        if not names:
+        if not names and not symbol:
             return Suggestion(definitionId=definition["id"], term=term_label, status="no_match", candidates=[],
                               warnings=sorted({*warnings, "term_too_short_for_matching"}))
-        has_symbol = any(d.get("type") == "symbol" for d in (definition.get("term") or {}).get("designations") or [])
+        has_symbol = definition.get("category") == "symbol" or \
+            any(d.get("type") == "symbol" for d in (definition.get("term") or {}).get("designations") or [])
         definition_vector = _vector(definiens_tokens + tuple(t for n in names for t in n.tokens), self.idf)
         scored: list[tuple[float, str, list[Evidence], str]] = []
-        for term_id in sorted(self._blocked(names, definiens_tokens)):
+        for term_id in sorted(self._blocked(names, definiens_tokens, symbol)):
             target = self.by_id[term_id]
-            evidence, primary, predicate = self._primary(names, target)
+            evidence, primary, predicate = self._primary(names, target, symbol, defined)
             cos = _cosine(definition_vector, target.vector)
             shared = [t for t in definition_vector if t in target.vector and len(t) >= 4]
             if cos >= 0.2:
@@ -262,7 +296,8 @@ class Matcher:
         return Suggestion(definitionId=definition["id"], term=term_label, status="candidates" if candidates else "no_match",
                           candidates=candidates, warnings=sorted(warnings))
 
-    def _primary(self, names: list[_Name], target: _Target) -> tuple[list[Evidence], float, str]:
+    def _primary(self, names: list[_Name], target: _Target, symbol: str | None = None,
+                 defined: tuple[tuple[str, ...], ...] = ()) -> tuple[list[Evidence], float, str]:
         evidence: list[Evidence] = []
         best, predicate = 0.0, "skos:relatedMatch"
 
@@ -273,7 +308,12 @@ class Matcher:
             if score > best:
                 best, predicate = score, pred
 
+        described = _Name("description", target.term.description or "", "", (), frozenset())
+        if symbol and _introduces(target.introduction, symbol):
+            add("description", "symbol_in_description", SYMBOL_IN_DESCRIPTION, _Name("symbol", symbol, "", (), frozenset()), described,
+                "skos:relatedMatch", "the description introduces its quantity with the symbol; the same letter may stand for another quantity")
         for s in names:
+            meaning = s.field == "symbol_meaning"  # a description of the quantity, not a term: its words are no compound head
             for o in target.names:
                 if s.key == o.key:
                     add("lexical", "normalized_label_equality", 1.0 if o.field == "label" else 0.95, s, o, "skos:closeMatch")
@@ -282,7 +322,7 @@ class Matcher:
                 if sim >= FUZZY_MIN:
                     add("fuzzy", "max(token_dice, char_trigram_dice)", 0.85 * sim, s, o,
                         "skos:closeMatch" if sim >= 0.85 else "skos:relatedMatch")
-                if head := _head(s, o):
+                if not meaning and (head := _head(s, o)):
                     add("fuzzy", "compound_or_phrase_head", 0.72, s, o, "skos:narrowMatch" if head == "narrower" else "skos:broadMatch",
                         f"the ontology name is {head} than the term")
             for o in target.leads:
@@ -293,17 +333,20 @@ class Matcher:
                 sim = max(tx.dice(set(s.tokens), set(o.tokens)), tx.dice(s.grams, o.grams))
                 if sim >= 0.85:
                     add("synonym", "documented_name_similarity", 0.8 * sim, s, o, "skos:closeMatch")
-                elif head := _head(s, o):
+                elif not meaning and (head := _head(s, o)):
                     add("synonym", "documented_name_head", 0.68, s, o, "skos:narrowMatch" if head == "narrower" else "skos:broadMatch",
                         f"the documented name is {head} than the term")
-            if any(e.stage == "synonym" and e.subjectField == s.field for e in evidence):
+            if any(e.stage == "synonym" and e.subjectField == s.field for e in evidence) or (meaning and len(s.tokens) < 2):
                 continue
-            described = _Name("description", target.term.description or "", "", (), frozenset())
-            if len(s.tokens) and tx.contains_phrase(target.description_tokens, s.tokens):
+            # a longer term of the same document that contains this one: where the description uses it, it names that term
+            longer = tuple(d for d in defined if len(d) > len(s.tokens) and tx.contains_phrase(d, s.tokens))
+            if len(s.tokens) and tx.names_phrase(target.term.description or "", s.tokens, longer):
                 add("description", "term_phrase_in_description", 0.66, s, described, "skos:relatedMatch",
                     "the description uses the term; it may name the term without being it")
             elif len(s.tokens) == 1 and len(s.key) >= 6:
-                near = max((tx.dice(s.grams, tx.trigrams(t)) for t in target.description_tokens if len(t) >= 5), default=0.0)
+                other = tx.covered(target.description_tokens, longer) if longer else set()
+                near = max((tx.dice(s.grams, tx.trigrams(t)) for k, t in enumerate(target.description_tokens) if len(t) >= 5 and k not in other),
+                           default=0.0)
                 if near >= 0.8:
                     add("description", "term_inflection_in_description", round(0.6 * near + 0.1, 4), s, described,
                         "skos:relatedMatch", "a word of the description is a close variant of the term")
@@ -397,4 +440,5 @@ def _definition_warnings(definition: dict) -> set[str]:
 
 def suggest_all(definitions: list[dict], ontology: Ontology, semantic: SemanticScorer | None = None) -> list[Suggestion]:
     matcher = Matcher(ontology, semantic)
-    return [matcher.suggest(d) for d in definitions]
+    defined = tuple(sorted({n.tokens for d in definitions for n in _subject_names(d) if n.field != "symbol_meaning" and len(n.tokens) > 1}))
+    return [matcher.suggest(d, defined) for d in definitions]
