@@ -302,6 +302,36 @@ def test_a_derogation_whose_targets_are_all_left_out_is_left_out():
     assert plan.exportable == ["r-5.1"] and reasons(plan) == {"d-6": [("no_exported_target", "")]}
 
 
+def limited_exception() -> dict:
+    """The machine standard with a limit of its exception, extracted as a derogation of the derogation (no valid target)."""
+    data = machine_standard()
+    data["facts"]["machine.public_demonstration"] = {"label": "shown in a public demonstration", "type": "boolean"}
+    data["rules"].append({"id": "d-7", "type": "derogation", "subject": "machine", "target": {"rule": "d-6"}, "effect": "not_applicable",
+                          "text": "The exception of clause 6 does not apply to prototypes shown in a public demonstration.",
+                          "when": {"fact": "machine.public_demonstration"}, "src": ["doc/c-7"]})
+    return data
+
+
+def test_a_rule_is_not_exported_without_the_limit_that_names_it_even_when_that_limit_has_no_valid_target():
+    """Exporting d-6 without d-7 would let the exception apply where the text withdraws it (a false compliant result):
+    d-6 waits for d-7, and the requirements d-6 changes wait with it. The unrelated requirement is exported."""
+    data = limited_exception()
+    graph = review.needs_graph(data)
+    assert graph["d-6"].derogations == {"d-7"} and graph["r-4.1"].derogations == {"d-6"}
+    plan, _ = decide(data, accepted=["r-4.1", "r-4.2", "r-5.1", "d-6", "d-7"])
+    assert plan.exportable == ["r-5.1"]
+    why = reasons(plan)
+    assert why["d-7"] == [("derogation_target", "")]
+    assert set(why) == {"r-4.1", "r-4.2", "d-6", "d-7"}
+    assert "d-7" in next(e for e in plan.excluded if e["id"] == "d-6")["rootCauses"]
+    assert "waiting for derogation d-7, whose target is unresolved" in plan.message
+    # the reviewer's decision that the limit does not apply releases the rules; rejecting it as an error does not
+    plan, _ = decide(data, accepted=["r-4.1", "r-4.2", "r-5.1", "d-6"], not_applicable=["d-7"])
+    assert plan.exportable == ["r-4.1", "r-4.2", "r-5.1", "d-6"]
+    plan, _ = decide(data, accepted=["r-4.1", "r-4.2", "r-5.1", "d-6"], rejected=["d-7"])
+    assert plan.exportable == ["r-5.1"]
+
+
 # ── the derogation safety policy: a rejected exception is not an exception that does not apply ──────────────────────
 def test_a_derogation_rejected_as_incorrectly_extracted_blocks_the_requirements_it_changes():
     plan, entries = decide(machine_standard(), accepted=["r-4.1", "r-4.2", "r-5.1"], rejected=["d-6"])

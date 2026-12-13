@@ -274,9 +274,11 @@ class Needs:
 
     - `all`: the definitions of the derived facts it reads (directly, through `$item.property` or a relation, or in a
       scope that governs it) and the rules it refers to (`{rule, is}`). Every one must be exported.
-    - `derogations` (a requirement): the derogations that change it, ambiguous ones included. Every one must be exported:
-      a requirement is never exported without an exception that applies to it. The one exception is a derogation a
-      reviewer decided does not apply (`waived`; a derogation rejected as incorrectly extracted is not waived).
+    - `derogations`: the derogations that change it (a requirement), ambiguous ones included, and every derogation that
+      names it as its target rule, also one whose target cannot be resolved (a derogation of a derogation, an unknown
+      node). Every one must be exported: a rule is never exported without an exception or limit that applies to it. The
+      one exception is a derogation a reviewer decided does not apply (`waived`; a derogation rejected as incorrectly
+      extracted is not waived).
     - `targets` (a derogation): the requirements it changes. One exported target is enough: a derogation of several
       requirements does not make them depend on each other. Its other targets are simply not in the export.
     - `missing`: rule IDs it needs that the rule set does not contain."""
@@ -311,8 +313,12 @@ def export_needs(ruleset: dict, rule_id: str, parent_of: ParentOf = default_pare
     read |= _reaching(rule.get("subject"), read, entities, facts)
     wanted = (deps.definitions | {ctx.defined[n] for n in read if n in ctx.defined} | model.rules_referenced(body)) - {rule_id}
     out = Needs()
+    # a derogation that names this rule as its target limits it even where the target cannot be resolved (a derogation of
+    # a derogation, an unknown node): the named rule is not exported without it
+    out.derogations = {d for d, other in ctx.by_id.items() if d != rule_id and other.get("type") == "derogation"
+                       and isinstance(other.get("target"), dict) and other["target"].get("rule") == rule_id}
     if rule.get("type") == "requirement":
-        out.derogations = {r.derogation for r in ctx.targets.incoming(rule_id)} - {rule_id}
+        out.derogations |= {r.derogation for r in ctx.targets.incoming(rule_id)} - {rule_id}
     elif rule.get("type") == "derogation":
         out.targets = {r.rule for r in ctx.targets.of(rule_id) if r.rule and r.rule != rule_id}
     for rid in wanted | out.derogations | out.targets:
