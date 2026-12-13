@@ -8,7 +8,7 @@ import {
   removeOntologyMapping, searchOntologyTerms, uploadOntology,
 } from "./live";
 import {
-  PREDICATE_LABELS, evidenceText, notApplicableText, termName, warningText,
+  LANE_LABELS, LANE_ORDER, PREDICATE_LABELS, evidenceText, notApplicableText, termName, warningText,
   type MappingDecisionRequest, type MappingLlmContext, type MappingRow, type MappingView, type OntologySource, type OntologyTermSummary, type Predicate,
 } from "./ontologyMapping";
 import { useReviewerName } from "./useRuleReviews";
@@ -96,9 +96,9 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
   /** Records a decision; resolves with the reason it was refused (shown in the row), or null. */
   const decide = async (body: MappingDecisionRequest): Promise<string | null> => {
     if (!job) return "No document is open.";
-    if (body.action !== "reset" && !reviewer.trim()) return "Enter your reviewer name (above the list) before saving a decision.";
     // a decision made on an outdated row (another tab or reviewer changed it) is refused: show the current state
-    const reload = (_: string, e: unknown) => {
+    const reload = (text: string, e: unknown) => {
+      if (e instanceof HttpError && e.status === 409) setError(text); // the row may move to another group: say it here
       if (e instanceof HttpError && e.status === 409) void getOntologyMapping(job).then(next => show(++request.current, next), () => {});
     };
     return act("Saving decision…", () => decideOntologyMapping(job, { ...body, reviewer: reviewer.trim() }), reload);
@@ -148,7 +148,7 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
         {session.choice === "skip" && stored && <p className="alert warn" role="note">A mapping is stored for this document, and rule extraction uses its accepted mappings. Remove the ontology to extract without it.</p>}
         {(loading || busy) && <p role="status">{loading ? "Loading the mapping…" : busy}</p>}
         {error && <p className="alert error" role="alert">{error}</p>}
-        <p className="twin-note">Suggestions are computed by the backend from names, synonyms, descriptions and the ontology structure, without an LLM. A score measures similarity, not certainty. Nothing is used until a reviewer accepts it, and no suggestion is ever an exact match on its own.</p>
+        <p className="twin-note">Suggestions are computed by the backend from names, synonyms, descriptions and the ontology structure, without an LLM. A score measures similarity, not certainty. Only an unambiguous name match is accepted automatically (never as an exact match, and you can undo it); everything else waits for a reviewer.</p>
         {!job && <p>Process a real document first to load its extracted definitions.</p>}
       </section>
       {view?.rows && ontology && job && <ReviewSection view={view} job={job} reviewer={reviewer} onReviewer={setReviewer} busy={busy !== null} onDecide={decide}
@@ -185,14 +185,23 @@ function ReviewSection({ view, job, reviewer, onReviewer, busy, onDecide, onRege
 }) {
   const counts = view.counts;
   const rows = view.rows ?? [];
+  const lanes = LANE_ORDER.map(lane => ({ lane, rows: rows.filter(r => r.lane === lane) })).filter(g => g.rows.length > 0);
   return <section className="twin-card" aria-label="Review definition mappings">
     <h2>Review mappings</h2>
-    {counts && <p>{counts.accepted} accepted · {counts.rejected} rejected · {counts.unmappable} without a fitting term · {counts.pending} pending{counts.noCandidates ? ` · ${counts.noCandidates} without candidates` : ""}</p>}
+    {counts && <ul className="mapping-summary" aria-label="Mapping status">
+      <li className="lane-auto"><strong>{counts.auto + counts.approved}</strong> matched{counts.auto ? ` (${counts.auto} automatically)` : ""}</li>
+      <li className="lane-review"><strong>{counts.review}</strong> need review</li>
+      <li className="lane-unmatched"><strong>{counts.unmatched}</strong> without candidate</li>
+      {counts.rejected + counts.unmappable > 0 && <li><strong>{counts.rejected + counts.unmappable}</strong> rejected or without a fitting term</li>}
+    </ul>}
     {view.suggestionsStale && <p className="alert warn" role="alert">The legal text changed since these suggestions were made. <button className="btn small" disabled={busy} onClick={onRegenerate}>Match again</button></p>}
-    <label className="mapping-reviewer">Reviewer name <input value={reviewer} onChange={e => onReviewer(e.target.value)} /></label>
-    <p className="muted">Compare meaning and scope, not only names. Choose the relation from the legal term to the ontology term. An exact match, a definition with uncertainty or a manually chosen term needs a comment; so does a rejection. Decisions are saved for this document.</p>
+    <p className="muted">Clear name matches are accepted automatically and used by rule extraction; you can approve, reject or undo each of them. Uncertain definitions wait for you with ranked suggestions, and nothing uncertain is accepted on its own. Your name and a comment are optional. Decisions are saved for this document.</p>
+    <label className="mapping-reviewer">Reviewer name (optional) <input value={reviewer} onChange={e => onReviewer(e.target.value)} /></label>
     {rows.length === 0 && <p>No definitions were extracted. The legal input remains unchanged.</p>}
-    {rows.map(row => <MappingRowView key={row.definition.id} row={row} job={job} busy={busy} onDecide={onDecide} />)}
+    {lanes.map(g => <details key={g.lane} className={`mapping-lane lane-${g.lane}`} open={g.lane === "review" || (g.lane === "unmatched" && g.rows.length <= 12)}>
+      <summary><h3>{LANE_LABELS[g.lane]} <small>{g.rows.length}</small></h3></summary>
+      {g.rows.map(row => <MappingRowView key={row.definition.id} row={row} job={job} busy={busy} onDecide={onDecide} />)}
+    </details>)}
   </section>;
 }
 
@@ -232,7 +241,7 @@ function MappingRowView({ row, job, busy, onDecide }: { row: MappingRow; job: st
   const manual = (found ?? []).filter(t => !known.has(t.id));
   choices.push(...manual.map(t => ({ id: t.id, term: t, score: null, suggested: "skos:relatedMatch" as Predicate, evidence: null })));
   return <details className="mapping-row">
-    <summary>{d.term} → {headline} <span>{row.status}</span>{row.warnings.length > 0 && <em className="mapping-flag" title={row.warnings.map(warningText).join("\n")}>{row.warnings.length} warning{row.warnings.length === 1 ? "" : "s"}</em>}</summary>
+    <summary>{d.term} → {headline} <span className={`mapping-lane-badge lane-${row.lane}`}>{LANE_LABELS[row.lane]}</span>{row.lane !== "auto" && row.warnings.length > 0 && <small className="muted" title={row.warnings.map(warningText).join("\n")}> · {warningText(row.warnings[0])}{row.warnings.length > 1 ? ` (+${row.warnings.length - 1})` : ""}</small>}</summary>
     <div className="mapping-columns">
       <div><h3>Legal definition</h3><p><strong>{d.citation ?? d.anchorElementId}</strong>{d.pages.length > 0 && <small> · page {d.pages.join(", ")}</small>}</p>
         <p>{d.text}</p>
@@ -242,7 +251,8 @@ function MappingRowView({ row, job, busy, onDecide }: { row: MappingRow; job: st
         {row.warnings.length > 0 && <ul className="mapping-warnings">{row.warnings.map(w => <li key={w}>{warningText(w)}</li>)}</ul>}
       </div>
       <div><h3>Your review</h3>
-        <label>Review comment / scope explanation<textarea value={comment} onChange={e => setComment(e.target.value)} /></label>
+        <details className="mapping-note"><summary>Add a note (optional)</summary>
+          <label>Review comment<textarea value={comment} onChange={e => setComment(e.target.value)} /></label></details>
         {rowError && <p className="alert error" role="alert">{rowError}</p>}
         <div className="mapping-actions">
           {unmappable ? <button className="btn" disabled={busy} onClick={() => void send({ objectId: null, action: "reset" })}>Undo “no fitting term”</button>
@@ -262,17 +272,19 @@ function MappingRowView({ row, job, busy, onDecide }: { row: MappingRow; job: st
             {t?.description && <p className="muted">{t.description}</p>}
             {t?.parents.length ? <p className="muted">Subclass of {t.parents.map(p => p.label).join(", ")}</p> : null}
             {choice.evidence && <details><summary>Evidence</summary><ul className="mapping-evidence">{choice.evidence.map((e, i) => <li key={i}>{evidenceText(e)}</li>)}</ul></details>}
-            <label>Relation (legal term → ontology term) <select value={relation} disabled={busy || Boolean(decision)}
+            <label className="mapping-relation">Relation <select value={relation} disabled={busy || (Boolean(decision) && decision?.approval !== "automatic")}
               onChange={e => setRelations({ ...relations, [choice.id]: e.target.value as Predicate })}>
               {PREDICATES.map(p => <option key={p} value={p}>{PREDICATE_LABELS[p]} ({p}){p === choice.suggested && choice.evidence ? " · suggested" : ""}</option>)}
             </select></label>
-            {decision ? <p className="mapping-decision">{decision.status === "accepted" ? "Accepted" : "Rejected"} as {PREDICATE_LABELS[decision.predicate ?? "skos:relatedMatch"]} · {decision.reviewer} · {decision.decidedAt}
+            {decision ? <p className="mapping-decision">{decision.status === "accepted" ? (decision.approval === "automatic" ? "Matched automatically" : "Approved") : "Rejected"} as {PREDICATE_LABELS[decision.predicate ?? "skos:relatedMatch"]} · {decision.approval === "automatic" ? "not yet confirmed by a person" : decision.reviewer} · {decision.decidedAt}
               {decision.comment && <> · {decision.comment}</>}{decision.carriedFrom && <> · kept from an earlier ontology version</>}
               {decision.status === "accepted" && !decision.applies && <strong> · not used by rule extraction: {notApplicableText(decision.notApplicableReason)}</strong>}
-              {" "}<button className="btn small" disabled={busy} onClick={() => void send({ objectId: choice.id, action: "reset" })}>Reset</button></p>
+              {" "}{decision.approval === "automatic" && <button className="btn small primary" disabled={busy} onClick={() => void send({ objectId: choice.id, action: "accept", predicate: relation })}>Approve</button>}
+              {" "}{decision.approval === "automatic" && <button className="btn small" disabled={busy} onClick={() => void send({ objectId: choice.id, action: "reject", predicate: decision.predicate })}>Reject</button>}
+              {" "}<button className="btn small" disabled={busy} onClick={() => void send({ objectId: choice.id, action: "reset" })}>{decision.approval === "automatic" ? "Undo" : "Reset"}</button></p>
               : <div className="mapping-actions">
-                <button className="btn" disabled={busy || Boolean(unmappable)} onClick={() => void send({ objectId: choice.id, action: "accept", predicate: relation })}>Accept mapping</button>
-                <button className="btn" disabled={busy} onClick={() => void send({ objectId: choice.id, action: "reject", predicate: relation })}>Reject suggestion</button>
+                <button className="btn" disabled={busy || Boolean(unmappable)} onClick={() => void send({ objectId: choice.id, action: "accept", predicate: relation })}>Approve</button>
+                <button className="btn" disabled={busy} onClick={() => void send({ objectId: choice.id, action: "reject", predicate: relation })}>Reject</button>
               </div>}
           </li>;
         })}</ol>

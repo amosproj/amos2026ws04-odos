@@ -14,6 +14,8 @@ export interface OntologyTermSummary {
 export interface MappingDecision {
   definitionId: string; objectId: string | null; status: "accepted" | "rejected" | "unmappable"; predicate: Predicate | null;
   comment: string; reviewer: string; decidedAt: string; origin: "suggestion" | "manual"; score: number | null; carriedFrom: string | null;
+  /** automatic: accepted by the matcher (unambiguous name match), not yet confirmed by a person */
+  approval: "human" | "automatic";
   applies: boolean; notApplicableReason: string | null;
 }
 export interface DefinitionSummary {
@@ -21,8 +23,10 @@ export interface DefinitionSummary {
   anchorElementId: string; pages: number[]; scope: { kind?: string; governsElementId?: string | null; status?: string; phrase?: string | null };
   uncertainty: string[]; category: string | null;
 }
+/** auto: accepted by the matcher · approved: confirmed by a person · review: candidates wait for a decision · unmatched: no candidate */
+export type Lane = "auto" | "approved" | "review" | "unmatched" | "rejected" | "unmappable";
 export interface MappingRow {
-  definition: DefinitionSummary; status: "accepted" | "rejected" | "pending" | "unmappable"; suggestionStatus: "candidates" | "no_match";
+  definition: DefinitionSummary; lane: Lane; status: "accepted" | "rejected" | "pending" | "unmappable"; suggestionStatus: "candidates" | "no_match";
   /** Revision of this row's decisions; sent back with a decision so a concurrent change is refused, not overwritten. */
   revision: string;
   warnings: string[]; candidates: Candidate[]; decisions: MappingDecision[]; terms: Record<string, OntologyTermSummary>;
@@ -31,7 +35,7 @@ export interface OntologyInfo { id: string; title: string; version: string; form
 export interface MappingView {
   ontology: OntologyInfo | null; ontologySource?: OntologySource; definitionsCount?: number; mappingSetId?: string;
   matcher?: { version: string; semantic?: string | null } | null; generatedAt?: string; suggestionsStale?: boolean;
-  counts?: Record<"accepted" | "rejected" | "pending" | "unmappable" | "noCandidates" | "applicable", number>;
+  counts?: Record<"accepted" | "rejected" | "pending" | "unmappable" | "noCandidates" | "applicable" | "auto" | "approved" | "review" | "unmatched", number>;
   rows?: MappingRow[]; predicates?: { id: Predicate; meaning: string }[];
 }
 export interface MappingDecisionRequest {
@@ -50,6 +54,12 @@ export const PREDICATE_LABELS: Record<Predicate, string> = {
   "skos:narrowMatch": "narrower ontology term",
   "skos:relatedMatch": "related",
 };
+
+export const LANE_LABELS: Record<Lane, string> = {
+  auto: "Matched automatically", approved: "Approved", review: "Needs review", unmatched: "No candidate", rejected: "Rejected", unmappable: "No fitting term",
+};
+/** Where a lane is listed; review and unmatched first, because they are the ones that need a person. */
+export const LANE_ORDER: Lane[] = ["review", "unmatched", "auto", "approved", "rejected", "unmappable"];
 
 const WARNINGS: Record<string, string> = {
   several_candidates_score_alike: "Several candidates score almost the same: compare them before choosing.",
