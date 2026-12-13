@@ -138,9 +138,9 @@ All four require a completed job (`409` otherwise); review writes are refused wh
 
 **`GET /api/jobs/{id}/rule-reviews/history?ruleId=…`** the audit trail of one rule, oldest first, across all extractions of the job: `[ { id, extractionId, action, decision, reviewer, reason, at, edited, ruleSha256 } ]`. Earlier extractions' events are history only; they are never applied to a newer `rules.json` (decision 4).
 
-**`GET /api/jobs/{id}/rule-reviews/approved-export`** `{ _review: { extractionId, exportedAt, source: "human-accepted" }, rules: [...] }`: the effective record of every accepted rule, each with `review.status: "approved"` and a note `Approved by <name> on <date> (ODOS review)`, each validated against the schema. Rejected and pending rules are not included. Download name `<stem>.approved.rules.json` (`?download=true` adds the header). It is built on request and never written over `rules.json`.
+**`GET /api/jobs/{id}/rule-reviews/approved-export`** `{ _review: { extractionId, exportedAt, source: "human-accepted" }, rules: [...] }` (2.0 design; the 3.0 export has `_generation.review.reviewedAt` instead of `exportedAt`, §5.9): the effective record of every accepted rule, each with `review.status: "approved"` and a note `Approved by <name> on <date> (ODOS review)`, each validated against the schema. Rejected and pending rules are not included. Download name `<stem>.approved.rules.json` (`?download=true` adds the header). It is built on request and never written over `rules.json`.
 
-**Structural validity** is a fact of its own, apart from the decision, the advisory `verification` and `review.machineCheckable`. Every entry of `GET .../rule-reviews` carries `validity: { valid, issues[] }` for the record in force (the edited record, else the original), and the state carries `export: { accepted, invalid, blockedBy[], ready }`. A rule that is not valid Rule JSON 2.0 (for example a model that wrote `informational`, a `normativeCategory` value, as `classification.type`) cannot be newly accepted (`POST` answers 422 with the reason); it can be rejected, or edited into shape through the normal edit, which is validated by the same schema. A valid rule that is not machine-checkable can be accepted. An acceptance that predates this rule stays as it is (no decision or history is changed), and the export then answers **422** `{ detail, invalidRules: [{ id, issues[] }] }` instead of exporting a partial file: nothing is silently left out or repaired.
+**Structural validity** is a fact of its own, apart from the decision, the advisory `verification` and `review.machineCheckable`. Every entry of `GET .../rule-reviews` carries `validity: { valid, issues[] }` for the record in force (the edited record, else the original), and the state carries `export: { accepted, invalid, blockedBy[], ready }`. A rule that is not valid Rule JSON 2.0 (for example a model that wrote `informational`, a `normativeCategory` value, as `classification.type`) cannot be newly accepted (`POST` answers 422 with the reason); it can be rejected, or edited into shape through the normal edit, which is validated by the same schema. A valid rule that is not machine-checkable can be accepted. An acceptance that predates this rule stays as it is (no decision or history is changed), and the export then answers **422** `{ detail, invalidRules: [{ id, issues[] }], exportPlan, needsAcknowledgement }` instead of exporting a partial file: nothing is silently left out or repaired. (3.0: the reviewer may confirm the partial export of the other rules, §5.9.)
 
 ### 5.4 Immutability and historical Rule JSON 2.0 jobs
 
@@ -189,7 +189,22 @@ For a Rule JSON 3.0 rule set, the states, events and API of §3–§5.3 apply un
 
 **Edits.** An edit must be valid 3.0 within its rule set.
 
-**Export.** The approved export is a self-contained 3.0 rule set. Every rule an exported rule depends on must be accepted.
+**Export.** The approved export is a self-contained 3.0 rule set. Every rule an exported rule needs must be exported with it.
+Since 2026-12-11 one export plan decides which accepted rules that is. The review state shows the plan (`export`), and the
+export makes it. When accepted rules must be left out, the plan names each one with its reasons, and nothing is exported
+until the reviewer confirms exactly that plan (`acknowledgeExclusions=<planSha256>`). The export then says it is
+`partial` (`_generation.review.coverage`). See [rule-json-3.md §5](rule-json-3.md#5-review).
+
+**Rejecting a derogation.** A rejection says what is wrong. `extraction_error` (the default, and what every earlier
+rejection means): the record is wrong, but the exception it states still applies, so the requirements it changes are not
+exported without it. `not_applicable` (derogations only, with the reason as justification): the exception does not
+apply, and the requirements are exported without it; the export names the decision. The column `rejection` of
+`rule_reviews` (`backend/db/005_rule_review_rejection.sql`) stores it; without the column every rejection reads as
+`extraction_error` and recording `not_applicable` answers 503.
+
+**Identity of the export.** The approved export has no download time (`reviewedAt` is the time of the latest decision),
+so repeated exports of the same rules and review state are identical; their canonical SHA-256 is served as
+`X-ODOS-Rules-SHA256` and shown as `export.exportSha256`. See [approved-export-contract.md](approved-export-contract.md).
 
 **Correction suggestions.** A correction that would change what a rule or scope states is not applied (see [rule-json-3.md §4](rule-json-3.md)). The review entry of the rule or scope carries it as `suggestion` (what it changes, the problems it would resolve, the record, the declarations it needs). Taking it over is an ordinary edit: the editor opens with the suggestion, the edit declares the facts and entities it uses, and it is validated like any edit. Nothing is decided by the suggestion itself.
 

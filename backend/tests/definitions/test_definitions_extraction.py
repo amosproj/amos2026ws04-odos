@@ -318,7 +318,7 @@ def test_metadata_records_the_source_and_the_extractor():
     output = extract_definitions(EU_ENGLISH, source="reviewed").dump()
     assert output["$schema"].endswith("/odos-definitions/1.3/definitions.schema.json")
     assert (output["version"], output["language"], output["legalJsonSource"]) == ("1.3", "en", "reviewed")
-    assert output["extractor"] == {"name": "odos.definitions", "version": "1.3.1", "approach": "legal-json-structure+regex"}
+    assert output["extractor"] == {"name": "odos.definitions", "version": "1.3.2", "approach": "legal-json-structure+regex"}
     assert len(output["legalJsonSha256"]) == 64
 
 

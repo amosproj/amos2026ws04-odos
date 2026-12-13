@@ -140,7 +140,7 @@ export function definitionsDocument(over: Partial<DefinitionsDocument> = {}): De
   return {
     $schema: "https://github.com/amosproj/amos2026ws04-odos/schemas/odos-definitions/1.3/definitions.schema.json",
     version: "1.3", language: "de", legalJsonSha256: SHA, legalJsonSource: "original",
-    extractor: { name: "odos.definitions", version: "1.3.1", approach: "legal-json-structure+regex" },
+    extractor: { name: "odos.definitions", version: "1.3.2", approach: "legal-json-structure+regex" },
     definitions: DEFINITIONS, importedDefinitions: [], diagnostics: [],
     ...over,
   };
@@ -149,7 +149,7 @@ export function definitionsDocument(over: Partial<DefinitionsDocument> = {}): De
 export function definitionsStatus(state: DefinitionsStatus["state"] = "current", over: Partial<DefinitionsStatus> = {}): DefinitionsStatus {
   return {
     state, file: "definitions.json", schema: "https://github.com/amosproj/amos2026ws04-odos/schemas/odos-definitions/1.3/definitions.schema.json",
-    extractorVersion: "1.3.1", legalJsonSha256: SHA, legalJsonSource: "original", count: state === "current" ? DEFINITIONS.length : null,
+    extractorVersion: "1.3.2", legalJsonSha256: SHA, legalJsonSource: "original", count: state === "current" ? DEFINITIONS.length : null,
     generatedAt: state === "current" ? "2061-01-01T10:00:00+00:00" : null, error: null,
     ...over,
   };

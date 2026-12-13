@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { HttpError, entryOf, getRuleHistory, postRuleReview, type RuleHistoryEvent, type RuleReviewEntry, type ReviewAction } from "./live";
+import { HttpError, entryOf, getRuleHistory, postRuleReview, type Rejection, type RuleHistoryEvent, type RuleReviewEntry, type ReviewAction } from "./live";
 import { applyFields, editableFields, parseField, pathKey, type EditField, type Path } from "./ruleEdit";
 import { invalidIssues, type RuleItem } from "./ruleResults";
 import type { ReviewApi } from "./useRuleReviews";
@@ -60,7 +60,7 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
   useEffect(() => { setForm(null); setRejectReason(""); setEditReason(""); setAcceptReason(""); setError(null); }, [rule.id]);
   useEffect(() => { setForm(null); setRejectReason(""); setEditReason(""); setAcceptReason(""); }, [extractionId, ruleHash]); // the reason a conflict was reported stays visible
 
-  const send = async (action: ReviewAction, extra: { reason?: string; editedRule?: Record<string, unknown> } = {}) => {
+  const send = async (action: ReviewAction, extra: { reason?: string; editedRule?: Record<string, unknown>; rejection?: Rejection } = {}) => {
     if (!entry || !extractionId || sending.current) return;
     if (!name) { setError(NAME_MISSING); return; }
     if (action === "accept" && issues && !extra.editedRule) { setError(`${NOT_ACCEPTABLE} ${issues[0] ?? ""}`.trim()); return; }
@@ -152,7 +152,8 @@ export function reviewStateLine(entry: RuleReviewEntry | null): string | null {
     return `Was ${entry.staleDecision} by ${entry.reviewer ?? "a reviewer"}${entry.at ? ` · ${when(entry.at)}` : ""} · the rule or what it depends on changed since: please review again`;
   }
   if (!entry || entry.state === "pending") return entry?.edited ? "Edited · not reviewed yet" : null;
-  const base = `${entry.state === "accepted" ? "Accepted" : "Rejected"} by ${entry.reviewer} · ${when(entry.at)}`;
+  const verdict = entry.state === "accepted" ? "Accepted" : entry.rejection === "not_applicable" ? "Rejected: the exception does not apply" : "Rejected";
+  const base = `${verdict} by ${entry.reviewer} · ${when(entry.at)}`;
   return entry.edited ? `${base} · edited` : base;
 }
 

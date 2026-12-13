@@ -136,6 +136,8 @@ docker exec -i odos-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -
 
 Rollback: `DROP TABLE rule_reviews;` (nothing else depends on it). Deleting a document deletes its review history (`ON DELETE CASCADE`). The test fixture applies both files to the `odos_test` database and empties both tables.
 
+**What a rejection says.** `backend/db/005_rule_review_rejection.sql` adds the nullable column `rule_reviews.rejection` (`extraction_error` or `not_applicable`, only on a `reject` event). It is additive and idempotent; no row is changed, and a row without a value reads as `extraction_error`, the conservative meaning. A fresh volume gets it automatically; on an existing database apply it like `002_rule_reviews.sql` (after a backup). Until then the review works as before, except that recording that an exception does not apply (`not_applicable`) answers `503` with this instruction. Rollback: `ALTER TABLE rule_reviews DROP CONSTRAINT IF EXISTS rule_reviews_rejection_check, DROP COLUMN IF EXISTS rejection;`
+
 ### 4. Create the test database (once)
 
 ```bash

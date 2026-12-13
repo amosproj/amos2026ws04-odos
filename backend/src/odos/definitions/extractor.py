@@ -76,6 +76,9 @@ def extract_definitions(legal: dict, *, source: model.Source = "original", legal
     shared = Counter((c.anchor, c.key) for c in candidates)
     ids = [definition_id(c, cased=shared[c.anchor, c.key] > 1) for c in candidates]
     words = vocabulary(d.text(e) for e in d.order)
+    markers = _satz_markers(d)
+    for c in candidates:  # a part starts at its sentence, not at the printed Satz number before it ("1 Gebäude sind …")
+        c.parts = [_after_marker(d, p, markers) for p in c.parts]
     definitions = [_definition(d, c, ids[k], [ids[j] for j, other in enumerate(candidates) if other.same == c.same and j != k], words)
                    for k, c in enumerate(candidates)]
     roles = {ids[k]: (c.equation, c.role) for k, c in enumerate(candidates) if c.role}
@@ -98,6 +101,33 @@ def _unique(candidates: list[Candidate]) -> list[Candidate]:
             seen.add((c.same, c.anchor))
             out.append(c)
     return out
+
+
+def _satz_markers(d: Document) -> dict[tuple[str, int], int]:
+    """(element, start) -> end of each printed Satz number in the Legal JSON sentence index."""
+    return {(s["marker"]["elementId"], s["marker"]["start"]): s["marker"]["end"]
+            for s in d.legal.get("sentences") or [] if s.get("marker")}
+
+
+NUMBERED_UNIT = re.compile(r"1 (?=[A-ZÄÖÜ„(\[])")
+SATZ_NUMBER = re.compile(r"\d{1,2} (?=[A-ZÄÖÜ„(\[])")
+
+
+def _after_marker(d: Document, p: Part, markers: dict[tuple[str, int], int]) -> Part:
+    """The part without the printed Satz number it starts with: the marker of a Legal JSON sentence, or (in a unit the
+    index could not segment) a number at a sentence start of a text that itself starts with "1 " and a capital."""
+    if p.row is not None:
+        return p
+    text = d.text(p.element_id)
+    end = markers.get((p.element_id, p.start))
+    if end is None and NUMBERED_UNIT.match(text) and (m := SATZ_NUMBER.match(text, p.start)) \
+            and (p.start == 0 or text[:p.start].rstrip()[-1:] in ".;:!?"):  # fmt: skip
+        end = m.end() - 1
+    if end is None:
+        return p
+    while end < p.end and text[end].isspace():
+        end += 1
+    return p._replace(start=end) if end < p.end else p
 
 
 def _diagnostic(d: Document, x: validation.Diagnostic) -> model.Diagnostic:

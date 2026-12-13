@@ -81,7 +81,7 @@ describe("the extraction status", () => {
     expect(block.textContent).not.toMatch(/verified|confirmed as/i);
     const quiet = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] },
       followUp: { ...followUp, requested: 0, applied: 0, suggested: 0, rejected: 0, declined: 0 } }} />);
-    expect(quiet.querySelector("summary")?.textContent).toBe("A model read the source a second time for 2 parts; no correction was needed.");
+    expect(quiet.querySelector('[aria-label="Source check and corrections"] > summary')?.textContent).toBe("A model read the source a second time for 2 parts; no correction was needed.");
   });
 
   it("names a missing scope and a second reading that could not be used", () => {
@@ -114,5 +114,25 @@ describe("the extraction status", () => {
 
   it("says nothing when the extraction kept everything", () => {
     expect(render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] } }} />).textContent).toBe("");
+  });
+
+  it("keeps blocking errors visible, apart from warnings, information and successful repairs", () => {
+    const repaired = { ...part, targetId: "doc/c-3", label: "3 Maße", response: "repaired", quoteRepairs: 2 };
+    const followUp = { partsChecked: 1, grounded: 1, dropped: 0, open: 0, requested: 3, applied: 3, suggested: 0, rejected: 0, declined: 0, failed: 0 };
+    const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part, repaired], scopeMissing: ["doc/art-1"] }, followUp, uncitedNormative: [{ id: "doc/c-2/c-2_1", text: "Die Stufe muss breit sein." }] }}
+                                               rejected={[{ id: "r-9", reasons: ["x"] }]} setIssues={["/entities: bad"]} />);
+    const chips = [...host.querySelectorAll(".xd-chip")].map((c) => [c.className.replace("xd-chip ", ""), c.textContent]);
+    expect(chips).toEqual([["block", "1 provision without scope"], ["block", "1 rule-set problem"], ["review", "1 excluded candidate"], ["review", "1 uncited passage"],
+                           ["ok", "3 technical repairs"], ["ok", "quotation marks repaired in 1 part"]]);
+    // blocking: outside the collapsible details, so visible while the diagnostics are collapsed
+    expect(host.querySelector(".xd-more")!.querySelector('[aria-label="Missing scope"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Missing scope"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Problems of the rule set"]')!.hasAttribute("open")).toBe(true);
+    expect(host.querySelector(".xd-more")!.hasAttribute("open")).toBe(false);
+    // successful repairs are never in a warning group
+    expect(host.querySelector('[aria-label="Source check and corrections"]')!.className).toContain("ok");
+    expect(host.querySelector('[aria-label="Repaired quotation marks"]')!.className).toContain("ok");
+    expect(host.querySelector('[aria-label="Rejected candidate rules"]')!.className).toContain("review");
+    expect(host.querySelector(".xd-more")!.textContent).not.toContain("The approved export is refused");
   });
 });

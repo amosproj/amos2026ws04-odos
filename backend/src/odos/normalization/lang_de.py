@@ -8,6 +8,12 @@ from __future__ import annotations
 
 import re
 
+# words that make "§ 5 Abs. 2" / "Art. 5 Satz 1" a citation, not a heading with a title
+CITATION_WORDS = r"(?:Abs|Absatz|Absätze|Satz|Sätze|Nr|Nummer|Nummern|Buchst|Buchstabe|Halbsatz)\b"
+
+# the printed marker of a provision without text; "(frei)" is a vacant number
+REPEALED_MARKER = r"(?:aufgehoben|weggefallen|entfallen|frei)"
+
 MONTH_NAMES = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
                "November", "Dezember")  # fmt: skip
 MONTHS = {m: i for i, m in enumerate(MONTH_NAMES, 1)}  # exact spelling, as printed in dates ("vom 14. Juni 2023")
@@ -36,3 +42,6 @@ SHORT_WORDS = {"zu", "ab", "an", "um", "da", "so", "es", "er", "ob", "in", "im",
 
 # a hyphen before these is a suspended hyphen ("Gewerbe- und Industriegebiete"), never a word division
 HYPHEN_CONJUNCTION = re.compile(r"(und|oder|bzw\.|sowie)(?![\wäöüß])")
+
+# the wrapped rest of a heading title starts with a joining word ("Aufgaben der Verantwortlichen" / "für Veranstaltungstechnik")
+TITLE_WRAP_START = re.compile(r"(?:und|oder|sowie|bzw\.|einschließlich|für|zur|zum|von|des|der)\s+\S")

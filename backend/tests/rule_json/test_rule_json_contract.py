@@ -118,6 +118,10 @@ def test_the_review_api_accepts_the_frontend_edit_and_answers_with_the_contract_
         state = client.get(url).json()
 
     state["extractionId"] = "2026-01-01T00:00:00+00:00"
+    for name, placeholder in (("planSha256", "<plan>"), ("exportSha256", "<export>")):
+        if state["export"].get(name):  # binds the run's extraction id (and decision times), so it differs per run
+            assert len(state["export"][name]) == 64
+            state["export"][name] = placeholder
     entries = [*state["rules"].values(), *state["scopes"].values()]
     order = {n: i for i, n in enumerate(sorted({e["lastEventId"] for e in entries} - {0}), start=1)}  # database sequence
     for entry in entries:

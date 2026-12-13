@@ -17,10 +17,13 @@ Nothing here puts rule text, reviewer names or reasons into a log or an error me
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+import threading
+from collections import OrderedDict
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -30,6 +33,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from odos import rule_review_repository as repo
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
 from odos.rule_json import classification
+from odos.rule_json import export_plan
 from odos.rule_json import model as rule_model
 from odos.rule_json import review as review3
 from odos.rule_json import schemas as rule_json_schemas
@@ -46,6 +50,10 @@ LEGACY_RULES = ("The rules of this job were extracted as Rule JSON 2.0, which OD
                 "Earlier review decisions stay in the review history; none is carried to the new rules.")
 
 Action = Literal["accept", "reject", "edit", "reset"]
+# What a rejection says (backend/db/005_rule_review_rejection.sql). `extraction_error`: the record is wrong; for a
+# derogation the exception still applies in the law, so the requirements it changes are not exported without it.
+# `not_applicable` (derogations only, with a reason): the exception does not apply; they are exported without it.
+Rejection = Literal["extraction_error", "not_applicable"]
 DECISION_OF: dict[str, str] = {"accept": "accepted", "reject": "rejected", "edit": "pending", "reset": "pending"}
 
 
@@ -61,6 +69,7 @@ class ReviewRequest(BaseModel):
     reviewer: str  # self-declared name, not authenticated
     reason: str | None = Field(default=None, max_length=2000)
     editedRule: dict | None = None
+    rejection: Rejection | None = None  # only with reject; default extraction_error
 
     @field_validator("reviewer")
     @classmethod
@@ -83,6 +92,10 @@ class ReviewRequest(BaseModel):
             raise ValueError("editedRule is required for the action 'edit'.")
         if self.editedRule is not None and self.action not in ("edit", "accept"):
             raise ValueError("editedRule is allowed only for edit or explicit save-and-accept.")
+        if self.rejection is not None and self.action != "reject":
+            raise ValueError("rejection is allowed only with the action 'reject'.")
+        if self.action == "reject" and self.rejection is None:
+            self.rejection = "extraction_error"
         return self
 
 
@@ -141,11 +154,22 @@ MAX_ISSUES = 6
 
 class ExportBlocked(Exception):
     """Accepted rules (or scopes) that cannot be exported as a self-contained rule set: nothing is exported, and nothing
-    is silently left out."""
+    is silently left out. `plan` is the export plan; `needs_acknowledgement`: a partial export is possible, but only
+    when the reviewer confirms exactly this plan."""
 
-    def __init__(self, invalid: list[dict]):
+    def __init__(self, invalid: list[dict], plan: export_plan.ExportPlan | None = None, needs_acknowledgement: bool = False):
         self.invalid = invalid
+        self.plan = plan
+        self.needs_acknowledgement = needs_acknowledgement
         super().__init__(f"{len(invalid)} accepted rule(s) cannot be exported as a self-contained Rule JSON 3.0 set")
+
+
+class PlanChanged(Exception):
+    """The acknowledged export plan is no longer the current one (a decision or the rules changed meanwhile)."""
+
+    def __init__(self, plan: export_plan.ExportPlan):
+        self.plan = plan
+        super().__init__("the export plan changed since it was acknowledged")
 
 
 def _entry(rule: dict, event: dict | None, issues: list[str]) -> dict:
@@ -159,6 +183,8 @@ def _entry(rule: dict, event: dict | None, issues: list[str]) -> dict:
         "reviewer": event["reviewer"] if event else None,
         "reason": event["reason"] if event else None,
         "at": event["created_at"].isoformat() if event else None,
+        # what the rejection says (None unless rejected; a rejection recorded before the distinction is an error)
+        "rejection": (event.get("rejection") or "extraction_error") if event and event["decision"] == "rejected" else None,
         "effectiveRule": edited,
         "validity": {"valid": not issues, "issues": issues},
     }
@@ -182,6 +208,7 @@ def effective_events(document_id: str, directory: Path, extraction_id: str, rule
             continue
         events[rule_id] = {"id": 0, "decision": entry["state"], "edited_rule": entry.get("effectiveRule"),
             "reviewer": entry.get("reviewer"), "reason": entry.get("reason"),
+            "rejection": entry.get("rejection") if entry.get("rejection") in ("extraction_error", "not_applicable") else None,
             "created_at": datetime.fromisoformat(entry["at"]),
             # the decision stays bound to the dependency hash it was made on (none recorded: it is stale)
             "rule_sha256": entry.get("dependencySha256")}
@@ -193,7 +220,7 @@ def review_state(document_id: str, directory: Path) -> dict:
     """The review state of every rule and scope of the job's current rules.json."""
     extraction_id, data, rules = load_ruleset(directory)
     events = effective_events(document_id, directory, extraction_id, rules)
-    ruleset = _RuleSet(data, events, _legal(directory))
+    ruleset = _RuleSet(data, events, *_read_legal(directory))
     entries = {rule_id: ruleset.entry(rule, events.get(rule_id)) for rule_id, rule in rules.items()}
     counts = {state: sum(e["state"] == state for e in entries.values()) for state in ("pending", "accepted", "rejected")}
     counts["edited"] = sum(e["edited"] for e in entries.values())
@@ -206,12 +233,18 @@ def review_state(document_id: str, directory: Path) -> dict:
     scope_counts["stale"] = sum(e["stale"] for e in scopes.values())
     scope_counts["unresolvedExclusions"] = sum(len(e["unresolvedExclusions"]) for e in scopes.values())
     scope_blocking = [b["id"] for b in ruleset.scope_blockers(entries, scopes)]
+    plan = _plan(ruleset, entries, scopes, events, extraction_id)
+    ruleset.annotate_dependents(entries, plan)
+    summary = plan.summary()
+    # the identity the approved export will have (null when nothing can be exported): a consumer can align exactly it
+    summary["exportSha256"] = export_sha256(_approved_document(plan, data, entries, scopes, extraction_id)) if plan.built else None
     return {"extractionId": extraction_id, "schemaVersion": rule_json_schemas.VERSION, "criteriaVersion": CRITERIA_VERSION,
             "counts": counts, "rules": entries, "setIssues": set_issues, "scopes": scopes, "scopeCounts": scope_counts,
             # the analytics of the effective rule set: after correction, merge and human edits, never of the drafts
             "classCounts": classification.counts(list(entries.values())),
+            # the export plan: the same computation the approved export makes (readiness is never computed elsewhere)
             "export": {"accepted": counts["accepted"], "invalid": invalid, "blockedBy": blocking, "blockedByScopes": scope_blocking,
-                       "ready": counts["accepted"] > 0 and not blocking and not set_issues and not scope_blocking},
+                       **summary},
             "earlierExtractionEvents": repo.earlier_event_count(document_id, extraction_id)}
 
 
@@ -239,51 +272,65 @@ def rule_history(document_id: str, directory: Path, rule_id: str) -> list[dict]:
         raise HTTPException(404, "Unknown rule.")
     return [{"id": e["id"], "extractionId": e["extraction_id"], "action": e["action"], "decision": e["decision"],
              "reviewer": e["reviewer"], "reason": e["reason"], "at": e["created_at"].isoformat(),
-             "edited": e["edited_rule"] is not None, "ruleSha256": e["rule_sha256"]} for e in events]
+             "edited": e["edited_rule"] is not None, "ruleSha256": e["rule_sha256"],
+             "rejection": (e.get("rejection") or "extraction_error") if e["decision"] == "rejected" else None} for e in events]
 
 
-def approved_export(document_id: str, directory: Path) -> dict:
+def approved_export(document_id: str, directory: Path, acknowledge: str | None = None) -> dict:
     """The accepted rules as a self-contained Rule JSON 3.0 rule set: with every fact, entity, scope, definition and
     referenced rule they need, and no reference to a rule the export does not contain. Each exported rule has
     `review.status: "approved"`; rejected and pending rules are left out, and a decision that went stale is not an
-    acceptance. Nothing is exported while any accepted rule or scope cannot be (`ExportBlocked`). Built on request;
-    rules.json is not modified."""
+    acceptance. Built on request from the export plan (`odos.rule_json.export_plan`); rules.json is not modified.
+
+    When every accepted rule can be exported, the export is made as before. When only some can, nothing is exported
+    unless `acknowledge` is the `planSha256` of the current plan (the reviewer confirmed exactly which rules are left
+    out); the export then says so in `_generation.review.coverage`. Otherwise `ExportBlocked`, or `PlanChanged` when
+    the acknowledged plan is not the current one."""
     extraction_id, data, rules = load_ruleset(directory)
     events = effective_events(document_id, directory, extraction_id, rules)
-    ruleset = _RuleSet(data, events, _legal(directory))
+    ruleset = _RuleSet(data, events, *_read_legal(directory))
     entries = {rule_id: ruleset.entry(rule, events.get(rule_id)) for rule_id, rule in rules.items()}
-    accepted, invalid = {}, []
-    for rule_id, entry in entries.items():
-        if entry["state"] != "accepted":
-            continue
-        if not entry["validity"]["valid"]:
-            invalid.append({"id": rule_id, "issues": entry["validity"]["issues"]})
-            continue
-        event = events[rule_id]
-        record = copy.deepcopy(rule_model.rules_by_id(ruleset.ruleset)[rule_id])
-        review = record.setdefault("review", {})
-        review["status"] = "approved"
-        review["notes"] = [*review.get("notes", []), f"Approved by {event['reviewer']} on {event['created_at'].date().isoformat()} (ODOS review)."]
-        accepted[rule_id] = record
-    if invalid:
-        raise ExportBlocked(invalid)
-    if set_issues := ruleset.set_issues():
-        raise ExportBlocked([{"id": "(rule set)", "issues": set_issues}])
     scopes = ruleset.scope_entries(data, events)
-    blockers = ruleset.scope_blockers(entries, scopes)
-    rejected = {rule_id for rule_id, entry in entries.items() if entry["state"] == "rejected"}
-    try:
-        built = review3.export(ruleset.ruleset, accepted, rejected, ruleset.parent_of, ruleset.legal)
-    except review3.Incomplete as incomplete:
-        raise ExportBlocked([*incomplete.problems, *blockers]) from None
-    if blockers:  # the applicability of accepted rules was not reviewed: nothing is exported
-        raise ExportBlocked(blockers)
-    out = built["ruleset"]
+    plan = _plan(ruleset, entries, scopes, events, extraction_id)
+    if plan.status == "blocked":
+        raise ExportBlocked(plan.problems(), plan)
+    if plan.status == "partial":
+        if acknowledge is None:
+            raise ExportBlocked(plan.problems(), plan, needs_acknowledgement=True)
+        if acknowledge != plan.sha256:
+            raise PlanChanged(plan)
+    # never an approval that was not given: every exported rule is a current acceptance of a valid rule
+    current = {rid for rid, e in entries.items() if e["state"] == "accepted" and e["validity"]["valid"]}
+    out = _approved_document(plan, data, entries, scopes, extraction_id)
+    exported = [r.get("id") for r in out["rules"]]
+    if not set(exported) <= current or exported != plan.exportable or any((r.get("review") or {}).get("status") != "approved" for r in out["rules"]):
+        raise RuntimeError("the approved export does not match its export plan")  # a defect of ODOS, never exported
+    return out
+
+
+def _approved_document(plan: export_plan.ExportPlan, data: dict | list, entries: dict, scopes: dict, extraction_id: str) -> dict:
+    """The approved export of a plan that is not blocked, exactly as it is served. Deterministic: the same rules and the
+    same review state give the same document, byte for byte as canonical JSON (`export_sha256`), however often and
+    whenever it is exported. So nothing in it is the time of the download: `reviewedAt` is the time of the latest review
+    decision of the extraction, and a new decision, another plan, other rules or other provenance give another document.
+    The source's ontology-mapping provenance (`_generation.ontologyMapping`, with its `mappingSetId`) is carried over."""
+    built = plan.built
+    if built is None:  # a plan that is not blocked always carries its export
+        raise RuntimeError("the export plan has no export")
+    out = {k: v for k, v in built["ruleset"].items() if k != "_generation"}
+    raw = data.get("_generation") if isinstance(data, dict) else None
+    source: dict = raw if isinstance(raw, dict) else {}
+    decided = [e["at"] for e in (*entries.values(), *scopes.values()) if e.get("at")]
     origins = sorted({(r.get("review") or {}).get("origin") or "unknown" for r in out["rules"]})
-    out["_generation"] = {"origin": "human-accepted", "ruleOrigins": origins, "review": {
-        "extractionId": extraction_id, "exportedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    out["_generation"] = {"origin": "human-accepted", "ruleOrigins": origins, **(
+        {"ontologyMapping": copy.deepcopy(source["ontologyMapping"])} if isinstance(source.get("ontologyMapping"), dict) else {}), "review": {
+        "extractionId": extraction_id, "reviewedAt": max(decided, key=_instant) if decided else None,
         "source": "human-accepted", "count": len(out["rules"]), "dependencySha256": built["dependencySha256"],
         "droppedReferences": built["droppedReferences"],
+        "coverage": plan.coverage(acknowledged=plan.status == "partial"),
+        # requirements exported without an exception, each with the reviewer's decision that it does not apply
+        **({"omittedDerogations": plan.omitted_derogations} if plan.omitted_derogations else {}),
+        **({"projectedDerogations": built["projectedDerogations"]} if built.get("projectedDerogations") else {}),
         **({"applicabilityNotSelected": built["applicabilityNotSelected"]} if built.get("applicabilityNotSelected") else {}),
         **({"scopeUnreached": built["scopeUnreached"]} if built.get("scopeUnreached") else {}),
         "scopes": {key[len(review3.SCOPE_PREFIX):]: {"state": e["state"], "reviewer": e["reviewer"], "at": e["at"], "reason": e["reason"],
@@ -292,37 +339,130 @@ def approved_export(document_id: str, directory: Path) -> dict:
                                                      "openFindings": sorted({f["code"] for f in e["findings"] if f["category"] in REVIEW_FINDINGS}),
                                                      "dependencySha256": e["dependencySha256"]}
                    for key, e in scopes.items() if key[len(review3.SCOPE_PREFIX):] in {s.get("id") for s in out.get("scopes", [])}},
-        "sourceGeneration": {k: v for k, v in (data.get("_generation") or {}).items()
-                             if k in ("runId", "generatedAt", "modelId", "promptVersion", "origin")}}}
+        "sourceGeneration": {k: v for k, v in source.items() if k in ("runId", "generatedAt", "modelId", "promptVersion", "origin")}}}
     return out
 
 
+def _instant(at: str) -> datetime:
+    return datetime.fromisoformat(at)
+
+
+def export_sha256(document: dict) -> str:
+    """The identity of an approved export: SHA-256 of the whole document as canonical JSON (sorted keys, separators `,`
+    and `:` without spaces, UTF-8 without ASCII escaping), `_generation` included; the convention the rule alignment
+    (`ruleSet.sha256`) and its consumer use."""
+    return canonical_sha256(document)
+
+
+def _plan(ruleset: _RuleSet, entries: dict, scopes: dict, events: dict, extraction_id: str) -> export_plan.ExportPlan:
+    """The export plan of the job's rules: the one computation behind the review state's readiness and the export."""
+    by_id = rule_model.rules_by_id(ruleset.ruleset)
+    records = {}
+    for rule_id, entry in entries.items():
+        if entry["state"] != "accepted" or not entry["validity"]["valid"]:
+            continue
+        event = events[rule_id]
+        record = copy.deepcopy(by_id[rule_id])
+        review = record.setdefault("review", {})
+        review["status"] = "approved"
+        review["notes"] = [*review.get("notes", []), f"Approved by {event['reviewer']} on {event['created_at'].date().isoformat()} (ODOS review)."]
+        records[rule_id] = record
+    blockers = ruleset.scope_blockers(entries, scopes)
+    blocks: dict[str, list[tuple[str, str]]] = {}
+    for b in blockers:
+        for rid in ruleset.governed.get(b["id"][len(review3.SCOPE_PREFIX):], []):
+            if (entries.get(rid) or {}).get("state") == "accepted":
+                blocks.setdefault(rid, []).append((b["id"], b["issues"][0]))
+    return export_plan.plan(ruleset.ruleset, entries, records, extraction_id=extraction_id, scope_blocks=blocks,
+                            scope_blockers=blockers, set_issues=ruleset.set_issues(), parent_of=ruleset.parent_of,
+                            legal=ruleset.legal, waived=ruleset.waived(), graph=ruleset.graph, hashes=ruleset.hashes)
+
+
 # ── the effective rule set ────────────────────────────────────────────────────────────────────────────────────────────
+@functools.lru_cache(maxsize=8192)
+def _record_schema_issues(record_json: str) -> tuple[str, ...]:
+    """The schema errors of one record (as approved), by its canonical JSON: a pure function of the record's content, so
+    it is cached across requests (it was the largest part of every review state); another record is another key."""
+    errors = sorted(rule_json_schemas.rule_validator().iter_errors(json.loads(record_json)), key=lambda e: [str(p) for p in e.absolute_path])
+    return tuple(describe_schema_error(e) for e in errors)
+
+
 REVIEW_FINDINGS = ("human_review", "potential_issue", "source_mismatch")
 MAX_FINDINGS = 12
 
 
 def _legal(directory: Path) -> dict | None:
     """The job's Legal JSON (for source checks and the element hierarchy of derogation targets), if it is readable."""
+    return _read_legal(directory)[0]
+
+
+def _read_legal(directory: Path) -> tuple[dict | None, str]:
+    """`_legal` and a key of its content (SHA-256 of the file's bytes; "none" without a readable Legal JSON)."""
     path = directory / LEGAL_JSON
+    if not path.is_file():
+        return None, "none"
+    raw = path.read_bytes()
     try:
-        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+        return json.loads(raw.decode("utf-8")), hashlib.sha256(raw).hexdigest()
     except ValueError:
-        return None
+        return None, "none"
+
+
+class _Derived:
+    """What is derived from the content of an effective rule set alone, never from a review decision: the validator's
+    findings, the dependency hashes and the export needs. Kept for a few rule sets across requests (a decision without an
+    edit does not change the rule set in force, yet it made the server validate it three times). The key is the content
+    (canonical JSON SHA-256 of the effective rule set, of the rejected candidates, and the Legal JSON's bytes), so another
+    edit, another extraction or another Legal JSON is another entry; every caller gets its own copy."""
+
+    SIZE = 8
+    _entries: OrderedDict[str, tuple] = OrderedDict()
+    _lock = threading.Lock()
+
+    @classmethod
+    def get(cls, ruleset: dict, rejected: list, legal: dict | None, legal_key: str | None, parent_of) -> tuple[list, dict, dict]:
+        from odos.rule_json.validate import validate
+
+        def compute() -> tuple[list, dict, dict]:
+            return (validate(ruleset, legal, parent_of, rejected).findings, review3.dependency_hashes(ruleset, parent_of),
+                    review3.needs_graph(ruleset, parent_of))
+        if legal_key is None:  # a Legal JSON of unknown content: never cached
+            return compute()
+        key = canonical_sha256({"ruleset": ruleset, "rejected": rejected, "legal": legal_key})
+        with cls._lock:
+            found = cls._entries.get(key)
+            if found is not None:
+                cls._entries.move_to_end(key)
+        if found is None:
+            found = compute()
+            with cls._lock:
+                cls._entries[key] = found
+                while len(cls._entries) > cls.SIZE:
+                    cls._entries.popitem(last=False)
+        return copy.deepcopy(found)
+
+    @classmethod
+    def clear(cls) -> None:
+        with cls._lock:
+            cls._entries.clear()
 
 
 class _RuleSet:
     """The effective rule set of a job (human edits in place of the originals) and what is derived from it."""
 
-    def __init__(self, data: dict, events: dict, legal: dict | None):
-        from odos.rule_json.validate import validate
+    def __init__(self, data: dict, events: dict, legal: dict | None, legal_key: str | None = None):
+        """`legal_key`: the content key of `legal` (`_read_legal`); without it nothing derived is cached."""
         self.legal = legal
+        self.events = events
+        self._issues: dict[str, list[str]] = {}
+        self._graph: dict | None = None
+        self._blocked: dict[str, list[str]] | None = None
+        self._set_errors: list | None = None
         self.parent_of = rule_model.parent_map(legal) if legal else rule_model.default_parent
         self.edits = {rid: e["edited_rule"] for rid, e in events.items() if e.get("edited_rule") is not None}
         self.ruleset = review3.effective_ruleset(data, self.edits)
-        self.hashes = review3.dependency_hashes(self.ruleset, self.parent_of)
         rejected = (data.get("_generation") or {}).get("rulesRejected") if isinstance(data.get("_generation"), dict) else None
-        self.findings = validate(self.ruleset, legal, self.parent_of, rejected or []).findings
+        self.findings, self.hashes, self._graph = _Derived.get(self.ruleset, rejected or [], legal, legal_key, self.parent_of)
         generation = data.get("_generation") if isinstance(data.get("_generation"), dict) else {}
         selection = (generation.get("selection") or {}).get("articleIds") if isinstance(generation.get("selection"), dict) else None
         self.context = classification.Context(legal, selection, self.parent_of, self.ruleset)
@@ -341,11 +481,18 @@ class _RuleSet:
     def scope_issues(self, scope_id: str) -> list[str]:
         """Why the scope in force cannot be accepted: rule-set schema errors in it and invalid-logic findings on it."""
         position = next((i for i, s in enumerate(self.ruleset.get("scopes", []) or []) if isinstance(s, dict) and s.get("id") == scope_id), None)
-        errors = [e for e in rule_json_schemas.rule_set_validator().iter_errors(self.ruleset)
-                  if list(e.absolute_path)[:2] == ["scopes", position]]
+        errors = [e for e in self.set_schema_errors() if list(e.absolute_path)[:2] == ["scopes", position]]
         out = [f"{'/'.join(map(str, list(e.absolute_path)[2:])) or '(scope)'}: {e.message[:200]}" for e in errors]
         out += [f"{f['path']}: {f['message']}" for f in self.scope_findings.get(scope_id, []) if f["category"] == "invalid_logic"]
         return out[:MAX_ISSUES]
+
+    def set_schema_errors(self) -> list:
+        """The schema errors of the rule set in force, computed once (they were computed once per scope). None at all when
+        the full validation of the same rule set found none: it runs the same schema first (`validate.Validator.run`)."""
+        if self._set_errors is None:
+            clean = not any(f["code"] == "schema" and f["category"] == "invalid_logic" for f in self.findings)
+            self._set_errors = [] if clean else list(rule_json_schemas.rule_set_validator().iter_errors(self.ruleset))
+        return self._set_errors
 
     def scope_entry(self, scope_id: str, original: dict, event: dict | None) -> dict:
         dependency = self.scope_hashes.get(scope_id)
@@ -410,12 +557,69 @@ class _RuleSet:
                     + (" …" if len(accepted) > 5 else "") + "): review the scope (accept it, or edit and accept it) before the export"]})
         return out
 
+    @property
+    def graph(self) -> dict:
+        """What each rule needs in an export (`review.Needs`)."""
+        if self._graph is None:
+            self._graph = review3.needs_graph(self.ruleset, self.parent_of)
+        return self._graph
+
+    def decided(self, rule_id: str) -> str:
+        """The decision in force on a rule (a stale decision is none)."""
+        event = self.events.get(rule_id)
+        if event is None or event.get("decision") == "pending" or event.get("rule_sha256") != self.hashes.get(rule_id):
+            return "pending"
+        return event["decision"]
+
+    def waived(self) -> set[str]:
+        """The derogations a reviewer decided do not apply (`not_applicable`, a decision in force): the only ones a
+        requirement may be exported without."""
+        by_id = rule_model.rules_by_id(self.ruleset)
+        return {rid for rid, e in self.events.items() if e.get("rejection") == "not_applicable"
+                and self.decided(rid) == "rejected" and (by_id.get(rid) or {}).get("type") == "derogation"}
+
+    def blocked_by_dependency(self, rule_id: str) -> list[str]:
+        """The rules that are not valid in the rule set and that this valid rule's meaning depends on (F-6a): a
+        definition of a derived fact it reads, a rule it refers to, a derogation that changes it (unless a reviewer
+        decided that the exception does not apply)."""
+        if self._blocked is None:
+            ids = list(rule_model.rules_by_id(self.ruleset))
+            invalid = {rid for rid in ids if self.issues(rid)}
+            self._blocked = export_plan.blocked_by_dependency(self.ruleset, invalid, self.waived(), self.parent_of, self.graph)
+        return self._blocked.get(rule_id, [])
+
+    def annotate_dependents(self, entries: dict, plan: export_plan.ExportPlan) -> None:
+        """For each exported rule that other exported rules need, what a reviewer is told before deciding, not after:
+        `requiredBy`, the exported rules the export would lose if it were rejected as incorrectly extracted (for a
+        derogation: the requirements it changes, since the exception still applies); for a derogation,
+        `exportedWithoutIt`, the exported requirements that would be exported without it if a reviewer decided that the
+        exception does not apply."""
+        kept = set(plan.exportable)
+        waived = self.waived()
+        by_id = rule_model.rules_by_id(self.ruleset)
+        reverse = review3.dependents(self.graph)
+        for rid in plan.exportable:
+            if not (reverse.get(rid) or set()) & kept:
+                continue
+            entries[rid]["requiredBy"] = sorted(review3.dropped_without(kept, rid, self.graph, waived, reverse))
+            if (by_id.get(rid) or {}).get("type") != "derogation":
+                continue
+            lost = review3.dropped_without(kept, rid, self.graph, waived | {rid}, reverse)
+            changed = sorted(r for r in (reverse.get(rid) or set()) & kept if rid in self.graph[r].derogations and r not in lost)
+            if changed:
+                entries[rid]["exportedWithoutIt"] = changed
+
     def issues(self, rule_id: str) -> list[str]:
         """Why the rule in force cannot be accepted: schema errors and invalid-logic findings."""
+        if rule_id in self._issues:
+            return self._issues[rule_id]
+        self._issues[rule_id] = self._compute_issues(rule_id)
+        return self._issues[rule_id]
+
+    def _compute_issues(self, rule_id: str) -> list[str]:
         record = copy.deepcopy(rule_model.rules_by_id(self.ruleset).get(rule_id) or {})
         record.setdefault("review", {})["status"] = "approved"
-        errors = sorted(rule_json_schemas.rule_validator().iter_errors(record), key=lambda e: [str(p) for p in e.absolute_path])
-        out = [describe_schema_error(e) for e in errors]
+        out = list(_record_schema_issues(json.dumps(record, sort_keys=True, ensure_ascii=False)))
         out += [f"{f['path'] or '(rule)'}: {f['message']}" for f in self.findings
                 if f["rule"] == rule_id and f["category"] == "invalid_logic" and f["code"] != "schema"]
         return out[:MAX_ISSUES]
@@ -445,6 +649,8 @@ class _RuleSet:
             "findings": findings[:MAX_FINDINGS],
             **self._classified(findings, out["validity"]["valid"], rule_id),
             "suggestion": self.suggestion("rule", rule_id),
+            # valid itself, but its meaning depends on a rule that is not valid: it cannot be exported until that is fixed
+            "blockedByDependency": self.blocked_by_dependency(rule_id) if out["validity"]["valid"] else [],
         })
         return out
 
@@ -490,8 +696,8 @@ def validate_edit(original: dict, edited: dict, ruleset: dict, legal: dict | Non
 def _record_rule_review(document_id: str, directory: Path, extraction_id: str, data: dict, rules: dict, events: dict,
                       request: ReviewRequest) -> dict:
     original = rules[request.ruleId]
-    legal = _legal(directory)
-    ruleset = _RuleSet(data, events, legal)
+    legal, legal_key = _read_legal(directory)
+    ruleset = _RuleSet(data, events, legal, legal_key)
     current = events.get(request.ruleId)
     current_edit = current["edited_rule"] if current else None
     if request.action == "edit" or (request.action == "accept" and request.editedRule is not None):
@@ -502,7 +708,11 @@ def _record_rule_review(document_id: str, directory: Path, extraction_id: str, d
         edited = None
     else:
         edited = current_edit
-    after = _RuleSet(data, {**events, request.ruleId: {"edited_rule": edited, "decision": DECISION_OF[request.action]}}, legal)
+    if request.rejection == "not_applicable" and (edited or original).get("type") != "derogation":
+        raise HTTPException(422, "Only a derogation can be rejected as not applicable: it records that the exception does "
+                                 "not apply. Reject a requirement or definition as incorrectly extracted.")
+    after = _RuleSet(data, {**events, request.ruleId: {"edited_rule": edited, "decision": DECISION_OF[request.action],
+                                                       "rejection": request.rejection}}, legal, legal_key)
     if request.action == "accept":
         issues = after.issues(request.ruleId)
         if issues:
@@ -512,9 +722,12 @@ def _record_rule_review(document_id: str, directory: Path, extraction_id: str, d
     try:
         event = repo.append_event(document_id, extraction_id, request.ruleId, after.hashes[request.ruleId],
                                   request.expectedLastEventId, request.action, DECISION_OF[request.action],
-                                  request.reviewer, request.reason, edited)
+                                  request.reviewer, request.reason, edited, request.rejection)
     except repo.StaleReview:
         raise HTTPException(409, "Someone else changed this rule's review in the meantime. Reload the page.") from None
+    except repo.RejectionNotStored:
+        raise HTTPException(503, "The review storage cannot record that an exception does not apply yet: apply "
+                                 "backend/db/005_rule_review_rejection.sql to the database (see Documentation/database-poc.md).") from None
     return after.entry(original, event)
 
 
@@ -571,8 +784,8 @@ def _record_scope_review(document_id: str, directory: Path, extraction_id: str, 
     if request.extractionId != extraction_id or request.expectedRuleSha256 != canonical_sha256(original):
         raise HTTPException(409, "The rules of this job changed since they were loaded. Reload the page.")
     events = effective_events(document_id, directory, extraction_id, rules)
-    legal = _legal(directory)
-    ruleset = _RuleSet(data, events, legal)
+    legal, legal_key = _read_legal(directory)
+    ruleset = _RuleSet(data, events, legal, legal_key)
     current = events.get(request.ruleId)
     current_edit = current["edited_rule"] if current else None
     if request.action == "edit" or (request.action == "accept" and request.editedRule is not None):
@@ -583,7 +796,9 @@ def _record_scope_review(document_id: str, directory: Path, extraction_id: str, 
         edited = None
     else:
         edited = current_edit
-    after = _RuleSet(data, {**events, request.ruleId: {"edited_rule": edited, "decision": DECISION_OF[request.action]}}, legal)
+    if request.rejection == "not_applicable":
+        raise HTTPException(422, "A scope cannot be rejected as not applicable; that is a decision about a derogation.")
+    after = _RuleSet(data, {**events, request.ruleId: {"edited_rule": edited, "decision": DECISION_OF[request.action]}}, legal, legal_key)
     if request.action == "accept":
         issues = after.scope_issues(scope_id)
         if issues:

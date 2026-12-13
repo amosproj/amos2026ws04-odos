@@ -158,7 +158,9 @@ def test_the_state_reports_structural_validity_apart_from_the_decision_and_the_c
     entry = state["rules"][ID1]
     assert (entry["state"], entry["validity"]["valid"]) == ("pending", False)  # a pending rule can be invalid; validity is not a decision
     assert "modality" in entry["validity"]["issues"][0] and state["rules"][ID2]["validity"]["valid"]
-    assert state["export"] == {"accepted": 0, "invalid": 1, "blockedBy": [], "blockedByScopes": [], "ready": False}
+    legacy = {k: state["export"][k] for k in ("accepted", "invalid", "blockedBy", "blockedByScopes", "ready")}
+    assert legacy == {"accepted": 0, "invalid": 1, "blockedBy": [], "blockedByScopes": [], "ready": False}
+    assert (state["export"]["status"], state["export"]["exportable"], state["export"]["excluded"]) == ("none", [], [])
 
 
 def test_a_rule_that_is_not_valid_rule_json_cannot_be_accepted_but_can_be_rejected_or_edited(reviewed):
@@ -182,15 +184,30 @@ def test_an_invalid_rule_that_is_already_accepted_blocks_the_export_with_422_and
         assert reviewed.post(ID1, "accept").status_code == 201
     state = reviewed.state().json()
     assert state["rules"][ID1]["state"] == "accepted" and state["rules"][ID1]["validity"]["valid"] is False  # the decision is untouched
-    assert state["export"] == {"accepted": 2, "invalid": 1, "blockedBy": [ID1], "blockedByScopes": [], "ready": False}
+    legacy = {k: state["export"][k] for k in ("accepted", "invalid", "blockedBy", "blockedByScopes", "ready")}
+    assert legacy == {"accepted": 2, "invalid": 1, "blockedBy": [ID1], "blockedByScopes": [], "ready": False}
+    plan = state["export"]  # the export plan: one rule can be exported, the other is named with its reason
+    assert (plan["status"], plan["exportable"], plan["needsAcknowledgement"]) == ("partial", [ID2], True)
+    assert [(e["id"], [r["code"] for r in e["reasons"]]) for e in plan["excluded"]] == [(ID1, ["invalid"])]
+    assert plan["message"].startswith("1 of 2 accepted rules will be exported")
     export = reviewed.client.get(f"{reviewed.url}/approved-export")
-    assert export.status_code == 422
+    assert export.status_code == 422  # never a silent partial export
     body = export.json()
     assert [r["id"] for r in body["invalidRules"]] == [ID1] and "modality" in body["invalidRules"][0]["issues"][0]
     assert ID1 in body["detail"] and "nothing was exported" in body["detail"]
+    assert body["needsAcknowledgement"] is True and body["exportPlan"]["planSha256"] == plan["planSha256"]
+    wrong = reviewed.client.get(f"{reviewed.url}/approved-export", params={"acknowledgeExclusions": "0" * 64})
+    assert wrong.status_code == 409 and "changed" in wrong.json()["detail"]  # an acknowledgement of another plan is no acknowledgement
+    partial = reviewed.client.get(f"{reviewed.url}/approved-export", params={"acknowledgeExclusions": plan["planSha256"], "download": True})
+    assert partial.status_code == 200 and [r["id"] for r in partial.json()["rules"]] == [ID2]
+    coverage = partial.json()["_generation"]["review"]["coverage"]
+    assert (coverage["status"], coverage["acceptedRules"], coverage["exportedRules"], coverage["acknowledged"]) == ("partial", 2, 1, True)
+    assert [e["id"] for e in coverage["excludedRules"]] == [ID1]
+    assert ".approved.partial.rules.json" in partial.headers["Content-Disposition"]
     assert reviewed.post(ID1, "reject", reason="not a rule").status_code == 201  # the way out: reject (or edit) it
     export = reviewed.client.get(f"{reviewed.url}/approved-export")
     assert export.status_code == 200 and [r["id"] for r in export.json()["rules"]] == [ID2]  # pending and rejected rules stay out
+    assert export.json()["_generation"]["review"]["coverage"]["status"] == "complete"  # every accepted rule is in it again
 
 
 def test_the_reviewer_is_required_and_validated(reviewed):
@@ -450,3 +467,51 @@ def test_rules_without_a_generation_stamp_get_an_identity_bound_to_the_file_cont
     second = reviewed.state().json()
     assert second["extractionId"] != first
     assert second["counts"]["accepted"] == 0 and second["earlierExtractionEvents"] == 1
+
+
+# ── what a rejection says (backend/db/005_rule_review_rejection.sql) ─────────────────────────────────────────────────
+def test_a_rejection_is_stored_as_an_extraction_error_and_only_a_derogation_can_be_not_applicable(reviewed):
+    assert reviewed.post(action="reject", reason="Wrong threshold", rejection="not_applicable").status_code == 422  # a requirement
+    assert reviewed.post(action="accept", rejection="extraction_error").status_code == 422  # only a rejection says what it rejects
+    assert reviewed.post(action="reject", reason="Wrong threshold").json()["rejection"] == "extraction_error"
+    history = reviewed.client.get(f"{reviewed.url}/history", params={"ruleId": ID1}).json()
+    assert [h["rejection"] for h in history] == ["extraction_error"]
+    with connect() as conn:
+        assert conn.execute("SELECT rejection FROM rule_reviews").fetchall() == [("extraction_error",)]
+        with pytest.raises(psycopg.errors.CheckViolation):  # the table refuses a rejection kind on another action
+            conn.execute("""INSERT INTO rule_reviews (document_id, extraction_id, rule_id, rule_sha256, action, decision, reviewer, rejection)
+                            VALUES (%s, 'x', 'r', %s, 'accept', 'accepted', 'T', 'not_applicable')""", (reviewed.job_id, "0" * 64))
+
+
+def test_without_the_rejection_column_every_rejection_reads_as_an_extraction_error(reviewed, monkeypatch):
+    from odos import rule_review_repository as repo
+    schema = next(s for s in SCHEMAS if s.name == "005_rule_review_rejection.sql")
+    try:
+        with connect() as conn:
+            conn.execute("ALTER TABLE rule_reviews DROP CONSTRAINT IF EXISTS rule_reviews_rejection_check, DROP COLUMN IF EXISTS rejection")
+        monkeypatch.setattr(repo, "_REJECTION_COLUMN", [])
+        assert reviewed.post(action="reject", reason="Wrong threshold").json()["rejection"] == "extraction_error"  # stored as NULL
+        assert reviewed.state().json()["rules"][ID1]["rejection"] == "extraction_error"
+        with pytest.raises(repo.RejectionNotStored):
+            repo.append_event(reviewed.job_id, "x", "d-1", "0" * 64, 0, "reject", "rejected", "T", "does not apply", None, "not_applicable")
+    finally:
+        with connect() as conn:
+            conn.execute(schema.read_text(encoding="utf-8"))
+
+
+# ── the identity of the approved export ──────────────────────────────────────────────────────────────────────────────
+def test_the_approved_export_has_one_identity_for_one_review_state_and_another_after_a_decision(reviewed):
+    import hashlib
+    export = f"{reviewed.url}/approved-export"
+    assert reviewed.post(ID1, "accept").status_code == 201
+    first, again = reviewed.client.get(export), reviewed.client.get(export, params={"download": "true"})
+    identity = first.headers["X-ODOS-Rules-SHA256"]
+    # the alignment's convention, computed from the bytes the consumer receives
+    assert identity == hashlib.sha256(json.dumps(first.json(), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    assert again.headers["X-ODOS-Rules-SHA256"] == identity and first.headers["ETag"] == f'"{identity}"'
+    assert again.content == first.content  # byte-identical, not only equal after parsing
+    assert reviewed.state().json()["export"]["exportSha256"] == identity
+    assert "exportedAt" not in first.json()["_generation"]["review"]
+    assert reviewed.post(ID2, "reject", reason="Not a rule").status_code == 201  # a new decision of the extraction
+    assert reviewed.client.get(export).headers["X-ODOS-Rules-SHA256"] != identity
+    assert reviewed.unchanged()

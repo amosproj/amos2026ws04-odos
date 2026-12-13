@@ -417,6 +417,17 @@ def test_numbers_that_belong_to_titles_stay(titles, tmp_path):
     assert [e.title for e in checked(d, tmp_path).toc_entries] == titles
 
 
+def test_a_single_page_number_after_a_title_is_dropped_when_the_body_heading_confirms_it(tmp_path):
+    """Too few numbered titles to call them a page column: the body heading of the entry shows the number is a page."""
+    d = Doc(3, header="DIN 9900074:2088-04").h("Inhalt", 2)
+    for line in ("1 Anwendungsbereich 4", "2 Begriffe", "3 Pflege"):
+        d.x(line, 2)
+    for title in ("1 Anwendungsbereich", "2 Begriffe", "3 Pflege"):
+        d.h(title, 3).x("Erfundener Satz.", 3)
+    assert [(e.title, e.status) for e in checked(d, tmp_path).toc_entries] == [
+        ("Anwendungsbereich", "linked"), ("Begriffe", "linked"), ("Pflege", "linked")]
+
+
 # ---- the same structures in real PDFs, read by Docling ----------------------------------------------------------------
 @pytest.mark.slow
 @pytest.mark.parametrize("header,pages,expected", [

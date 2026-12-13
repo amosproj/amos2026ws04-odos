@@ -18,7 +18,7 @@ from aws_guard import LIVE_SETTINGS, LiveAwsRequestBlocked, isolated_aws_environ
 from odos.artifact_names import DOCUMENT_MODEL, LEGAL_JSON
 from odos.pipeline import Outcome, PipelineResult
 
-SCHEMAS = [Path(__file__).resolve().parents[1] / "db" / name for name in ("001_documents.sql", "002_rule_reviews.sql")]
+SCHEMAS = [Path(__file__).resolve().parents[1] / "db" / name for name in ("001_documents.sql", "002_rule_reviews.sql", "005_rule_review_rejection.sql")]
 TEST_DATABASE = os.environ.get("ODOS_TEST_DATABASE", "odos_test")
 MINIMAL_PDF = b"%PDF-1.4\n%%EOF\n"
 LEGAL_DOCUMENT = {
