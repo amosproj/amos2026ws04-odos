@@ -112,7 +112,7 @@ LADDER = req("r-4", "doc/art-4/para-1", q(">=", "leiter.tiefe_unter_wasserlinie"
 LIGHT = req("r-a1", "doc/anh/h-1/txt-1", f("bootssteg.hat_beleuchtung"))
 SIGN = req("r-a2", "doc/anh/h-2/txt-1", f("bootssteg.personenzahl_gekennzeichnet"))
 RULES = [WIDTH, RING, LADDER, LIGHT, SIGN]
-SCOPE_CODES = {"scope_allow_list_missing", "scope_condition_without_class", "scope_governs_own_provision", "scope_parts",
+SCOPE_CODES = {"scope_allow_list_missing", "scope_condition_without_class", "scope_class_without_condition", "scope_governs_own_provision", "scope_parts",
                "scope_without_rules", "scope_relation_ambiguous", "overlapping_scope", "exclusions_incomplete", "exclusion_not_stated",
                "scope_missing", "unknown_element", "unused_fact", "constant_condition"}
 
@@ -424,3 +424,38 @@ def test_the_export_of_such_a_selection_names_the_provision_it_lacks():
     built = review.export(partial, {"r-2": copy.deepcopy(WIDTH)}, legal=LEGAL)
     assert built["applicabilityNotSelected"] == ["doc/art-1"] and "scopes" not in built["ruleset"]
     assert review.export(ruleset(), {"r-2": copy.deepcopy(WIDTH)}, legal=LEGAL)["applicabilityNotSelected"] == []
+
+
+def test_a_class_of_objects_without_a_condition_leaves_every_other_object_in_scope_and_is_reported():
+    """"Die Verordnung gilt nur für schwimmende Bootsstege", written as `for` schwimmend without `when`: the scope
+    restricts the floating jetties by nothing and no other jetty at all, so a fixed jetty is checked."""
+    only_for = changed(CLASS, when=None)
+    rs = ruleset([DOCUMENT, ONLY_SOME, only_for])
+    assert status(rs, "r-2", jetty(schwimmend=False, breite=m(1))) == "NON_COMPLIANT"  # wrong: out of scope by the wording
+    assert ("scope_class_without_condition", "potential_issue") in scope_findings(rs)
+    assert ("scope_class_without_condition", "potential_issue") not in scope_findings(ruleset())  # `for` with its `when`
+    # the correction that states the class as the condition is taken; one that loses what the scope reads is not
+    as_condition = changed(only_for, for_=None, when=f("bootssteg.schwimmend"))
+    assert regression(only_for, as_condition, "scope_class_without_condition") is None
+    assert status(ruleset([DOCUMENT, ONLY_SOME, as_condition]), "r-2", jetty(schwimmend=False, breite=m(1))) == "NOT_APPLICABLE"
+    assert "drops the class" in regression(only_for, as_condition, "exclusion_unresolved")
+    assert "scope_class_without_condition" in correction.CORRECTABLE
+
+
+def test_a_class_the_wording_restricts_the_document_to_becomes_the_condition():
+    """"Diese Verordnung gilt ausschließlich für öffentliche Bootsstege": `for` öffentlich would leave private jetties in
+    scope. The system writes the class as `when`; "Für schwimmende Bootsstege gilt … nur, wenn …" keeps its `for`."""
+    from odos.rule_json.completeness import exclusive_class_as_condition
+    legal = copy.deepcopy(LEGAL)
+    legal["structure"].append(node("doc/art-9", "article", number="9", title="Geltung", children=[
+        node("doc/art-9/para-1", "paragraph", "Diese Verordnung gilt ausschließlich für öffentliche Bootsstege.", number="1")]))
+    exclusive = {"id": "s-9", "governs": "document", "subject": "bootssteg", "text": "Nur öffentliche Bootsstege",
+                 "src": ["doc/art-9/para-1"], "for": f("bootssteg.oeffentlich")}
+    rs = ruleset([DOCUMENT, CLASS, exclusive, changed(CLASS, id="s-10", when=None)])
+    [done] = exclusive_class_as_condition(rs, legal)
+    assert (done["scope"], done["elements"]) == ("s-9", ["doc/art-9/para-1"]) and "condition of applicability" in done["note"]
+    by_id = {s["id"]: s for s in rs["scopes"]}
+    assert by_id["s-9"] == {**{k: v for k, v in exclusive.items() if k != "for"}, "when": f("bootssteg.oeffentlich")}  # schema-valid
+    assert by_id["s-3"] == CLASS  # `for` with its `when`: untouched
+    assert "for" in by_id["s-10"] and "when" not in by_id["s-10"]  # no such wording: reported, not rewritten
+    assert exclusive_class_as_condition(rs, legal) == []  # nothing left to do

@@ -33,7 +33,9 @@ DEFECTS = {
     "wrong_modality": "duty, prohibition, permission or recommendation does not match the wording (a permission, an exemption or "
                       "a rule of measuring written as a duty; an indicative duty written as a recommendation)",
     "incomplete_exception": "an exception or permitted alternative of the wording is missing, or lacks one of its conditions",
-    "missing_requirement": "part of what the wording demands is not in the logic (a second duty, an item of a list, a deadline)",
+    "missing_requirement": "part of what the wording demands is not in the logic (a second duty, an item of a list, a deadline; "
+                           "a word that says which kind of the demanded object is meant, \"a written record\", when the logic "
+                           "accepts every such object)",
     "wrong_value": "a number, unit, bound, class or reference differs from the wording",
     "vague_fact": "a yes/no fact stands for a requirement or criteria that the wording spells out, or does not mean what the "
                   "wording demands (\"has a guard\" for \"the guard must be closed\")",

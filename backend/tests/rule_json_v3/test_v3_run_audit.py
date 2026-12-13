@@ -66,6 +66,33 @@ def test_a_single_operand_group_is_read_as_its_operand_and_left_to_the_reviewer(
     assert any("at least 2" in r for r in rejected[0]["reasons"])  # a group with more than op/args is not read silently
 
 
+def test_a_single_operand_group_that_only_adds_a_citation_keeps_the_rule_and_the_citation():
+    data = {"entities": {"fluegel": {"label": "Flügel"}}, "facts": {"fluegel.schliesszeit": {"label": "t", "type": "quantity", "unit": "s"},
+                                                                    "fluegel.automatisch": {"label": "a", "type": "boolean"},
+                                                                    "fluegel.schwer": {"label": "s", "type": "boolean"}}}
+    inner = {"op": "or", "args": [{"fact": "fluegel.automatisch"}, {"fact": "fluegel.schwer"}]}
+    nested = req(when={"op": "or", "args": [{"fact": "fluegel.schwer"}, {"op": "and", "src": P, "args": [inner]}]})
+    part, rejected, notes = finalize(data, [nested], "doc/c-8", 0, {P})
+    assert rejected == [] and notes["singleOperandGroups"] == ["r-1"]
+    assert part.rules[0]["when"]["args"][1] == {**inner, "src": P}  # read as its operand, which now carries the citation
+    leaf = req(when={"op": "and", "src": P, "args": [{"fact": "fluegel.automatisch"}]})
+    part, rejected, _ = finalize(data, [leaf], "doc/c-8", 0, {P})
+    assert rejected == [] and part.rules[0]["when"] == {"fact": "fluegel.automatisch"}  # a bare fact carries no `src`
+
+
+def test_a_count_without_an_item_name_and_a_condition_counts_every_item_and_keeps_the_rule():
+    # what a correction of a live run wrote by analogy with `exists` (and lost for it): {"op": "count", "over": relation}
+    data = {"entities": {"fluegel": {"label": "Flügel"}, "antrieb": {"label": "Antrieb"}},
+            "facts": {"fluegel.antriebe": {"label": "Antriebe", "type": "collection", "items": "antrieb"},
+                      "fluegel.automatisch": {"label": "a", "type": "boolean"}}}
+    bare = req(when={"op": "<", "args": [{"op": "count", "over": "fluegel.antriebe"}, 1]}, require={"fact": "fluegel.automatisch"})
+    part, rejected, _ = finalize(data, [bare], "doc/c-8", 0, {P})
+    assert rejected == []
+    assert part.rules[0]["when"]["args"][0] == {"op": "count", "over": "fluegel.antriebe", "as": "$item", "args": [True]}
+    named = req(when={"op": "<", "args": [{"op": "count", "over": "fluegel.antriebe", "as": "$a"}, 1]}, require={"fact": "fluegel.automatisch"})
+    assert finalize(data, [named], "doc/c-8", 0, {P})[1]  # a half-written aggregate is not completed by guessing
+
+
 def test_a_fact_declared_without_its_entity_is_rejected_and_the_rule_set_stays_valid():
     data = {"entities": {"fluegel": {"label": "Flügel"}},
             "facts": {"fluegel.automatisch": {"label": "a", "type": "boolean"}, "abschrift_verlangt": {"label": "Abschrift verlangt", "type": "boolean"}}}
