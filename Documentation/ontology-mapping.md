@@ -69,6 +69,21 @@ the accepted mappings that apply, and sets `concept` only for reviewed exact mat
 (section 9). 6. The twin-mapping generator uses them as starting points; people still confirm every binding.
 Deleting the ontology returns every step to the state without one.
 
+**Automatic acceptance.** After matching, `store.auto_accept` accepts a suggestion as a decision with
+`approval: "automatic"` (reviewer `automatic matching`) when `matching.auto_acceptable` holds: score >= 0.9, a lead of
+>= 0.1 over the runner-up, an equality of the term with the ontology label or a documented name (not a fuzzy or
+description hit), no warning (except `definition_scope_default`, the usual scope), and a suggested relation other than
+exact or related. The ignored warnings are `definition_scope_default`, `definition_scope_limited` and
+`definition_external_definition`; ambiguity, deeming, extension and a term defined twice still go to a person. A documented
+name alone (not the label) does not qualify for a property unless the definition introduces a symbol. It is never `skos:exactMatch`, so it never sets `concept` and the alignment reuses it only as the
+relation says. Rows are grouped by `lane`: `auto`, `approved` (a person confirmed), `review` (candidates wait),
+`unmatched` (no candidate; search the ontology or mark "no fitting term"), `rejected`, `unmappable`. A person can
+approve (becomes `human`), reject, or reset an automatic mapping with one click; a reset one is not accepted again
+(`autoDeclined`), and a definition with any human decision is never touched. Automatic decisions that no longer
+qualify or apply (changed definition or ontology) are withdrawn at the next matching. Reviewer name and comment are
+optional; to make an automatic close match exact a person changes the relation and approves; a missing relation defaults to the suggested one (`closeMatch` for a manually chosen term). SSSOM marks
+automatic rows `semapv:LexicalMatching`; the alignment `review` block carries `approval: "automatic"` only for them.
+
 ## 4. Matching
 
 Never a model or the network. A term is compared (term, citation form, aliases, definition text) with every ontology
@@ -305,3 +320,15 @@ Archived locally, outside the repository: `~/Documents/FAU/ODOS-Ontology-Mapping
 original documents, tests, research scripts and `evaluation.py` at commit 7655da4, and a git bundle of the seven commits)
 and `~/Documents/FAU/ODOS-Ontology-Structure-Context-ABC-2026-12-11` (the A/B/C experiment harness, runs and metrics;
 MBO runs hold partner text and are never committed).
+
+
+## 14. Why an automatic mapping is never an exact match
+
+`skos:exactMatch` is the one relation that changes what the rest of the pipeline does: an accepted, unique, whole-document
+exact match becomes the Rule JSON `concept` (an identifier that a twin binding may read as "this entity is this ontology
+term"), and `align` reuses it as `equivalent`. Equal names do not prove equal meaning or scope (a legal term defined for
+one regulation, an ontology class with another extension), and a wrong identifier is silently inherited by every rule and
+binding. So the matcher suggests at most `closeMatch` even for a label equal to the term, and the automatic decision keeps
+that relation: the extraction still receives it as background (`reuse: hint`), but writes no `concept`. This is a policy of
+the consumers' contract, not a technical limit: a person upgrades with the relation selector and Approve (one click more).
+The rule was checked against hand-made expectations for four domains (MBO, EU 2014/30, EU 2014/68, the fictional standard): no automatic false positive, and every other expected term led its candidate list. The benchmark data are kept outside the repository.

@@ -108,13 +108,15 @@ class Decision(_Model):
     origin: Literal["suggestion", "manual"] = "suggestion"
     score: float | None = None
     carriedFrom: str | None = Field(None, description="ontology sha256 of an earlier version the decision was made on")
+    approval: Literal["human", "automatic"] = Field(
+        "human", description="automatic: the matcher accepted an unambiguous mapping; a reviewer can approve, reject or reset it")
 
 
 class DecisionRequest(_Model):
     definitionId: str = Field(min_length=1, max_length=64)
     objectId: str | None = Field(None, max_length=2000)
     action: Literal["accept", "reject", "unmappable", "reset"]
-    predicate: Predicate | None = None
+    predicate: Predicate | None = Field(None, description="omitted: the relation the matcher suggested (closeMatch for a manual term)")
     comment: str = Field("", max_length=4000)
     reviewer: str = Field("", max_length=200)
     expectedRevision: str | None = Field(None, max_length=64, description="the row's `revision` the decision was made on")

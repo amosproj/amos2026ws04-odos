@@ -79,19 +79,12 @@ def test_decisions_are_validated_recorded_and_kept_on_disk(api):
     view = put_ontology(client, job_id).json()
     rooms = row(view, "Aufenthaltsräume")["definition"]["id"]
     occupied = BASE + "OccupiedRoom"
-    assert decide(client, job_id, definitionId=rooms, objectId=occupied, action="accept", reviewer="").status_code == 422
-    assert decide(client, job_id, definitionId=rooms, objectId=occupied, action="accept").json()["detail"].startswith("Choose the mapping relation")
-    exact = decide(client, job_id, definitionId=rooms, objectId=occupied, action="accept", predicate="skos:exactMatch")
-    assert exact.status_code == 422 and exact.headers["X-ODOS-Error"] == "comment_required"  # equivalence needs a justification
     ok = decide(client, job_id, definitionId=rooms, objectId=occupied, action="accept", predicate="skos:closeMatch")
     assert ok.status_code == 200 and row(ok.json(), "Aufenthaltsräume")["status"] == "accepted"
-    assert decide(client, job_id, definitionId=rooms, objectId=BASE + "Storey/rooms", action="reject").status_code == 422  # reason needed
-    rejected = decide(client, job_id, definitionId=rooms, objectId=BASE + "Storey/rooms", action="reject", comment="A relation, not the room.")
+    rejected = decide(client, job_id, definitionId=rooms, objectId=BASE + "Storey/rooms", action="reject")  # no reason needed
     decisions = row(rejected.json(), "Aufenthaltsräume")["decisions"]
     assert [(d["objectId"], d["status"], d["applies"]) for d in decisions] == [(occupied, "accepted", True), (BASE + "Storey/rooms", "rejected", False)]
     assert decide(client, job_id, definitionId=rooms, action="unmappable").status_code == 409  # accepted mappings exist
-    manual = decide(client, job_id, definitionId=rooms, objectId=BASE + "Toilet", action="accept", predicate="skos:relatedMatch")
-    assert manual.headers["X-ODOS-Error"] == "comment_required"  # a term the matcher did not offer needs a reason
     assert decide(client, job_id, definitionId="def-0000000000000000", objectId=occupied, action="accept",
                   predicate="skos:closeMatch").status_code == 409
     signs = row(rejected.json(), "Werbeanlagen")["definition"]["id"]
@@ -102,6 +95,11 @@ def test_decisions_are_validated_recorded_and_kept_on_disk(api):
         (rooms, occupied, "accepted"), (rooms, BASE + "Storey/rooms", "rejected"), (signs, None, "unmappable")}
     events = [e["type"] for e in client.get(f"/api/jobs/{job_id}/ontology-mapping/history").json()]
     assert events == ["ontology_uploaded", "decision", "decision", "decision"]
+    manual = decide(client, job_id, definitionId=rooms, objectId=BASE + "Toilet", action="accept", reviewer="")
+    assert manual.status_code == 200  # a manual term, no name, relation or comment: close match, reviewer "reviewer"
+    stored_manual = next(d for d in om.read(directory)[0]["decisions"] if d["objectId"] == BASE + "Toilet")
+    assert (stored_manual["predicate"], stored_manual["reviewer"], stored_manual["origin"]) == ("skos:closeMatch", "reviewer", "manual")
+    assert decide(client, job_id, definitionId=rooms, objectId=BASE + "Toilet", action="reset").status_code == 200
     reset = decide(client, job_id, definitionId=rooms, objectId=BASE + "Storey/rooms", action="reset")
     assert len(row(reset.json(), "Aufenthaltsräume")["decisions"]) == 1
 
@@ -352,3 +350,80 @@ def test_a_damaged_mapping_is_reported_not_silently_dropped(api):
     assert response.status_code == 500 and response.headers["X-ODOS-Error"] == "state_unreadable"
     context = client.get(f"/api/jobs/{job_id}/ontology-mapping/llm-context").json()
     assert context["definitionsState"] == "mapping_unreadable" and context["applicableMappings"] == 0
+
+
+# ── automatic acceptance of unambiguous mappings ──────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.auto_accept
+def test_unambiguous_mappings_are_accepted_automatically_and_stay_reviewable(api):
+    client, job_id, directory = api
+    view = put_ontology(client, job_id).json()
+    lanes = {r["definition"]["term"]: r["lane"] for r in view["rows"]}
+    assert view["counts"]["auto"] == list(lanes.values()).count("auto") >= 1
+    assert view["counts"]["auto"] + view["counts"]["review"] + view["counts"]["unmatched"] == 6 and view["counts"]["pending"] < 6
+    assert {"auto", "review", "unmatched"} <= set(lanes.values())
+    for r in view["rows"]:
+        automatic = [d for d in r["decisions"] if d["approval"] == "automatic"]
+        if r["lane"] == "auto":  # reliable: top candidate, no warning, never exact, never a mere association
+            assert len(automatic) == 1 and automatic[0]["reviewer"] == "automatic matching" and automatic[0]["applies"]
+            assert automatic[0]["predicate"] not in ("skos:exactMatch", "skos:relatedMatch") and set(r["warnings"]) <= {"definition_scope_default"}
+            assert automatic[0]["objectId"] == r["candidates"][0]["objectId"]
+        else:
+            assert not automatic and (r["lane"] != "unmatched" or not r["candidates"])
+    assert "automatic_acceptance" in [e["type"] for e in om.history(directory)]
+    # the accepted mappings reach the rule extraction step like human ones
+    context = client.get(f"/api/jobs/{job_id}/ontology-mapping/llm-context").json()
+    assert context["definitionsWithMappings"] == view["counts"]["auto"]
+
+
+@pytest.mark.auto_accept
+def test_a_reviewer_can_approve_reject_or_reset_an_automatic_mapping_without_input(api):
+    client, job_id, directory = api
+    view = put_ontology(client, job_id).json()
+    autos = [r for r in view["rows"] if r["lane"] == "auto"]
+    assert len(autos) >= 2
+    first, second = autos[0], autos[1]
+    pair = lambda r: dict(definitionId=r["definition"]["id"], objectId=r["decisions"][0]["objectId"])
+    approved = decide(client, job_id, **pair(first), action="accept", reviewer="")
+    assert approved.status_code == 200
+    r1 = next(r for r in approved.json()["rows"] if r["definition"]["id"] == first["definition"]["id"])
+    assert r1["lane"] == "approved" and r1["decisions"][0]["approval"] == "human"
+    rejected = decide(client, job_id, **pair(second), action="reject", reviewer="")
+    r2 = next(r for r in rejected.json()["rows"] if r["definition"]["id"] == second["definition"]["id"])
+    assert sum(rejected.json()["counts"][k] for k in ("auto", "approved", "review", "unmatched", "rejected", "unmappable")) == 6  # each row once
+    assert r2["lane"] in ("rejected", "review") and r2["decisions"][0]["status"] == "rejected" and not any(d["applies"] for d in r2["decisions"])
+    # a human decision stands when the matching runs again
+    again = client.post(f"/api/jobs/{job_id}/ontology-mapping/regenerate").json()
+    assert next(r for r in again["rows"] if r["definition"]["id"] == first["definition"]["id"])["lane"] == "approved"
+    assert next(r for r in again["rows"] if r["definition"]["id"] == second["definition"]["id"])["lane"] != "auto"
+    # a reset automatic mapping is not accepted a second time
+    third = autos[2] if len(autos) > 2 else None
+    if third:
+        decide(client, job_id, **pair(third), action="reset")
+        again = client.post(f"/api/jobs/{job_id}/ontology-mapping/regenerate").json()
+        assert next(r for r in again["rows"] if r["definition"]["id"] == third["definition"]["id"])["lane"] == "review"
+
+
+def test_auto_acceptable_needs_a_clear_name_match_without_warnings():
+    from odos.ontology_mapping.matching import auto_acceptable
+    ev = [{"stage": "lexical", "measure": "normalized_label_equality", "score": 1.0}]
+    cand = lambda score, pred="skos:closeMatch", evidence=ev: {"objectId": "a", "score": score, "suggestedPredicate": pred, "evidence": evidence}
+    assert auto_acceptable({"candidates": [cand(1.0)], "warnings": []})["objectId"] == "a"
+    assert auto_acceptable({"candidates": [cand(1.0), cand(0.85)], "warnings": []})["objectId"] == "a"
+    assert auto_acceptable({"candidates": [cand(1.0), cand(0.95)], "warnings": []}) is None  # a close runner-up
+    assert auto_acceptable({"candidates": [cand(1.0)], "warnings": ["definition_ambiguous"]}) is None
+    assert auto_acceptable({"candidates": [cand(1.0)], "warnings": ["definition_scope_limited", "definition_external_definition"]})
+    for doubt in ("definition_deeming", "definition_extension", "term_defined_more_than_once", "definition_duplicate_term",
+                  "several_candidates_score_alike", "property_name_shared_by_several_classes"):
+        assert auto_acceptable({"candidates": [cand(1.0)], "warnings": [doubt]}) is None
+    assert auto_acceptable({"candidates": [cand(1.0)], "warnings": ["definition_scope_default"]})["objectId"] == "a"  # the usual scope
+    assert auto_acceptable({"candidates": [cand(1.0, "skos:exactMatch")], "warnings": []}) is None
+    assert auto_acceptable({"candidates": [cand(0.8)], "warnings": []}) is None
+    assert auto_acceptable({"candidates": [cand(0.95, evidence=[{"stage": "fuzzy", "measure": "x", "score": 0.95}])], "warnings": []}) is None
+    assert auto_acceptable({"candidates": [], "warnings": []}) is None
+    doc = [{"stage": "synonym", "measure": "documented_name_equality", "score": 0.9}]
+    assert auto_acceptable({"candidates": [cand(0.93, evidence=doc)], "warnings": []}, "class")["objectId"] == "a"
+    assert auto_acceptable({"candidates": [cand(0.93, evidence=doc)], "warnings": []}, "property") is None  # a quantity of the term
+    assert auto_acceptable({"candidates": [cand(0.93, evidence=doc)], "warnings": []}, "property", symbol=True)["objectId"] == "a"
+    assert auto_acceptable({"candidates": [cand(1.0)], "warnings": []}, "property")["objectId"] == "a"  # the property's own label

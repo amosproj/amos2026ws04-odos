@@ -172,7 +172,7 @@ def align(rules: dict, entries: list[dict], ontology: Ontology, decisions: list[
         d = reviewed.get((entry["definitionId"], term["id"]))
         return {"relation": relation, "termId": term["id"], "curie": term["curie"], "kind": term["kind"],
                 "label": term["label"], "reuse": reuse, **({"why": why} if why else {}),
-                **({"review": {"reviewer": d.reviewer, "decidedAt": d.decidedAt, "ontologySha256": d.ontologySha256,
+                **({"review": {"reviewer": d.reviewer, **({"approval": "automatic"} if d.approval == "automatic" else {}), "decidedAt": d.decidedAt, "ontologySha256": d.ontologySha256,
                                "objectFingerprint": d.objectFingerprint, "definitionFingerprint": d.definitionFingerprint,
                                **({"carriedFrom": d.carriedFrom} if d.carriedFrom else {})}} if d else {})}
 

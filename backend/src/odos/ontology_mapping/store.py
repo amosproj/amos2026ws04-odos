@@ -31,7 +31,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from odos.ontology_mapping.matching import MATCHER_VERSION, suggest_all
+from odos.ontology_mapping.matching import MATCHER_VERSION, auto_acceptable, suggest_all
 from odos.ontology_mapping.model import PREDICATE_MEANING, Decision, DecisionRequest, Ontology, OntologyTerm, Suggestion
 from odos.ontology_mapping.parsers import OntologyError, parse_ontology
 from odos.ontology_mapping.text import fold
@@ -182,7 +182,7 @@ def upload(directory: Path, ontology: Ontology, data: bytes, source: str, defini
     state = {"stateVersion": STATE_VERSION, "mappingSetId": _mapping_set_id(directory, ontology), "ontologySource": source,
              "ontology": _summary(ontology), "ontologyHistory": history,
              "decisions": [d.model_dump() for d in _sorted(decisions)]}
-    state = _match(state, ontology, definitions)
+    state = auto_accept(_match(state, ontology, definitions), ontology, definitions)
     _write_json(target / STATE, state)  # the commit point
     keep = {ontology.sha256, (previous_state or {}).get("ontology", {}).get("sha256")}
     for path in versions.iterdir():
@@ -190,6 +190,9 @@ def upload(directory: Path, ontology: Ontology, data: bytes, source: str, defini
             path.unlink(missing_ok=True)
     for event in invalidated:
         _event(directory, event)
+    automatic = sum(d["approval"] == "automatic" for d in state["decisions"])
+    if automatic:
+        _event(directory, {"type": "automatic_acceptance", "accepted": automatic})
     _event(directory, {"type": "ontology_uploaded", "sha256": ontology.sha256, "version": ontology.version, "format": ontology.format,
                        "filename": filename, "terms": len(ontology.terms), "decisionsCarried": carried, "decisionsInvalidated": len(invalidated)})
     return state
@@ -198,9 +201,12 @@ def upload(directory: Path, ontology: Ontology, data: bytes, source: str, defini
 def regenerate(directory: Path, definitions: dict) -> dict:
     """Match the current definitions again (after a legal text or extractor change); decisions are kept."""
     state, ontology = _require(directory)
-    state = _match(state, ontology, definitions)
+    before = {(d["definitionId"], d["objectId"]) for d in state.get("decisions", []) if d.get("approval") == "automatic"}
+    state = auto_accept(_match(state, ontology, definitions), ontology, definitions)
     _write_json(Path(directory) / DIRECTORY / STATE, state)
-    _event(Path(directory), {"type": "suggestions_regenerated", "legalJsonSha256": definitions.get("legalJsonSha256")})
+    after = {(d["definitionId"], d["objectId"]) for d in state["decisions"] if d.get("approval") == "automatic"}
+    _event(Path(directory), {"type": "suggestions_regenerated", "legalJsonSha256": definitions.get("legalJsonSha256"),
+                             "automaticAccepted": len(after - before), "automaticWithdrawn": len(before - after)})
     return state
 
 
@@ -222,6 +228,46 @@ def _match(state: dict, ontology: Ontology, definitions: dict) -> dict:
                                      "count": len(definitions.get("definitions", []))},
             "matcher": {"name": "odos.ontology_mapping.matching", "version": MATCHER_VERSION, "semantic": None},
             "generatedAt": _now(), "suggestions": [s.model_dump() for s in suggestions]}
+
+
+AUTO_REVIEWER = "automatic matching"
+
+
+def auto_choice(suggestion: dict, definition: dict, terms: dict[str, OntologyTerm]) -> dict | None:
+    """The candidate of a suggestion that is accepted automatically for this definition, else None."""
+    top = terms.get((suggestion.get("candidates") or [{}])[0].get("objectId", ""))
+    is_symbol = definition.get("category") == "symbol" or any(
+        d.get("type") == "symbol" for d in (definition.get("term") or {}).get("designations") or [])
+    return auto_acceptable(suggestion, top.kind if top else None, is_symbol)
+
+
+def auto_accept(state: dict, ontology: Ontology, definitions: dict) -> dict:
+    """Accept reliable, unambiguous suggestions as `approval="automatic"` decisions (see `matching.auto_acceptable`).
+    Automatic decisions that no longer qualify or no longer apply are dropped; a human decision always stands, a definition
+    with any human decision or whose automatic decision was reset is left to the reviewer."""
+    current = {d["id"]: d for d in definitions.get("definitions", [])}
+    suggestions = {s["definitionId"]: s for s in state.get("suggestions", [])}
+    declined = set(state.get("autoDeclined", []))
+    kept, fresh = [], []
+    for raw in state.get("decisions", []):
+        d = Decision.model_validate(raw)
+        if d.approval == "automatic" and (outdated(d, ontology, definitions) or d.definitionId in declined):
+            continue
+        kept.append(d)
+    having = {d.definitionId for d in kept}
+    terms = ontology.by_id()
+    for definition_id, definition in current.items():
+        if definition_id in having or definition_id in declined:
+            continue
+        candidate = auto_choice(suggestions.get(definition_id) or {}, definition, terms)
+        if candidate is None or candidate["objectId"] not in terms:
+            continue
+        term = terms[candidate["objectId"]]
+        fresh.append(Decision(definitionId=definition_id, objectId=term.id, status="accepted", predicate=candidate["suggestedPredicate"],
+                              reviewer=AUTO_REVIEWER, decidedAt=_now(), ontologySha256=ontology.sha256,
+                              objectFingerprint=term_fingerprint(term), definitionFingerprint=definition_fingerprint(definition),
+                              origin="suggestion", score=candidate["score"], approval="automatic"))
+    return {**state, "decisions": [d.model_dump() for d in _sorted(kept + fresh)]}
 
 
 def _sorted(decisions: list[Decision]) -> list[Decision]:
@@ -257,14 +303,14 @@ def decide(directory: Path, request: DecisionRequest, definitions: dict) -> None
         kept = [d for d in mine if d.objectId != request.objectId]
         if len(kept) == len(mine):
             raise MappingError(404, "no_decision", "There is no decision to reset for this pair.")
+        if any(d.approval == "automatic" and d.objectId == request.objectId for d in mine):  # do not accept it again
+            state = {**state, "autoDeclined": sorted({*state.get("autoDeclined", []), request.definitionId})}
         _save_decisions(directory, state, others + kept)
         _event(directory, {"type": "decision_reset", "definitionId": request.definitionId, "objectId": request.objectId,
                            "reviewer": request.reviewer.strip() or None})
         return
 
-    reviewer = request.reviewer.strip()
-    if not reviewer:
-        raise MappingError(422, "reviewer_required", "Enter your reviewer name before saving a decision.")
+    reviewer = request.reviewer.strip() or "reviewer"  # a name and a comment are optional
     comment = request.comment.strip()
     term = None
     if request.action in ("accept", "reject"):
@@ -274,24 +320,16 @@ def decide(directory: Path, request: DecisionRequest, definitions: dict) -> None
         if term is None:
             raise MappingError(422, "object_unknown", "The chosen term is not part of the current ontology.")
     if request.action == "accept":
-        if request.predicate is None:
-            raise MappingError(422, "predicate_required", "Choose the mapping relation before accepting.")
-        warnings = suggestion.get("warnings") or []
-        uncertain = any(w.startswith("definition_") or w == "term_defined_more_than_once" for w in warnings)
-        if not comment and (request.predicate == "skos:exactMatch" or uncertain or request.objectId not in candidates):
-            raise MappingError(422, "comment_required", "Explain in a comment why the meaning and scope fit: an exact match, "
-                                                        "a definition with uncertainty or a manually chosen term needs one.")
         if any(d.status == "unmappable" for d in mine):
             mine = [d for d in mine if d.status != "unmappable"]
-    elif request.action == "reject" and not comment:
-        raise MappingError(422, "comment_required", "Add a reason before rejecting a suggestion.")
     elif request.action == "unmappable":
         if any(d.status == "accepted" for d in mine):
             raise MappingError(409, "accepted_mappings_exist", "Reset the accepted mappings of this definition first.")
     status = {"accept": "accepted", "reject": "rejected", "unmappable": "unmappable"}[request.action]
     predicate = request.predicate
-    if request.action == "reject" and predicate is None:  # the relation that was proposed is the one rejected
-        predicate = candidates.get(request.objectId, {}).get("suggestedPredicate") or "skos:relatedMatch"
+    if request.action in ("accept", "reject") and predicate is None:  # the relation that was proposed; a manual term: close
+        predicate = candidates.get(request.objectId, {}).get("suggestedPredicate") or (
+            "skos:relatedMatch" if request.action == "reject" else "skos:closeMatch")
     object_id = request.objectId if request.action != "unmappable" else None
     decision = Decision(definitionId=request.definitionId, objectId=object_id, status=status,  # type: ignore[arg-type]
                         predicate=predicate if request.action != "unmappable" else None, comment=comment,
@@ -358,7 +396,8 @@ def view(directory: Path, definitions: dict) -> dict:
     terms = ontology.by_id()
     suggestions = {s["definitionId"]: s for s in state.get("suggestions", [])}
     decisions = [Decision.model_validate(d) for d in state.get("decisions", [])]
-    rows, counts = [], {"accepted": 0, "rejected": 0, "pending": 0, "unmappable": 0, "noCandidates": 0, "applicable": 0}
+    rows, counts = [], {"accepted": 0, "rejected": 0, "pending": 0, "unmappable": 0, "noCandidates": 0, "applicable": 0,
+                        "auto": 0, "approved": 0, "review": 0, "unmatched": 0}
     for definition in definitions.get("definitions", []):
         suggestion = suggestions.get(definition["id"]) or Suggestion(definitionId=definition["id"], term=definition["term"]["original"],
                                                                      status="no_match", candidates=[]).model_dump()
@@ -380,7 +419,16 @@ def view(directory: Path, definitions: dict) -> dict:
             status = "pending"
         counts[status] += 1
         counts["noCandidates"] += not suggestion["candidates"]
-        rows.append({"definition": _definition_summary(definition), "status": status, "revision": revision(mine),
+        # the reviewer's view of the row: matched by the matcher, approved by a human, to review, or without any candidate
+        if status == "accepted":
+            lane = "approved" if any(d.status == "accepted" and d.approval == "human" for d in mine) else "auto"
+        elif status == "pending":
+            lane = "review" if suggestion["candidates"] else "unmatched"
+        else:
+            lane = status
+        if lane != status:  # rejected and unmappable are both a status and a lane: count them once
+            counts[lane] += 1
+        rows.append({"definition": _definition_summary(definition), "status": status, "lane": lane, "revision": revision(mine),
                      "suggestionStatus": suggestion["status"],
                      "warnings": suggestion.get("warnings", []), "candidates": suggestion["candidates"],
                      "decisions": row_decisions, "terms": {i: _term_summary(terms[i], terms) for i in objects if i in terms}})

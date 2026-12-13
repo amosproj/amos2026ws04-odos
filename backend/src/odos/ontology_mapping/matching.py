@@ -135,8 +135,8 @@ def _subject_names(definition: dict) -> list[_Name]:
 
 def _symbol(definition: dict) -> str | None:
     """The symbol a symbol definition defines, unless it reads like a function word ("a", "in")."""
-    symbol = ((definition.get("term") or {}).get("original") or "").strip()
-    if definition.get("category") != "symbol" or not (1 <= len(symbol) <= 6) or " " in symbol or tx.fold(symbol) in tx.STOPWORDS:
+    symbol = re.sub(r"[\s_]+", "", ((definition.get("term") or {}).get("original") or "").strip())  # "R e/t" is Re/t
+    if definition.get("category") != "symbol" or not (1 <= len(symbol) <= 8) or tx.fold(symbol) in tx.STOPWORDS:
         return None
     return symbol
 
@@ -144,7 +144,8 @@ def _symbol(definition: dict) -> str | None:
 def _introduces(introduction: str, symbol: str) -> bool:
     """"Free distance g to the obstacle": the description introduces its quantity with the symbol, written as in the
     definition (case matters: "h" is not "H"), after a word (not a number: "5 m" is a unit) and as a word of its own."""
-    return bool(re.search(rf"(?<=[^\W\d_][^\W\d_]\s){re.escape(symbol)}(?=[\s,)]|\.?$)", introduction))
+    written = r"[\s_]?".join(re.escape(c) for c in symbol)  # a subscript may be written with a space or an underscore
+    return bool(re.search(rf"(?<=[^\W\d_][^\W\d_]\s){written}(?=[\s,)]|\.?$)", introduction))
 
 
 def _definiens(definition: dict) -> str:
@@ -436,6 +437,38 @@ def _definition_warnings(definition: dict) -> set[str]:
     if scope.get("kind") not in (None, "document"):
         warnings.add("definition_scope_limited")
     return warnings
+
+
+AUTO_MIN_SCORE = 0.9
+AUTO_MIN_MARGIN = 0.1
+AUTO_MEASURES = ("normalized_label_equality", "documented_name_equality")
+# These say where or how a definition is given, not that its meaning is in doubt: the usual scope, a scope limited to a part
+# (an annex, a module), a definition that refers to another legal act. A term the name of which equals the ontology term's
+# keeps that meaning there. Ambiguity, deeming, extension, a missing text and a term defined twice still go to a person.
+AUTO_IGNORED_WARNINGS = frozenset({"definition_scope_default", "definition_scope_limited", "definition_external_definition"})
+
+
+def auto_acceptable(suggestion: dict, kind: str | None = None, symbol: bool = False) -> dict | None:
+    """The candidate a suggestion may be accepted with automatically, else None. Only an unambiguous name match
+    qualifies: a clear lead over the runner-up, the name of the definition equal to the ontology term's own label or a
+    documented name, no warning about the definition or the term, and never an exact match or a mere association.
+    A documented name alone does not qualify for a property unless the definition introduces a symbol: a description
+    that mentions the term ("elevation of the local standing surface (lokale Standfläche)") names a quantity of it."""
+    candidates = suggestion.get("candidates") or []
+    if not candidates or set(suggestion.get("warnings") or []) - AUTO_IGNORED_WARNINGS:
+        return None
+    first = candidates[0]
+    if first["score"] < AUTO_MIN_SCORE or first["suggestedPredicate"] in ("skos:exactMatch", "skos:relatedMatch"):
+        return None
+    if len(candidates) > 1 and first["score"] - candidates[1]["score"] < AUTO_MIN_MARGIN:
+        return None
+    names = [e for e in first["evidence"] if e["measure"] in AUTO_MEASURES and e["score"] >= AUTO_MIN_SCORE
+             and e["stage"] in ("lexical", "synonym")]
+    if not names:
+        return None
+    if kind in ("property", "enum_value") and not symbol and all(e["stage"] == "synonym" for e in names):
+        return None
+    return first
 
 
 def suggest_all(definitions: list[dict], ontology: Ontology, semantic: SemanticScorer | None = None) -> list[Suggestion]:

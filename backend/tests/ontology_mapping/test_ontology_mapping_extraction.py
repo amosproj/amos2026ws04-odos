@@ -325,3 +325,37 @@ def test_a_formula_symbol_is_used_where_it_is_written_as_a_word_of_its_own(symbo
 def test_a_one_letter_name_that_is_no_symbol_is_still_not_looked_up():
     items, _ = select(context(entry("q")), "Der Abstand q muss mindestens 40 mm betragen.", set(), {"x"}, set(), estimate)
     assert items == []
+
+
+# ── automatic acceptance in the real extraction run ─────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.auto_accept
+def test_automatic_mappings_are_used_by_the_extraction_until_a_person_rejects_them(api):
+    client, job_id, recorder = api
+    client.post(f"/api/jobs/{job_id}/ontology-mapping/ontology", files={"file": ("school.json", SCHOOL_ONTOLOGY.read_bytes())})
+    view = client.get(f"/api/jobs/{job_id}/ontology-mapping").json()
+    auto = {r["definition"]["id"]: r for r in view["rows"] if r["lane"] == "auto"}
+    waiting = {r["definition"]["id"] for r in view["rows"] if r["lane"] in ("review", "unmatched")}
+    assert auto and waiting
+    # the preview and the run count exactly the automatic mappings; nothing that waits for a person
+    preview = client.post(f"/api/jobs/{job_id}/rule-extraction/preview", json={}).json()
+    assert preview["ontologyContext"]["applicableMappings"] == len(auto)
+    rules = extract(client, job_id)
+    sent = {m["definitionId"]: m for r in recorder.requests for m in sent_mappings(r)}
+    assert sent and set(sent) <= set(auto) and not set(sent) & waiting  # only automatic ones, and only where the text uses the term
+    for definition_id, m in sent.items():
+        d = auto[definition_id]["decisions"][0]
+        assert [x["ontologyTerm"]["id"] for x in m["mappings"]] == [d["objectId"]] and m["mappings"][0]["relation"] == d["predicate"]
+        assert d["predicate"] not in ("skos:exactMatch", "skos:relatedMatch")
+    # an automatic mapping is never an exact match: no Rule JSON concept comes from it
+    assert all("concept" not in e for e in rules["entities"].values()) and rules["_generation"]["ontologyMapping"]["conceptsAttached"] == []
+    assert rules["_generation"]["ontologyMapping"]["applicableMappings"] == len(auto)
+    # a person rejects one: the next run no longer uses it
+    rejected = next(iter(sent))
+    client.post(f"/api/jobs/{job_id}/ontology-mapping/decisions",
+                json={"definitionId": rejected, "objectId": auto[rejected]["decisions"][0]["objectId"], "action": "reject"})
+    recorder.requests.clear()
+    again = extract(client, job_id)
+    assert rejected not in {m["definitionId"] for r in recorder.requests for m in sent_mappings(r)}
+    assert again["_generation"]["ontologyMapping"]["applicableMappings"] == len(auto) - 1

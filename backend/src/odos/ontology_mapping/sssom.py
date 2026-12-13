@@ -95,7 +95,7 @@ def records(state: dict, ontology: Ontology, definitions: dict, *, include_candi
         if outdated(d, ontology, definitions):
             continue  # made on another version of the definition or term: not part of the current set
         subject = {"subject_id": f"odosdef:{d.definitionId}", "subject_label": by_definition[d.definitionId]["term"]["original"],
-                   "mapping_justification": "semapv:ManualMappingCuration", "mapping_date": d.decidedAt[:10],
+                   "mapping_justification": "semapv:LexicalMatching" if d.approval == "automatic" else "semapv:ManualMappingCuration", "mapping_date": d.decidedAt[:10],
                    "reviewer_label": d.reviewer, "comment": d.comment}
         if d.objectId is None:  # the reviewer found no fitting term
             curie_map["sssom"] = BUILTIN["sssom"]
