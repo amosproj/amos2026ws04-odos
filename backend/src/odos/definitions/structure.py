@@ -394,14 +394,17 @@ class Extractor:
             text = d.text(x)
             for start, end in sentences(text):
                 sentence, current = text[start:end], state["current"]
-                hit = (patterns.copula_subject(sentence, d.lang, lenient=state["first"]) or patterns.understood_as(sentence)
-                       or patterns.unit_sentence(sentence))
+                sorted_ = patterns.classification(sentence) if d.lang != "en" else None
+                hit = ((sorted_.term, "classified-if") if sorted_ else None) or patterns.copula_subject(sentence, d.lang, lenient=state["first"]) \
+                    or patterns.understood_as(sentence) or patterns.unit_sentence(sentence)
                 state["first"] = False
                 part = Part(x, *trimmed(text, start, end))
                 if hit and not (current and (same_term(hit[0], current.term) or any(same_term(hit[0], a) for a in current.aliases))):
                     c = Candidate(clean_term(hit[0]), "provision", x, "dedicated", parts=[part], rules=[hit[1]], unit_id=unit)
                     if hit[1] in ("deeming", "extension"):
                         c.flags.append(hit[1])
+                    if sorted_ and hit[1] == "classified-if":
+                        c.after = start + sorted_.after  # "Kammern sind helle Kammern, wenn …": the condition defines the class
                     if hit[1] == "deeming" and current is not None and "deeming" in current.flags and patterns.PRONOUN_DEEMED.match(sentence.lstrip()):
                         c.antecedent = current  # "Andernfalls gelten sie als T": "sie" is what the deeming before it names
                         if semantics.COMPLEMENTARY.match(sentence.lstrip()):
@@ -465,9 +468,27 @@ class Extractor:
                     for item in items:
                         self.attach(item, c)
                 out.append(c)
+            if k and (other := self.complement(eid, spans[k - 1], start, end)):  # "… . Im Übrigen sind sie T."
+                out.append(other)
             found = {c.same for c in out}
             out += [c for c in self.statements(eid, start, end, inside_unit) if c.same not in found]
         return out
+
+    def complement(self, eid: str, classification: tuple[int, int], a: int, b: int) -> Candidate | None:
+        """"Kammern sind helle Kammern, wenn …; im Übrigen sind sie Dunkelkammern": the clause [a, b) names the class of
+        all that the classification before it does not sort into its class. Its statement is the classification with this
+        clause (the condition is read with it), its defining expression the kind that is sorted (what "sie" stands for)
+        and the words that say which of it are meant: "Kammern im Übrigen"."""
+        d, text = self.d, self.d.text(eid)
+        other = patterns.complement(text[a:b]) if d.lang != "en" else None
+        found = patterns.classification(text[classification[0]:classification[1]]) if other else None
+        if not other or not found:
+            return None
+        c = Candidate(clean_term(other[0]), "sentence", eid, "embedded", parts=[Part(eid, *trimmed(text, classification[0], b))],
+                      rules=["classified-otherwise"], unit_id=getattr(self, "unit_of", {}).get(eid))
+        c.definiens = [Part(eid, classification[0] + found.subject[0], classification[0] + found.subject[1]),
+                       Part(eid, a + other[1][0], a + other[1][1])]
+        return c
 
     def statements(self, eid: str, start: int, end: int, inside_unit: bool) -> list[Candidate]:
         """Definitions in the further statements of a sentence: a clause after a top-level semicolon ("„A“ ist …; „B“ ist
@@ -478,8 +499,14 @@ class Extractor:
         if m := patterns.INSERTED.search(text, start, end):
             spans.append((m.end(), end, True))
         out = []
+        first = clauses(text, start, end)[0]
+        if (m := patterns.COMMA_COMPLEMENT.search(text, *first)) and (other := self.complement(eid, (first[0], m.start()), m.end(), first[1])):
+            out.append(other)  # "…, wenn …, im Übrigen sind sie T": the other branch after a comma
         for a, b, inserted in spans:
             statement = text[a:b]
+            if not inserted and (other := self.complement(eid, first, a, b)):
+                out.append(other)
+                continue
             quoted = LEADING_QUOTED.match(statement)
             if inserted and quoted and not quoted.group("t").rstrip().endswith((".", "!", "?")):  # an inserted list item
                 c = Candidate(clean_term(quoted.group("t")), "list_item", eid, "embedded", parts=[Part(eid, *trimmed(text, a, b))],
