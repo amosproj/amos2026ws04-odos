@@ -806,3 +806,22 @@ sind …"). A definition part that starts at a printed Satz number (the `marker`
 after it, so `parts[].text` and `text` hold the sentence without its number ("Bauliche Anlagen sind …"). The number
 stays in the Legal JSON text; offsets still point into it. No field changed; `extractor.version` is `1.3.2`, so stored
 1.3.1 results count as stale and are extracted again.
+
+## 17. Classifications, graded designations and sentence scope (12 December 2026)
+
+Found by comparing three documents with expectations written from their text. No field and no version changed, so
+stored results stay as they are until a document is processed again or `EXTRACTOR_VERSION` is raised.
+
+- **Classification.** "Kammern sind helle Kammern, wenn …; im Übrigen sind sie Dunkelkammern" sorts its subject. The
+  record is the class the predicate names (the same noun with an attributive adjective; method `classified-if`), its
+  defining expression the condition, as for an adjective definition. The subject is no longer recorded as defined by
+  "helle Kammern, wenn …". The other branch (after a semicolon, a comma or in the next sentence; method
+  `classified-otherwise`) is a record of its own: its statement is the classification with that clause, its defining
+  expression the kind and the words for the rest of it ("Kammern im Übrigen"). German only.
+- **Graded designation.** A parenthesis whose adjective follows an uninflected adverb of degree or manner is a
+  designation: "(dreifach gelagerte Glocke)", "(ständig bewachter Turm)". The word after it must be a participle;
+  "(einschließlich …)" and "(beispielsweise …)" add or list things and stay excluded.
+- **Sentence scope.** "im Sinne des Satzes N": `scope.governsElementId` is the element in which sentence N of the unit
+  starts (Legal JSON sentence index), not the element of the defining sentence; without the index it is the anchor
+  element as before.
+

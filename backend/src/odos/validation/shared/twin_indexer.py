@@ -51,9 +51,47 @@ def _sanitize_key(key: str) -> str:
     return cleaned or "field"
 
 
-def _lift_plain_json_node(graph: Graph, data: Any, node: URIRef | BNode, path_prefix: str = "root") -> None:
-    """Deterministically lift plain JSON objects/arrays into RDF triples under `urn:odos:twin:`."""
+def _collect_object_iris(data: Any, found: dict[str, URIRef]) -> dict[str, URIRef]:
+    """Map the string `@id`/`id` of every object `_lift_plain_json_node` lifts to the IRI it mints for that object."""
     if isinstance(data, dict):
+        own_id = data.get("@id") or data.get("id")
+        if isinstance(own_id, str):
+            found[own_id] = ODOS_TWIN_NS[_sanitize_key(own_id)]
+        for k, v in data.items():
+            if k not in ("@id", "@type", "@context") and isinstance(v, (dict, list)):
+                _collect_object_iris(v, found)
+    elif isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict):
+                _collect_object_iris(item, found)
+    return found
+
+
+def _lift_scalar(value: Any, refs: dict[str, URIRef], own_id: Any) -> URIRef | RdfLiteral:
+    """A string naming another object of the twin (TerminusDB-style reference) is an edge to it, anything else a literal."""
+    # Exact match only, so free text that happens to equal another object's id (say a `name`) becomes an edge as well;
+    # the object's own id (its `id` attribute) stays a literal.
+    if isinstance(value, str) and value != own_id and value in refs:
+        return refs[value]
+    return RdfLiteral(value)
+
+
+def _lift_plain_json_node(
+    graph: Graph,
+    data: Any,
+    node: URIRef | BNode,
+    path_prefix: str = "root",
+    refs: dict[str, URIRef] | None = None,
+) -> None:
+    """Deterministically lift plain JSON objects/arrays into RDF triples under `urn:odos:twin:`.
+
+    `refs` is the id -> IRI map of the whole twin; the outermost call builds it, so that references are resolved
+    whatever the order of the objects.
+    """
+    if refs is None:
+        refs = _collect_object_iris(data, {})
+    if isinstance(data, dict):
+        own_id = data.get("@id") or data.get("id")
         raw_type = data.get("@type") or data.get("type") or data.get("class")
         if isinstance(raw_type, str) and raw_type.strip():
             graph.add((node, RDF.type, ODOS_TWIN_NS[_sanitize_key(raw_type)]))
@@ -74,9 +112,9 @@ def _lift_plain_json_node(graph: Graph, data: Any, node: URIRef | BNode, path_pr
                             else BNode()
                         )
                         graph.add((node, pred, child))
-                        _lift_plain_json_node(graph, item, child, path_prefix=k)
+                        _lift_plain_json_node(graph, item, child, path_prefix=k, refs=refs)
                     elif item is not None:
-                        graph.add((node, pred, RdfLiteral(item)))
+                        graph.add((node, pred, _lift_scalar(item, refs, own_id)))
             elif isinstance(v, dict):
                 child_id = v.get("@id") or v.get("id")
                 child = (
@@ -85,15 +123,15 @@ def _lift_plain_json_node(graph: Graph, data: Any, node: URIRef | BNode, path_pr
                     else BNode()
                 )
                 graph.add((node, pred, child))
-                _lift_plain_json_node(graph, v, child, path_prefix=k)
+                _lift_plain_json_node(graph, v, child, path_prefix=k, refs=refs)
             elif v is not None:
-                graph.add((node, pred, RdfLiteral(v)))
+                graph.add((node, pred, _lift_scalar(v, refs, own_id)))
     elif isinstance(data, list):
         for idx, item in enumerate(data):
             if isinstance(item, dict):
                 item_id = item.get("@id") or item.get("id") or f"{path_prefix}_{idx}"
                 child = ODOS_TWIN_NS[_sanitize_key(str(item_id))]
-                _lift_plain_json_node(graph, item, child, path_prefix=path_prefix)
+                _lift_plain_json_node(graph, item, child, path_prefix=path_prefix, refs=refs)
 
 
 def _prepare_offline_jsonld(payload: Any) -> Any:

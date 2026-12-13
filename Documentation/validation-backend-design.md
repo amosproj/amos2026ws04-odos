@@ -63,7 +63,7 @@ Our validation pipeline must accept **three valid Rule JSON 2.0 envelopes** inte
 
 - **RDF Turtle (`.ttl`):** e.g., flat custom RDF (`too_narrow.ttl`) or 22k-line `IFCtoLBD` BIM exports (`Duplex_LBD.ttl`) with multi-hop geometry (`lbd:hasBoundingBox → lbd:y-max / y-min`).
 - **JSON-LD (`.json` / `.jsonld` with `@context`):** e.g., partner TerminusDB exports (`DigitalTwin-grundschule_sachsen-120.json`).
-- **Plain JSON (`.json` without `@context`):** Auto-lifted deterministically into an `rdflib.Graph` using a local `urn:odos:twin:` namespace so the frontend's JSON-only picker works out of the box without failing on plain JSON twins.
+- **Plain JSON (`.json` without `@context`):** Auto-lifted deterministically into an `rdflib.Graph` using a local `urn:odos:twin:` namespace so the frontend's JSON-only picker works out of the box without failing on plain JSON twins. A string value that is exactly the `@id` / `id` of another object of the twin (a TerminusDB-style reference, also inside a list) becomes an edge to that object's node, so property paths and SPARQL joins follow relationships; every other value stays a literal, and an object's own id stays a literal.
 
 ### 2.3 Downstream Output: `ValidationReport` JSON (Aligned with `RuleValidationResults.tsx`)
 

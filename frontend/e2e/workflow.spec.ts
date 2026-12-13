@@ -67,7 +67,10 @@ test("a processed document is extracted, reviewed, exported and still there afte
   const previous = page.getByRole("button", { name: "Previous rule" });
   await previous.click();
   await previous.click();
+  // the scope names a class of objects and no condition: a check leaves that open, so accepting it needs a reason
   await decide.getByRole("button", { name: "Accept", exact: true }).click();
+  await decide.getByLabel("Why can this scope be accepted as it is? (required)").fill("Fictional reason: every object of the rules is of this class");
+  await decide.getByRole("button", { name: "Accept scope" }).click();
   await expect(decide.getByRole("status")).toContainText("Accepted");
 
   // the rejected rule is an exception (a derogation) of the width rule. Rejected as incorrectly extracted, the exception
