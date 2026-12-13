@@ -24,6 +24,7 @@ from collections import defaultdict
 from pydantic import BaseModel, Field
 
 from odos.normalization.docling_reader import SourceItem
+from odos.normalization.lang_de import CITATION_WORDS, ORDINAL_STEMS, REPEALED_MARKER, TITLE_WRAP_START
 from odos.document_model import Provenance
 from odos.normalization.source_text import revert
 
@@ -176,9 +177,212 @@ def _list_cuts(orig: str, start: int, end: int) -> list[tuple[int, str, list[str
     return sorted(found.values())
 
 
-def segment_item(item: SourceItem, open_number: int | None = None) -> list[Segment]:
+# Printed lines that open a German legal heading: "§ 10 Rauchabschnitte", the bare "§ 10" (its title on the line below),
+# "Art. 6 Abstandsflächen" (an act numbered in articles; the abbreviation is German statutory usage, an EU act prints
+# "Artikel"), "Abschnitt 2", "Teil 1 Allgemeine Vorschriften", "Erster Teil". Not a citation that a line break put at
+# the start of a line: "§ 10 Abs. 2", "Art. 10 Satz 1", "§ 10 gilt" (lowercase).
+_ORDINALS = "|".join(sorted([*ORDINAL_STEMS, *(s.upper() for s in ORDINAL_STEMS)], key=len, reverse=True))
+_DIVISIONS = "Teil|Kapitel|Abschnitt|Unterabschnitt|TEIL|KAPITEL|ABSCHNITT|UNTERABSCHNITT"
+PARAGRAPH_LINE = re.compile(rf"^(?:§|Art\.)\s*\d+[a-z]?(?:\s+(?!{CITATION_WORDS})[A-ZÄÖÜ(„\"].*)?$")
+DIVISION_LINE = re.compile(rf"^(?:(?:{_DIVISIONS})\s+(?:\d+[a-z]?|[IVXLC]+\b)|(?:{_ORDINALS})(?:er|es|e|en|ER|ES|E|EN)\s+"
+                           rf"(?:{_DIVISIONS}))(?:\s+[A-ZÄÖÜ(„\"].*)?$")
+CONTENTS_HEADING = re.compile(r"^(?:Inhaltsübersicht|Inhaltsverzeichnis|Inhalt)$")
+BARE_PARAGRAPH_LINE = re.compile(r"^(?:§|Art\.)\s*\d+[a-z]?$")
+REPEALED_LINE = re.compile(rf"^[-–—(]\s*{REPEALED_MARKER}\s*[-–—)]?\.?$")  # "- aufgehoben -" below "§ 48"
+HEADING_CUT_FLAG = "heading_line_cut_from_merged_item_by_pdf_text_layer"
+
+
+def _squeeze(text: str) -> tuple[str, list[int]]:
+    """`text` without whitespace and soft hyphens, and the offset in `text` of every character kept."""
+    keep = [(i, c) for i, c in enumerate(text) if not c.isspace() and c != "\xad"]
+    return "".join(c for _, c in keep), [i for i, _ in keep]
+
+
+def _heading_like(line: str) -> bool:
+    return len(line) <= 120 and not line.endswith((".", ",", ";", ":")) and re.match(r"[A-ZÄÖÜ(„\"§]", line) is not None
+
+
+def _title_line(lines: list[str], k: int) -> bool:
+    """Line k can be part of a heading: heading-like, or a title wrapped after a comma ("Nichtüberbaute Flächen der
+    bebauten Grundstücke," above "Kinderspielplätze") whose next line is heading-like and no provision text, or the
+    wrapped rest of a title that starts with a joining word ("für Veranstaltungstechnik") above an Absatz "(1) "."""
+    line = lines[k]
+    if _heading_like(line) or _repealed_title(lines, k):
+        return True
+    if (k > 0 and len(line) <= 80 and TITLE_WRAP_START.match(line) and not line.endswith((".", ",", ";", ":"))
+            and _heading_like(lines[k - 1]) and k + 1 < len(lines) and re.match(r"\(1\)\s", lines[k + 1])):  # fmt: skip
+        return True
+    return (line.endswith(",") and _heading_like(line[:-1]) and k + 1 < len(lines) and _heading_like(lines[k + 1])
+            and not _content_line(lines[k + 1]))  # fmt: skip
+
+
+def _repealed_title(lines: list[str], k: int) -> bool:
+    """Line k is the "- aufgehoben -" of the bare "§ n" line above it: a repealed provision has no other title."""
+    return k > 0 and REPEALED_LINE.match(lines[k]) is not None and BARE_PARAGRAPH_LINE.match(lines[k - 1]) is not None
+
+
+def _content_line(line: str) -> bool:
+    """A line of provision text: an Absatz or Nummer marker, a full line or a line that ends a sentence."""
+    return (re.match(r"\(\d+[a-z]?\)|\d+\.\s", line) is not None or len(line) >= 50
+            or line.endswith((".", ";", ":")))  # fmt: skip
+
+
+def _provision_text(items: list[SourceItem]) -> bool:
+    """The first item is provision text, not a heading or a line of a contents list: a line of text, or the short
+    lead-in of a numbered list ("Marktüberwachungsbehörden sind" above "1. die oberste Bauaufsichtsbehörde")."""
+    if not items:
+        return False
+    item = items[0]
+    text = item.orig.strip()
+    first = text.splitlines()[0] if text else ""
+    if item.label not in ("text", "list_item") or PARAGRAPH_LINE.match(first) or DIVISION_LINE.match(first):
+        return False
+    return _content_line(text) or (item.label == "text" and len(items) > 1 and items[1].label == "list_item"
+                                   and re.match(r"(?:\d+\.|[a-z]\))\s", items[1].orig.lstrip()) is not None)  # fmt: skip
+
+
+def heading_line_spans(item: SourceItem, evidence, following: list[SourceItem] | None = None) -> list[tuple[int, int]]:
+    """[start, end) offsets in `item.orig` of the headings that Docling merged into a larger text item, one span per
+    heading ("Erster Teil Allgemeine Vorschriften", "§ 1 Anwendungsbereich"), each with the title lines below it.
+
+    The PDF text layer inside the item's box decides; without it, or when anything does not match, nothing is cut.
+    A heading block starts with a line that opens a heading (a § or a Teil/Kapitel/Abschnitt line) at the start of the
+    box or after a line that ends a sentence or unit; it runs over the following short capitalised lines that end no
+    sentence (or a title wrapped after a comma) and holds at most one § line (several are a contents list). Provision
+    text must follow it in the same item (a line of it and a sentence end somewhere after the block: the wrapped rest of
+    a long contents entry has none); only a block that ends the item with a bare "§ n" and its title may be followed by
+    the next item. Each block must occur exactly once in the item's text (compared without whitespace).
+
+    A section header is cut only when provision text follows it (`following`: the next items of the body, after a bare
+    "§ n" at its end its title first): a header of several headings followed by another heading or a contents line is a
+    line of a table of contents ("Kapitel 6 … § 82 Gegenseitige Amtshilfe" above "Kapitel 7"). A header that holds
+    provision text after its first heading (an Absatz or a full sentence) is a whole region Docling labelled a header
+    and is cut like a text item."""
+    boxes = (getattr(evidence, "item_text", None) or {}).get(item.ref) if evidence is not None else None
+    header = item.label == "section_header"
+    if not boxes or (item.label not in SPLITTABLE_LABELS and not header) or item.is_furniture or item.table is not None or item.parts:
+        return []
+    flat, where = _squeeze(item.orig)
+    # a short line the item's own text does not hold is a fragment of an overlapping neighbour box ("rgänzende")
+    lines = [ln.strip() for box in boxes for ln in re.split(r"\r?\n", box)
+             if ln.strip() and (len(ln.strip()) > 30 or _squeeze(ln)[0] in flat)]  # fmt: skip
+    opens = [bool(PARAGRAPH_LINE.match(ln) or DIVISION_LINE.match(ln)) and _title_line(lines, k) for k, ln in enumerate(lines)]
+    if not any(opens):
+        return []
+    first = opens.index(True)
+    if header and not any(re.match(r"\(\d+[a-z]?\)\s", ln) or len(ln) >= 50 and ln.endswith(".") for ln in lines[first + 1 :]):
+        nxt = list(following or [])
+        if nxt and BARE_PARAGRAPH_LINE.match(lines[-1]) and (
+                nxt[0].label == "section_header" and not PARAGRAPH_LINE.match(nxt[0].orig.strip())
+                or nxt[0].label == "text" and _heading_like(nxt[0].orig.strip()) and not _content_line(nxt[0].orig.strip())):  # fmt: skip
+            nxt = nxt[1:]  # the title of the bare "§ n" at the end of the header
+        repealed = _repealed_title(lines, len(lines) - 1)  # a repealed provision has no provision text after it
+        if not _provision_text(nxt) and not CONTENTS_HEADING.match(lines[0]) and not repealed:
+            return []  # (the contents heading above the first contents line, "Inhaltsübersicht" / "Teil 1 …", is cut)
+        return _header_spans(item, lines, opens, flat, where)
+    spans: list[tuple[int, int]] = []
+    pos, n = 0, 0  # pos: in `flat` (blocks are found in reading order)
+    while n < len(lines):
+        # the body starts in the item that holds the end of the contents list: after its last line ("§ 48 Inkrafttreten")
+        after_contents = n > 0 and PARAGRAPH_LINE.match(lines[n - 1]) is not None and not BARE_PARAGRAPH_LINE.match(lines[n - 1])
+        unclosed = n > 0 and not lines[n - 1].endswith((".", ";", ":", ")"))  # the line above ends no sentence
+        if not opens[n] or (unclosed and not after_contents):
+            n += 1
+            continue
+        end = n + 1
+        while end < len(lines) and _title_line(lines, end) and (
+                opens[end] or not _content_line(lines[end]) or BARE_PARAGRAPH_LINE.match(lines[end - 1])):  # fmt: skip
+            end += 1  # a heading line below a heading ("Abschnitt IV …" above "Art. 24 …"), a title below "§ 1", however long
+        block = range(n, end)
+        provisions = [k for k in block if PARAGRAPH_LINE.match(lines[k])]
+        bare = [k for k in block if BARE_PARAGRAPH_LINE.match(lines[k])]
+        if unclosed and not (len(provisions) == 1 and provisions == bare and end < len(lines)
+                             and (re.match(r"\(1\)\s", lines[end]) or lines[end].endswith("."))):  # fmt: skip
+            n += 1  # only the body's printed form, one bare "§ n" above "(1) …", ends a contents list
+            continue
+        # at the end of the item, only the printed form "§ n" with its title on the lines below (the provision text
+        # starts in the next item); a one-line "§ n Title" there may as well be the last line of a contents list
+        # (after provision text: an item that is only "§ 13" / "Schutz gegen …" is one contents entry or one heading)
+        trailing = n > 0 and end == len(lines) and bare != [] and (bare[-1] < end - 1 or _title_follows(following))
+        # provision text ends a sentence somewhere; the wrapped rest of a long contents entry does not
+        # (not needed for a block with a bare "§ n" line: the printed form of a body heading, not of a contents entry)
+        sentence = bare != [] or any(
+            ln.endswith((".", ";", ":")) or re.match(r"\(\d+[a-z]?\)", ln) for ln in lines[end:])
+        if len(provisions) > 1:
+            n += 1  # a contents list; the body may start inside it (after its last line)
+            continue
+        if not trailing and (end >= len(lines) or not _content_line(lines[end]) or lines[end][:1].islower() or not sentence):
+            n = end
+            continue  # no provision text follows in this item
+        if found := _locate_headings(lines, [k for k in block if opens[k]], end, flat, where, pos):
+            spans += found[0]
+            pos = found[1]
+        n = end
+    return spans
+
+
+def _locate_headings(lines: list[str], heads: list[int], end: int, flat: str, where: list[int],
+                     pos: int) -> tuple[list[tuple[int, int]], int] | None:
+    """One span in the item's text per heading line of `heads`, each with the title lines below it (up to the next heading
+    or `end`), and the position after the last. Every heading must occur exactly once after `pos`, else None."""
+    spans = []
+    for a, k in enumerate(heads):
+        last = (heads[a + 1] if a + 1 < len(heads) else end) - 1
+        want, _ = _squeeze(" ".join(lines[k : last + 1]))
+        at = flat.find(want, pos)
+        if at < 0 or flat.find(want, at + 1) >= 0:
+            return None
+        spans.append((where[at], where[at + len(want) - 1] + 1))
+        pos = at + len(want)
+    return spans, pos
+
+
+def _title_follows(following: list[SourceItem] | None) -> bool:
+    """The next items are the title of a bare "§ n" that ends an item (a short header, not itself a heading line) and
+    then provision text: "§ 51" at the foot of a page, "Sonderbauten" and "(1) …" on the next."""
+    nxt = list(following or [])
+    if len(nxt) < 2 or nxt[0].label != "section_header":
+        return False
+    title = nxt[0].orig.strip()
+    return (_heading_like(title) and not _content_line(title) and not PARAGRAPH_LINE.match(title)
+            and not DIVISION_LINE.match(title) and _provision_text(nxt[1:]))  # fmt: skip
+
+
+def _header_spans(item: SourceItem, lines: list[str], opens: list[bool], flat: str, where: list[int]) -> list[tuple[int, int]]:
+    """A section header that holds several headings ("Teil 2 Allgemeine Bauvorschriften Abschnitt 1 Höhenlage § 3
+    Versammlungsräume in Kellergeschossen"), each starting a printed line: one span per heading line with the title lines
+    below it. Lines before the first heading (the end of a provision that Docling put into the header) stay outside every
+    span. Nothing is cut for a single heading at the start, or when the header holds more than one § line (a contents
+    list) or a heading's text does not occur exactly once."""
+    heads = [k for k, o in enumerate(opens) if o]
+    if (heads == [0] or sum(bool(PARAGRAPH_LINE.match(ln)) for ln in lines) > 1
+            or any(not _title_line(lines, k) for k in range(heads[0], len(lines)))):  # fmt: skip
+        return []
+    located = _locate_headings(lines, heads, len(lines), flat, where, 0)
+    return located[0] if located else []
+
+
+def segment_item(item: SourceItem, open_number: int | None = None, headings: list[tuple[int, int]] | None = None) -> list[Segment]:
+    """The segments of a Docling item. `headings`: spans of heading lines inside it (`heading_line_spans`); the text
+    between them is segmented as if each piece were an item of its own (a piece after a heading starts a new provision)."""
     orig = item.orig
     whole = [Segment(start=0, end=len(orig))]
+    if headings:
+        out: list[Segment] = []
+        edges = [0, *(x for span in headings for x in span), len(orig)]
+        for k, (a, b) in enumerate(zip(edges, edges[1:])):
+            while a < b and orig[a].isspace():
+                a += 1
+            b = len(orig[:b].rstrip())
+            if a >= b:
+                continue
+            if k % 2:  # a heading line
+                out.append(Segment(start=a, end=b, kind="heading"))
+                continue
+            piece = item.model_copy(update={"orig": orig[a:b], "marker": item.marker if a == 0 else None})
+            out += [sg.model_copy(update={"start": sg.start + a, "end": sg.end + a})
+                    for sg in segment_item(piece, open_number if a == 0 else None)]
+        return out
     if item.label not in SPLITTABLE_LABELS or item.is_furniture or item.table is not None:
         return whole
     cuts = _paragraph_cuts(orig, open_number)
@@ -301,14 +505,65 @@ def _signature(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"\d+", "#", text)).strip().lower()
 
 
+# the bare marker of a legal heading whose title is printed on the line below: "§ 7", "Artikel 3", "Art. 12"
+BARE_HEADING_MARKER = re.compile(r"^(?:§|Art\.|Artikel|ARTIKEL|Article|ARTICLE)\s*\d+[a-z]?$")
+
+
+def _bottom_left(it: SourceItem, page_sizes: dict[int, tuple[float, float]]) -> tuple[int, float, float, float, float] | None:
+    """(page, top, bottom, left, right) of a one-box item in bottom-left coordinates; None without a box."""
+    if len(it.provenance) != 1 or it.provenance[0].bbox is None or it.provenance[0].page_no not in page_sizes:
+        return None
+    p = it.provenance[0]
+    assert p.bbox is not None
+    h = page_sizes[p.page_no][1]
+    top, bottom = (p.bbox.t, p.bbox.b) if p.bbox.coord_origin.upper().startswith("BOTTOM") else (h - p.bbox.t, h - p.bbox.b)
+    return p.page_no, top, bottom, p.bbox.l, p.bbox.r
+
+
+def titled_heading_markers(items: list[SourceItem], page_sizes: dict[int, tuple[float, float]]) -> set[str]:
+    """Refs of bare legal heading markers ("§ 7", "Artikel 3") whose title is set directly below them on the same page:
+    the next item in reading order (Docling's own page headers and footers skipped) is a section header that starts
+    below the marker within two marker heights and overlaps it horizontally. Such a line opens a provision at the top of
+    a page; it is never a running header, although its signature ("§ #") repeats in the top band of many pages."""
+    out: set[str] = set()
+    for i, it in enumerate(items):
+        if it.table is not None or not BARE_HEADING_MARKER.match(it.orig.strip()) or (box := _bottom_left(it, page_sizes)) is None:
+            continue
+        j = i + 1
+        while j < len(items) and items[j].is_furniture:
+            j += 1
+        if j >= len(items) or items[j].label != "section_header" or (nxt := _bottom_left(items[j], page_sizes)) is None:
+            continue
+        page, top, bottom, left, right = box
+        height = max(top - bottom, 1.0)
+        if nxt[0] == page and nxt[1] <= bottom + 1.0 and bottom - nxt[1] <= 2 * height and nxt[3] < right and nxt[4] > left:
+            out.add(it.ref)
+    return out
+
+
+def _following(items: list[SourceItem], furniture: dict[str, str], k: int, n: int = 3) -> list[SourceItem]:
+    """The next `n` items of the body after item k (page furniture, page headers and footers skipped)."""
+    out: list[SourceItem] = []
+    for it in items[k + 1 :]:
+        if len(out) == n:
+            break
+        if not (it.is_furniture or it.ref in furniture or it.label in ("page_header", "page_footer")):
+            out.append(it)
+    return out
+
+
 def detect_running_furniture(items: list[SourceItem], page_sizes: dict[int, tuple[float, float]]) -> dict[str, str]:
-    """ref -> "running_header" | "running_footer" for short lines repeated in the top/bottom band of many pages."""
+    """ref -> "running_header" | "running_footer" for short lines repeated in the top/bottom band of many pages. A bare
+    heading marker with its title directly below it (`titled_heading_markers`) is never one."""
     n_pages = max(len(page_sizes), 1)
     pages_by_sig: dict[tuple[str, str], set[int]] = defaultdict(set)
     where: dict[str, tuple[str, str]] = {}
+    titled = titled_heading_markers(items, page_sizes)
     for it in items:
         text = it.orig.strip()
         if not text or len(text) > 200 or it.table is not None or len(it.provenance) != 1 or it.label == "footnote":
+            continue
+        if it.ref in titled:
             continue
         p = it.provenance[0]
         if p.bbox is None or p.page_no not in page_sizes:
@@ -521,11 +776,21 @@ def apply_hygiene(items: list[SourceItem], page_sizes: dict[int, tuple[float, fl
     maps: dict[str, dict | None] = {}
     open_paragraph = _open_paragraphs(items, furniture)
     for k, it in enumerate(items):
-        segs = [Segment(start=0, end=len(it.orig))] if it.parts else segment_item(it, open_paragraph.get(it.ref))  # repaired: never re-segmented
+        headings = heading_line_spans(it, evidence, _following(items, furniture, k))  # also inside an item re-ordered into pieces
+        segs = [Segment(start=0, end=len(it.orig))] if it.parts else segment_item(it, open_paragraph.get(it.ref), headings)  # repaired: never re-segmented
         ranks: list[tuple[int, str | None]] = []
         if it.ref in pieces:
             segs, ranks = _cut(it.orig, segs, pieces[it.ref])
         derived = _derived_items(it, segs)
+        if headings:  # a heading line the text layer proves inside a merged item becomes a header of its own
+            for d, sg in zip(derived, segs):
+                d.text = d.orig  # Docling's cleaned text is that of the whole item
+                if sg.kind == "heading":
+                    d.label, d.marker = "section_header", None
+                    d.hygiene_flags = [*d.hygiene_flags, HEADING_CUT_FLAG]
+                elif it.label == "section_header":  # provision text Docling merged into a header before its headings
+                    d.label = "text"
+                    d.hygiene_flags = [*d.hygiene_flags, "provision_text_cut_from_merged_header_by_pdf_text_layer"]
         for d, (rank, label) in zip(derived, ranks):  # re-ordered by the text layer: as reliable as a repaired item
             d.order_flags = [*d.order_flags, "layout_box_overlaps_other_item", "repaired_from_pdf_text_layer"]
             d.hygiene_flags = [*d.hygiene_flags, "reading_order_repaired_from_pdf_text_layer"]

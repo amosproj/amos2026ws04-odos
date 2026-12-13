@@ -46,7 +46,7 @@ def test_a_3_0_job_writes_a_complete_rule_set_and_reviews_it(job):
     result, state = run(directory, answers_by_part())
     data = json.loads((directory / RULE_JSON).read_text(encoding="utf-8"))
     assert file_version(data) == "3.0" and len(data["rules"]) == len(SPEC["rules"])
-    assert state.status == "completed" and state.ruleJsonVersion == "3.0" and state.promptVersion == "15"
+    assert state.status == "completed" and state.ruleJsonVersion == "3.0" and state.promptVersion == "16"
     assert state.coverage["sentences"] > 0 and state.workflow["ruleJsonVersion"] == "3.0"
     reviews = rv.review_state(directory.name, directory)
     assert reviews["schemaVersion"] == "3.0" and reviews["counts"]["pending"] == len(SPEC["rules"])
@@ -110,7 +110,7 @@ def test_the_preview_estimates_the_3_0_requests_that_are_sent(job, monkeypatch):
     old = {"rules": []}
     (directory / RULE_JSON).write_text(json.dumps(old), encoding="utf-8")
     preview = rx.preview_request(LEGAL, rx.RuleExtractionRequest(), directory)
-    assert preview["ruleJsonVersion"] == "3.0" and preview["promptVersion"] == "15"
+    assert preview["ruleJsonVersion"] == "3.0" and preview["promptVersion"] == "16"
     assert preview["replacedRules"] == {"ruleJsonVersion": "2.0", "rules": 0}
     client = Fake(answers_by_part())
     request = rx.RuleExtractionRequest()
@@ -141,7 +141,7 @@ def test_one_clause_of_a_technical_standard_can_be_selected_and_extracted_alone(
     sent = estimate_tokens(client.requests[0]["system"]) + estimate_tokens(client.requests[0]["user"])
     assert preview["estimatedInitialInputTokens"] == sent
     assert {r["id"] for r in result.rules} == {r["id"] for r in answer["rules"]}
-    assert result.generation["promptVersion"] == "15" and result.generation["modelOutput"]["partial"]
+    assert result.generation["promptVersion"] == "16" and result.generation["modelOutput"]["partial"]
 
 
 def test_a_historical_2_0_job_is_replaced_and_its_decisions_stay_with_the_old_extraction(job):

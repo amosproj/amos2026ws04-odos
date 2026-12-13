@@ -16,6 +16,9 @@ by fixed rules, then by the document itself:
 * before a non-letter                                              -> "Sport-,"          (no word continues there)
 * otherwise the same document decides: the hyphenated form printed mid-line elsewhere and never joined -> hyphen;
   joined elsewhere and never hyphenated -> Docling's join stands (a word division);
+* without such evidence, a capitalised noun stem of four or more letters before a lowercase continuation is a word
+  division ("Treppenau-|gen", "Überkopf-|verglasung"): in a hyphenated German compound a noun part keeps its capital
+  ("Muster-Prüfgrundsätze"), and abbreviations ("CE-", "Lkw-") are excluded by the length and case conditions;
 * no or conflicting evidence: the printed hyphen is kept and the repair is ``unresolved`` (for human review).
 
 Symbol-font letters. For text set in a symbol font Docling returns the font's character code ("z") where the PDF's
@@ -125,14 +128,14 @@ class Lexicon:
 
 def _decide_hyphen(left: str, right: str, lex: Lexicon) -> tuple[str, str, str, str]:
     """(inserted text, status, rule, evidence) for a line-end hyphen Docling dropped."""
-    lw = WORD_END.search(left)
-    lw = lw.group(0) if lw else ""
+    left_match = WORD_END.search(left)
+    lw = left_match.group(0) if left_match else ""
     if right[:1] and not right[0].isalpha():
         return "-", "verified", "hyphen_before_non_letter", f"followed by {right[:1]!r}: no word continues there"
     if m := HYPHEN_CONJUNCTION.match(right):
         return "- ", "verified", "suspended_hyphen_before_conjunction", f"followed by {m.group(1)!r}"
-    rw = WORD_START.match(right)
-    rw = rw.group(0) if rw else ""
+    right_match = WORD_START.match(right)
+    rw = right_match.group(0) if right_match else ""
     if right[:1].isupper() and lw and not (lw.isupper() and rw.isupper()):  # all-caps text (headings) excepted
         return "-", "verified", "hyphen_before_capital", "word division never continues a word with a capital letter"
     if not lw or not rw:
@@ -144,6 +147,8 @@ def _decide_hyphen(left: str, right: str, lex: Lexicon) -> tuple[str, str, str, 
         return "-", "verified", "hyphenated_form_elsewhere_in_document", ev
     if jo and not hy:
         return "", "verified", "joined_form_elsewhere_in_document", ev + " (a word division: Docling's join stands)"
+    if not hy and not jo and len(lw) >= 4 and lw[0].isupper() and lw[1].islower() and rw[0].islower():
+        return "", "verified", "lowercase_after_noun_stem", ev + "; a capitalised noun stem before a lowercase continuation is a word division"
     return "-", "unresolved", "conflicting_document_evidence" if hy and jo else "no_document_evidence", ev + "; printed hyphen kept"
 
 

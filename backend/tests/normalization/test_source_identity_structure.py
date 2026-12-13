@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from docling_synthetic import build, item
 
 from odos.document_model import BoundingBox, ElementType as T, FootnoteRef, Provenance
@@ -217,3 +219,17 @@ def test_a_marker_line_that_does_not_stand_above_the_page_body_keeps_its_place()
     title_only = [it for it in page_items(761) if it.ref != "#/texts/3"]  # plain text above the body is no heading
     items, moves = restore_page_top_headings(title_only, {1: (595.0, 842.0), 2: (595.0, 842.0)}, {})
     assert [it.ref for it in items] == [it.ref for it in title_only] and moves == []
+
+
+# ---- line-end hyphens without evidence in the document ---------------------------------------------------------------
+@pytest.mark.parametrize(("printed", "canonical", "status"), [
+    ("Die Gießkannenau-\ngen sind zu prüfen.", "Die Gießkannenaugen sind zu prüfen.", "verified"),  # noun stem: a word division
+    ("Die Überkopf-\nverglasung ist zulässig.", "Die Überkopfverglasung ist zulässig.", "verified"),
+    ("Die öffentlich-\nrechtliche Sicherung", "Die öffentlich-rechtliche Sicherung", "unresolved"),  # lowercase stem: undecided
+    ("Das CE-\nzeichen fehlt.", "Das CE-zeichen fehlt.", "unresolved"),  # an abbreviation is no noun stem
+])
+def test_a_line_end_hyphen_after_a_capitalised_noun_stem_is_a_word_division(printed, canonical, status):
+    docling = printed.replace("-\n", "")  # Docling drops the line-end hyphen
+    text, repairs, _ = restore(docling, [printed], "#/texts/0", [1], Lexicon([printed]), "pdf-text-layer")
+    assert text == canonical
+    assert [r.status for r in repairs] == [status]

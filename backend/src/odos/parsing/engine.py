@@ -22,7 +22,9 @@ The stages run in this fixed order; each one only reads what the stages before i
 9. ``resolve_references``  the profile's internal cross-references (``LegalProfile.resolve_references``; None: none
                            are modelled), on the final tree.
 10. ``report_unsupported`` ``unsupported.report_image_only_pages``: pages the PDF prints as images only (scans), which
-                           ODOS does not read, are reported instead of silently missing.
+                           ODOS does not read, are reported instead of silently missing;
+                           ``unsupported.report_unextracted_provisions``: so are provision headings the PDF prints that
+                           no element carries.
 
 Validation (content accounting, sequence and structure reports) is not a parsing stage: it reads the finished
 model and is written by ``LegalProfile.write_reports``.
@@ -107,9 +109,12 @@ def resolve_references(s: ParseState) -> None:
 
 
 def report_unsupported(s: ParseState) -> None:
-    from odos.parsing.unsupported import report_image_only_pages
+    from odos.parsing.unsupported import report_image_only_pages, report_unextracted_provisions
 
+    if s.model is None:  # set by parse_structure
+        return
     report_image_only_pages(s.model, s.items, s.evidence)
+    report_unextracted_provisions(s.model, s.evidence)
 
 
 STAGES: tuple[tuple[str, Callable[[ParseState], None]], ...] = (

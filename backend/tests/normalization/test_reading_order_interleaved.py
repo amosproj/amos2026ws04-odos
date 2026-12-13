@@ -225,3 +225,43 @@ def test_a_paragraph_split_into_two_boxes_on_one_page_is_one_paragraph(tmp_path)
         model = parse_document(build(tmp_path / "docling_raw.json", 1, law(top, end)[:2] + [{**law(top, end)[2], "b": top - 30}],
                                      footers="page_footer"), "german_law")
         assert [e.id for e in model.elements if e.parent_id == "doc/par-1/abs-2"] == ["doc/par-1/abs-2/txt-1"]
+
+
+def test_a_heading_inside_a_reordered_item_is_still_cut_from_it(tmp_path):
+    """The § 2 heading sits inside the first of two interleaved boxes, printed at body size (so its line size does not
+    make it a header): the text layer inside the box ("§ 2" above its title) still cuts it from the re-ordered piece."""
+    printed = [ln if not ln.text.startswith("§ 2") else line("§ 2", 700.0) for ln in PRINTED]
+    printed.insert(5, line("Begriffsbestimmungen", 690.0))
+    fused = [*FUSED[:2], {**FUSED[2], "text": FUSED[2]["text"].replace("§ 2 Begriffsbestimmungen", "§ 2\nBegriffsbestimmungen")}, FUSED[3]]
+    path = build(tmp_path / "docling_raw.json", 1, fused)
+    box = ["(1) Dieses Gesetz gilt für Dunstkammern.", "(2) Zuständig ist das Dunstamt.", "§ 2", "Begriffsbestimmungen",
+           "1. „Dunstkammer“ ein erdachter Raum, der Dunst sammelt;"]
+    ev = TextLayerEvidence(pdf_sha256="0" * 64, docling_json_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                           extractor="synthetic", pages={1: printed}, item_text={"#/texts/2": ["\r\n".join(box)]})  # fmt: skip
+    (tmp_path / READING_ORDER_EVIDENCE).write_text(ev.model_dump_json(), encoding="utf-8")
+    model = parse_document(path, "german_law")
+    assert [e.number for e in model.of_type(T.PARAGRAPH)] == ["1", "2"]
+    assert model.by_id()["doc/par-2"].title == "Begriffsbestimmungen"
+
+
+def test_a_stray_provision_heading_is_not_moved_into_the_text_around_it():
+    """"§ 26" and its title wrapped around the box of the title's first line (a centred heading): the lines of the
+    "§ 26 Lagerräume" header interleave with the items around it. Moving "§ 26" to the end of the division title as a
+    wrapped line would lose the heading, so the repair is refused and Docling's order kept."""
+    from odos.document_model import BoundingBox, Provenance
+    from odos.normalization.docling_reader import SourceItem
+    from odos.normalization.reading_order import repair_reading_order
+
+    def src(ref, label, text, t, b, left=66.0, right=529.0):
+        box = BoundingBox(l=left, t=t, r=right, b=b, coord_origin="BOTTOMLEFT")
+        return SourceItem(ref=ref, label=label, layer="body", orig=text, text=text, provenance=[Provenance(page_no=1, bbox=box)])
+
+    items = [src("#/texts/0", "text", "Lagerung von Gießkannen, Kannen, Eimer", 331.0, 322.0),
+             src("#/texts/1", "section_header", "Allgemeine Anforderungen an das Lagern von Gießkannen und", 282.0, 270.0),
+             src("#/texts/2", "section_header", "§ 26 Lagerräumen", 302.0, 249.0, 267.0, 329.0)]
+    lines = [line("Lagerung von Gießkannen, Kannen, Eimer", 331.0), line("§ 26", 300.0, left=280.0, right=310.0),
+             line("Allgemeine Anforderungen an das Lagern von Gießkannen und", 282.0), line("Lagerräumen", 262.0, left=270.0, right=330.0)]
+    evidence = TextLayerEvidence(pdf_sha256="0" * 64, docling_json_sha256="0" * 64, extractor="synthetic", pages={1: lines})
+    out, report = repair_reading_order(items, [{"page": 1, "refs": ["#/texts/1", "#/texts/2"]}], evidence, lambda it: [it])
+    assert [it.orig for it in out] == [it.orig for it in items]
+    assert report[0]["repaired"] is False and "provision heading" in report[0]["reason"]

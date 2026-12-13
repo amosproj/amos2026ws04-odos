@@ -27,7 +27,7 @@ SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "odos-definition
 SCHEMA_ID = "https://github.com/amosproj/amos2026ws04-odos/schemas/odos-definitions/1.3/definitions.schema.json"
 VERSION = "1.3"
 EXTRACTOR_NAME = "odos.definitions"
-EXTRACTOR_VERSION = "1.3.1"  # raise when the extraction rules change: older results then count as stale
+EXTRACTOR_VERSION = "1.3.2"  # raise when the extraction rules change: older results then count as stale
 APPROACH = "legal-json-structure+regex"
 
 Kind = Literal["list_item", "provision", "sentence", "parenthetical", "term_entry", "symbol", "module", "deeming"]

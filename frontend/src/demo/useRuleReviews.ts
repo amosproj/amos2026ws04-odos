@@ -53,24 +53,21 @@ export function useRuleReviews(jobId: string | undefined, shownId: string | null
 
   /** Puts one rule's or scope's new entry, the answer to a review action, into the state without waiting for a second
    *  request. The whole state is then loaded again: a decision on one rule or scope can change what others depend on (stale
-   *  decisions, scopes that stop the export), which only the backend computes. */
+   *  decisions, scopes that stop the export), which only the backend computes. Until it is in, the export plan is marked
+   *  outdated: the page never computes what the export will contain. */
   const setEntry = useCallback((ruleId: string, entry: RuleReviewEntry) => {
     setLoaded((cur) => {
       if (cur.api.kind !== "ready") return cur;
       if (ruleId.startsWith(SCOPE_PREFIX)) {
-        return { ...cur, api: { kind: "ready", data: { ...cur.api.data, scopes: { ...cur.api.data.scopes, [ruleId]: entry } } } };
+        const scopePlan = cur.api.data.export ? { ...cur.api.data.export, outdated: true } : undefined;
+        return { ...cur, api: { kind: "ready", data: { ...cur.api.data, scopes: { ...cur.api.data.scopes, [ruleId]: entry }, ...(scopePlan ? { export: scopePlan } : {}) } } };
       }
       const rules = { ...cur.api.data.rules, [ruleId]: entry };
       const states = Object.values(rules);
       const counts = { pending: states.filter((e) => e.state === "pending").length, accepted: states.filter((e) => e.state === "accepted").length,
                        rejected: states.filter((e) => e.state === "rejected").length, edited: states.filter((e) => e.edited).length };
-      const accepted = Object.entries(rules).filter(([, e]) => e.state === "accepted");
-      const blockedBy = accepted.filter(([, e]) => e.validity && !e.validity.valid).map(([id]) => id);
-      const blockedByScopes = cur.api.data.export?.blockedByScopes;
-      const exportState = { accepted: accepted.length, invalid: states.filter((e) => e.validity && !e.validity.valid).length, blockedBy,
-                            ...(blockedByScopes ? { blockedByScopes } : {}),
-                            ready: accepted.length > 0 && blockedBy.length === 0 && !(cur.api.data.setIssues?.length) && !(blockedByScopes?.length) }; // as the server computes it
-      return { ...cur, api: { kind: "ready", data: { ...cur.api.data, rules, counts, ...(cur.api.data.export ? { export: exportState } : {}) } } };
+      const exportPlan = cur.api.data.export ? { ...cur.api.data.export, outdated: true } : undefined;
+      return { ...cur, api: { kind: "ready", data: { ...cur.api.data, rules, counts, ...(exportPlan ? { export: exportPlan } : {}) } } };
     });
     void reload();
   }, [reload]);
