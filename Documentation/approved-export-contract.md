@@ -104,7 +104,9 @@ not part of this branch.
 ## 5. Exceptions (derogations): the conservative policy
 
 A requirement is never exported without an exception the law makes. That would make the requirement stricter than the
-law and produce false findings.
+law and produce false findings. The same holds for a rule that a derogation names as its target rule (`target.rule`)
+even where that target cannot be resolved (a limit of an exception extracted as a derogation of the derogation, an
+unknown node): the named rule waits for it, so an exception is never exported wider than the text allows.
 
 | Derogation | Requirements it changes |
 |---|---|

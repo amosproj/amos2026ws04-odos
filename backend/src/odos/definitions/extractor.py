@@ -223,6 +223,20 @@ def _equation_number(d: Document, eid: str, marker: str) -> bool:
 
 
 # ── scope ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _sentence_element(d: Document, part: Part, number: str) -> str | None:
+    """"im Sinne des Satzes N": the element in which sentence N of the unit of the part starts, read from the Legal JSON
+    sentence index. The defining sentence usually stands in a later element than the sentence it is written for; None
+    when the index does not know the part's sentence or the unit has no sentence N."""
+    index = d.legal.get("sentences") or []
+    here = next((s for s in index for r in s.get("ranges") or []
+                 if r.get("elementId") == part.element_id and r.get("start", 0) <= part.start < r.get("end", 0)), None)
+    if here is None or part.row is not None:
+        return None
+    target = next((s for s in index if s.get("unitId") == here.get("unitId") and str(s.get("number")) == number and s.get("ranges")), None)
+    governed = target["ranges"][0].get("elementId") if target else None
+    return governed if governed in d.nodes else None
+
+
 def _scope(d: Document, c: Candidate, parts: list[Part]) -> model.Scope:
     """An explicit scope phrase in the definition or in a sentence introducing it within its unit ("Im Sinne dieses
     Gesetzes ist"); else the structure."""
@@ -237,7 +251,8 @@ def _scope(d: Document, c: Candidate, parts: list[Part]) -> model.Scope:
             sources += [d.text(x), *(d.text(y) for y in first_child if d.type(y) == "text")]
     for source in map(without_soft_hyphens, filter(None, sources)):
         if m := SENTENCE_SCOPE.search(source):
-            return model.Scope(kind="sentence", governsElementId=c.anchor, basis="text", phrase=m.group(0))
+            governed = _sentence_element(d, parts[0], m.group(0).split()[-1]) if parts else None
+            return model.Scope(kind="sentence", governsElementId=governed or c.anchor, basis="text", phrase=m.group(0))
         for m in [*SCOPE_PHRASE.finditer(source), *FRAMING_SCOPE.finditer(source)]:
             if scope := _scope_unit(d, c.anchor, m.group("unit"), m.group(0).strip()):
                 return scope

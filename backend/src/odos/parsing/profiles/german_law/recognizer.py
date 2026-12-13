@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-from odos.parsing import continuation
+from odos.parsing import continuation, sentences
 from odos.parsing.builder import ROOT_ID, StructureBuilder, furniture_element
 from odos.normalization.docling_reader import SourceItem
 from odos.normalization.lang_de import MONTHS_UPPER, ORDINAL_STEMS, TITLE_WRAP_START
@@ -531,6 +531,13 @@ def parse_items(info, items: list[SourceItem], rules: LegalStructureRules,
                 _open_numbered(b, item, T.NUMMER, m.group(1), text[: m.start(2)].strip(), m.group(2), ["numbered_item_marker_only_in_text_of_list_item"])  # fmt: skip
             elif _numbered_line(b, item, text):  # "aa) …" in the text of a list item that Docling did not enumerate
                 continue
+            elif b.list_open and (unit := _unit_of_satz_after_list(b, item)) is not None:
+                # "2 Satz 1 gilt nicht …" below the last item of a list: the next sentence of the unit, not one more item
+                b.pop_to_below(rules.levels[T.NUMMER])  # the list is closed; the unit is the innermost open container
+                el = b.add(item, T.TEXT, unit, "body", local=b.seq_local(unit, "txt"))
+                el.hygiene_flags += ["text_after_list_satz_n_confirmed", SATZ_AS_LIST_ITEM_FLAG]
+                b.list_open = False
+                continue
             else:
                 b.warn("LIST_ITEM_WITHOUT_RECOGNIZED_MARKER", f"List item with marker {marker!r} kept unnumbered: {text[:60]!r}", item=item)  # fmt: skip
                 reasons_li: list[str] = ["list_item_without_recognized_marker"]
@@ -927,6 +934,50 @@ def _list_intro_in_absatz(b: _Builder, items: list[SourceItem], i: int, text: st
     return (b.in_annex() is None and any(e.type == T.ABSATZ for e in b.stack) and len(text) <= 200
             and len(text.split()) >= 3 and not text.endswith((".", ";", "!", "?"))
             and j < len(items) and FIRST_LIST_ITEM.match(items[j].orig.lstrip()) is not None)  # fmt: skip
+
+
+SATZ_AS_LIST_ITEM_FLAG = "satz_labelled_list_item_by_docling_confirmed"
+SATZ_UNITS = (T.ABSATZ, T.PARAGRAPH, T.ANNEX_HEADING)  # an Absatz, or a § or annex heading without Absätze: the units of numbered sentences
+SENTENCE_END = re.compile(r"[.!?][“”\"')\]]*$")
+
+
+def _unit_of_satz_after_list(b: _Builder, item: SourceItem) -> Element | None:
+    """The unit (Absatz, or § or annex heading without Absätze) whose next numbered sentence this list item without a
+    marker is ("2 Satz 1 gilt nicht für …" below the list item "2. … ."); None if it is not one. The PDF prints the Satz
+    number as a superscript at the start of the line; Docling reads it as a leading digit and takes the line for one more
+    item of the list above it. It is that sentence, text of the unit and no item, only when all of this holds:
+
+    * the line starts with a number n >= 2 and the start of a sentence (`sentences._number_candidates`, the rule that
+      later finds the unit's numbered sentences);
+    * the text before it ends a sentence: the list is complete (not "…, oder" before one more item);
+    * the unit prints its Satz numbers and n is the next one: the numbers at the sentence starts of its text so far run
+      1, …, n - 1.
+
+    Anything less (an item that merely starts with a number, a number that does not continue the unit's sentences) stays
+    an unmarked list item."""
+    numbers = sentences._number_candidates(item.orig.lstrip())
+    prev = _last_body_element(b)
+    unit = next((e for e in reversed(b.stack) if b.level(e) < b.rules.levels[T.NUMMER]), None)
+    if not numbers or numbers[0][0] != 0 or prev is None or unit is None or unit.type not in SATZ_UNITS:
+        return None
+    n = int(numbers[0][1])
+    if n < 2 or SENTENCE_END.search(prev.original_text.rstrip()) is None:
+        return None
+    return unit if _satz_numbers(b, unit) == [str(k) for k in range(1, n)] else None
+
+
+def _satz_numbers(b: _Builder, unit: Element) -> list[str]:
+    """The Satz numbers at the sentence starts of the unit's text so far, in document order: its own text and that of
+    its list items and text blocks (the elements `sentences.sequence` reads)."""
+    out: list[str] = []
+    todo = [unit.id]
+    while todo:
+        el = b.index[todo.pop()]
+        if el.type in sentences.NOT_TEXT or (el.type == unit.type and el is not unit):
+            continue
+        out += [number for _, number in sentences._number_candidates(sentences._own(el))]
+        todo.extend(reversed(el.children_ids))
+    return out
 
 
 DASH_BULLET = re.compile(r"^\s*[–—-]\s+\S")

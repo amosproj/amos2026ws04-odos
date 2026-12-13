@@ -59,6 +59,7 @@ from odos.llm.chunking.scope import estimate_tokens
 from odos.rule_json import classification
 from odos.llm.extraction import correction, answer_names, prompt, verification
 from odos.rule_json import fidelity, model, schemas
+from odos.rule_json.completeness import exclusive_class_as_condition
 from odos.rule_json.validate import coverage, validate
 from odos.llm.extraction.vocabulary import Merged, Part, Vocabulary, consolidate, merge
 
@@ -101,6 +102,8 @@ def write_forms(record: dict) -> list[str]:
     * `forbid` of a prohibition becomes `require` (which, for `must_not` / `should_not`, is the forbidden state); a
       `must` / `should` written with `forbid` becomes the prohibition it states;
     * {"op": "exists", "over": relation} (or `args`: [{"fact": relation}]) becomes a `count` over it `>= 1`;
+    * {"op": "count", "over": collection} without an item name and a condition, written by analogy with `exists`,
+      counts every item: it becomes the count over it of `true` (a rule or a correction must not be lost for it);
     * a number written as a quantity without a unit, {"value": 0.15}, becomes the plain number 0.15 (a factor such as
       the 0,15 of "max(360 mm; 0,15 × H_P)": the schema's Quantity requires a unit, and a rule must not be lost for it).
 
@@ -122,6 +125,9 @@ def write_forms(record: dict) -> list[str]:
         if set(node) == {"value"} and isinstance(node["value"], (int, float)) and not isinstance(node["value"], bool):
             changed.append("unitless_value")
             return node["value"]
+        if node.get("op") == "count" and isinstance(node.get("over"), str) and "args" not in node and "as" not in node:
+            changed.append("count_all")
+            return {**node, "as": "$item", "args": [True]}
         if node.get("op") == "exists":
             over = node.get("over")
             if not isinstance(over, str) and isinstance(node.get("args"), list) and len(node["args"]) == 1 \
@@ -236,9 +242,14 @@ def primary_like(rule: dict, source) -> bool:
     return source.role == "primary" or (rule.get("type") == "definition" and source.role == "definition")
 
 
+_CITABLE = {"op", "lookup", "cases", "evidence", "action"}  # expression forms the schema lets carry `src`
+
+
 def _single_operand_groups(rule: dict) -> int:
     """An `and` / `or` with one operand means that operand; it is read so (the schema requires two) and the rule gets a
-    review ambiguity, because the text may name a further alternative or condition the model left out."""
+    review ambiguity, because the text may name a further alternative or condition the model left out. A group that
+    only adds a citation (`src`) is read the same way: rejecting the rule for it would lose a whole provision (a list
+    of twenty alternatives with one such group) over a form that changes nothing of what the rule states."""
     found = 0
 
     def visit(node):
@@ -248,9 +259,14 @@ def _single_operand_groups(rule: dict) -> int:
         if not isinstance(node, dict):
             return node
         if node.get("op") in ("and", "or") and isinstance(node.get("args"), list) and len(node["args"]) == 1 \
-                and set(node) <= {"op", "args"}:
+                and set(node) <= {"op", "args", "src"}:
             found += 1
-            return visit(node["args"][0])
+            only = visit(node["args"][0])
+            # the group's citation stays on what it is read as, where that form may carry one (a bare fact may not:
+            # the rule's own `src` still cites the element)
+            if "src" in node and isinstance(only, dict) and "src" not in only and _CITABLE & set(only):
+                only = {**only, "src": node["src"]}
+            return only
         return {k: visit(v) if k not in ("src", "text", "review") else v for k, v in node.items()}
 
     for key in ("when", "require", "means", "exceptions"):
@@ -827,6 +843,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     header = {"schemaVersion": "3.0", "document": document_header(legal_json), "entities": merged.entities,
               "facts": merged.facts, **({"scopes": merged.scopes} if merged.scopes else {})}
     ruleset = {**header, "rules": merged.rules}
+    scopes_as_condition = exclusive_class_as_condition(ruleset, legal_json)  # "gilt nur für X" written as `for` X
     report_v = validate(ruleset, legal_json, rejected=rejected, scope=covered)
     cov = {**coverage(ruleset, legal_json, covered, rejected=rejected), "scope": covered}
     by_rule: dict[str, set[str]] = {}
@@ -896,6 +913,8 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                    "scopesOfOtherParts": [{"part": e["targetId"], "scope": s.get("id")} for e in entries
                                           for s in e.get("report", {}).get("notes", {}).get("contextOnlyScopes", [])],
                    "declarationsFromVocabulary": merged.from_vocabulary, "entitiesDeclaredBySystem": merged.implied,
+                   "relationsDeclaredBySystem": merged.implied_relations, "enumValuesShared": merged.shared_values,
+                   "relationsReadAsSets": merged.relations_as_sets, "scopeClassesAsConditions": scopes_as_condition,
                    "ruleReferencesResolved": merged.resolved,
                    "consolidatedRestatements": consolidated,
                    "contextOnlyRules": [{"chunkIndex": e["index"], "ruleIds": e["rulesWithoutTargetPrimarySource"]}

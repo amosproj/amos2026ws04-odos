@@ -61,12 +61,12 @@ def test_a_new_primary_source_is_no_technical_repair_and_a_dropped_unknown_one_i
 
 
 # ── applying a correction ─────────────────────────────────────────────────────────────────────────────────────────────
-def apply(original, corrected, code):
+def apply(original, corrected, code, **problem):
     part = Part(PART, 0, dict(ENTITIES), dict(FACTS), [],
                 [copy.deepcopy(original)])
     patch = Part(PART, 0, {}, {}, [], [copy.deepcopy(corrected)])
     requested = [{"target": original["id"], "kind": "rule", "path": "/reading", "origin": "check", "code": code, "severity": "semantic",
-                  "message": "…"}]
+                  "message": "…", **problem}]
 
     def check(candidate):
         rs = {"schemaVersion": "3.0", "document": {"id": "bootshausordnung", "language": "de"}, "entities": candidate.entities,
@@ -94,10 +94,28 @@ def test_a_correction_that_only_rewrites_the_documentation_of_a_semantic_finding
     assert outcome["outcome"] == "rejected" and result.rules[0] == NO_TRIGGER
 
 
-def test_an_additive_correction_is_a_suggestion_with_its_declarations():
-    result, [outcome] = apply(NO_TRIGGER, LOGBOOK, "condition_not_in_logic")
+def test_an_additive_correction_of_an_unconfirmed_word_pattern_is_a_suggestion_with_its_declarations():
+    result, [outcome] = apply(NO_TRIGGER, LOGBOOK, "condition_not_in_logic", confirmed=False)
     assert outcome["outcome"] == "suggested" and outcome["changes"] == ["conditions"] and result.rules[0] == NO_TRIGGER
     assert outcome["suggestion"]["when"] == LOGBOOK["when"] and outcome["suggestion"]["id"] == NO_TRIGGER["id"]
+
+
+def test_an_additive_correction_of_a_confirmed_problem_is_applied_and_marked_for_the_reviewer():
+    # the correction keeps everything the first version states and adds the condition a confirmed problem named
+    result, [outcome] = apply(NO_TRIGGER, LOGBOOK, "condition_not_in_logic", confirmed=True)
+    assert outcome["outcome"] == "applied" and outcome["changes"] == ["conditions"] and outcome["completes"] == ["condition_not_in_logic"]
+    assert outcome["replaced"] == NO_TRIGGER and result.rules[0]["when"] == LOGBOOK["when"]
+    assert "Completed by a second request" in result.rules[0]["review"]["ambiguities"][-1]["text"]
+
+
+def test_adds_only_tells_an_addition_from_a_reinterpretation():
+    extra = {"op": "and", "args": [HEATED["require"], {"fact": "bootshaus.nachts_beleuchtet"}]}
+    assert correction.adds_only(HEATED, changed(HEATED, require=extra))  # one more part of the requirement
+    assert correction.adds_only(NO_TRIGGER, LOGBOOK)  # a condition where there was none
+    assert not correction.adds_only(LOGBOOK, NO_TRIGGER)  # a condition dropped
+    assert not correction.adds_only(HEATED, changed(HEATED, modality="should"))
+    assert not correction.adds_only(HEATED, changed(HEATED, require={"fact": "bootshaus.nachts_beleuchtet"}))  # another requirement
+    assert not correction.adds_only(HEATED, HEATED)  # nothing added
 
 
 def test_a_scope_correction_that_is_not_valid_3_0_is_reported_as_rejected_with_its_reasons():

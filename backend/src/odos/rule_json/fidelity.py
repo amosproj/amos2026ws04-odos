@@ -31,6 +31,9 @@ Findings (all `potential_issue`: a person or a correction request decides, nothi
 * `boolean_for_object`: a duty is reduced to one yes/no fact that names an object the rule set declares (a summarising
   fact in place of a requirement on that object), unless the wording only demands that there is such an object
   ("muss … besitzen", "shall have");
+* `qualifier_not_in_logic`: the wording qualifies an object the logic names ("einen objektspezifischen Nachweis", "a
+  calibrated scale"), and neither the logic nor a quoted condition holds the qualifier: the rule accepts every such
+  object, also one the qualifier excludes;
 * `temporal_condition_missing`: the cited wording limits the rule or scope in time ("bis zum 31. Dezember 2020",
   "ab dem 1. Januar 2025", "until 31 December 2020"), and no condition of the logic holds that date.
 
@@ -657,6 +660,7 @@ def check(v, wording: Wording) -> None:
             _uncovered(v, rule, wording, language, primary_units)
             _subject_clause(v, rule, wording, language)
             _boolean_for_object(v, rule, wording, language)
+            _qualifier(v, rule, wording, language)
     v._rule = None
     for index, scope in enumerate(v.rs.get("scopes", []) or []):
         if isinstance(scope, dict):
@@ -1055,6 +1059,78 @@ def _boolean_for_object(v, rule: dict, wording: Wording | None = None, language:
 
 # a date of a time limit: the preposition says that it limits when something applies (a citation "vom 30. November 1989"
 # dates a document and limits nothing)
+# an attributive word between a determiner and the noun it qualifies: "einen <objektspezifischen> Nachweis",
+# "a <calibrated> scale". German nouns are written with a capital, English ones are found by what the logic names.
+DETERMINER = {
+    "de": r"(?:ein|eine|einen|einem|einer|eines|kein|keine|keinen|keinem|keiner|der|die|das|den|dem|des|jede|jeder|jedes|jeden|jedem)",
+    "en": r"(?:a|an|the|each|every|any|no)",
+}
+# attributive words that point, count or compare and say nothing about what kind of object is meant
+NOT_QUALIFYING = frozenset("""folgende folgenden folgender jeweilige jeweiligen jeweiliger einzelne einzelnen einzelner gesamte
+gesamten weitere weiteren weiterer andere anderen anderer solche solchen entsprechende entsprechenden genannte genannten
+vorgenannte vorgenannten betreffende betreffenden zugehörige zugehörigen zugehoerige zugehoerigen dazugehörige dazugehörigen
+erforderliche erforderlichen erforderlicher notwendige notwendigen notwendiger bestimmte bestimmten erste ersten zweite
+zweiten dritte dritten letzte letzten gleiche gleichen dieselbe denselben beide beiden mehrere einzige einzigen eigene
+eigenen jeweils following respective individual further other such corresponding relevant required necessary
+certain first second third last same single several whole entire associated applicable said given particular
+erster zweiter dritter letzter einziger gleicher eigener diesbezuegliche diesbezueglichen diesbezueglicher
+betroffene betroffenen betroffener konkrete konkreten konkreter vorhandene vorhandenen vorhandener jeweiliges
+affected concerned existing present solches solchem solcher zusätzliche zusätzlichen zusaetzliche berechnete berechneten
+additional calculated
+kleinste kleinsten kleinster größte größten größter groesste groessten höchste höchsten hoechste hoechsten niedrigste niedrigsten
+maximale maximalen minimale minimalen mittlere mittleren durchschnittliche durchschnittlichen gemessene gemessenen
+smallest largest greatest highest lowest maximum minimum average measured""".split())
+
+
+def _qualifier(v, rule: dict, wording: Wording, language: str) -> None:
+    """A word that says which kind of an object the wording means, where the logic names the object without it."""
+    determiner = DETERMINER.get(language)
+    if not determiner or rule.get("type") != "requirement":
+        return
+    body = {k: rule.get(k) for k in ("when", "require", "exceptions") if k in rule}
+    named: set[str] = set()
+    literals: list[str] = []
+    for node, _ in walk(body):
+        words, values = condition_words({k: node[k] for k in ("fact", "over", "value") if k in node}, v.facts, v.entities)
+        named |= words
+        literals += values + [x for x in node.get("args") or [] if isinstance(x, str)]
+        for key in ("evidence", "action", "judgement", "unresolved", "text", "reason"):
+            if isinstance(node.get(key), str):
+                named |= _roots(_plain(node[key]))
+    named |= _roots(_plain(" ".join(str(x) for x in literals)))
+    # the subject is an object the wording may qualify; a qualifier that only contains its name ("regalbezogen") is not held by it
+    subject = _roots(_plain(str((v.entities.get(rule.get("subject")) or {}).get("label") or ""))) \
+        | _roots(_plain(str(rule.get("subject") or "").replace("_", " ")))
+    nouns = named | subject
+    found = rule.get("reading")
+    reading: dict = found if isinstance(found, dict) else {}
+    quoted = _roots(_plain(" ".join(q for kind in ("conditions", "exceptions") for q in reading.get(kind) or [] if isinstance(q, str))))
+    if not named:
+        return
+    # the determiner also opens a sentence ("Jede zugängliche Kante"); the adjective stays lower case, the noun upper case
+    pattern = re.compile(rf"(?<![\wäöüÄÖÜß])(?i:{determiner})\s+([a-zäöüß][\wäöüß-]{{5,}})\s+([A-ZÄÖÜ][\wäöüß-]{{3,}})" if language == "de"
+                         else rf"(?i)(?<!\w){determiner}\s+([a-z][\w-]{{5,}})\s+([a-z][\w-]{{3,}})")
+    found = []
+    for _, _, unit in wording.units([source for source in sources(rule.get("src")) if source.role == "primary"]):
+        for m in pattern.finditer(str(unit)):
+            word, noun = _plain(m.group(1)), _plain(m.group(2))
+            if word in NOT_QUALIFYING or word in STOP or not _roots(word):
+                continue
+            if not _shares(_roots(noun) or {noun}, nouns):
+                continue  # the logic does not name this object: nothing to qualify
+            if _shares({word}, named | quoted) or any(_same_word(word, w) for w in subject):
+                continue  # held by the logic, by a quoted condition, or part of the subject's own name
+            if language == "de" and not re.search(r"(?:e|en|er|em|es)$", word):
+                continue  # no inflected attributive adjective
+            found.append(f"{m.group(1)} {m.group(2)}")
+    if found:
+        listed = "; ".join(f"{x!r}" for x in list(dict.fromkeys(found))[:3])
+        v.add("potential_issue", "qualifier_not_in_logic",
+              f"the wording qualifies an object the logic names ({listed}), and the logic does not hold the qualifier: the rule "
+              "accepts every such object. State it where the object is read: a yes/no fact or a class of that object (inside "
+              "`all` / `any` for the items of a list), or a condition.", ("require",))
+
+
 MONTHS = {"de": "januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember",
           "en": "january|february|march|april|may|june|july|august|september|october|november|december"}
 TIME_LIMIT = {
