@@ -70,6 +70,9 @@ def cut(text: str, a: int, b: int, whole_sentence: bool = False) -> tuple[int, i
             if ch == ";" and rest and (FINITE.search(head) or NEW_SUBJECT.match(rest) or fronted):
                 b = k
                 break
+            if patterns.COMPLEMENT_LEAD.match(rest):  # "…, im Übrigen sind sie T": the other branch, a statement of its own
+                b = k
+                break
             if rest and _qualifiers_only(rest):
                 b = k
                 break

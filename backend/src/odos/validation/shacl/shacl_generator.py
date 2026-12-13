@@ -221,7 +221,8 @@ def build_shacl_user_prompt(bundle: RuleScoutBundle) -> str:
                 "instanceCount": c.instanceCount,
                 "paths": [
                     {"path": p.path, "hops": p.hopCount, "datatypes": p.datatypes, "samples": p.sampleValues}
-                    for p in c.paths[:25]
+                    # an object's own properties before those of the objects it refers to: the window keeps them
+                    for p in sorted(c.paths, key=lambda p: (p.hopCount, p.path))[:25]
                 ],
                 "sampleEntityIri": c.sampleEntityIri,
                 "sampleTurtle": c.sampleTurtle,

@@ -70,7 +70,9 @@ CORRECTABLE = frozenset({
     "exclusions_incomplete", "exclusion_not_stated", "exclusion_fact_as_condition", "list_item_not_in_logic",
     "convention_not_applied", "derogation_never_applies", "exception_never_applies",
     # the form of a scope (stabilization 2026-12-04)
-    "scope_governs_own_provision", "scope_allow_list_missing", "scope_condition_without_class",
+    "scope_governs_own_provision", "scope_allow_list_missing", "scope_condition_without_class", "scope_class_without_condition",
+    # since 2026-12-12: what the wording states beside the requirement
+    "alternative_as_rule", "qualifier_not_in_logic", "cases_without_default",
 })
 # findings of word patterns: a claim about the wording that the source check may confirm (`CONFIRMED_BY`)
 CONFIRMED_BY = {
@@ -84,10 +86,17 @@ CONFIRMED_BY = {
     "boolean_for_object": {"vague_fact"},
     "list_item_not_in_logic": {"missing_requirement"},
     "exclusions_incomplete": {"incomplete_exception", "missing_condition"},
+    "qualifier_not_in_logic": {"missing_condition", "missing_requirement", "vague_fact"},
 }
 LEXICAL = frozenset(CONFIRMED_BY)
 # lexical findings whose correction removes or reinterprets: never sent unconfirmed
 SUBTRACTIVE = frozenset({"condition_not_grounded", "exclusion_not_stated", "modality_wording", "convention_as_duty"})
+# lexical findings with too many false alarms to ask for a correction on the word pattern alone
+NEEDS_CONFIRMATION = SUBTRACTIVE | frozenset({"qualifier_not_in_logic"})
+# word-pattern findings that ask a question about the wording and say nothing against the logic: a correction that
+# makes an invalid rule valid may bring them along (they stay on the rule for the reviewer)
+QUESTIONS = frozenset({"condition_not_grounded", "condition_not_in_logic", "condition_only_as_question",
+                       "exception_not_in_logic", "qualifier_not_in_logic"})
 # findings about a rule of another part: a part alone cannot know it, so they are checked only after the merge
 CROSS_PART = frozenset({"unknown_rule", "rule_ref_type", "rule_ref_subject"})
 # findings that compare a rule with all the wording it cites: for a rule that cites text of another part, the part alone
@@ -108,7 +117,7 @@ MAY_CHANGE_VALUE = frozenset({"wrong_value", "or_of_thresholds", "constant", "em
 # what a scope reaches is changed only when a problem is about exactly that
 MAY_CHANGE_GOVERNS = frozenset({"scope_governs_own_provision", "scope_allow_list_missing", "schema"})
 MAY_CHANGE_EXCEPT = frozenset({"scope_allow_list_missing", "exclusions_incomplete", "schema"})
-MAY_CHANGE_CLASS = frozenset({"scope_condition_without_class", "schema"})
+MAY_CHANGE_CLASS = frozenset({"scope_condition_without_class", "scope_class_without_condition", "schema"})
 # what a correction may do to the conditions and the requirement of a rule
 MAY_MOVE_REQUIREMENT = frozenset({"condition_as_requirement", "condition_not_in_logic", "condition_only_as_question",
                                   "missing_condition", "schema"})
@@ -120,7 +129,8 @@ MAY_DROP_REQUIREMENT = MAY_REMOVE | frozenset({"condition_as_requirement", "or_o
 # wording that makes "is recorded" itself the condition ("soweit bekannt", "where known")
 KNOWN_WORDING = re.compile(r"(?i)\b(?:bekannt|angegeben|festgelegt|ermittelt|known|recorded|specified|determined)\b")
 LOWER, UPPER = frozenset({">=", ">"}), frozenset({"<=", "<"})
-SCOPE_FORM = frozenset({"scope_governs_own_provision", "scope_allow_list_missing", "scope_condition_without_class"})
+SCOPE_FORM = frozenset({"scope_governs_own_provision", "scope_allow_list_missing", "scope_condition_without_class",
+                        "scope_class_without_condition"})
 STRUCTURE_OPS = frozenset({"==", "!=", "<", "<=", ">", ">=", "between", "in", "not_in", "all", "any", "none", "count", "sum",
                            "+", "-", "*", "/", "min", "max", "abs"})
 
@@ -166,7 +176,7 @@ def problems(findings: list[dict], rejected: list[dict], ruleset: dict, source_c
                  "severity": "invalid" if invalid else "semantic", "message": f["message"]}
         if not invalid and f["code"] in LEXICAL:
             entry["confirmed"] = bool(CONFIRMED_BY[f["code"]] & confirming.get((kind, target), set()))
-            if not entry["confirmed"] and f["code"] in SUBTRACTIVE and not every:
+            if not entry["confirmed"] and f["code"] in NEEDS_CONFIRMATION and not every:
                 continue  # a word pattern alone does not justify removing or reinterpreting: the reviewer judges it
         out.append(entry)
         if f["code"] == "excluded_by_scope":  # one of the two is wrong: the scope is asked as well
@@ -349,6 +359,10 @@ def condition_regression(before: dict, after: dict, codes: set[str], facts: dict
     if not (codes | (named or set())) & MAY_MOVE_REQUIREMENT:
         moved = (model.facts_used({"r": before.get("require")}) & model.facts_used({"w": after.get("when")})) \
             - model.facts_used({"w": before.get("when")})
+        if "cases_without_default" in codes | (named or set()) and isinstance(before.get("require"), dict):
+            # the condition that covers the cases reads what the cases' own conditions read: that is what was asked for
+            cases = before["require"].get("cases")
+            moved -= model.facts_used({"c": [c.get("when") for c in cases if isinstance(c, dict)]} if isinstance(cases, list) else {})
         if moved:
             return f"moves what the rule requires ({', '.join(sorted(moved)[:3])}) into its condition, which no problem asks for"
     now = {_key(c) for c in conjuncts(after.get("when"))}
@@ -648,6 +662,49 @@ def narrowed(before: dict, after: dict, provision: str = "") -> list[str]:
     return out
 
 
+# problems that ask to state more of the wording (never to remove or reinterpret); a lexical one counts when confirmed
+COMPLETING = frozenset({"condition_not_in_logic", "condition_only_as_question", "exception_not_in_logic", "alternative_not_integrated",
+                        "alternative_as_rule", "qualifier_not_in_logic", "cases_without_default", "list_item_not_in_logic",
+                        "list_not_in_logic",
+                        "source_value_missing", "missing_condition", "incomplete_exception", "missing_requirement"})
+
+
+def _embeds(old, new) -> bool:
+    """Whether expression `new` holds everything `old` holds: the same expression, or `old` (each of its conjuncts) is
+    a conjunct of an `and` in `new`, or the same operation whose operands embed one by one (a criterion added inside
+    `all` over a list)."""
+    if _canonical(old) == _canonical(new):
+        return True
+    if isinstance(new, dict) and new.get("op") == "and" and isinstance(new.get("args"), list):
+        parts = old["args"] if isinstance(old, dict) and old.get("op") == "and" and isinstance(old.get("args"), list) else [old]
+        return all(any(_embeds(part, operand) for operand in new["args"]) for part in parts)
+    if isinstance(old, dict) and isinstance(new, dict) and isinstance(old.get("op"), str) and old.get("op") == new.get("op") \
+            and isinstance(old.get("args"), list) and isinstance(new.get("args"), list) and len(old["args"]) == len(new["args"]) \
+            and all(old.get(k) == new.get(k) for k in ("over", "as", "bounds")):
+        return all(_embeds(a, b) for a, b in zip(old["args"], new["args"]))
+    return False
+
+
+def adds_only(before: dict, after: dict) -> bool:
+    """Whether a corrected rule only adds to the original: the same kind of rule about the same object, every condition,
+    every part of the requirement and every exception of the original still there, and at least one more. In a
+    prohibition the forbidden state itself must be unchanged (a conjunct added to it would forbid less)."""
+    if any(before.get(k) != after.get(k) for k in ("type", "subject", "actor", "modality", "defines", "target", "effect")) \
+            or _canonical(before.get("means")) != _canonical(after.get("means")):
+        return False
+    if "when" in before and not ("when" in after and _embeds(before["when"], after["when"])):
+        return False
+    if before.get("modality") in ("must_not", "should_not"):
+        if _canonical(before.get("require")) != _canonical(after.get("require")):
+            return False
+    elif "require" in before and not ("require" in after and _embeds(before["require"], after["require"])):
+        return False
+    kept = [_canonical(e) for e in after.get("exceptions") or []]
+    if any(_canonical(e) not in kept for e in before.get("exceptions") or []):
+        return False
+    return bool(changed(before, after))
+
+
 def technical(before: dict, after: dict, codes: set[str] = frozenset()) -> bool:
     """Whether a correction only repairs how a record is written: it states the same (`changed` is empty) and cites the
     same provisions as its own wording (a primary source it drops was reported as unknown or informative). Which
@@ -665,6 +722,20 @@ def _codes(findings: list[dict], target: str, kind: str, ruleset: dict) -> list[
     return [(p["severity"], p["code"]) for p in problems(findings, [], ruleset, every=True) if p["target"] == target and p["kind"] == kind]
 
 
+def _path_relations(name: str, facts: dict) -> set[str]:
+    """The declared relations a fact path `a.b.c` is read through (`a.b`, then the relation of its object, …). The
+    last step may be a fact another part declares: the relations of this part are used all the same."""
+    out, steps = set(), name.split(".")
+    owner = steps[0]
+    for step in steps[1:-1]:
+        decl = facts.get(f"{owner}.{step}")
+        if not isinstance(decl, dict) or not isinstance(decl.get("items"), str):
+            break
+        out.add(f"{owner}.{step}")
+        owner = decl["items"]
+    return out
+
+
 def _used_names(part: Part) -> tuple[set[str], set[str]]:
     from odos.rule_json.review import read_facts
     probe = {"facts": part.facts, "entities": part.entities}
@@ -673,6 +744,8 @@ def _used_names(part: Part) -> tuple[set[str], set[str]]:
         facts |= read_facts({k: v for k, v in record.items() if k not in ("review", "text", "title", "src", "reading")}, probe)
         if isinstance(record.get("defines"), str) and "." in record["defines"]:
             facts.add(record["defines"])
+    for name in list(facts):
+        facts |= _path_relations(name, part.facts)
     entities = {r.get("subject") for r in [*part.rules, *part.scopes] if isinstance(r.get("subject"), str)}
     entities |= {r["defines"] for r in part.rules if isinstance(r.get("defines"), str) and "." not in r["defines"]}
     for name in facts:
@@ -721,6 +794,8 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
         return replace(source, scopes=scopes if target in old_scopes or any(s.get("id") == target for s in source.scopes) else [*scopes, record])
 
     outcomes, accepted, rewritten = [], [], set()
+    repaired: dict[str, tuple[list[str], list[str]]] = {}  # rule -> (invalid logic the correction repaired, what it changes)
+    completed: dict[str, tuple[list[str], list[str]]] = {}  # rule -> (problems the additions answer, what they change)
     for (kind, target), items in by_target.items():
         # what the problems permit: an unconfirmed lexical finding permits adding only
         codes = {p["code"] for p in items if p.get("confirmed", True)}
@@ -768,7 +843,10 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
                     outcome["changes"] = changed(candidate_record, record) if candidate_record is not None else ["written anew"]
                     rewritten.add(target)
                 accepted.append((kind, target, record))
-        elif introduced:
+        elif introduced and not (any(sev == "invalid" for sev, _ in before) and not any(sev == "invalid" for sev, _ in after)
+                                 and set(introduced) <= QUESTIONS):
+            # ... unless the original could not be evaluated, the correction can, and all it adds are word-pattern
+            # findings: a valid rule with a question for the reviewer is more than an invalid one
             outcome.update(outcome="rejected", reason=f"the correction introduces {', '.join(introduced[:4])}")
         elif kind == "scope" and original is not None and _reach(original) != _reach(record) \
                 and (left := sorted({code for _, code in after} & SCOPE_FORM)):
@@ -802,6 +880,24 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
             elif technical(original, record, codes) and not lost:
                 outcome["outcome"] = "applied"
                 accepted.append((kind, target, record))
+            elif kind == "rule" and (repairs := sorted({c for sev, c in before if sev == "invalid"})) \
+                    and not any(sev == "invalid" for sev, _ in after):
+                # the original has invalid logic: it can be neither evaluated nor exported, so nothing usable is lost.
+                # The correction is valid, passed every guard above (it drops no value, condition or exception, moves
+                # to no other kind of object, introduces no finding) and replaces it, marked for the reviewer; the
+                # original stays in the report
+                changes = changed(original, record) or lost or ["provisions cited"]
+                outcome.update(outcome="applied", changes=changes, repairs=repairs, replaced=copy.deepcopy(original))
+                repaired[target] = (repairs, changes)
+                accepted.append((kind, target, record))
+            elif kind == "rule" and not lost and adds_only(original, record) and (asked := sorted(
+                    {p["code"] for p in items if p.get("confirmed", True) and p["code"] in COMPLETING})):
+                # the correction states more of the wording (a condition, an exception, a part of the requirement) and
+                # keeps every operand of the original: what a confirmed problem asked for, nothing reinterpreted
+                changes = changed(original, record) or ["provisions cited"]
+                outcome.update(outcome="applied", changes=changes, completes=asked, replaced=copy.deepcopy(original))
+                completed[target] = (asked, changes)
+                accepted.append((kind, target, record))
             else:
                 # what the record states would change: never automatically, only by the reviewer
                 changes = changed(original, record) or lost or ["provisions cited"]
@@ -822,11 +918,23 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
                 review.setdefault("ambiguities", []).append({
                     "about": "other", "text": "Written anew by the correction, because the first version was not valid Rule "
                                               "JSON 3.0 (" + ", ".join(names) + "). Confirm it against the source."})
+            elif target in repaired:
+                repairs, changes = repaired[target]
+                review.setdefault("ambiguities", []).append({
+                    "about": "other", "text": "Corrected by a second request, because the first version had invalid logic ("
+                                              + ", ".join(repairs) + ") and could not be evaluated. The correction changes the "
+                                              + ", ".join(changes) + ". Confirm it against the source."})
+            elif target in completed:
+                asked, changes = completed[target]
+                review.setdefault("ambiguities", []).append({
+                    "about": "other", "text": "Completed by a second request (" + ", ".join(asked) + "): it adds to the "
+                                              + ", ".join(changes) + " and keeps every part of the first version. Confirm the "
+                                              "addition against the source."})
             else:
-                repaired = [n for n in names if n in TECHNICAL_PROBLEMS]
+                fixed = [n for n in names if n in TECHNICAL_PROBLEMS]
                 still = [n for n in names if n not in TECHNICAL_PROBLEMS]
                 review.setdefault("notes", []).append(
-                    "Technical repair by the correction" + (f" ({', '.join(repaired)})" if repaired else " (wording only)")
+                    "Technical repair by the correction" + (f" ({', '.join(fixed)})" if fixed else " (wording only)")
                     + ": what the rule states is unchanged." + (f" Not resolved by it: {', '.join(still)}." if still else ""))
         result = swapped(result, kind, target, record)
     # the accepted corrections together must not be worse than each alone (two of them may interact)
@@ -840,7 +948,8 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
                 for outcome in outcomes:
                     if outcome["target"] == target and outcome["kind"] == kind:
                         outcome.update(outcome="rejected", reason=f"together with the other corrections it introduces {', '.join(worse[:3])}")
-                        outcome.pop("resolved", None)
+                        for key in ("resolved", "repairs", "completes", "replaced", "changes"):
+                            outcome.pop(key, None)
     facts_used, entities_used = _used_names(result)
     result = replace(result,
                      facts={n: d for n, d in result.facts.items() if n in part.facts or n in facts_used},
@@ -864,7 +973,8 @@ def _declarations(record: dict, added_entities: dict, added_facts: dict, base: P
     """The declarations of the reply that a suggested record needs and the part does not have."""
     from odos.rule_json.review import read_facts
     probe = {"facts": base.facts, "entities": base.entities}
-    facts = {n for n in read_facts({k: v for k, v in record.items() if k not in DOCUMENTARY}, probe) if n in added_facts}
+    read = read_facts({k: v for k, v in record.items() if k not in DOCUMENTARY}, probe)
+    facts = {n for n in read | {r for name in read for r in _path_relations(name, base.facts)} if n in added_facts}
     if isinstance(record.get("defines"), str) and record["defines"] in added_facts:
         facts.add(record["defines"])
     entities = {n.split(".", 1)[0] for n in facts} | {added_facts[n]["items"] for n in facts if isinstance(added_facts[n].get("items"), str)}

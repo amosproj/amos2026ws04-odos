@@ -43,15 +43,15 @@
    ],
    "subject": "stair",
    "text": "Dieser Abschnitt gilt nur für Innentreppen.",
-   "for": {
-    "fact": "stair.indoor"
-   },
    "src": [
     {
      "element": "doc/par-1/abs-4",
      "sentence": "doc/par-1/abs-4/satz-1"
     }
-   ]
+   ],
+   "when": {
+    "fact": "stair.indoor"
+   }
   }
  ],
  "rules": [
@@ -151,7 +151,7 @@
   "scope": "document",
   "runId": "<run>",
   "generatedAt": "2026-01-01T00:00:00+00:00",
-  "promptVersion": "16",
+  "promptVersion": "18",
   "profile": "german_legislation",
   "inputTokens": 900,
   "outputTokens": 400,
