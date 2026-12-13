@@ -304,3 +304,14 @@ def test_a_derivational_ending_with_one_letter_before_it_is_no_compound_head():
     assert Matcher(ontology).suggest(bare_definition("Verstrebung", "Die Verstrebung steift den Glockenstuhl aus.")).status == "no_match"
     wall = Matcher(ontology).suggest(bare_definition("Turmwand", "Die Turmwand trägt den Glockenstuhl."))
     assert local_ids(wall) == ["Wand"] and wall.candidates[0].suggestedPredicate == "skos:broadMatch"
+
+
+def test_german_plurals_in_ungen_share_the_key_of_their_singular():
+    from odos.ontology_mapping import text as tx
+    assert tx.key("Rohrleitungen") == tx.key("Rohrleitung") and tx.key("dauerhafte Verbindungen") == tx.key("dauerhafte Verbindung")
+
+
+def test_a_symbol_written_with_a_space_is_the_symbol_the_description_introduces():
+    from odos.ontology_mapping.matching import _introduces, _symbol
+    definition = {"category": "symbol", "term": {"original": "R e/t"}}
+    assert _symbol(definition) == "Re/t" and _introduces("Upper yield strength Re/t at temperature t", "Re/t")

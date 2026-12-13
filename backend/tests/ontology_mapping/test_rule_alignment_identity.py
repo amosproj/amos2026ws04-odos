@@ -18,6 +18,7 @@ import copy
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -168,7 +169,8 @@ def test_a_mapping_set_of_another_scheme_is_kept_as_given():
 RUML = Path(os.environ.get("ODOS_RUML_WORKTREE", Path(__file__).resolve().parents[3].parent / "amos2026ws04-odos-next"))
 RULES_FILE = RUML / "backend" / "tests" / "rule_json_v3" / "fixtures" / "spec.rules-3.0.json"
 ONTOLOGY_FILE = RUML / "dev-fixtures" / "validation-test-suite" / "03-fictional-technical-equipment" / "ontology.json"
-PYTHON = RUML / "backend" / ".venv" / "bin" / "python"
+PYTHON = next((p for p in (RUML / "backend" / ".venv" / "bin" / "python", Path(sys.executable)) if p.is_file()), Path(sys.executable))
+CONSUMER_MODULE = RUML / "backend" / "src" / "odos" / "validation" / "shared" / "anchors.py"
 FTS1_NS = "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#"
 REVIEWER, DECIDED = "Simulated reviewer (fixture)", "2026-12-11T18:00:00+00:00"
 # (definition id, term, citation, element, scope governs, object, predicate): the fictional FTS-1 definitions, as in the
@@ -195,8 +197,11 @@ found = resolve(alignment, ruleset, json.loads(schema_bytes), schema_sha256=hash
 print(json.dumps({"states": {n: a.state for n, a in found.anchors.items()}, "checks": found.checks,
                   "ruleSetHash": canonical_sha256(ruleset)}))
 """
-consumer = pytest.mark.skipif(not (RULES_FILE.is_file() and ONTOLOGY_FILE.is_file() and PYTHON.is_file()),
-                              reason=f"the RUML worktree is not at {RUML} (set ODOS_RUML_WORKTREE)")
+# The consumer is the RUML branch's code, never imported here: the tests run it in a subprocess when a worktree of that
+# branch is available (set ODOS_RUML_WORKTREE; by default the worktree `amos2026ws04-odos-next` next to this one, which
+# holds it only while that branch is checked out there) and say so when it is not. With the consumer present they run in full.
+consumer = pytest.mark.skipif(not (RULES_FILE.is_file() and ONTOLOGY_FILE.is_file() and CONSUMER_MODULE.is_file()),
+                              reason=f"no RUML consumer (odos/validation/shared/anchors.py) in the worktree at {RUML}: set ODOS_RUML_WORKTREE")
 
 
 def fts1_alignment(ruleset: dict) -> dict:

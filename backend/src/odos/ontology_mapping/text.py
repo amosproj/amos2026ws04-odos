@@ -16,7 +16,7 @@ jedes alle sich auch nur so the a an of and or to in on at for with by from as i
 that these those which who whose
 """.split())
 # light inflection endings (German plural and case endings, English plural); longest first
-_SUFFIXES = ("innen", "ungen", "ern", "en", "er", "es", "ies", "e", "s", "n")
+_SUFFIXES = ("innen", "ern", "en", "er", "es", "ies", "e", "s", "n")
 
 
 def fold(text: str) -> str:
@@ -39,6 +39,8 @@ def stem(word: str) -> str:
         return word
     # German umlaut plurals (Raum/Räume): both sides get the same key, so the vowel change does not matter
     word = word.replace("ae", "a").replace("oe", "o").replace("ue", "u")
+    if word.endswith("ungen") and len(word) > 7:  # Rohrleitungen -> Rohrleitung, the same key as the singular
+        return word[:-2]
     for suffix in _SUFFIXES:
         if word.endswith(suffix) and len(word) - len(suffix) >= 3:
             if suffix == "s" and word[-2] in "su":  # Geschoss, class, Haus, status: no plural ending
