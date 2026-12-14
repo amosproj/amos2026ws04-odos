@@ -265,9 +265,60 @@ export function summarize(record: RumlRecord): Summary {
   const have = new Set(rows.map((r) => r.label + r.required));
   const context = contextChecks(record).flatMap((c) => rowsOf(c, names, values)).filter((r) => !have.has(r.label + r.required));
   const single = rows.length === 1 && rows[0].required.match(/^[≥≤><=≠]/) && rows[0].actual !== "—" ? rows[0] : null;
-  const issues = [...new Set(record.inputIssues.filter((i) => i.code !== "unconfirmed_mapping").map((i) => i.message))];
-  const blocking = record.validationStatus === "needs_data" ? issues : [];
-  return { rows, context, single, blocking, nonDecisive: record.validationStatus === "needs_data" ? [] : issues };
+  // const issues = [...new Set(record.inputIssues.filter((i) => i.code !== "unconfirmed_mapping").map((i) => i.message))];
+  // const blocking = record.validationStatus === "needs_data" ? issues : [];
+  // return { rows, context, single, blocking, nonDecisive: record.validationStatus === "needs_data" ? [] : issues };
+  const issues = record.inputIssues.filter(
+    (i) => i.code !== "unconfirmed_mapping"
+  );
+
+  const unresolved = [
+    ...flattenLeaves(whyTree(record, record.decidingNodePath ?? "")),
+    ...flattenLeaves(whyTree(record, "1.1")),
+  ].filter(({ leaf }) => leaf.node.status === "undefined");
+
+  const relevantFacts = new Set<string>();
+
+  for (const { leaf } of unresolved) {
+    const labels = [
+      leaf.node.label,
+      ...((leaf.leaf?.comparisons ?? []).flatMap(
+        (c) => [c.left, c.right]
+      )),
+      ...((leaf.leaf?.terms ?? []).map(
+        (id) => record.terms?.[id]?.label ?? ""
+      )),
+    ];
+
+    for (const label of labels) {
+      for (const fact of label.match(
+        /[a-z_]\w*(?:\.[a-z_]\w*)+/gi
+      ) ?? []) {
+        relevantFacts.add(fact);
+      }
+    }
+  }
+
+  const needsData = record.validationStatus === "needs_data";
+
+  const blocking = [...new Set(
+    issues.filter((i) =>
+      needsData &&
+      (
+        relevantFacts.size === 0 ||
+        !i.fact ||
+        relevantFacts.has(i.fact)
+      )
+    ).map((i) => i.message)
+  )];
+
+  const nonDecisive = [...new Set(
+    issues.map((i) => i.message)
+      .filter((message) => !blocking.includes(message))
+  )];
+
+  return { rows, context, single, blocking, nonDecisive };
+
 }
 
 export { withNames };

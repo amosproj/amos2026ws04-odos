@@ -173,4 +173,74 @@ describe("results page", () => {
     expect(host.querySelector(".ruml-blocking")!.textContent).toContain("no twin binding for treppe.rettungsweg");
     expect(host.querySelector(".ruml-actual")).toBeNull(); // nothing was compared
   });
+
+  it("does not treat unrelated missing data as a decision blocker", () => {
+  const record = missingRecord();
+
+  record.inputIssues.push({
+    source: "binding",
+    datapoint: "gebaeude__klasse",
+    fact: "gebaeude.klasse",
+    code: "unbound",
+    message: "no twin binding for gebaeude.klasse",
+  });
+
+  const result = summarize(record);
+
+  expect(result.blocking).toEqual([
+    "no twin binding for treppe.rettungsweg",
+  ]);
+
+  expect(result.nonDecisive).toEqual([
+    "no twin binding for gebaeude.klasse",
+  ]);
+});
+
+
+it("keeps missing data blocking when the decision trace is unavailable", () => {
+  const record = missingRecord();
+
+  record.nodes = [];
+
+  const result = summarize(record);
+
+  expect(result.blocking).toEqual([
+    "no twin binding for treppe.rettungsweg",
+  ]);
+
+  expect(result.nonDecisive).toEqual([]);
+});
+
+
+it("separates multiple unrelated missing facts from decision blockers", () => {
+  const record = missingRecord();
+
+  record.inputIssues.push(
+    {
+      source: "binding",
+      datapoint: "gebaeude__klasse",
+      fact: "gebaeude.klasse",
+      code: "unbound",
+      message: "no twin binding for gebaeude.klasse",
+    },
+    {
+      source: "binding",
+      datapoint: "raum__flaeche",
+      fact: "raum.flaeche",
+      code: "unbound",
+      message: "no twin binding for raum.flaeche",
+    },
+  );
+
+  const result = summarize(record);
+
+  expect(result.blocking).toEqual([
+    "no twin binding for treppe.rettungsweg",
+  ]);
+
+  expect(result.nonDecisive).toEqual([
+    "no twin binding for gebaeude.klasse",
+    "no twin binding for raum.flaeche",
+  ]);
+});
 });
