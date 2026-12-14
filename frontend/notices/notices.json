@@ -320,7 +320,9 @@
     "0c8adcc204c8af6c": "# Copyright (c) 2009-2014 Luke Maurits <luke@maurits.id.au>\n# All rights reserved.\n# With contributions from:\n#  * Chris Clark\n#  * Klein Stephane\n#  * John Filleau\n#  * Vladimir Vrzić\n#\n# Redistribution and use in source and binary forms, with or without\n# modification, are permitted provided that the following conditions are met:\n#\n# * Redistributions of source code must retain the above copyright notice,\n#   this list of conditions and the following disclaimer.\n# * Redistributions in binary form must reproduce the above copyright notice,\n#   this list of conditions and the following disclaimer in the documentation\n#   and/or other materials provided with the distribution.\n# * The name of the author may not be used to endorse or promote products\n#   derived from this software without specific prior written permission.\n#\n# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\n# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\n# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\n# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE\n# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR\n# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF\n# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS\n# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN\n# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)\n# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE\n# POSSIBILITY OF SUCH DAMAGE.\n",
     "a5425f9dc14ac74d": "Copyright (c) 2003-2025  Paul McGuire\n\nPermission is hereby granted, free of charge, to any person obtaining\na copy of this software and associated documentation files (the\n\"Software\"), to deal in the Software without restriction, including\nwithout limitation the rights to use, copy, modify, merge, publish,\ndistribute, sublicense, and/or sell copies of the Software, and to\npermit persons to whom the Software is furnished to do so, subject to\nthe following conditions:\n\nThe above copyright notice and this permission notice shall be\nincluded in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND,\nEXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF\nMERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.\nIN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,\nTORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n",
     "53a705e51bfd199e": "BSD 3-Clause License\n\nCopyright (c) 2002-2026, RDFLib Team\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its\n   contributors may be used to endorse or promote products derived from\n   this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n",
-    "70b98a95a2144eb7": "The MIT License (MIT)\n\nCopyright (c) 2014 Jeff Quast <contact@jeffquast.com>\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n\nMarkus Kuhn -- 2007-05-26 (Unicode 5.0)\n\nPermission to use, copy, modify, and distribute this software\nfor any purpose and without fee is hereby granted. The author\ndisclaims all warranties with regard to this software.\n"
+    "70b98a95a2144eb7": "The MIT License (MIT)\n\nCopyright (c) 2014 Jeff Quast <contact@jeffquast.com>\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n\nMarkus Kuhn -- 2007-05-26 (Unicode 5.0)\n\nPermission to use, copy, modify, and distribute this software\nfor any purpose and without fee is hereby granted. The author\ndisclaims all warranties with regard to this software.\n",
+    "6970bc4b54eea0b9": "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: tesseract-ocr\nUpstream-Contact: Ray Smith <theraysmith@users.sourceforge.net>\nSource: https://github.com/tesseract-ocr/\n\nFiles: *\nCopyright: 1988-1995 Hewlett Packard Company.\n           2006-2019 Google Inc.\nLicense: Apache-2.0\n\nFiles: debian/*\nCopyright: 2007-2009 Jeffrey Ratcliffe <Jeffrey.Ratcliffe@gmail.com>\n           2010-2019 Jeff Breidenbach <jab@debian.org>\n           2010-2019 Alexander Pozdnyakov <almipo@mail.ru>\nLicense: Apache-2.0\n\nLicense: Apache-2.0\n Licensed under the Apache License, Version 2.0 (the \"License\");\n you may not use this file except in compliance with the License.\n You may obtain a copy of the license at\n .\n    http://www.apache.org/licenses/LICENSE-2.0\n .\n Unless required by applicable law or agreed to in writing, software\n distributed under the License is distributed on an \"AS IS\" BASIS,\n WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n See the License for the specific language governing permissions and\n limitations under the License.\n .\n On Debian systems, the complete text of the Apache 2.0 license can be\n found in the file\n `/usr/share/common-licenses/Apache-2.0`.\n",
+    "33fb8161898e34fc": "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: tessdata_fast\nUpstream-Contact: Ray Smith <theraysmith@users.sourceforge.net>\nSource: https://github.com/tesseract-ocr/tessdata_fast/\n\nFiles: *\nCopyright: 1988-1995 Hewlett Packard Company.\n           2006-2022 Google Inc.\nLicense: Apache-2.0\n\nFiles: debian/*\nCopyright: 2007-2009 Jeffrey Ratcliffe <Jeffrey.Ratcliffe@gmail.com>\n           2017-2019 Jeff Breidenbach <jab@debian.org>\n           2017-2022 Alexander Pozdnyakov <almipo@mail.ru>\nLicense: Apache-2.0\n\nLicense: Apache-2.0\n Licensed under the Apache License, Version 2.0 (the \"License\");\n you may not use this file except in compliance with the License.\n You may obtain a copy of the license at\n .\n    http://www.apache.org/licenses/LICENSE-2.0\n .\n Unless required by applicable law or agreed to in writing, software\n distributed under the License is distributed on an \"AS IS\" BASIS,\n WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n See the License for the specific language governing permissions and\n limitations under the License.\n .\n On Debian systems, the complete text of the Apache 2.0 license can be\n found in the file\n `/usr/share/common-licenses/Apache-2.0`.\n"
   },
   "packages": {
     "Debian package|fonts-liberation|": {
@@ -7545,6 +7547,58 @@
         "required": "MIT",
         "present": [
           "MIT"
+        ],
+        "missing": [],
+        "unverifiable": [],
+        "noticeRequired": [],
+        "attribution": true
+      }
+    },
+    "Debian package|tesseract-ocr|": {
+      "status": "VERIFIED_FULL_TEXT",
+      "files": [
+        {
+          "name": "copyright",
+          "hash": "6970bc4b54eea0b9"
+        },
+        {
+          "name": "common-licenses/Apache-2.0",
+          "hash": "cfc7749b96f63bd3"
+        }
+      ],
+      "evidence": "Debian bookworm source-package copyright metadata from https://metadata.ftp-master.debian.org/changelogs/main/t/tesseract/tesseract_5.3.0-2_copyright, with paragraph spacing normalized; Apache-2.0 standard text from the existing common-licenses store. The installed binary version has not been inspected.",
+      "evidenceVersion": "tesseract 5.3.0-2 (reference source package; installed version unpinned)",
+      "basis": "package-notice",
+      "check": {
+        "required": "Apache-2.0",
+        "present": [
+          "Apache-2.0"
+        ],
+        "missing": [],
+        "unverifiable": [],
+        "noticeRequired": [],
+        "attribution": true
+      }
+    },
+    "Debian package|tesseract-ocr-eng|": {
+      "status": "VERIFIED_FULL_TEXT",
+      "files": [
+        {
+          "name": "copyright",
+          "hash": "33fb8161898e34fc"
+        },
+        {
+          "name": "common-licenses/Apache-2.0",
+          "hash": "cfc7749b96f63bd3"
+        }
+      ],
+      "evidence": "Debian bookworm source-package copyright metadata from https://metadata.ftp-master.debian.org/changelogs/main/t/tesseract-lang/tesseract-lang_4.1.0-2_copyright, with paragraph spacing normalized; Apache-2.0 standard text from the existing common-licenses store. The installed binary version has not been inspected.",
+      "evidenceVersion": "tesseract-lang 4.1.0-2 (reference source package; installed version unpinned)",
+      "basis": "package-notice",
+      "check": {
+        "required": "Apache-2.0",
+        "present": [
+          "Apache-2.0"
         ],
         "missing": [],
         "unverifiable": [],

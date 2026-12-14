@@ -25,8 +25,8 @@ def read_image_formulas(pdf: Path, items: list[SourceItem]) -> dict[str, str]:
     if not executable:
         return {}
 
-    import pypdfium2 as pdfium
-    from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
+    import pypdfium2 as pdfium  # type: ignore[import-untyped]
+    from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE  # type: ignore[import-untyped]
 
     results = {}
     with pdfium.PdfDocument(pdf) as doc:
@@ -91,11 +91,11 @@ def _read_line(executable: str, image: Image.Image) -> str:
             )
         except (OSError, subprocess.SubprocessError):
             return ""
-    glyphs = []
+    glyphs: list[tuple[str, int, int]] = []
     for line in result.stdout.decode("utf-8", errors="replace").splitlines():
         try:
-            char, left, _, right, _, _ = line.rsplit(maxsplit=5)
-            glyphs.append((char, int(left), int(right)))
+            char, left_text, _, right_text, _, _ = line.rsplit(maxsplit=5)
+            glyphs.append((char, int(left_text), int(right_text)))
         except ValueError:
             return ""
     text = ""

@@ -1050,6 +1050,7 @@ def _split_row_at_break(previous: TableData, incoming: TableData, header_rows: i
 def _join_segment(prev: Element, item: SourceItem, cap: SourceItem | None, evidence: str) -> None:
     """Join consecutive table segments, retaining source boxes for both parts of a split row."""
     t0, t1 = prev.table, item.table
+    assert t0 is not None and t1 is not None, "Joining table segments requires two tables"
     marked_continuation = evidence.endswith("_and_marks_continuation")
     k = 0
     while k < min(3, len(t1.rows) - 1, len(t0.rows)):
