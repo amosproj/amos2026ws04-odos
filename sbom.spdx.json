@@ -9,7 +9,7 @@
     "creators": [
       "Tool: ODOS lockfile-to-SPDX generator (local script, not part of the repository)"
     ],
-    "comment": "Generated from backend/requirements.lock, frontend/package-lock.json, the Dockerfiles and compose.yaml of develop at e600640. Python licenses and requirements come from PyPI metadata plus manual license review; npm data comes from package-lock.json. Docker images are listed by tag only and the three apt packages have no pinned version; operating-system packages inside the images are not enumerated. setuptools and websockets are not pinned in requirements.lock; their versions were observed in locally built backend images. licenseConcluded is NOASSERTION throughout. Scope: every package in frontend/package-lock.json and every pin in backend/requirements.lock (with setuptools and websockets, which the lock leaves out), the three Docker base images by tag and the apt packages backend/Dockerfile installs. These are inventory entries from lockfiles: development dependencies and platform-specific optional packages are listed and marked in each package's comment, and are not necessarily installed in any deployed image. Deliberately not listed: the operating-system packages and runtime software inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages vendored inside other packages. See frontend/notices/README.md. The npm development entries of @vitest/coverage-v8, @playwright/test and the packages they add were appended later from frontend/package-lock.json."
+    "comment": "Generated from backend/requirements.lock, frontend/package-lock.json, the Dockerfiles and compose.yaml of develop at e600640. Python licenses and requirements come from PyPI metadata plus manual license review; npm data comes from package-lock.json. Docker images are listed by tag only and the five apt packages have no pinned version; operating-system packages inside the images are not enumerated. setuptools and websockets are not pinned in requirements.lock; their versions were observed in locally built backend images. licenseConcluded is NOASSERTION throughout. Scope: every package in frontend/package-lock.json and every pin in backend/requirements.lock (with setuptools and websockets, which the lock leaves out), the three Docker base images by tag and the apt packages backend/Dockerfile installs. These are inventory entries from lockfiles: development dependencies and platform-specific optional packages are listed and marked in each package's comment, and are not necessarily installed in any deployed image. Deliberately not listed: the operating-system packages and runtime software inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages vendored inside other packages. See frontend/notices/README.md. The npm development entries of @vitest/coverage-v8, @playwright/test and the packages they add were appended later from frontend/package-lock.json. Tesseract OCR and English data were appended on 2026-12-14 to match backend/Dockerfile, with Apache-2.0 notices from official Debian metadata."
   },
   "packages": [
     {
@@ -6514,6 +6514,44 @@
         }
       ],
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-apt-tesseract-ocr",
+      "name": "tesseract-ocr",
+      "versionInfo": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:deb/debian/tesseract-ocr?distro=bookworm"
+        }
+      ],
+      "comment": "Debian package installed with apt-get in backend/Dockerfile; version is not pinned (latest at build time). Its own dependencies are not enumerated.",
+      "licenseComments": "License evidenced by Debian bookworm source-package copyright metadata for tesseract 5.3.0-2: https://metadata.ftp-master.debian.org/changelogs/main/t/tesseract/tesseract_5.3.0-2_copyright. This reference does not assert an installed binary version."
+    },
+    {
+      "SPDXID": "SPDXRef-apt-tesseract-ocr-eng",
+      "name": "tesseract-ocr-eng",
+      "versionInfo": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:deb/debian/tesseract-ocr-eng?distro=bookworm"
+        }
+      ],
+      "comment": "Debian package installed with apt-get in backend/Dockerfile; version is not pinned (latest at build time). Its own dependencies are not enumerated.",
+      "licenseComments": "License evidenced by Debian bookworm source-package copyright metadata for tesseract-lang 4.1.0-2: https://metadata.ftp-master.debian.org/changelogs/main/t/tesseract-lang/tesseract-lang_4.1.0-2_copyright. This reference does not assert an installed binary version."
     }
   ],
   "relationships": [
@@ -8617,6 +8655,16 @@
       "spdxElementId": "SPDXRef-pypi-prettytable-3.19.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-wcwidth-0.9.6"
+    },
+    {
+      "spdxElementId": "SPDXRef-odos-backend",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-apt-tesseract-ocr"
+    },
+    {
+      "spdxElementId": "SPDXRef-odos-backend",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-apt-tesseract-ocr-eng"
     }
   ],
   "hasExtractedLicensingInfos": [
