@@ -126,8 +126,33 @@ function WhyList({ tree, record, red }: { tree: WhyNode; record: RumlRecord; red
             <span className="ruml-check-icon" aria-hidden="true">{STATUS_ICON[child.node.status] ?? "?"}</span>{" "}
             <span>{child.node.label}</span> <small className="ruml-why-status">{STATUS_WORD[child.node.status] ?? child.node.status}</small>
             {!child.children.length && child.leaf && (() => {
+              // const c = check(record, child);
+              // return c.op && (c.left || c.right) ? <small className="ruml-why-values"> · {termText(c.left)} {opText(c.op)} {termText(c.right)}</small> : null;
+
               const c = check(record, child);
-              return c.op && (c.left || c.right) ? <small className="ruml-why-values"> · {termText(c.left)} {opText(c.op)} {termText(c.right)}</small> : null;
+              const membership = c.op === "in" || c.op === "not_in";
+              let rightText = termText(c.right);
+
+              if (membership && rightText === "unknown" && c.rightLabel
+              ) {
+                try {
+                  const allowed = JSON.parse(c.rightLabel);
+
+                  if (Array.isArray(allowed)) {
+                    rightText = c.rightLabel;
+                  }
+                } catch {
+                  // No explicit list available; preserve unknown.
+                }
+              }
+
+              return c.op && (c.left || c.right || (membership && rightText !== "unknown")) ? (
+                <small className="ruml-why-values">
+                  {" · "}
+                  {termText(c.left)} {opText(c.op)} {rightText}
+                </small>
+              ) : null;
+
             })()}
             {child.children.length > 0 && <WhyList tree={child} record={record} red={red} />}
           </li>);

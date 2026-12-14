@@ -322,6 +322,123 @@ describe("results page", () => {
   const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".vr-finding-row")];
   const review = () => host.querySelector(".vr-review")!.textContent!;
 
+  it.each([
+    ["in", "2", '["1","2"]', "true", '2 is one of ["1","2"]'],
+    ["in", "1", '["1","2"]', "true", '1 is one of ["1","2"]'],
+    ["in", "3", '["1","2"]', "false", '3 is one of ["1","2"]'],
+    ["in", null, '["1","2"]', "undefined", 'unknown is one of ["1","2"]'],
+    ["not_in", "3", '["1","2"]', "true", '3 is none of ["1","2"]'],
+    ["in", "2", "unknown", "undefined", "2 is one of unknown"],
+    ["in", "2", "[invalid]", "undefined", "2 is one of unknown"],
+  ] as const)(
+    "explains membership: %s, actual %s, allowed %s",
+    (op, actual, allowed, membershipStatus, expected) => {
+
+    const record = distanceRecord(
+      "Classroom/enum-test",
+      "2.3",
+      "COMPLIANT"
+    );
+
+    record.ruleId = "r-47-1-s1";
+    record.objectName = "RUML enum test";
+    record.twinType = "Classroom";
+    record.entity = "aufenthaltsraum";
+    record.src = ["doc/teil-3/abschnitt-7/par-47/abs-1"];
+
+    record.nodes = [
+      node("1", "root", "root", membershipStatus, "AND"),
+      node("1.1", "applicability", "Anwendbarkeit", "true"),
+      node("1.2", "requirement", "Requirement", membershipStatus, "AND"),
+      node(
+        "1.2.1",
+        "part",
+        `${op}(aufenthaltsraum.gebaeudeklasse, ${allowed})`,
+        membershipStatus
+      ),
+    ];
+
+    record.status =
+      membershipStatus === "true"
+        ? "COMPLIANT"
+        : membershipStatus === "false"
+          ? "NON_COMPLIANT"
+          : "UNKNOWN";
+
+    record.validationStatus =
+      membershipStatus === "true"
+        ? "pass"
+        : membershipStatus === "false"
+          ? "fail"
+          : "needs_data";
+
+    record.leaves = [
+      {
+        path: "1.2.1",
+        terms: ["t1"],
+        comparisons: [
+          {
+            op,
+            left: "aufenthaltsraum.gebaeudeklasse",
+            right: allowed,
+          },
+        ],
+      },
+    ];
+
+    record.terms = {
+      t1: term(
+        "t1",
+        "aufenthaltsraum.gebaeudeklasse",
+        actual,
+        {
+          kind: "enum",
+          unit: null,
+        }
+      ),
+    };
+
+    record.inputValues = {
+      aufenthaltsraum__gebaeudeklasse: {
+        name: "Gebäudeklasse",
+        fact: "aufenthaltsraum.gebaeudeklasse",
+        kind: "enum",
+        value: actual,
+      },
+    };
+
+    record.inputEvidence = {};
+
+    const finding = findingOf(record);
+
+    const result = {
+      ...RESULT,
+      records: [record],
+      report: {
+        ...RESULT.report,
+        findings: [finding],
+      },
+    } as RumlRunResult;
+
+    act(() =>
+      root.render(
+        <RumlFindingDetails
+          result={result}
+          finding={finding}
+        />
+      )
+    );
+
+    const reasoning = host.querySelector(".ruml-why-values");
+
+    expect(reasoning).not.toBeNull();
+
+    const text = reasoning!.textContent ?? "";
+
+    expect(text.trim()).toBe(`· ${expected}`);
+  });
+
+
   it("explains a failed calculation with actual and required values, and never shows the internal node summary", () => {
     render();
     act(() => [...host.querySelectorAll<HTMLButtonElement>(".vr-filter")].find((b) => b.textContent!.includes("Non-compliant"))!.click());
