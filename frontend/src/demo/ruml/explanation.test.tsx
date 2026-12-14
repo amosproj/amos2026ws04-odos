@@ -60,6 +60,189 @@ const RESULT = { records, rules: [], run: {} as RumlRunResult["run"],
   report: { twinName: "t", ruleSourceName: "r", summary: {}, findings: records.map(findingOf) } } as unknown as RumlRunResult;
 
 describe("explanation helpers", () => {
+
+  it("does not independently invert children of compound negation", () => {
+    const record = distanceRecord(
+      "Wall/test",
+      "5",
+      "COMPLIANT"
+    );
+
+    record.nodes = [
+      node("1", "root", "root", "true", "AND"),
+      node("1.1", "applicability", "Anwendbarkeit", "true", "AND"),
+      node(
+        "1.1.1",
+        "condition",
+        "Bedingung: nicht (A und B)",
+        "true",
+        "NOT_AND"
+      ),
+      node(
+        "1.1.1.1",
+        "part",
+        "aufenthaltsraum.im_dachraum",
+        "false"
+      ),
+      node(
+        "1.1.1.2",
+        "part",
+        "aufenthaltsraum.ist_wohngebaeude",
+        "true"
+      ),
+      node("1.2", "requirement", "Tiefe", "true"),
+    ];
+
+    record.leaves = [];
+    record.terms = {};
+
+    record.inputValues = {
+      aufenthaltsraum__im_dachraum: {
+        name: "im Dachraum",
+        fact: "aufenthaltsraum.im_dachraum",
+        kind: "boolean",
+        value: false,
+      },
+      aufenthaltsraum__ist_wohngebaeude: {
+        name: "in Wohngebäude",
+        fact: "aufenthaltsraum.ist_wohngebaeude",
+        kind: "boolean",
+        value: true,
+      },
+    };
+
+    const summary = summarize(record);
+
+    expect(summary.context.length).toBeGreaterThan(0);
+
+    expect(
+      summary.context.every((row) => row.required !== "no")
+    ).toBe(true);
+  });
+
+
+  it("preserves boolean meaning under double negation", () => {
+    const record = distanceRecord(
+      "Wall/test",
+      "5",
+      "COMPLIANT"
+    );
+
+    record.nodes = [
+      node("1", "root", "root", "true", "AND"),
+      node("1.1", "applicability", "Anwendbarkeit", "true", "AND"),
+      node(
+        "1.1.1",
+        "condition",
+        "Bedingung: nicht (nicht A)",
+        "true",
+        "NOT_AND"
+      ),
+      node(
+        "1.1.1.1",
+        "part",
+        "nicht (A)",
+        "false",
+        "NOT_AND"
+      ),
+      node(
+        "1.1.1.1.1",
+        "part",
+        "aufenthaltsraum.im_dachraum",
+        "true"
+      ),
+      node("1.2", "requirement", "Tiefe", "true"),
+    ];
+
+    record.leaves = [];
+    record.terms = {};
+
+    record.inputValues = {
+      aufenthaltsraum__im_dachraum: {
+        name: "im Dachraum",
+        fact: "aufenthaltsraum.im_dachraum",
+        kind: "boolean",
+        value: true,
+      },
+    };
+
+    const summary = summarize(record);
+
+    expect(summary.context).toContainEqual(
+      expect.objectContaining({
+        label: "im Dachraum",
+        required: "yes",
+        actual: "yes",
+        result: "Met",
+        tone: "ok",
+      })
+    );
+  });
+
+  it.each([
+    [false, "false", "true", "no", "Met", "ok"],
+    [true, "true", "false", "yes", "Not met", "neutral"],
+    [null, "undefined", "undefined", "unknown", "Unknown", "unknown"],
+  ] as const)(
+    "preserves negated applicability for attic value %s",
+    (value, leafStatus, parentStatus, actual, result, tone) => {
+      const record = distanceRecord(
+        "Wall/test",
+        "5",
+        "COMPLIANT"
+      );
+
+      record.nodes = [
+        node("1", "root", "root", parentStatus, "AND"),
+        node(
+          "1.1",
+          "applicability",
+          "Anwendbarkeit",
+          parentStatus,
+          "AND"
+        ),
+        node(
+          "1.1.1",
+          "condition",
+          "Bedingung: nicht (aufenthaltsraum.im_dachraum)",
+          parentStatus,
+          "NOT_AND"
+        ),
+        node(
+          "1.1.1.1",
+          "part",
+          "aufenthaltsraum.im_dachraum",
+          leafStatus
+        ),
+        node("1.2", "requirement", "Tiefe", "true"),
+      ];
+
+      record.leaves = [];
+      record.terms = {};
+
+      record.inputValues = {
+        aufenthaltsraum__im_dachraum: {
+          name: "im Dachraum",
+          fact: "aufenthaltsraum.im_dachraum",
+          kind: "boolean",
+          value,
+        },
+      };
+
+      const summary = summarize(record);
+
+      expect(summary.context).toContainEqual(
+        expect.objectContaining({
+          label: "im Dachraum",
+          required: "no",
+          actual,
+          result,
+          tone,
+        })
+      );
+    }
+  );
+
   it("reads the legal place of a source element", () => {
     expect(legalPlace("doc/teil-2/par-6/abs-5")).toEqual({ label: "§ 6 Abs. 5", paragraph: "§ 6" });
     expect(legalPlace("eu/art-12/abs-2")).toEqual({ label: "Art. 12 Abs. 2", paragraph: "Art. 12" });

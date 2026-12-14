@@ -122,7 +122,7 @@ function aggregatesOf(record: RumlRecord, terms: TermValue[]): Aggregate[] {
 }
 
 export interface Check { node: NodeTrace; kind: Kind; op?: string; left?: TermValue; right?: TermValue; leftLabel?: string; rightLabel?: string;
-  comparisons: { op: string; left: string; right: string }[]; terms: TermValue[]; /** the operator node this condition is a child of */ via?: string;
+  comparisons: { op: string; left: string; right: string }[]; terms: TermValue[]; /** the operator node this condition is a child of */ via?: string; ancestorNegated?: boolean;
   calc: TermValue[]; unknown: TermValue[]; facts: TermValue[]; input?: InputValue; aggregates: Aggregate[] }
 
 export function check(record: RumlRecord, w: WhyNode, ancestors: NodeTrace[] = []): Check {
@@ -130,7 +130,32 @@ export function check(record: RumlRecord, w: WhyNode, ancestors: NodeTrace[] = [
   const byLabel = new Map(terms.map((t) => [t.label, t]));
   const cmp = w.leaf?.comparisons[0];
   const parent = ancestors[ancestors.length - 1];
-  return { node: w.node, kind: kindOf(w.node, ancestors), via: parent ? operatorOf(parent) ?? undefined : undefined, op: cmp?.op, leftLabel: cmp?.left, rightLabel: cmp?.right,
+  let negationCount = 0;
+
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const ancestor = ancestors[i];
+    const operator = operatorOf(ancestor);
+
+    const childCount = record.nodes.filter(
+      (n) => n.path.slice(
+        0,
+        n.path.lastIndexOf(".")
+      ) === ancestor.path
+    ).length;
+
+    if (
+      childCount !== 1 ||
+      (operator !== "NOT_AND" && operator !== "NOT_OR")
+    ) {
+      break;
+    }
+
+    negationCount++;
+  }
+
+  const ancestorNegated = negationCount % 2 === 1;
+
+  return { node: w.node, ancestorNegated, kind: kindOf(w.node, ancestors), via: parent ? operatorOf(parent) ?? undefined : undefined, op: cmp?.op, leftLabel: cmp?.left, rightLabel: cmp?.right,
     left: cmp ? byLabel.get(cmp.left) : undefined, right: cmp ? byLabel.get(cmp.right) : undefined,
     comparisons: w.leaf?.comparisons ?? [], terms,
     calc: terms.filter((t) => isComputed(t) && !(AGGREGATE.test(t.label) && aggregatesOf(record, [t])[0]?.items.length)),
@@ -192,7 +217,30 @@ const valueOf = (t: TermValue | undefined) => (t && t.value !== null ? termText(
 
 /** One row (or, for a leaf with several comparisons, several) of the conditions table. */
 export function rowsOf(c: Check, names: ReadonlyMap<string, string>, values: ReadonlyMap<string, string>): Row[] {
-  const status = c.node.status;
+  // const status = c.node.status;
+  const labelNegated = /^nicht \(/.test(
+    c.node.label.replace(PREFIX, "")
+  );
+
+  // const parentNegated =
+  //   c.comparisons.length === 0 &&
+  //   FACT.test(bareFact(c.node.label)) &&
+  //   (c.via === "NOT_AND" || c.via === "NOT_OR");
+  const parentNegated =
+    c.comparisons.length === 0 &&
+    FACT.test(bareFact(c.node.label)) &&
+    c.ancestorNegated === true;
+
+  const negated = labelNegated !== parentNegated;
+
+  const status = parentNegated
+    ? c.node.status === "true"
+      ? "false"
+      : c.node.status === "false"
+        ? "true"
+        : c.node.status
+    : c.node.status;
+
   const [okWord, badWord] = RESULT[c.kind];
   const result = status === "true" ? okWord : status === "false" ? badWord : "Unknown";
   const tone: Tone = status === "true" ? "ok" : status === "false" ? (c.kind === "requirement" ? "bad" : "neutral") : "unknown";
@@ -201,7 +249,7 @@ export function rowsOf(c: Check, names: ReadonlyMap<string, string>, values: Rea
   const base = { path: c.node.path, kind: c.kind, via: c.via, status, tone, result, steps, aggregates, unknown: c.unknown.map((t) => readableTerm(t.label, names)) };
   const byLabel = new Map(c.terms.map((t) => [t.label, t]));
   if (c.comparisons.length === 0) {
-    const negated = /^nicht \(/.test(c.node.label.replace(PREFIX, ""));
+    // const negated = /^nicht \(/.test(c.node.label.replace(PREFIX, ""));
     const fact = bareFact(c.node.label);
     const label = FACT.test(fact) ? readableName(fact, names) : readableTerm(c.node.label.replace(PREFIX, ""), names);
     return [{ ...base, label, required: negated ? "no" : "yes", actual: c.input ? inputText(c.input) : "—" }];
