@@ -42,7 +42,7 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pydantic_core import PydanticSerializationError
 
 from odos.document_model import Provenance
@@ -139,6 +139,7 @@ class TextLayerEvidence(BaseModel):
     # the size of the letters each page sets most often (its body text), and of the letters inside each item's box(es)
     letter_size: dict[int, float] = {}
     item_letter_size: dict[str, float] = {}
+    image_formulas: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
 
 def _norm(s: str) -> str:
@@ -485,10 +486,18 @@ def write_evidence(pdf: Path, docling_json: Path) -> Path | None:
     except Exception as exc:  # noqa: BLE001 - evidence is optional; without it the items just stay flagged
         lines, item_text, marks, region, glyphs, contents, inventory, sizes, item_sizes = {}, {}, {}, {}, {}, {}, {}, {}, {}
         error = f"{type(exc).__name__}: {exc}"[:300]
+    image_formulas = {}
+    if any(item.label == "formula" for item in items):
+        from odos.parsing.profiles.technical_standard.formula_ocr import read_image_formulas
+
+        try:
+            image_formulas = read_image_formulas(pdf, items)
+        except Exception:  # noqa: BLE001 - optional OCR must not interrupt normal text extraction
+            pass
     ev = TextLayerEvidence(pdf_sha256=_sha(pdf) if Path(pdf).is_file() else "", docling_json_sha256=_sha(docling_json),
                            extractor=f"pypdfium2 {version('pypdfium2')}", pages=lines, error=error,
                            item_text=item_text, small_marks=marks, region_lines=region, glyph_lines=glyphs,
-                           contents_lines=contents, page_inventory=inventory, letter_size=sizes, item_letter_size=item_sizes)  # fmt: skip
+                           contents_lines=contents, page_inventory=inventory, letter_size=sizes, item_letter_size=item_sizes, image_formulas=image_formulas)  # fmt: skip
     try:
         text = ev.model_dump_json(indent=1)
     except PydanticSerializationError:  # lone surrogates from the text layer: JSON cannot hold them
