@@ -120,3 +120,11 @@ def wait_for(client, job_id: str) -> dict:
             return job
         time.sleep(0.02)
     raise AssertionError(f"job {job_id} did not finish: {job}")
+
+
+@pytest.fixture(autouse=True)
+def _manual_ontology_review(request, monkeypatch):
+    """The established ontology mapping tests exercise the manual flow: automatic acceptance is off unless a test is
+    marked `auto_accept`."""
+    if "ontology_mapping" in str(request.node.fspath) and request.node.get_closest_marker("auto_accept") is None:
+        monkeypatch.setattr("odos.ontology_mapping.store.auto_acceptable", lambda suggestion, *args: None)
