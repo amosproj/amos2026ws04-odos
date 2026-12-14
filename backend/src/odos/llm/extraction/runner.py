@@ -101,9 +101,12 @@ def write_forms(record: dict) -> list[str]:
 
     * `forbid` of a prohibition becomes `require` (which, for `must_not` / `should_not`, is the forbidden state); a
       `must` / `should` written with `forbid` becomes the prohibition it states;
-    * {"op": "exists", "over": relation} (or `args`: [{"fact": relation}]) becomes a `count` over it `>= 1`;
-    * {"op": "count", "over": collection} without an item name and a condition, written by analogy with `exists`,
-      counts every item: it becomes the count over it of `true` (a rule or a correction must not be lost for it);
+    * {"op": "exists", "over": relation} (or `args`: [{"fact": relation}]) becomes a `count` over it `>= 1`; written with
+      `as` and one condition ("there is a left handrail that is continuous"), the condition is kept: the count is over
+      the items it holds for;
+    * {"op": "count", "over": collection} without a condition, written by analogy with `exists`, counts every item: it
+      becomes the count over it of `true`, under the item name it has or `$item` (the schema of the answer shows `as`,
+      so the model writes it, but not `args`; a rule or a correction must not be lost for it);
     * a number written as a quantity without a unit, {"value": 0.15}, becomes the plain number 0.15 (a factor such as
       the 0,15 of "max(360 mm; 0,15 × H_P)": the schema's Quantity requires a unit, and a rule must not be lost for it).
 
@@ -125,9 +128,9 @@ def write_forms(record: dict) -> list[str]:
         if set(node) == {"value"} and isinstance(node["value"], (int, float)) and not isinstance(node["value"], bool):
             changed.append("unitless_value")
             return node["value"]
-        if node.get("op") == "count" and isinstance(node.get("over"), str) and "args" not in node and "as" not in node:
+        if node.get("op") == "count" and isinstance(node.get("over"), str) and "args" not in node:
             changed.append("count_all")
-            return {**node, "as": "$item", "args": [True]}
+            return {**node, "as": node.get("as", "$item"), "args": [True]}
         if node.get("op") == "exists":
             over = node.get("over")
             if not isinstance(over, str) and isinstance(node.get("args"), list) and len(node["args"]) == 1 \
@@ -135,7 +138,11 @@ def write_forms(record: dict) -> list[str]:
                 over = node["args"][0]["fact"]
             if isinstance(over, str):
                 changed.append("exists")
-                return {"op": ">=", "args": [{"op": "count", "over": over, "as": "$item", "args": [True]}, 1],
+                args = node.get("args")
+                # one condition on the items stays (with its item name); the relation written as `args` (above) or `true` is none
+                kept = isinstance(node.get("over"), str) and isinstance(args, list) and len(args) == 1 and args[0] is not True
+                item, condition = (node.get("as", "$item"), args[0]) if kept else ("$item", True)
+                return {"op": ">=", "args": [{"op": "count", "over": over, "as": item, "args": [condition]}, 1],
                         **{k: node[k] for k in ("id", "src") if k in node}}
         return node
 
