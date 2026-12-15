@@ -3,3 +3,6 @@
 
 # .env.example: `AWS_BEARER_TOKEN_BEDROCK=` is empty; the rule read the next line's variable as its value.
 f2336c7727ed21ec9027a9b9cb2550d5bcdea617:.env.example:generic-api-key:13
+
+# semantic.py: model documentation describing token-vector mean pooling; no credential.
+be89cd8667b39539333981fb3ea16f9c5c60d60a:backend/src/odos/validation/twin_mapping/semantic.py:generic-api-key:24
