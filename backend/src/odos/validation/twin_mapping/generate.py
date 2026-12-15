@@ -844,7 +844,7 @@ class Generator:
         if len(set(rule_values)) != len(rule_values):
             return {}
 
-        table = {}
+        table: dict[str, str] = {}
         prefixes = set()
 
         for value in values:
