@@ -39,7 +39,7 @@ Definitions JSON ──► matcher (offline) ──► reviewer decisions ──
 | `rule_alignment.py` | `align`: reviewed mappings reused for an extracted rule set; `twin_entity_classes` (kept until the RUML merge shows it is redundant, section 10) |
 
 Changed elsewhere: `api.py` (the endpoints below); `rule_extraction_jobs.py`, `llm/extraction/{request_context,prompt,runner}.py`
-(mappings in requests, `_generation.ontologyMapping`, removal of a `concept` the model wrote); the Definition Extraction
+(mappings in requests, `_generation.ontologyMapping`, removal of a `concept` the model wrote); the Ontology Mapping
 page (`DefinitionExtraction.tsx`, `ontologyMapping.ts`, `live.ts`, the extraction preview line).
 
 ## 2. Setup and formats
@@ -63,7 +63,7 @@ and gets the id `<schema><Class>/<property>`, so one name on two classes gives t
 ## 3. Workflow
 
 1. Extract definitions (existing step). 2. Upload an ontology (`POST …/ontology`): candidates are ranked offline.
-3. A reviewer accepts, rejects, marks "no fitting term" or edits (Definition Extraction page). 4. Rule extraction sends
+3. A reviewer accepts, rejects, marks "no fitting term" or edits (Ontology Mapping page). 4. Rule extraction sends
 the accepted mappings that apply, and sets `concept` only for reviewed exact matches (section 8).
 5. After extraction, `align` reuses the reviewed exact and narrower mappings for entities named after defined terms
 (section 9). 6. The twin-mapping generator uses them as starting points; people still confirm every binding.

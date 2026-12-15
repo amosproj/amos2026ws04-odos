@@ -429,7 +429,7 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
         <span className="demo-status ok">Completed</span>{/* a result is only ever shown for a completed document */}
         <span className="spacer" />
         <button className="btn" onClick={onReset}><Icon name="back" size={16} />Back to documents</button>
-        {onContinueToRules && <button className="btn primary" onClick={onContinueToRules}>Continue to Definition Extraction<Icon name="chevron-right" size={16} /></button>}
+        {onContinueToRules && <button className="btn primary" onClick={onContinueToRules}>Continue to Ontology Mapping<Icon name="chevron-right" size={16} /></button>}
       </div>
       <div className="split" ref={splitRef} style={splitVars(split)}>
         <section className="pane left" aria-label="Original PDF">

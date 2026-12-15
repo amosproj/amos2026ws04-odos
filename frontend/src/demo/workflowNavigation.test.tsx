@@ -92,7 +92,7 @@ describe("workflow navigation", () => {
   it("opens each of the five steps from the others, with the same header, and starts nothing", async () => {
     install(STORED);
     await openDocument();
-    const marker: Record<string, string> = { Document: "Back to documents", "Definition Extraction": "Choose an ontology", "Rule Extraction": "Open Rule Review", "Rule Review": "rules reviewed", "Compliance Validation": "Choose your digital twin data" };
+    const marker: Record<string, string> = { Document: "Back to documents", "Ontology Mapping": "Choose an ontology", "Rule Extraction": "Open Rule Review", "Rule Review": "rules reviewed", "Compliance Validation": "Choose your digital twin data" };
     const labels = Object.keys(marker);
     expect(current()).toBe("Document");
     for (const from of [1, 2, 3, 4, 5] as const) {
@@ -112,12 +112,13 @@ describe("workflow navigation", () => {
   it("opens definitions from Document, keeps the stored ontology across navigation and can skip without model calls", async () => {
     install(STORED);
     await openDocument();
-    await click("Continue to Definition Extraction");
-    expect(current()).toBe("Definition Extraction");
+    await click("Continue to Ontology Mapping");
+    expect(current()).toBe("Ontology Mapping");
     await pick("Ontology file", new File(['[{"@type":"@context","@schema":"https://example.test/#"}]'], "enterprise.json"));
     await go(1);
     await go(2);
     expect(text()).toContain("enterprise.json"); // loaded again from the backend
+    await press(host.querySelector<HTMLButtonElement>('button[title="Ontology settings"]')!); // a stored ontology keeps its source in the settings menu
     const skip = host.querySelector<HTMLInputElement>('input[value="skip"]')!;
     await press(skip);
     expect(text()).toContain("rule extraction uses its accepted mappings");
