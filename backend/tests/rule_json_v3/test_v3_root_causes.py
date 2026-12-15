@@ -1,8 +1,8 @@
 """Regressions from the root-cause analysis of the prompt-10 and prompt-11 runs (a technical standard, a German statute,
 an EU regulation): the correct form of every rule those runs got wrong is expressible in Rule JSON 3.0, passes the
 validator and evaluates as the wording says. One defect was the validator's (an aggregate over a relation), one the
-parser's (a citation number taken as a Satz number, see `tests/test_sentence_markers.py`); the others were the model's,
-led by the prompt, which version 12 addresses (`odos.rule_json.prompt`).
+parser's (a citation number taken as a Satz number, see `tests/parsing/test_sentence_markers.py`); the others were the model's,
+led by the prompt, which version 12 addresses (`odos.llm.extraction.prompt`).
 
 Every fixture is fictional and written for these tests."""
 
@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import copy
 
-from odos.rule_json import prompt
-from odos.rule_json.extraction import write_forms
+from odos.llm.extraction import prompt
+from odos.llm.extraction.runner import write_forms
 from odos.rule_json.schemas import rule_set_validator
 from odos.rule_json.validate import validate
 from rule_json_v3 import oracle as H
@@ -159,7 +159,7 @@ def test_the_second_prompt_example_is_valid_and_shows_what_the_runs_avoided():
 def test_the_prompt_still_says_that_declaring_what_a_condition_needs_is_no_invention():
     # what prompt 12 introduced after the root-cause analysis is kept by prompt 13, in its shorter wording
     text = prompt.system_prompt({"language": "de", "documentType": "de_legislation"})
-    assert prompt.PROMPT_VERSION == "15"
+    assert prompt.PROMPT_VERSION == "19"
     assert "Declaring what the wording needs is no invention" in text
     assert "a choice left to the addressee" in text and "`require` (of a duty never true)" in text
     assert "take `over` (a collection or relation)" in text

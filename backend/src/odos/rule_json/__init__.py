@@ -1,3 +1,3 @@
-"""Rule JSON 3.0: the schema, the extraction per part with its checks and conservative correction, the unit registry,
-the deterministic validator, the merge of part results, the review classification and dependency-aware review hashing.
-Nothing here evaluates rules against a Digital Twin."""
+"""Rule JSON 3.0: the schema, the structure of a rule set, the deterministic validator and its source checks, the unit
+registry, the review classification and dependency-aware review hashing. The extraction with the model is
+`odos.llm.extraction`. Nothing here evaluates rules against a Digital Twin."""

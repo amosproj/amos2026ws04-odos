@@ -10,7 +10,11 @@ The default model is Claude Sonnet 4.6 through the EU geo inference profile ``eu
 
 Timeouts and retries: botocore's ``standard`` retry mode retries throttling, 5xx responses and connection/read timeouts
 with exponential backoff and jitter, ``ODOS_BEDROCK_MAX_ATTEMPTS`` times in total. Whatever still fails is raised as one
-of the `BedrockError` subclasses below.
+of the `BedrockError` subclasses below. A Converse answer arrives only when it is complete, so the read timeout must
+cover the longest answer the limit allows: unless ``ODOS_BEDROCK_READ_TIMEOUT_SECONDS`` is set, it is the answer limit
+divided by `SLOWEST_OUTPUT_TOKENS_PER_SECOND` (at least 600 s; AWS's own inference timeout for Claude 4 models is 60
+minutes). TCP keep-alive is on, so a NAT gateway or VPC endpoint (350 s idle timeout) does not drop the silent
+connection where the operating system sends keep-alive packets early enough.
 """
 
 from __future__ import annotations
@@ -188,7 +192,7 @@ class BedrockConfig:
     max_tokens: int = 32_000  # answer limit per request (model maximum 64k; one German § needed 17k); billed per token used
     temperature: float = 0.0  # extraction should be as repeatable as the model allows
     connect_timeout: float = 10.0  # seconds
-    read_timeout: float = 600.0  # seconds; a long answer is generated before the response arrives
+    read_timeout: float = 1_280.0  # seconds: max_tokens / SLOWEST_OUTPUT_TOKENS_PER_SECOND (a long answer arrives complete)
     max_attempts: int = 3  # total attempts per request, including the first
     context_tokens: int = 1_000_000  # the model's context window (AWS model card for Claude Sonnet 4.6)
 
@@ -212,13 +216,14 @@ class BedrockConfig:
             return value
 
         d = cls()
+        max_tokens = number("ODOS_BEDROCK_MAX_TOKENS", d.max_tokens, int, 1)
         return cls(
             region=text("ODOS_BEDROCK_REGION", d.region),
             model_id=text("ODOS_BEDROCK_MODEL_ID", d.model_id),
-            max_tokens=number("ODOS_BEDROCK_MAX_TOKENS", d.max_tokens, int, 1),
+            max_tokens=max_tokens,
             temperature=number("ODOS_BEDROCK_TEMPERATURE", d.temperature, float, 0.0),
             connect_timeout=number("ODOS_BEDROCK_CONNECT_TIMEOUT_SECONDS", d.connect_timeout, float, 1.0),
-            read_timeout=number("ODOS_BEDROCK_READ_TIMEOUT_SECONDS", d.read_timeout, float, 1.0),
+            read_timeout=number("ODOS_BEDROCK_READ_TIMEOUT_SECONDS", read_timeout_for(max_tokens), float, 1.0),
             max_attempts=number("ODOS_BEDROCK_MAX_ATTEMPTS", d.max_attempts, int, 1),
             context_tokens=number("ODOS_BEDROCK_CONTEXT_TOKENS", d.context_tokens, int, 1),
         )
@@ -238,8 +243,9 @@ class BedrockResponse:
 
     @property
     def truncated(self) -> bool:
-        """The answer hit the token limit and is incomplete."""
-        return self.stop_reason == "max_tokens"
+        """The answer hit a token limit and is incomplete: its own (`max_tokens`) or the model's context window
+        (`model_context_window_exceeded`, Converse API)."""
+        return self.stop_reason in TRUNCATED_STOPS
 
 
 # ── client ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -249,6 +255,14 @@ _AUTH_CODES = {"AccessDeniedException", "UnrecognizedClientException", "ExpiredT
 _THROTTLE_CODES = {"ThrottlingException", "ServiceQuotaExceededException", "TooManyRequestsException"}
 _UNAVAILABLE_CODES = {"ServiceUnavailableException", "InternalServerException", "ModelErrorException", "ModelNotReadyException"}
 _FAILED_STOPS = {"content_filtered", "guardrail_intervened"}
+TRUNCATED_STOPS = {"max_tokens", "model_context_window_exceeded"}  # the answer stops at a limit, not at its end
+# a conservative output speed (third-party measurements of Claude Sonnet 4.6 report about 47 to 95 tokens per second)
+SLOWEST_OUTPUT_TOKENS_PER_SECOND = 25
+
+
+def read_timeout_for(max_tokens: int) -> float:
+    """The default read timeout for an answer limit: time for the longest answer at a slow output speed, at least 600 s."""
+    return max(600.0, float(-(-max_tokens // SLOWEST_OUTPUT_TOKENS_PER_SECOND)))
 
 
 class BedrockClient:
@@ -276,6 +290,7 @@ class BedrockClient:
             region_name=cfg.region,
             connect_timeout=cfg.connect_timeout,
             read_timeout=cfg.read_timeout,
+            tcp_keepalive=True,  # a silent long request behind a NAT gateway (350 s idle timeout); see the module text
             retries={"total_max_attempts": cfg.max_attempts, "mode": "standard"},  # not "max_attempts": that counts retries, not requests
             user_agent_extra="odos",
         )

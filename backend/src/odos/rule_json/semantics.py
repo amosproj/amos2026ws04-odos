@@ -466,7 +466,7 @@ def condition_as_requirement(v, rule: dict, cited: set[str], source, nodes: dict
     """A duty whose required value the wording states as a condition: "bleiben außer Betracht, wenn sie nicht mehr als
     0,25 m …" is no duty to stay below 0,25 m. Only a value that the wording states nowhere outside a conditional
     clause, and that the logic holds only in `require`, is reported."""
-    from odos.llm.source_checks import stated_quantities
+    from odos.rule_json.source_text import stated_quantities
     from odos.rule_json.validate import _matches, logic_numbers
     pattern = CONDITIONAL.get(language)
     if not pattern or rule.get("modality") not in ("must", "must_not", "should", "should_not") or "require" not in rule:
@@ -530,7 +530,7 @@ FLIPPED = {"<=": ">=", "<": ">", ">=": "<=", ">": "<"}
 def inverted_limit(v, rule: dict, cited: set[str], source, language: str) -> None:
     """A prohibition whose forbidden state is the side of a limit its wording permits. Only a comparison of a value with
     a literal that the cited wording states inside the same clause as a maximum or minimum phrase is reported."""
-    from odos.llm.source_checks import stated_quantities
+    from odos.rule_json.source_text import stated_quantities
     from odos.rule_json.validate import _matches, _number
     patterns = LIMIT.get(language)
     if not patterns or rule.get("modality") not in PROHIBITIONS:

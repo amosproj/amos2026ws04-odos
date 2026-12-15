@@ -192,6 +192,59 @@ def scope_relation(ruleset: dict, rule: dict, scope: dict) -> str | None:
     return links[0] if links else None
 
 
+def whole_links(ruleset: dict, part: str | None, owner: str | None) -> list[str]:
+    """The collection facts through which an object of `part` belongs to an object of `owner`: collections declared on
+    `owner`, a supertype or a kind of it, whose items are `part` or a supertype of it (`notwendiger_flur.rauchabschnitte`
+    for a smoke section and its corridor). A rule about the part may read a fact of that whole (`fact_of_whole`);
+    with exactly one such collection the whole is the object whose collection holds the part."""
+    entities = ruleset.get("entities", {})
+    if not part or not owner or related(entities, part, owner):
+        return []
+    return sorted(name for name, decl in (ruleset.get("facts") or {}).items()
+                  if isinstance(decl, dict) and decl.get("type") == "collection" and name.count(".") == 1
+                  and related(entities, owner, name.split(".", 1)[0]) and is_a(entities, part, decl.get("items")))
+
+
+def object_links(ruleset: dict, subject: str | None, owner: str | None) -> list[str]:
+    """The relation facts (one object) of `subject` or a supertype whose object is `owner` or a kind of it: the facts
+    through which a rule about the subject reads a fact of that one related object when it names the fact alone
+    (`montageanleitung.beigefuegt` in a rule about the machine that has `maschine.montageanleitung`)."""
+    entities = ruleset.get("entities", {})
+    if not subject or not owner or related(entities, subject, owner):
+        return []
+    owners = lineage(entities, subject)
+    return sorted(name for name, decl in (ruleset.get("facts") or {}).items()
+                  if isinstance(decl, dict) and decl.get("type") == "relation" and name.count(".") == 1
+                  and name.split(".", 1)[0] in owners and is_a(entities, decl.get("items"), owner))
+
+
+def implied_link(ruleset: dict, subject: str | None, owner: str | None) -> tuple[str, str] | None:
+    """How a rule about `subject` reads a fact of another entity `owner` that it names without a path: ("object",
+    relation) through the single relation of the subject to that object, else ("whole", collection) through the single
+    collection of `owner` that holds the subject. None when neither is unique: the reading is then not decided."""
+    forward = object_links(ruleset, subject, owner)
+    if len(forward) == 1:
+        return "object", forward[0]
+    back = whole_links(ruleset, subject, owner) if not forward else []
+    return ("whole", back[0]) if len(back) == 1 else None
+
+
+def implied_links(ruleset: dict, rule: dict, parent_of: ParentOf = default_parent) -> set[str]:
+    """The relation and collection facts a rule depends on without naming them: the relation each governing scope is
+    decided through (`scope_relation`), and the relation or collection through which it reads a fact of another object
+    (`implied_link`)."""
+    out = {link for s in governing_scopes(ruleset, rule, parent_of) if (link := scope_relation(ruleset, rule, s))}
+    subject, entities = rule.get("subject"), ruleset.get("entities", {})
+    body = {k: v for k, v in rule.items() if k not in ("review", "text", "title", "src", "references")}
+    for name in facts_used(body):
+        owner = name.split(".", 1)[0]
+        if name.count(".") == 1 and subject and owner in entities and owner not in lineage(entities, subject):
+            found = implied_link(ruleset, subject, owner)
+            if found:
+                out.add(found[1])
+    return out
+
+
 def scope_relations(ruleset: dict, rule: dict, scope: dict) -> list[str]:
     entities = ruleset.get("entities", {})
     subject, target = rule.get("subject"), scope.get("subject")
@@ -390,7 +443,7 @@ def dependencies(ruleset: dict, rule: dict, targets: Targets | None = None, pare
     deps.scopes = {s["id"] for s in scopes if isinstance(s.get("id"), str)}
     body = {k: v for k, v in rule.items() if k not in ("review", "text", "title", "src", "references")}
     used = facts_used(body) | set().union(*(facts_used(s) for s in scopes)) if scopes else facts_used(body)
-    used |= {link for s in scopes if (link := scope_relation(ruleset, rule, s))}  # the relation a scope is decided through
+    used |= implied_links(ruleset, rule, parent_of)  # the relation a scope is decided through, the collection of a whole
     defined = derived_facts(ruleset)
     for name in used:
         deps.facts.add(name)

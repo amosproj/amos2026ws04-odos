@@ -95,13 +95,14 @@ select { cursor: pointer; }
   .docbar h2 { max-width: 100%; }
 }
 /* ---- PDF viewer ---------------------------------------------------------------------------------------------- */
-.pdf { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.pdf { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
 .pdf-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 18px; border-bottom: 1px solid var(--border); background: var(--bar); font-size: clamp(14px, 1.15vw, 17px); }
 .pdf-toolbar button { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 12px; }
 .pdf-toolbar button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-hover); }
 .pageinput { display: flex; gap: 10px; align-items: center; }
 .pageinput input { width: 76px; height: 44px; padding: 0 10px; border-radius: 12px; }
-.pdf-scroll { flex: 1; overflow: auto; background: var(--viewer); padding: 20px; }
+/* Reserve the classic scrollbar width before overflow appears: fit-to-width (100%) must not resize itself as it renders. */
+.pdf-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; scrollbar-gutter: stable; overflow-anchor: none; background: var(--viewer); padding: 20px; }
 .pdf-page { position: relative; margin: 0 auto; background: #fff; box-shadow: 0 2px 12px rgba(0, 0, 0, .5); }
 .pdf-page canvas { display: block; }
 .hl { position: absolute; background: var(--hl); border: 2px solid var(--hl-b); border-radius: 3px; pointer-events: none; }

@@ -1,7 +1,7 @@
 """The source check and the correction of a Rule JSON 3.0 extraction, with canned model answers (no request is sent).
 
-`max_model_calls` 3 is: extraction, a source check by a second reading (`odos.rule_json.verification`), and one
-correction request that names the records with problems and takes a patch (`odos.rule_json.correction`). What is tested
+`max_model_calls` 3 is: extraction, a source check by a second reading (`odos.llm.extraction.verification`), and one
+correction request that names the records with problems and takes a patch (`odos.llm.extraction.correction`). What is tested
 here: what each request contains, that a claim of the source check counts only with a quote of the source and is never
 proof, that a correction replaces a rule only where it is a technical repair that leaves what the rule states unchanged
 (a semantic correction is kept as a suggestion for the reviewer, the original rule stays with its findings), that every
@@ -19,11 +19,11 @@ import pytest
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
 from odos.artifact_names import LEGAL_JSON
-from odos.llm.reprocess import reprocess
-from odos.rule_json import correction, prompt, verification
-from odos.rule_json.extraction import extract_document
+from odos.llm.extraction.replay import reprocess
+from odos.llm.extraction import correction, prompt, verification
+from odos.llm.extraction.runner import extract_document
 from odos.rule_json.validate import validate
-from odos.rule_json.vocabulary import Part
+from odos.llm.extraction.vocabulary import Part
 
 from .test_v3_extraction import Fake, stable
 from .test_v3_fidelity import ENTITIES, FACTS, HEATED, LOGBOOK, ORDINANCE, SCOPE, WEIGHT, WINCH, changed, cmp, rule
@@ -136,19 +136,19 @@ def test_no_deterministic_check_sees_a_qualifier_that_only_reading_finds():
     assert not [f for f in validate(rs, ORDINANCE).findings if f.get("rule") == "r-2-12" and f["code"] in correction.CORRECTABLE]
 
 
-def test_a_grounded_claim_becomes_a_correction_requirement_and_its_correction_a_suggestion():
+def test_a_grounded_claim_becomes_a_correction_requirement_and_an_addition_that_answers_it_is_applied():
     patch = {"facts": {"bootshaus.oeffentlich_zugaenglich": FACTS["bootshaus.oeffentlich_zugaenglich"]}, "rules": [PUBLIC_ONLY]}
     result, fake = extract([answer(EVERYWHERE, WEIGHT), patch], checks={PART: {"findings": [CLAIM]}})
     asked = next(r for r in fake.requests if r["kind"] == "correction")
     assert "[source check: missing_condition]" in asked["user"] and "„Öffentlich zugängliche Bootshäuser“" in asked["user"] and "can be wrong" in asked["user"]
     kept = by_id(result)["r-2-12"]
-    assert "when" not in kept  # a new condition narrows the rule: only the reviewer decides that
+    # the correction adds the condition the second reading found in the wording and keeps the rest: applied, marked
+    assert kept["when"] == PUBLIC_ONLY["when"] and kept["require"] == EVERYWHERE["require"]
     report = part_report(result)
-    assert report["verification"]["grounded"] == 1 and report["verification"]["open"] == 1
+    assert report["verification"]["grounded"] == 1
     outcome = report["correction"]["outcomes"][0]
-    assert outcome["outcome"] == "suggested" and outcome["suggestion"]["when"] == PUBLIC_ONLY["when"]
-    question = kept["review"]["ambiguities"][-1]  # the claim stays an open question on the original rule
-    assert question["about"] == "condition" and "„Öffentlich zugängliche Bootshäuser“" in question["text"]
+    assert outcome["outcome"] == "applied" and outcome["completes"] == ["missing_condition"] and "when" not in outcome["replaced"]
+    assert any("Completed by a second request" in a["text"] for a in kept["review"]["ambiguities"])
 
 
 def test_a_claim_without_a_quote_of_the_source_is_dropped_and_an_unanswered_one_is_a_question_never_a_verdict():
@@ -199,7 +199,7 @@ def test_the_answer_of_the_source_check_is_parsed_and_grounded():
 FOREIGN_FACT = changed(WINCH, require=cmp("<=", "slipanlage.tage_seit_windenpruefung", 365, "d"))  # no relation: invalid logic
 
 
-def test_a_correction_that_only_names_the_requirement_is_rejected_and_one_that_states_it_is_a_suggestion():
+def test_a_correction_that_only_names_the_requirement_is_rejected_and_one_that_states_it_replaces_the_invalid_rule():
     vague = {"facts": {"bootshaus.slipanlage_geprueft": FACTS["bootshaus.slipanlage_geprueft"]},
              "rules": [changed(WINCH, require={"fact": "bootshaus.slipanlage_geprueft"})]}
     result, fake = extract([answer(HEATED, FOREIGN_FACT), vague])
@@ -214,10 +214,13 @@ def test_a_correction_that_only_names_the_requirement_is_rejected_and_one_that_s
     stated = {"facts": {"bootshaus.slipanlage": FACTS["bootshaus.slipanlage"]}, "rules": [WINCH]}
     result, _ = extract([answer(HEATED, FOREIGN_FACT), stated])
     outcome = part_report(result)["correction"]["outcomes"][0]
-    assert outcome["outcome"] == "suggested" and outcome["suggestion"]["require"] == WINCH["require"]
-    assert "bootshaus.slipanlage" in outcome["declarations"]["facts"]
-    # the original stays as extracted, with its invalid logic: it cannot be exported until the reviewer resolves it
-    assert by_id(result)["r-2-7"]["require"] == FOREIGN_FACT["require"] and result.report["validation"]["counts"]["invalid_logic"] >= 1
+    # the original had invalid logic and could not be evaluated: the valid correction replaces it, marked for the reviewer
+    assert outcome["outcome"] == "applied" and outcome["repairs"] == ["fact_of_other_entity"]
+    assert outcome["replaced"]["require"] == FOREIGN_FACT["require"]
+    kept = by_id(result)["r-2-7"]
+    assert kept["require"] == WINCH["require"] and "bootshaus.slipanlage" in result.to_json_dict()["facts"]
+    assert "invalid logic (fact_of_other_entity)" in kept["review"]["ambiguities"][-1]["text"]
+    assert result.report["validation"]["counts"]["invalid_logic"] == 0
 
 
 @pytest.mark.parametrize("after, codes, reason", [
@@ -305,7 +308,9 @@ def test_a_run_with_a_source_check_and_a_correction_is_computed_again_from_its_s
     both = {"facts": {**PATCH["facts"], "bootshaus.oeffentlich_zugaenglich": FACTS["bootshaus.oeffentlich_zugaenglich"]}, "rules": [LOGBOOK, PUBLIC_ONLY]}
     result, _ = extract([answer(EVERYWHERE, NO_TRIGGER, WEIGHT), both], checks={PART: {"findings": [CLAIM]}})
     suggested = {s["target"]: s["record"] for s in result.generation["correctionSuggestions"]}
-    assert suggested["r-2-1"]["when"] == LOGBOOK["when"] and suggested["r-2-12"]["when"] == PUBLIC_ONLY["when"]
+    # the word pattern alone stays a suggestion; the addition the second reading confirmed is in the rule
+    assert suggested.keys() == {"r-2-1"} and suggested["r-2-1"]["when"] == LOGBOOK["when"]
+    assert by_id(result)["r-2-12"]["when"] == PUBLIC_ONLY["when"]
     again = reprocess(copy.deepcopy(result.report), ORDINANCE, result.generation)
     assert stable(again) == stable(result) and again.generation["correctionSuggestions"] == result.generation["correctionSuggestions"]
     assert [r["mode"] for r in part_report(again)["rounds"]] == ["initial", "verify", "correction"]
@@ -353,7 +358,7 @@ def test_part_level_patches_leave_the_other_records_untouched():
     part = Part(PART, 0, dict(ENTITIES), dict(FACTS), [], [copy.deepcopy(HEATED), copy.deepcopy(NO_TRIGGER)])
     patch = Part(PART, 0, {}, {}, [], [copy.deepcopy(LOGBOOK)])
     requested = [{"target": "r-2-1", "kind": "rule", "path": "/when", "origin": "check", "code": "condition_not_in_logic",
-                  "severity": "semantic", "message": "…"}]
+                  "severity": "semantic", "message": "…", "confirmed": False}]
 
     def check(candidate):
         rs = {"schemaVersion": "3.0", "document": {"id": "bootshausordnung", "language": "de"}, "entities": candidate.entities,

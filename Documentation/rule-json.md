@@ -367,7 +367,7 @@ The extraction runs deterministic checks after the schema ([bedrock-rule-extract
 - Aggregations over collections (COUNT, SUM of all rooms), which need a fact model first.
 - The polarity of a requirement value: whether `== false` is right depends on the fact's wording, which no check can decide in general; only facts that name a prohibition are flagged.
 - References to single table cells and rows: a record cites the table element; the row is checked through the condition values.
-- Unit conversion of temperatures and of units outside the list in `odos/llm/units.py`; unknown units are compared by name.
+- Unit conversion of temperatures and of units outside the list in `odos/rule_json/source_units.py`; unknown units are compared by name.
 - Exceptions printed elsewhere reach a rule's extraction only when their wording names the rule as excepted ("abweichend von § 5", "§ 5 gilt nicht", "Article 7 shall not apply", a standard's "Gleichung (1) gilt … nicht"). Other exception wording near a citation ("ausgenommen …", "ergänzend zu den in § 27 genannten Ausnahmen") is reported as uncertain in the run report and not supplied; lists and ranges ("§§ 5 bis 7 gelten nicht") are not resolved.
 - OCR of scanned documents.
 
@@ -376,7 +376,7 @@ The extraction runs deterministic checks after the schema ([bedrock-rule-extract
 From `backend/`, the schema tests check that the retained schema is valid and that the historical examples still match it:
 
 ```bash
-python3 -m pytest tests/test_rule_json_schema.py -v
+python3 -m pytest tests/rule_json/test_rule_json_schema.py -v
 ```
 
 ## Files
@@ -385,5 +385,5 @@ python3 -m pytest tests/test_rule_json_schema.py -v
 |---|---|
 | [backend/schemas/rule-json/2.0/rule.schema.json](../backend/schemas/rule-json/2.0/rule.schema.json) | The historical Rule JSON 2.0 schema (Draft 2020-12, `schemaVersion` `2.0`), not read by ODOS |
 | [backend/schemas/rule-json/3.0/rule.schema.json](../backend/schemas/rule-json/3.0/rule.schema.json) | The Rule JSON 3.0 rule-set schema (see [rule-json-3.md](rule-json-3.md)) |
-| [backend/tests/test_rule_json_schema.py](../backend/tests/test_rule_json_schema.py) | The versioned schemas and the historical examples |
+| [backend/tests/rule_json/test_rule_json_schema.py](../backend/tests/rule_json/test_rule_json_schema.py) | The versioned schemas and the historical examples |
 | [dev-fixtures/rule-json-examples/](../dev-fixtures/rule-json-examples/README.md) | Simulated, labeled EU and MBO Rule JSON 2.0 examples (historical) |

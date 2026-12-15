@@ -15,7 +15,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from odos.artifact_names import DOCLING_MARKDOWN, DOCLING_RAW, EXTRACTION_META
-from odos.extraction import extract_pdf
+from odos.docling_extraction import extract_pdf
 from odos.parsing.engine import parse
 from odos.parsing.profiles import PROFILES, LegalProfile, get
 from odos.normalization.reading_order import write_evidence

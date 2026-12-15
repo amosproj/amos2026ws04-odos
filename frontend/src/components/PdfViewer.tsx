@@ -53,8 +53,13 @@ export function PdfViewer({ url, page, onPageChange, highlights, approximate = f
     // page is not rendered again for every pixel
     let timer: number | undefined;
     let first = true;
+    let measuredWidth = 0;
     const ro = new ResizeObserver((entries) => {
-      const w = entries[0].contentRect.width;
+      // Height-only notifications and fractional layout jitter must not clear and repaint the canvas.
+      // Ignore a hidden panel's zero width until it becomes measurable again.
+      const w = Math.floor(entries[0].contentRect.width);
+      if (w <= 0 || w === measuredWidth) return;
+      measuredWidth = w;
       if (first) { first = false; setWidth(w); return; }
       window.clearTimeout(timer);
       timer = window.setTimeout(() => setWidth(w), 90);
@@ -96,14 +101,14 @@ export function PdfViewer({ url, page, onPageChange, highlights, approximate = f
     const all: HighlightGroup[] = groups ?? [{ boxes: highlights, approximate }];
     return all.flatMap((group) => rectsOnPage(group.boxes, pageNo, pageHeight.current, size.scale).map((rect) => ({ rect, group })));
   }, [groups, highlights, approximate, pageNo, size, rendered]);
-  const rects = useMemo(() => drawn.map((d) => d.rect), [drawn]);
+  const highlightTop = drawn.length ? Math.min(...drawn.map((d) => d.rect.top)) : null;
 
   useEffect(() => {
-    if (rects.length && wrap.current) {
-      const top = Math.min(...rects.map((r) => r.top));
-      wrap.current.scrollTo({ top: Math.max(0, top - 120), behavior: "smooth" });
+    if (highlightTop !== null && wrap.current) {
+      wrap.current.scrollTo({ top: Math.max(0, highlightTop - 120), behavior: "smooth" });
     }
-  }, [rects]);
+    // Review/polling updates may recreate identical highlight arrays. Only navigation or changed geometry should scroll.
+  }, [pageNo, highlightTop]);
 
   if (error) return <div className="alert error">Could not display the PDF: {error}</div>;
 

@@ -136,6 +136,8 @@ docker exec -i odos-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -
 
 Rollback: `DROP TABLE rule_reviews;` (nothing else depends on it). Deleting a document deletes its review history (`ON DELETE CASCADE`). The test fixture applies both files to the `odos_test` database and empties both tables.
 
+**What a rejection says.** `backend/db/005_rule_review_rejection.sql` adds the nullable column `rule_reviews.rejection` (`extraction_error` or `not_applicable`, only on a `reject` event). It is additive and idempotent; no row is changed, and a row without a value reads as `extraction_error`, the conservative meaning. A fresh volume gets it automatically; on an existing database apply it like `002_rule_reviews.sql` (after a backup). Until then the review works as before, except that recording that an exception does not apply (`not_applicable`) answers `503` with this instruction. Rollback: `ALTER TABLE rule_reviews DROP CONSTRAINT IF EXISTS rule_reviews_rejection_check, DROP COLUMN IF EXISTS rejection;`
+
 ### 4. Create the test database (once)
 
 ```bash
@@ -262,12 +264,12 @@ set -a; source ../.env; set +a
 
 | File | Covers |
 |---|---|
-| `tests/test_database_api.py` | Safety guard, connection, create/read, JSONB round trip, status updates, constraints, SQL parameters, listing, deletion, interrupted jobs, API restart, unsupported and failed documents, missing files, storage failure |
-| `tests/test_postgres_migrations.py` | The SQL files of `backend/db` on a fresh and on an existing database, applying them twice, upgrade to the `cancelled` status |
-| `tests/test_rule_json_contract.py` | Rule JSON 3.0 review state as the API returns it, against `contracts/` (other tests of the file need no database) |
-| `tests/test_api_without_database.py` | In-memory mode without any database call, upload validation, configuration errors, database outage on upload, delete and startup |
-| `tests/test_page_rendering.py` | Docling renders non-embedded PDF fonts as real glyphs (needs a substitute font such as fonts-liberation; see DOCKER.md) |
-| `tests/test_reference_documents.py` | Real pipeline on the MBO and EU 2023/1230 (slow, minutes; skipped without the partner PDFs, see `backend/data/input/SOURCE.md`) |
+| `tests/integration/test_database_api.py` | Safety guard, connection, create/read, JSONB round trip, status updates, constraints, SQL parameters, listing, deletion, interrupted jobs, API restart, unsupported and failed documents, missing files, storage failure |
+| `tests/integration/test_postgres_migrations.py` | The SQL files of `backend/db` on a fresh and on an existing database, applying them twice, upgrade to the `cancelled` status |
+| `tests/rule_json/test_rule_json_contract.py` | Rule JSON 3.0 review state as the API returns it, against `contracts/` (other tests of the file need no database) |
+| `tests/api/test_api_without_database.py` | In-memory mode without any database call, upload validation, configuration errors, database outage on upload, delete and startup |
+| `tests/integration/test_page_rendering.py` | Docling renders non-embedded PDF fonts as real glyphs (needs a substitute font such as fonts-liberation; see DOCKER.md) |
+| `tests/integration/test_reference_documents.py` | Real pipeline on the MBO and EU 2023/1230 (slow, minutes; skipped without the partner PDFs, see `backend/data/input/SOURCE.md`) |
 | `frontend/src/demo/live.test.tsx` | The frontend deletes a finished job only when the backend does not keep it (`npx vitest run src/demo/live.test.tsx` in `frontend`) |
 
 ## Troubleshooting

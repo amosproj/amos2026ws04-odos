@@ -13,6 +13,9 @@ import type { DemoResult } from "./fixtures";
 import { entryOf, fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
+import { RumlFindingDetails, RumlRunSummary, rumlCardExtras, rumlDescribe } from "./ruml/RumlResultDetails";
+import { rumlReport } from "./ruml/rumlApi";
+import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
 import { WorkflowProgressProvider } from "./WorkflowProgress";
 import { LegalStructureReview } from "./LegalStructureReview";
@@ -45,6 +48,7 @@ type Phase =
       pdfUrl: string;
       focusId?: string;
     }
+  | { kind: "definitions"; result: DemoResult; pdfUrl: string }
   | { kind: "rules"; result: DemoResult; pdfUrl: string; view?: "extraction" | "review" }
   | { kind: "validation"; result: DemoResult; pdfUrl: string }
   | {
@@ -100,14 +104,15 @@ function DemoWorkspace() {
   const [confirmStopDoc, setConfirmStopDoc] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const rulesNav = useRef<RulesNav | null>(null); // the reviewer's place on the Rule Extraction page while it is left for Document Review
+  const [definitionSession, setDefinitionSession] = useState<DefinitionSession>(newDefinitionSession);
   const twinSession = useRef<TwinSession>(newTwinSession()); // the validation step's files and example results, kept across steps
   const running = useRef(false); // processing or opening; set synchronously: the disabled state only follows after the next render
   const processAbort = useRef<AbortController | null>(null);
 
-  // const pdfUrl = phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation" ? phase.pdfUrl : null;
   const pdfUrl =
   phase.kind === "done" ||
   phase.kind === "rules" ||
+  phase.kind === "definitions" ||
   phase.kind === "validation" ||
   phase.kind === "validation-results"
     ? phase.pdfUrl
@@ -202,10 +207,11 @@ function DemoWorkspace() {
   const reset = () => {
     rulesNav.current = null;
     twinSession.current = newTwinSession();
-    // if ((phase.kind === "done" || phase.kind === "rules" || phase.kind === "validation") && phase.result.live) releaseJob(phase.result.live.jobId, phase.result.live.persistent);
+    setDefinitionSession(newDefinitionSession());
 if (
   (phase.kind === "done" ||
     phase.kind === "rules" ||
+  phase.kind === "definitions" ||
     phase.kind === "validation" ||
     phase.kind === "validation-results") &&
   phase.result.live
@@ -226,6 +232,7 @@ if (
   const goToStep = (result: DemoResult, pdfUrl: string) => (step: WorkflowStep) => {
     window.scrollTo?.(0, 0); // a step starts at its header (Rule Review then restores the reviewer's own place)
     if (step === "document") return setPhase({ kind: "done", result, pdfUrl });
+    if (step === "definitions") return setPhase({ kind: "definitions", result, pdfUrl });
     if (step !== "validation") return setPhase({ kind: "rules", result, pdfUrl, view: step });
     const results = twinSession.current.results;
     setPhase(results?.open ? { kind: "validation-results", result, pdfUrl, report: results.report } : { kind: "validation", result, pdfUrl });
@@ -241,7 +248,14 @@ if (
       if (result.live) rulesNav.current = { jobId: result.live.jobId, filter: "all", search: "", selectedId: ruleId, category: "all", pageScroll: 0 };
       setPhase({ kind: "rules", result, pdfUrl });
     };
-    return <ResultView result={result} pdfUrl={pdfUrl} initialSelectedId={focusId} onReset={reset} onContinueToRules={() => setPhase({ kind: "rules", result, pdfUrl })} onOpenRule={openRule} onStep={goToStep(result, pdfUrl)} />;
+    return <ResultView result={result} pdfUrl={pdfUrl} initialSelectedId={focusId} onReset={reset} onContinueToRules={() => setPhase({ kind: "definitions", result, pdfUrl })} onOpenRule={openRule} onStep={goToStep(result, pdfUrl)} />;
+  }
+  if (phase.kind === "definitions") {
+    const { result, pdfUrl } = phase;
+    return <DefinitionExtraction result={result} session={definitionSession} onChange={setDefinitionSession}
+      header={<WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="definitions"
+        hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />}
+      onBack={() => goToStep(result, pdfUrl)("document")} onContinue={() => goToStep(result, pdfUrl)("extraction")} />;
   }
   if (phase.kind === "validation-results") {
     const { result, pdfUrl, report } = phase;
@@ -251,6 +265,10 @@ if (
       <RuleValidationResults
         report={report}
         header={validationHeader(result, pdfUrl)}
+        banner={kept.results?.ruml && <RumlRunSummary result={kept.results.ruml} />}
+        renderDetails={kept.results?.ruml ? (finding) => <RumlFindingDetails result={kept.results!.ruml!} finding={finding} /> : undefined}
+        describe={kept.results?.ruml ? rumlDescribe(kept.results.ruml) : undefined}
+        cardExtras={kept.results?.ruml ? (finding) => rumlCardExtras(kept.results!.ruml!, finding) : undefined}
         initialPlace={kept.results?.place}
         onPlaceChange={(place) => { if (kept.results) kept.results.place = place; }}
         onBack={() => {
@@ -270,11 +288,19 @@ if (
         ruleSourceName={result.live?.ruleDownload.name}
         header={validationHeader(result, pdfUrl)}
         session={twinSession}
+        jobId={result.live?.jobId}
+        hasExtractedRules={toRuleResults(result.live?.ruleJson ?? null) !== null}
         onBack={() => setPhase({ kind: "rules", result, pdfUrl })}
+        onRumlResult={(ruml) => {
+          // only what the RUML engine reported for these files; never the example results
+          const report = rumlReport(ruml);
+          twinSession.current.results = { report, place: null, open: true, ruml };
+          setPhase({ kind: "validation-results", result, pdfUrl, report });
+        }}
         onShowExampleResults={(twinName, ruleName) => {
           const kept = twinSession.current;
           // the same files again: their results, with the demo decisions made on them
-          const report = kept.results?.report ?? exampleValidationReport(twinName, ruleName);
+          const report = (kept.results?.report.source === "demo" ? kept.results.report : null) ?? exampleValidationReport(twinName, ruleName);
           kept.results = { report, place: kept.results?.place ?? null, open: true };
           setPhase({ kind: "validation-results", result, pdfUrl, report });
         }}
@@ -288,7 +314,7 @@ if (
     const rulesLoaded = (ruleJson: unknown) => setPhase((p) => (p.kind === "rules" && p.result.live ? { ...p, result: { ...p.result, live: { ...p.result.live, ruleJson } } } : p));
     return <RuleExtractionView result={result} pdfUrl={pdfUrl} initialView={phase.view} onBack={() => setPhase({ kind: "done", result, pdfUrl })} onHome={reset}
                                onShowInPdf={(focusId) => setPhase({ kind: "done", result, pdfUrl, focusId })} onRulesLoaded={rulesLoaded} nav={rulesNav}
-                               onContinueToValidation={() => goToStep(result, pdfUrl)("validation")} />;
+                               onDefinitions={() => goToStep(result, pdfUrl)("definitions")} onContinueToValidation={() => goToStep(result, pdfUrl)("validation")} />;
   }
 
   const busy = phase.kind === "busy";
@@ -417,7 +443,7 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
         <span className="demo-status ok">Completed</span>{/* a result is only ever shown for a completed document */}
         <span className="spacer" />
         <button className="btn" onClick={onReset}><Icon name="back" size={16} />Back to documents</button>
-        {onContinueToRules && <button className="btn primary" onClick={onContinueToRules}>Continue to Rule Extraction<Icon name="chevron-right" size={16} /></button>}
+        {onContinueToRules && <button className="btn primary" onClick={onContinueToRules}>Continue to Ontology Mapping<Icon name="chevron-right" size={16} /></button>}
       </div>
       <div className="split" ref={splitRef} style={splitVars(split)}>
         <section className="pane left" aria-label="Original PDF">

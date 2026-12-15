@@ -63,7 +63,7 @@ Our validation pipeline must accept **three valid Rule JSON 2.0 envelopes** inte
 
 - **RDF Turtle (`.ttl`):** e.g., flat custom RDF (`too_narrow.ttl`) or 22k-line `IFCtoLBD` BIM exports (`Duplex_LBD.ttl`) with multi-hop geometry (`lbd:hasBoundingBox → lbd:y-max / y-min`).
 - **JSON-LD (`.json` / `.jsonld` with `@context`):** e.g., partner TerminusDB exports (`DigitalTwin-grundschule_sachsen-120.json`).
-- **Plain JSON (`.json` without `@context`):** Auto-lifted deterministically into an `rdflib.Graph` using a local `urn:odos:twin:` namespace so the frontend's JSON-only picker works out of the box without failing on plain JSON twins.
+- **Plain JSON (`.json` without `@context`):** Auto-lifted deterministically into an `rdflib.Graph` using a local `urn:odos:twin:` namespace so the frontend's JSON-only picker works out of the box without failing on plain JSON twins. A string value that is exactly the `@id` / `id` of another object of the twin (a TerminusDB-style reference, also inside a list) becomes an edge to that object's node, so property paths and SPARQL joins follow relationships; every other value stays a literal, and an object's own id stays a literal.
 
 ### 2.3 Downstream Output: `ValidationReport` JSON (Aligned with `RuleValidationResults.tsx`)
 
@@ -243,6 +243,8 @@ flowchart LR
 ```
 
 ### 6.2 Current Implemented Architecture (`backend/src/odos/validation/`)
+
+Package layout (structural split, behavior unchanged): `shared/` holds the engine-independent parts (`models.py`, `twin_indexer.py`, `triage_scout.py`, `semantic_review.py`, `report.py`), `shacl/` holds the SHACL engine (`shacl_executor.py`, `shacl_generator.py`, `shape_cache.py`, `llm_evaluator.py`, `pipeline.py`, `run_live_eval.py` and the shape-specific `models.py`), and `ruml/` is a placeholder for the RUML prototype (Issue #145). `shared/` never imports from `shacl/` or `ruml/`. The package root `odos.validation` keeps its public exports, and the former flat module paths (for example `odos.validation.shacl_executor`) remain as thin re-export shims. The module names in the diagram below refer to the files above; the CLI is `python -m odos.validation.shacl.run_live_eval` (the old `odos.validation.run_live_eval` still works).
 
 ```mermaid
 flowchart TD

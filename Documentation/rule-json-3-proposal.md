@@ -574,12 +574,12 @@ The machine representation and its presentation are separate.
 Changed:
 
 - `schemas/rule-json/` — new 3.0 schema; the 2.0 schema is kept.
-- `llm/rule_extraction.py` — prompt v9, example, schema switch.
+- `llm/extraction/results.py` — prompt v9, example, schema switch.
 - `llm/model_output.py` — parse rule sets.
 - `llm/extraction_workflow.py` — merge of vocabularies, scopes and derogations.
-- `llm/rule_checks.py` and `llm/source_checks.py` — the new checks.
-- `llm/units.py` — dimension table.
-- `llm/reprocess.py` and `cli.py` — the converter.
+- `llm/rule_checks.py` and `rule_json/source_text.py` — the new checks.
+- `rule_json/source_units.py` — dimension table.
+- `llm/extraction/replay.py` and `cli.py` — the converter.
 - `rule_extraction_jobs.py` and the API — dispatch on version.
 - Docs: `rule-json.md`, `bedrock-rule-extraction.md`.
 

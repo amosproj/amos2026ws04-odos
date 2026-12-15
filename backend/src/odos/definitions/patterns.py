@@ -129,6 +129,8 @@ def copula_subject(sentence: str, lang: str, lenient: bool = False) -> tuple[str
         return None
     if m := re.match(r"^(?P<t>[A-ZÄÖÜ][\w-]*)\s+(?:ist|sind),?\s+wer\b", s):
         return m.group("t"), "ist-wer"
+    if classification(s):
+        return None  # "Kammern sind helle Kammern, wenn …" defines the class it names, not its subject
     if m := re.match(rf"^{ARTICLE}(?P<x>{NOUN_PHRASE})\s*\((?P<t>[^()]{{2,60}})\)\s+(?:ist|sind)\s+(?P<p>.*)$", s, re.S):
         # "Anlagen der Außenwerbung (Werbeanlagen) sind alle …": a definition of the designated term
         p = m.group("p")
@@ -259,6 +261,8 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
         return positions[span[0]], positions[span[1] - 1] + 1
 
     if not inside_unit:
+        if lang != "en" and (sorted_ := classification(sentence)):
+            out.append(Hit(sorted_.term, "sentence", "classified-if", after=sorted_.after))
         if hit := copula_subject(sentence, lang):
             out.append(Hit(hit[0], "sentence", hit[1]))
         if hit := understood_as(sentence):
@@ -444,6 +448,42 @@ def deemed(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> li
     return out
 
 
+# ── classifications: "Kammern sind helle Kammern, wenn …; im Übrigen sind sie Dunkelkammern" ─────────────────────────────
+CLASSIFICATION = re.compile(rf"^{ARTICLE}(?P<s>[A-ZÄÖÜ][\w-]*)\s+(?:ist|sind)\s+(?:(?:ein|eine)\s+)?"
+                            rf"(?P<t>(?:[a-zäöüß][\w-]*\s+){{1,2}}(?P<h>[A-ZÄÖÜ][\w-]*))\s*,\s*(?P<d>{CONDITION_START})")
+COMPLEMENT_LEAD = re.compile(r"(?P<c>[Ii]m\s+Übrigen|[Aa]ndernfalls|[Aa]nsonsten|[Ss]onst)\s+(?:ist|sind)\s+(?:sie|er|es)\s+")
+COMPLEMENT = re.compile(rf"^{COMPLEMENT_LEAD.pattern}(?:(?:ein|eine)\s+)?(?P<t>(?:[a-zäöüß][\w-]*\s+){{0,2}}[A-ZÄÖÜ][\w-]*)\s*[.;]?\s*$")
+COMMA_COMPLEMENT = re.compile(rf",\s+(?={COMPLEMENT_LEAD.pattern})")  # the other branch after a comma instead of a semicolon
+
+
+class Classification(NamedTuple):
+    term: str  # the class the condition defines ("helle Kammern")
+    subject: tuple[int, int]  # the kind that is sorted ("Kammern"): its range in the sentence
+    after: int  # where the condition starts in the sentence
+
+
+def classification(sentence: str) -> Classification | None:
+    """"Kammern sind helle Kammern, wenn sie ein Fenster haben": the subject is the kind that is sorted, not a defined
+    term. The predicate, the same noun with an attributive adjective, names the class, and the condition defines it."""
+    lead = len(sentence) - len(sentence.lstrip())
+    s, positions = _cleaned(sentence[lead:])
+    m = CLASSIFICATION.match(s)
+    if not m or stem(m.group("s")) != stem(m.group("h")) or m.group("s").lower() in NOT_A_SUBJECT:
+        return None
+    if not all(_adjective(w) for w in m.group("t").split()[:-1]):
+        return None
+    return Classification(m.group("t"), (lead + positions[m.start("s")], lead + positions[m.end("s") - 1] + 1), lead + positions[m.start("d")])
+
+
+def complement(clause: str) -> tuple[str, tuple[int, int]] | None:
+    """"…; im Übrigen sind sie Dunkelkammern", "Andernfalls ist er ein Nebenraum": the class of everything of the kind
+    that the classification before it does not sort into its class. (term, the range of "im Übrigen" in the clause)."""
+    lead = len(clause) - len(clause.lstrip())
+    s, positions = _cleaned(clause[lead:])
+    m = COMPLEMENT.match(s)
+    return (m.group("t"), (lead + positions[m.start("c")], lead + positions[m.end("c") - 1] + 1)) if m else None
+
+
 def trimmed_span(s: str, a: int, b: int) -> tuple[int, int]:
     while a < b and s[a] in " ,;:":
         a += 1
@@ -466,6 +506,18 @@ NOT_ADJECTIVES = {"insbesondere", "gegebenenfalls", "erforderlichenfalls", "beis
 
 def _adjective(word: str) -> bool:
     return bool(re.fullmatch(r"[a-zäöüß][\w-]{2,}(?:e|er|es|en|em)", word)) and word not in NOT_ADJECTIVES
+
+
+NOT_GRADING = {"nicht", "einschließlich", "ausschließlich", "zuzüglich", "abzüglich", "vorbehaltlich", "hinsichtlich", "bezüglich", "anlässlich",
+               "lediglich", "nämlich", "namentlich"}  # prepositions and particles with an adverb's ending
+
+
+def _graded(word: str, following: str) -> bool:
+    """"(mehrfach kombinierte Maschine)", "(ständig bewachter Turm)": an uninflected adverb of degree or manner directly
+    before a participle is part of the designation. "(einschließlich ihrer Abschlüsse)" and "(beispielsweise …)" add or
+    list things; they name nothing."""
+    adverb = word in ADVERBS_BEFORE_ADJECTIVE or bool(re.fullmatch(r"[a-zäöüß]{3,}(?:lich|ig|isch|bar|sam|haft|fach)", word))
+    return adverb and word not in NOT_GRADING and bool(re.fullmatch(PARTICIPLE_ENDING + r"[mrs]?", following))
 
 
 def parentheticals(s: str):
@@ -497,9 +549,11 @@ def parentheticals(s: str):
             continue  # placeholder after a preposition, cut compound, identifier, or a form handled by its own rule
         if words[0].lower() in {"unter", "mit", "ohne", "bei", "nach", "gemäß", "für", "zur", "zum", "siehe", "with", "without", "under"}:
             continue
-        if words[0][0].islower() and not _adjective(words[0]):
+        graded = {k for k in range(len(words) - 1) if _graded(words[k], words[k + 1])}
+        if words[0][0].islower() and not _adjective(words[0]) and 0 not in graded:
             continue
-        if any(w[0].islower() and w not in {"und", "oder", "der", "des", "für", "von", "and", "or", "of"} and not _adjective(w) for w in words[1:]):
+        if any(w[0].islower() and w not in {"und", "oder", "der", "des", "für", "von", "and", "or", "of"} and not _adjective(w) and k not in graded
+               for k, w in enumerate(words[1:], 1)):
             continue
         if not any(w[0].isupper() for w in words):
             continue
@@ -566,7 +620,7 @@ def _attributive(w: str) -> bool:
 
 
 def _adverb(w: str) -> bool:
-    return w in ADVERBS_BEFORE_ADJECTIVE or bool(re.fullmatch(r"[a-zäöüß]{3,}(?:lich|ig|isch|bar|sam|haft|weise)", w))
+    return w in ADVERBS_BEFORE_ADJECTIVE or bool(re.fullmatch(r"[a-zäöüß]{3,}(?:lich|ig|isch|bar|sam|haft|weise|fach)", w))
 
 
 def _quantity(toks: list[tuple[str, int, int]], k: int) -> bool:

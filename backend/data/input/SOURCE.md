@@ -10,7 +10,7 @@ not redistributed. Keep them under `backend/data/input/private/` (gitignored) or
 | `private/eu_2023_1230.pdf` | `fe36f0d148a84e790ec9a9825017baaea66fb931a5314ad0a614a1cde0ec182c` |
 
 No public law is stored in this repository. The always-running tests use synthetic Docling output with invented legal
-text (`tests/docling_synthetic.py`) and generated PDFs (`tests/test_page_rendering.py`), freely redistributable.
+text (`tests/docling_synthetic.py`) and generated PDFs (`tests/integration/test_page_rendering.py`), freely redistributable.
 
 ## Technical-standard test data
 

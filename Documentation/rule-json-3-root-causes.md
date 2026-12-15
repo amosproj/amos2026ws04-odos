@@ -115,8 +115,8 @@ Prompt 12 adds a second, fictional example for these. It is not taken from any o
 | Fix | Files | Verified offline |
 |---|---|---|
 | An aggregate over a relation is valid (0 or 1 object); over a value it stays invalid | `rule_json/validate.py`, `tests/rule_json_v3/oracle.py`, `schemas/rule-json/3.0/rule.schema.json` (description) | spec prompt-11 answers: 2 → 0 invalid rules; `test_v3_root_causes.py` |
-| A number after "Abs.", "Nr.", "Art.", "Buchst.", … is not a Satz number | `parsing/sentences.py` | MBO re-parsed: 6 sentences in 3 units corrected, the other 667 and all 517 of the EU regulation unchanged; `tests/test_sentence_markers.py` |
-| Prompt 12 | `rule_json/prompt.py` | the second example is schema-valid and has no validator finding beyond a judgement; still below 0.6 of the 2.0 prompt; needs a paid run for the effect |
+| A number after "Abs.", "Nr.", "Art.", "Buchst.", … is not a Satz number | `parsing/sentences.py` | MBO re-parsed: 6 sentences in 3 units corrected, the other 667 and all 517 of the EU regulation unchanged; `tests/parsing/test_sentence_markers.py` |
+| Prompt 12 | `llm/extraction/prompt.py` | the second example is schema-valid and has no validator finding beyond a judgement; still below 0.6 of the 2.0 prompt; needs a paid run for the effect |
 | Hand-built correct forms of every failing rule | archive, `test_v3_root_causes.py` (fictional equivalents) | all valid; spec Annex B 12/12 with the corrected B10 |
 
 Nothing was weakened: `require: true` for a duty, an empty `in`, a class exception with `when: true`, a quantity as a
@@ -659,7 +659,7 @@ audit and decisions are archived outside Git, in `test-runs/2026-12-04-targeted-
 **Test guard**
 `backend/tests/conftest.py` now removes all AWS credential and profile variables and blocks botocore's
 `Endpoint._send` in every test, so no automated test can reach the live Bedrock API, even with a valid key in the
-shell. `tests/test_no_live_bedrock.py` checks both.
+shell. `tests/llm/test_no_live_bedrock.py` checks both.
 
 ## 13. Final fixes after the targeted benchmark (2026-12-04, not measured)
 
@@ -667,7 +667,7 @@ The defects of §12 were fixed without a paid request, and the stored answers of
 measured results of §12 are unchanged. The replay results are reported separately, in the archive's
 `REPLAY-AFTER-FIXES.md`.
 
-**Correction safety** (`rule_json/fidelity.py`, `rule_json/correction.py`)
+**Correction safety** (`rule_json/fidelity.py`, `llm/extraction/correction.py`)
 - Restrictive permission wording carries must or must_not, never may. Examples: "nur zulässig/gestattet/erlaubt,
   wenn" and "permitted/allowed only if".
 - A correction that changes the modality to one the quoted modal words cannot carry is rejected, even when a problem
@@ -712,7 +712,7 @@ measured results of §12 are unchanged. The replay results are reported separate
 - `clause_not_in_logic` (potential issue): a further clause after ";" in a sentence cited by a requirement or
   derogation that has a modal verb, and that no citing record holds. Review notes do not count as holding it.
 
-**Annexes** (`llm/sampling.py`, `llm/document_extraction.py`)
+**Annexes** (`llm/chunking/selection.py`, `llm/extraction/request_context.py`)
 - The provision picker offers top-level annexes of article- and §-based documents. Clause-based standards already
   offered theirs.
 - A cited annex that is not selected is supporting context, never a target. A selected annex is a target and is not
@@ -920,7 +920,7 @@ processed: they need authorization. Archived extractions exist for five of the e
 
 | Layer | Cause | Fix | Regression test |
 |---|---|---|---|
-| Hygiene | A heading block Docling emits after the body of its page | moved by geometry (`restore_page_top_headings`) | [parsing](parsing.md) tests, invented |
+| Hygiene | A heading block Docling emits after the body of its page | moved by geometry (`restore_page_top_headings`); since 2026-12-09 also when Docling labels the heading plain text, if the line is nothing but a structural marker ("ANHANG I"): the essential requirements of Directive 2014/30/EU had landed in its signature block | [parsing](parsing.md) tests, invented (`test_source_identity_structure.py`) |
 | Hygiene | "(4)" of a new Absatz inside the text of the one before (ArbStättV Anhang 4.1) | embedded marker that continues the open numbering is cut | same |
 | EU recognizer | "KAPITEL 1" in arabic, "Artikel 26 Umsetzung" with inline title, "Geschehen zu", quoted text of amended acts, headings that carry their own numbering (PED Annex III modules), "ANHANG VIII" labelled as page header, image-only figures | recognised; a picture is typed `picture` with `PICTURE_CONTENT_NOT_READ` | same |
 | Scope model | "for X only § 5 and Annex 1.3 apply" could not be written: a scope governed one part and had no allow-list | `governs` may list parts; `except`; `for` (the class a restriction is about); a declared relation lets a scope reach rules about a related object | `test_v3_scopes.py` (49) |

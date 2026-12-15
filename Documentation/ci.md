@@ -7,6 +7,8 @@ The workflows are in `.github/workflows/`. `ci.yml` runs on pushes and pull requ
 
 | Job | Checks | Services |
 |---|---|---|
+| Change detection | whether the run changes nothing but `Deliverables/` (see below) | |
+| CI gate | the verdict over all jobs below; the check to require in a branch protection rule | |
 | Frontend (typecheck · test · build) | `tsc`, Vitest with coverage thresholds (includes the frontend half of the Rule JSON 3.0 contract and the SBOM and license-notice checks), production build | |
 | Python Lint (ruff) | `ruff check src/ tests/ scripts/` (rules F and E9) | |
 | Backend (pytest, no slow tests) | mypy against a baseline, PostgreSQL integration tests (strict), all other tests, combined coverage threshold | PostgreSQL 17 |
@@ -19,12 +21,47 @@ The workflows are in `.github/workflows/`. `ci.yml` runs on pushes and pull requ
 
 The two backend jobs install Python through the composite action `.github/actions/setup-backend`.
 
+## Deliverables-only runs, change detection and the CI gate
+
+The Product Owners upload deliverables straight to `main`. Such a run needs no backend, frontend, browser or Docker
+check, but it keeps the secret scan, the SBOM validation and the dependency audit. The workflow still always starts and
+filters **per job**, never with `paths-ignore` (a skipped workflow leaves required checks pending for ever):
+
+1. **Change detection** (`.github/scripts/detect_changes.py`) answers `deliverables_only=true` only when every changed
+   file is under `Deliverables/`. It looks at the files of a push (`before..sha`, net difference *and* every single
+   commit, so a code commit undone by a later one still counts) or of a pull request (the merge commit that is checked
+   out against its first parent, so changes that arrived on the base later do not count). A rename is a deletion plus
+   an addition, so moving a file into or out of `Deliverables/` is seen from both sides.
+2. The jobs **Frontend, Python Lint, Backend, Browser End-to-End, Docker Build and Docker Compose Smoke Test** run unless
+   the answer is exactly `true` (`needs.changes.outputs.deliverables_only != 'true'`). Python Lint is skipped as well:
+   ruff checks only `backend/src`, `backend/tests` and `backend/scripts`.
+3. The **CI gate** (`.github/scripts/ci_gate.py`) passes when every job succeeded, or the application jobs were skipped on
+   a successful `deliverables_only=true`. It fails for any failed or cancelled job, a job that is skipped without that
+   proof, a job missing from its `needs`, a job nobody classified in the script, and an unusable answer of the change
+   detection. The informational Dependency Security may report findings (it stays `continue-on-error`) but must run.
+
+**Everything runs** (the answer is `false`) for any file outside `Deliverables/`, including `.github/` (a change of the
+workflow or the scripts); for deliverables that a test reads (`TEST_INPUTS` in the script; today
+`Deliverables/sprint-05/issue-36-standard-evaluation/`, read by `backend/tests/test_digital_twins.py`); for the release
+(a pull request from `develop` into `main`, and any merge commit pushed to `main`); for manual runs
+(`workflow_dispatch`), new branches, forced pushes, a missing or unknown previous commit, an empty difference, a merge
+commit that does not match its pull request, and any error of the script. If the change detection job itself fails, the
+other jobs still run (their condition sees no `true`) and the gate is red.
+
+A test that starts to read `Deliverables/` must be added to `TEST_INPUTS`; `backend/tests/ci/` fails otherwise. The tests
+there run the scripts against throw-away git repositories, apply the `if` conditions of `ci.yml` and check the gate
+for each scenario.
+
+**Branch protection** (a GitHub setting, not changed here): require the check **CI gate** and not the single jobs, so
+a Deliverables-only run, which skips several jobs, still satisfies the rule. The check names of the individual jobs
+did not change.
+
 ## No paid Bedrock requests
 
 Automated tests never call Amazon Bedrock:
 
 - No workflow reads an AWS or Bedrock secret; `ci.yml` also sets `AWS_BEARER_TOKEN_BEDROCK` to an empty value.
-  `tests/test_no_live_bedrock.py` fails if a workflow starts to hand over such a credential.
+  `tests/llm/test_no_live_bedrock.py` fails if a workflow starts to hand over such a credential.
 - The pytest run and the browser-test server ignore AWS settings and `.env` and replace botocore's network send with a
   function that raises (`backend/tests/aws_guard.py`).
 - Model answers are fakes with invented content. The browser-test server also refuses connections to anything but the
@@ -38,7 +75,7 @@ Every test that uses the `db` fixture carries the marker `postgres` (added in `b
 them in a step of their own with `ODOS_REQUIRE_DATABASE=1`: a database that is unreachable or misconfigured fails the
 step. Without that variable (the local default) they are skipped with the reason.
 
-`tests/test_postgres_migrations.py` runs the SQL files of `backend/db` against real PostgreSQL: a fresh database
+`tests/integration/test_postgres_migrations.py` runs the SQL files of `backend/db` against real PostgreSQL: a fresh database
 (as the Compose volume initializes it), applying the files twice, and the upgrade of an existing database to the
 `cancelled` status.
 
@@ -52,7 +89,7 @@ ODOS_REQUIRE_DATABASE=1 python -m pytest -m "postgres and not slow"
 ## Rule JSON 3.0 contract
 
 `contracts/rule-json-3.0/` holds documents that one side produces and the other side must read: the backend's rule set
-and review state, and an edit made by the frontend. `backend/tests/test_rule_json_contract.py` and
+and review state, and an edit made by the frontend. `backend/tests/rule_json/test_rule_json_contract.py` and
 `frontend/src/demo/rule3Contract.test.ts` check them in the Backend and Frontend jobs. Regeneration after an intended
 change is described in [the folder's README](../contracts/rule-json-3.0/README.md).
 `frontend/src/demo/ruleSchemaSync.test.ts` additionally compares the type and modality labels with the schema.
@@ -137,6 +174,8 @@ npm run test:coverage
 - The lint job installs only ruff and has its own cache key.
 - npm downloads and the Playwright browser are cached; the Docker jobs use the GitHub Actions layer cache.
 - Newer commits cancel the running workflow of the same pull request.
+- A Deliverables-only run is expected to take one to two minutes (the secret scan, about 45 s, is the longest of the jobs
+  that remain; estimated from the job times of earlier runs) instead of 4–8 minutes.
 
 ## Dependencies
 
@@ -152,4 +191,6 @@ tools: they are not shipped and not part of the SBOM.
 - Dependency Security does not block (`continue-on-error`, introduced for findings in transitive dependencies). On
   2026-12-05 neither audit reported a vulnerability for the locked dependencies, so it can be made blocking.
 - SBOM Validation checks structure only; completeness is checked by `sbom.consistency.test.ts` in the Frontend job.
-- Which jobs must pass before a merge is a branch protection setting on GitHub, not part of the repository.
+- Which jobs must pass before a merge is a branch protection setting on GitHub, not part of the repository; require the
+  `CI gate` (see above). At the time of writing no rule requires any check.
+- Change detection adds one short job in front of the application jobs (about 15–25 s of start-up on every run).

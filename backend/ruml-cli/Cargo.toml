@@ -1,0 +1,13 @@
+[package]
+name = "ruml-cli"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "ODOS feasibility test: JSON-lines wrapper around the unmodified third-party ruml-parser 0.3.0"
+
+[dependencies]
+ruml = { package = "ruml-parser", version = "=0.3.0" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = 3

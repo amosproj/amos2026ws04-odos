@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./rule-validation-results.css";
 
 export type ValidationStatus =
@@ -17,11 +17,15 @@ export type ValidationFinding = {
   explanation: string;
   observed?: string;
   expected?: string;
+  /** Where the finding comes from (backend `FindingProvenance`): legal source elements and the twin object. */
+  provenance?: { pdfPages?: number[]; elementIds?: string[]; focusNodeIri?: string | null; resultPath?: string | null; shapeId?: string | null } | null;
 };
 
 export type ValidationReport = {
   schemaVersion: "1.0";
   source: "demo" | "evaluator";
+  /** The validation engine of an evaluator report (only RUML reports real results so far). */
+  engine?: "ruml";
   twinName: string;
   ruleSourceName: string;
   findings: ValidationFinding[];
@@ -40,7 +44,7 @@ export function exampleValidationReport(
   };
 }
 
-type Filter = "needs_data" | "fail" | "pass" | "all";
+type Filter = "needs_data" | "fail" | "pass" | "not_applicable" | "all";
 type DemoDecision = "accepted" | "rejected";
 
 /** Where the reviewer was on the results, with the demo decisions and comments made there. */
@@ -60,6 +64,32 @@ type DemoItem = {
   value: string;
   explanation: string;
 };
+
+/** One row of the results: a sample (demo report) or a finding of a validation engine (evaluator report). */
+type Item = DemoItem & { finding?: ValidationFinding };
+
+/** What an engine knows about a finding beyond the shared report: the twin object's name and the legal place. */
+export type FindingInfo = { objectName?: string | null; place?: { label: string; paragraph: string } | null; explanation?: string };
+
+/** Text clamped to a few lines, with a toggle when it is long. */
+function Clamped({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 190;
+  return (
+    <>
+      <div className={`vr-clamp${long && !open ? " vr-clamped" : ""}`}>{text}</div>
+      {long && <button type="button" className="vr-clamp-toggle" onClick={() => setOpen(!open)}>{open ? "less" : "more"}</button>}
+    </>
+  );
+}
+
+const paragraphOrder = (p: string) => { const m = /(\d+)([a-z]?)/.exec(p); return m ? Number(m[1]) * 100 + (m[2] ? m[2].charCodeAt(0) - 96 : 0) : 1e9; };
+
+function findingItem(finding: ValidationFinding): Item {
+  return { id: finding.id, status: finding.status, citation: finding.citation ?? finding.ruleId,
+    requirement: finding.expected ?? finding.title, property: finding.provenance?.focusNodeIri ?? "—",
+    value: finding.observed ?? "—", explanation: finding.explanation, finding };
+}
 
 const examples: DemoItem[] = [
   {
@@ -123,37 +153,17 @@ export const demoItems: DemoItem[] = [
   ...examples.filter((item) => item.status !== "needs_data"),
 ];
 
-const filters: {
-  key: Filter;
-  label: string;
-  count: number;
-  symbol: string;
-}[] = [
-  {
-    key: "needs_data",
-    label: "Needs review",
-    count: demoItems.filter(item => item.status === "needs_data").length,
-    symbol: "?",
-  },
-  {
-    key: "fail",
-    label: "Non-compliant",
-    count: demoItems.filter(item => item.status === "fail").length,
-    symbol: "×",
-  },
-  {
-    key: "pass",
-    label: "Compliant",
-    count: demoItems.filter(item => item.status === "pass").length,
-    symbol: "✓",
-  },
-  {
-    key: "all",
-    label: "All rules",
-    count: demoItems.length,
-    symbol: "▤",
-  },
-];
+function filtersFor(items: Item[], evaluator: boolean): { key: Filter; label: string; count: number; symbol: string }[] {
+  const count = (status: ValidationStatus) => items.filter(item => item.status === status).length;
+  return [
+    { key: "needs_data", label: "Needs review", count: count("needs_data"), symbol: "?" },
+    { key: "fail", label: "Non-compliant", count: count("fail"), symbol: "×" },
+    { key: "pass", label: "Compliant", count: count("pass"), symbol: "✓" },
+    // only real results can be not applicable; the samples have none
+    ...(evaluator && count("not_applicable") ? [{ key: "not_applicable" as const, label: "Not applicable", count: count("not_applicable"), symbol: "–" }] : []),
+    { key: "all", label: "All rules", count: items.length, symbol: "▤" },
+  ];
+}
 
 export function demoRuleJson(item: DemoItem) {
   const room = item.property.startsWith("Raumhöhe");
@@ -188,18 +198,34 @@ export function RuleValidationResults({
   initialPlace,
   onPlaceChange,
   onBack,
+  banner,
+  renderDetails,
+  describe,
+  cardExtras,
 }: {
   report: ValidationReport;
   header?: ReactNode;
   initialPlace?: ResultsPlace | null;
   onPlaceChange?: (place: ResultsPlace) => void;
   onBack: () => void;
+  /** Engine-specific information about the run, shown above the findings (evaluator reports). */
+  banner?: ReactNode;
+  /** Engine-specific evidence of one finding, shown below its assessment (evaluator reports). */
+  renderDetails?: (finding: ValidationFinding) => ReactNode;
+  /** Engine-specific name and legal place of a finding, for its title, the search and the paragraph filter. */
+  describe?: (finding: ValidationFinding) => FindingInfo;
+  /** Engine-specific content for the two cards of a finding: the required and the actual value of its comparison. */
+  cardExtras?: (finding: ValidationFinding) => { requirement?: ReactNode; twin?: ReactNode };
 }) {
+  const evaluator = report.source === "evaluator";
+  // a demo report always shows the samples; an evaluator report only its own findings
+  const items: Item[] = useMemo(() => (evaluator ? report.findings.map(findingItem) : demoItems), [evaluator, report]);
+  const filters = useMemo(() => filtersFor(items, evaluator), [items, evaluator]);
   const [filter, setFilter] = useState<Filter>(
-    initialPlace?.filter ?? "needs_data"
+    initialPlace?.filter ?? (evaluator && !items.some(item => item.status === "needs_data") ? "all" : "needs_data")
   );
   const [selectedId, setSelectedId] = useState(
-    initialPlace?.selectedId ?? demoItems[0]?.id ?? ""
+    initialPlace?.selectedId ?? items.find(item => filter === "all" || item.status === filter)?.id ?? ""
   );
 
   // UI-only decisions. Nothing is sent to the backend.
@@ -220,37 +246,72 @@ export function RuleValidationResults({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter, selectedId, decisions, comments]);
 
+  const [query, setQuery] = useState("");
+  const [paragraph, setParagraph] = useState("");
+  const info = useMemo(() => {
+    const out = new Map<string, FindingInfo & { search: string }>();
+    for (const item of items) {
+      const f = item.finding;
+      const d = f && describe ? describe(f) : {};
+      const search = [f?.ruleId, d.place?.label, f?.provenance?.focusNodeIri, d.objectName, f?.title, item.citation]
+        .filter(Boolean).join(" ").toLowerCase();
+      out.set(item.id, { ...d, search });
+    }
+    return out;
+  }, [items, describe]);
+  const paragraphs = useMemo(() => [...new Set([...info.values()].map((d) => d.place?.paragraph).filter((p): p is string => !!p))]
+    .sort((a, b) => paragraphOrder(a) - paragraphOrder(b) || a.localeCompare(b)), [info]);
+  const matches = (item: Item) => {
+    const d = info.get(item.id);
+    if (paragraph && d?.place?.paragraph !== paragraph) return false;
+    // "§ 6" or "Art. 5" in the search means that paragraph exactly, not every text that contains a 6
+    let rest = query.trim().toLowerCase();
+    const legal = /(§|art\.?)\s*(\d+[a-z]?)/.exec(rest);
+    if (legal) {
+      const wanted = `${legal[1] === "§" ? "§" : "art."} ${legal[2]}`;
+      if (d?.place?.paragraph.toLowerCase() !== wanted) return false;
+      rest = rest.replace(legal[0], " ");
+    }
+    const words = rest.split(/\s+/).filter(Boolean);
+    return words.every((w) => d?.search.includes(w));
+  };
+
   const visible = useMemo(
-    () =>
-      filter === "all"
-        ? demoItems
-        : demoItems.filter((item) => item.status === filter),
-    [filter]
+    () => items.filter((item) => (filter === "all" || item.status === filter) && matches(item)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filter, items, query, paragraph, info]
   );
 
-  const index = Math.max(
-    0,
-    visible.findIndex((item) => item.id === selectedId)
-  );
-
+  // the selected finding is always one of the visible ones: every panel below shows this one finding
+  const found = visible.findIndex((item) => item.id === selectedId);
+  const index = Math.max(0, found);
   const selected = visible[index];
-  const total = demoItems.length;
-  const count = (status: ValidationStatus) => demoItems.filter(item => item.status === status).length;
+  useEffect(() => {
+    if (selected && selected.id !== selectedId) setSelectedId(selected.id);
+  }, [selected, selectedId]);
+  const reviewTop = useRef<HTMLElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    // keep the selected row in view in the list, and the top of the finding in view after a change
+    listRef.current?.querySelector<HTMLElement>(".vr-finding-row-active")?.scrollIntoView?.({ block: "nearest" });
+    const top = reviewTop.current?.getBoundingClientRect().top;
+    if (top !== undefined && top < 0) reviewTop.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [selected?.id]);
+  const total = items.length;
+  const count = (status: ValidationStatus) => items.filter(item => item.status === status).length;
   const percent = (amount: number) => total ? `${(amount / total * 100).toFixed(1)}%` : "0%";
-  const reviewed = demoItems.filter(item => decisions[item.id] !== undefined).length;
+  const reviewed = items.filter(item => decisions[item.id] !== undefined).length;
   const decision = selected ? decisions[selected.id] : undefined;
+  const extras = (selected?.finding && cardExtras?.(selected.finding)) || {};
   const currentComment = selected
     ? comments[selected.id]
     : undefined;
 
   function chooseFilter(next: Filter) {
-    const items =
-      next === "all"
-        ? demoItems
-        : demoItems.filter((item) => item.status === next);
+    const shown = items.filter((item) => (next === "all" || item.status === next) && matches(item));
 
     setFilter(next);
-    setSelectedId(items[0]?.id ?? "");
+    setSelectedId(shown[0]?.id ?? "");
     setEditing(false);
     setDraftComment("");
   }
@@ -258,7 +319,11 @@ export function RuleValidationResults({
   function goToItem(nextIndex: number) {
     const item = visible[nextIndex];
     if (!item) return;
-    setSelectedId(item.id);
+    selectItem(item.id);
+  }
+
+  function selectItem(id: string) {
+    setSelectedId(id);
     setEditing(false);
     setDraftComment("");
   }
@@ -286,7 +351,7 @@ export function RuleValidationResults({
   }
 
   return (
-    <main className="workspace vr-shell">
+    <main className={`workspace vr-shell${evaluator ? " vr-compact" : ""}`}>
       {header}
       <div className="vr-page">
         <div className="vr-content">
@@ -308,7 +373,7 @@ export function RuleValidationResults({
               <div className="vr-source-card">
                 <span className="vr-source-icon">▤</span>
                 <div>
-                  <strong>Demo legal document</strong>
+                  <strong>{evaluator ? "Rule source" : "Demo legal document"}</strong>
                   <small>{report.ruleSourceName}</small>
                 </div>
               </div>
@@ -323,18 +388,20 @@ export function RuleValidationResults({
             </div>
           </section>
 
-          <div className="vr-demo-label" role="status">
-            DEMO / PLACEHOLDER — All counts and findings below
-            are illustrative. No files have been evaluated.
-          </div>
+          {evaluator ? banner : (
+            <div className="vr-demo-label" role="status">
+              DEMO / PLACEHOLDER — All counts and findings below
+              are illustrative. No files have been evaluated.
+            </div>
+          )}
 
           {/* Leon's summary bar */}
-          <section className="vr-summary" aria-label="Demo summary">
+          <section className="vr-summary" aria-label={evaluator ? "Validation summary" : "Demo summary"}>
             <div className="vr-total">
-              <div className="vr-donut" aria-hidden="true" style={{ background: `conic-gradient(#2c8a61 0 ${count("pass") / total * 100}%, #c24a52 ${count("pass") / total * 100}% ${(count("pass") + count("fail")) / total * 100}%, #d2a33a ${(count("pass") + count("fail")) / total * 100}% 100%)` }} />
+              <div className="vr-donut" aria-hidden="true" style={{ background: total ? `conic-gradient(#2c8a61 0 ${count("pass") / total * 100}%, #c24a52 ${count("pass") / total * 100}% ${(count("pass") + count("fail")) / total * 100}%, #d2a33a ${(count("pass") + count("fail")) / total * 100}% ${(count("pass") + count("fail") + count("needs_data")) / total * 100}%, #9aa3ad ${(count("pass") + count("fail") + count("needs_data")) / total * 100}% 100%)` : undefined }} />
               <div>
                 <strong>{total}</strong>
-                <span>Rules</span>
+                <span>{evaluator ? "Findings" : "Rules"}</span>
               </div>
             </div>
 
@@ -401,13 +468,48 @@ export function RuleValidationResults({
                 ))}
               </div>
 
+              {evaluator && (
+                <div className="vr-finder">
+                  <label className="vr-search">
+                    <span>Search findings</span>
+                    <input type="search" value={query} placeholder="Rule ID, § 6, object name…" onChange={(e) => setQuery(e.target.value)} />
+                  </label>
+                  {paragraphs.length > 1 && (
+                    <label className="vr-search">
+                      <span>Legal paragraph</span>
+                      <select value={paragraph} onChange={(e) => setParagraph(e.target.value)}>
+                        <option value="">All paragraphs</option>
+                        {paragraphs.map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <div className="vr-finding-count" role="status">{visible.length} of {items.length} findings</div>
+                  <div className="vr-finding-list" ref={listRef} role="listbox" aria-label="Findings">
+                    {visible.map((item) => {
+                      const d = info.get(item.id);
+                      return (
+                        <button key={item.id} type="button" role="option" aria-selected={item.id === selected?.id}
+                          className={`vr-finding-row${item.id === selected?.id ? " vr-finding-row-active" : ""}`} onClick={() => selectItem(item.id)}>
+                          <span className={`vr-dot vr-${item.status}`} aria-label={statusLabel(item.status)} />
+                          <span className="vr-finding-row-text">
+                            <strong>{d?.place?.label ?? item.citation}</strong> <small>{item.finding?.ruleId}</small>
+                            <span>{d?.objectName ?? item.finding?.provenance?.focusNodeIri ?? item.property}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <p className="vr-sidebar-note">
-                Sample findings are available for exploring
-                the interface. Counts are calculated from the sample findings.
+                {evaluator
+                  ? "One finding per rule and twin object, as the validation engine reported it. Accept, reject and comments stay in this browser session."
+                  : "Sample findings are available for exploring the interface. Counts are calculated from the sample findings."}
               </p>
             </aside>
 
-            <section className="vr-review">
+            <section className="vr-review" ref={reviewTop}>
               <div className="vr-review-top">
                 <div className="vr-navigation">
                   <button
@@ -439,7 +541,9 @@ export function RuleValidationResults({
 
                 {selected && (
                   <span className="vr-citation">
-                    {selected.id} · {selected.citation}
+                    {selected.finding
+                      ? `${info.get(selected.id)?.place?.label ?? selected.citation} · ${selected.finding.ruleId}`
+                      : `${selected.id} · ${selected.citation}`}
                   </span>
                 )}
               </div>
@@ -450,22 +554,35 @@ export function RuleValidationResults({
                     <div className="vr-comparison-column">
                       <h3>▤ &nbsp; Requirement (from law)</h3>
                       <div className="vr-requirement-box">
-                        {selected.requirement}
+                        {selected.finding ? <Clamped key={selected.id} text={selected.requirement} /> : selected.requirement}
+                        {selected.finding && extras.requirement}
                       </div>
-                      <details className="vr-code"><summary>Rule JSON (demo)</summary><pre>{JSON.stringify(demoRuleJson(selected), null, 2)}</pre><small>Synthetic example; not the extracted Rule JSON.</small></details>
+                      {selected.finding
+                        ? <p className="vr-finding-meta">{info.get(selected.id)?.place?.label ? `${info.get(selected.id)!.place!.label} · ` : ""}rule {selected.finding.ruleId}</p>
+                        : <details className="vr-code"><summary>Rule JSON (demo)</summary><pre>{JSON.stringify(demoRuleJson(selected), null, 2)}</pre><small>Synthetic example; not the extracted Rule JSON.</small></details>}
                     </div>
 
-                    <div className="vr-swap" aria-hidden="true">
-                      ⇄
-                    </div>
+                    {!evaluator && (
+                      <div className="vr-swap" aria-hidden="true">
+                        ⇄
+                      </div>
+                    )}
 
                     <div className="vr-comparison-column">
-                      <h3>⬡ &nbsp; Digital Twin (detected)</h3>
-                      <div className="vr-property-box">
-                        <span>{selected.property}</span>
-                        <strong>{selected.value}</strong>
-                      </div>
-                      <details className="vr-code"><summary>Digital Twin JSON (demo)</summary><pre>{JSON.stringify(demoTwinJson(selected), null, 2)}</pre><small>Synthetic example; the uploaded file has not been evaluated.</small></details>
+                      <h3>⬡ &nbsp; Digital Twin ({selected.finding ? "evaluated" : "detected"})</h3>
+                      {selected.finding ? (
+                        <div className="vr-property-box vr-property-text">
+                          <strong>{info.get(selected.id)?.objectName ?? selected.property}</strong>
+                          <span>{selected.property}</span>
+                          {extras.twin}
+                        </div>
+                      ) : (
+                        <div className="vr-property-box">
+                          <span>{selected.property}</span>
+                          <strong>{selected.value}</strong>
+                        </div>
+                      )}
+                      {!selected.finding && <details className="vr-code"><summary>Digital Twin JSON (demo)</summary><pre>{JSON.stringify(demoTwinJson(selected), null, 2)}</pre><small>Synthetic example; the uploaded file has not been evaluated.</small></details>}
                     </div>
                   </div>
 
@@ -479,20 +596,22 @@ export function RuleValidationResults({
                     </span>
                     <div>
                       <strong>{statusLabel(selected.status)}</strong>
-                      <p>{selected.explanation}</p>
+                      <p>{(selected.finding && info.get(selected.id)?.explanation) || selected.explanation}</p>
                     </div>
                   </div>
 
+                  {selected.finding && renderDetails?.(selected.finding)}
+
                   {decision && (
                     <p className="vr-local-message" role="status">
-                      Demo decision: {decision}. This change
+                      {evaluator ? "Review decision" : "Demo decision"}: {decision}. This change
                       exists only in this browser session.
                     </p>
                   )}
 
                   {currentComment && (
                     <p className="vr-local-message">
-                      Demo comment: {currentComment}
+                      {evaluator ? "Review comment" : "Demo comment"}: {currentComment}
                     </p>
                   )}
 
@@ -558,7 +677,7 @@ export function RuleValidationResults({
                 </>
               ) : (
                 <div className="vr-empty">
-                  No sample findings in this category.
+                  {evaluator ? "No findings in this category." : "No sample findings in this category."}
                 </div>
               )}
             </section>

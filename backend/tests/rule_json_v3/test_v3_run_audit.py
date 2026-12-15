@@ -10,11 +10,12 @@ import json
 
 from odos import rule_reviews as rv
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
-from odos.llm.reprocess import reprocess
-from odos.rule_json import model, names, schemas, semantics
-from odos.rule_json.extraction import extract_document, finalize
+from odos.llm.extraction.replay import reprocess
+from odos.rule_json import model, schemas, semantics
+from odos.llm.extraction import answer_names
+from odos.llm.extraction.runner import extract_document, finalize
 from odos.rule_json.validate import coverage, validate
-from odos.rule_json.vocabulary import Part, merge
+from odos.llm.extraction.vocabulary import Part, merge
 from rule_json_v3.test_v3_extraction import CHUNKS, LEGAL, SPEC, Fake, answers_by_part, stable
 from rule_json_v3.test_v3_review import Storage
 
@@ -34,7 +35,7 @@ def test_names_with_umlauts_become_ascii_and_every_reference_follows_while_label
     rules = [req(subject="flügel", require={"op": "<=", "args": [{"fact": "flügel.schließzeit"}, {"value": 4.5, "unit": "s"}]},
                  text="Der Flügel muss schließen.")]
     before = copy.deepcopy((data, rules))
-    out, new_rules, report = names.normalise(data, rules)
+    out, new_rules, report = answer_names.normalise(data, rules)
     assert set(out["entities"]) == {"fluegel", "tuer"} and set(out["facts"]) == {"fluegel.schliesszeit", "tuer.fluegel"}
     assert out["facts"]["tuer.fluegel"]["items"] == "fluegel" and out["entities"]["fluegel"]["label"] == "Flügel"
     assert new_rules[0]["subject"] == "fluegel" and new_rules[0]["require"]["args"][0] == {"fact": "fluegel.schliesszeit"}
@@ -63,6 +64,44 @@ def test_a_single_operand_group_is_read_as_its_operand_and_left_to_the_reviewer(
     assert any(a["about"] == "condition" for a in part.rules[0]["review"]["ambiguities"])
     _, rejected, _ = finalize(data, [req(when={"op": "or", "id": "c", "args": [{"fact": "fluegel.automatisch"}]})], "doc/c-8", 0, {P})
     assert any("at least 2" in r for r in rejected[0]["reasons"])  # a group with more than op/args is not read silently
+
+
+def test_a_single_operand_group_that_only_adds_a_citation_keeps_the_rule_and_the_citation():
+    data = {"entities": {"fluegel": {"label": "Flügel"}}, "facts": {"fluegel.schliesszeit": {"label": "t", "type": "quantity", "unit": "s"},
+                                                                    "fluegel.automatisch": {"label": "a", "type": "boolean"},
+                                                                    "fluegel.schwer": {"label": "s", "type": "boolean"}}}
+    inner = {"op": "or", "args": [{"fact": "fluegel.automatisch"}, {"fact": "fluegel.schwer"}]}
+    nested = req(when={"op": "or", "args": [{"fact": "fluegel.schwer"}, {"op": "and", "src": P, "args": [inner]}]})
+    part, rejected, notes = finalize(data, [nested], "doc/c-8", 0, {P})
+    assert rejected == [] and notes["singleOperandGroups"] == ["r-1"]
+    assert part.rules[0]["when"]["args"][1] == {**inner, "src": P}  # read as its operand, which now carries the citation
+    leaf = req(when={"op": "and", "src": P, "args": [{"fact": "fluegel.automatisch"}]})
+    part, rejected, _ = finalize(data, [leaf], "doc/c-8", 0, {P})
+    assert rejected == [] and part.rules[0]["when"] == {"fact": "fluegel.automatisch"}  # a bare fact carries no `src`
+
+
+def test_a_count_without_a_condition_counts_every_item_and_keeps_the_rule():
+    # what a correction of a live run wrote by analogy with `exists` (and lost for it): {"op": "count", "over": relation}
+    data = {"entities": {"fluegel": {"label": "Flügel"}, "antrieb": {"label": "Antrieb"}},
+            "facts": {"fluegel.antriebe": {"label": "Antriebe", "type": "collection", "items": "antrieb"},
+                      "fluegel.automatisch": {"label": "a", "type": "boolean"}}}
+    bare = req(when={"op": "<", "args": [{"op": "count", "over": "fluegel.antriebe"}, 1]}, require={"fact": "fluegel.automatisch"})
+    part, rejected, _ = finalize(data, [bare], "doc/c-8", 0, {P})
+    assert rejected == []
+    assert part.rules[0]["when"]["args"][0] == {"op": "count", "over": "fluegel.antriebe", "as": "$item", "args": [True]}
+    named = req(when={"op": "<", "args": [{"op": "count", "over": "fluegel.antriebe", "as": "$a"}, 1]}, require={"fact": "fluegel.automatisch"})
+    part, rejected, _ = finalize(data, [named], "doc/c-8", 0, {P})  # the schema of the answer demands `as`, so a model writes it
+    assert rejected == [] and part.rules[0]["when"]["args"][0] == {"op": "count", "over": "fluegel.antriebe", "as": "$a", "args": [True]}
+
+
+def test_a_fact_declared_without_its_entity_is_rejected_and_the_rule_set_stays_valid():
+    data = {"entities": {"fluegel": {"label": "Flügel"}},
+            "facts": {"fluegel.automatisch": {"label": "a", "type": "boolean"}, "abschrift_verlangt": {"label": "Abschrift verlangt", "type": "boolean"}}}
+    part, rejected, notes = finalize(data, [req(require={"fact": "fluegel.automatisch"})], "doc/c-8", 0, {P})
+    assert rejected == [] and list(part.facts) == ["fluegel.automatisch"]
+    assert notes["declarationsRejected"] == [{"kind": "facts", "name": "abschrift_verlangt"}]
+    rule_set = {"schemaVersion": "3.0", "document": {"id": "demo"}, "entities": part.entities, "facts": part.facts, "rules": part.rules}
+    assert list(schemas.rule_set_validator().iter_errors(rule_set)) == []
 
 
 def test_a_derogation_may_have_cancelling_exceptions_and_every_requirement_exception_names_its_effect():
@@ -105,6 +144,24 @@ def test_names_of_one_term_become_one_name_unless_their_declarations_disagree():
     assert merged.rules[0]["subject"] == unified["into"] and merged.entities[unified["into"]]["is"] == "zugangsobjekt"
     other = Part("doc/c-9", 1, {"model_stair": {"label": "Modelltreppe", "is": "geruest"}, "geruest": {"label": "Gerüst"}}, {}, [], [])
     assert merge([first, other]).unified == []  # another supertype: two meanings, reported, never merged
+
+
+def test_supertypes_on_one_line_of_descent_are_one_term_and_the_more_specific_is_kept():
+    """MBO benchmark 2026-12-09: § 2 declared "gebaude" a bauliche_anlage, § 61 "gebaude" an anlage, § 6 "gebaeude" a
+    bauliche_anlage; a bauliche_anlage is an anlage. One term, not three declarations in conflict."""
+    general = Part("doc/par-2", 0, {"gebaude": {"label": "Gebäude", "is": "bauliche_anlage"}, "anlage": {"label": "Anlage"},
+                                    "bauliche_anlage": {"label": "Bauliche Anlage", "is": "anlage"}}, {}, [], [])
+    exempt = Part("doc/par-61", 1, {"gebaude": {"label": "Gebäude", "is": "anlage"}},
+                  {"gebaude.hoehe": {"label": "Höhe", "type": "quantity", "unit": "m"}}, [],
+                  [req("r-61", "gebaude", {"op": "<=", "args": [{"fact": "gebaude.hoehe"}, {"value": 10, "unit": "m"}]})])
+    distance = Part("doc/par-6", 2, {"gebaeude": {"label": "Gebäude", "is": "bauliche_anlage"}}, {}, [], [])
+    merged = merge([exempt, distance, general])
+    assert [(u["names"], u["into"]) for u in merged.unified if u["kind"] == "entity"] == [(["gebaeude", "gebaude"], "gebaeude")]
+    assert merged.entities["gebaeude"]["is"] == "bauliche_anlage" and "gebaude" not in merged.entities
+    assert merged.conflicts == [] and merged.rules[0]["subject"] == "gebaeude" and "gebaeude.hoehe" in merged.facts
+    assert "ambiguities" not in merged.rules[0].get("review", {})  # no "declared differently" question for the reviewer
+    siblings = Part("doc/par-9", 3, {"gebaeude": {"label": "Gebäude", "is": "fahrzeug"}, "fahrzeug": {"label": "Fahrzeug"}}, {}, [], [])
+    assert not [u for u in merge([general, distance, siblings]).unified if u["kind"] == "entity"]  # another line: two meanings
 
 
 # ── semantic review checks ────────────────────────────────────────────────────────────────────────────────────────────
@@ -233,3 +290,14 @@ def test_the_review_state_lists_findings_that_belong_to_no_element(tmp_path, mon
     entry = rv.review_state("doc", tmp_path)["rules"][rule["id"]]
     finding = next(f for f in entry["findings"] if f["code"] == "cardinality_fixed")
     assert finding["category"] == "potential_issue" and finding["element"] is None
+
+
+def test_an_exists_over_items_with_a_condition_keeps_the_condition():
+    # live runs wrote "there is a left handrail that is continuous" as exists with `as` and `args`; it must not become "there is a handrail"
+    data = {"entities": {"fluegel": {"label": "Flügel"}, "antrieb": {"label": "Antrieb"}},
+            "facts": {"fluegel.antriebe": {"label": "Antriebe", "type": "collection", "items": "antrieb"},
+                      "antrieb.links": {"label": "links", "type": "boolean"}, "fluegel.automatisch": {"label": "a", "type": "boolean"}}}
+    some = req(when={"op": "exists", "over": "fluegel.antriebe", "as": "$a", "args": [{"fact": "$a.links"}]}, require={"fact": "fluegel.automatisch"})
+    part, rejected, _ = finalize(data, [some], "doc/c-8", 0, {P})
+    assert rejected == []
+    assert part.rules[0]["when"] == {"op": ">=", "args": [{"op": "count", "over": "fluegel.antriebe", "as": "$a", "args": [{"fact": "$a.links"}]}, 1]}

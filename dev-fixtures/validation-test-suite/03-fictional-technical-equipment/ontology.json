@@ -1,0 +1,942 @@
+[
+  {
+    "@type": "@context",
+    "@base": "https://example.invalid/odos/fixtures/fictional-technical-equipment/data/",
+    "@schema": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+  },
+  {
+    "@type": "Class",
+    "@id": "Asset",
+    "@documentation": {
+      "@label": "Asset",
+      "@comment": "Common root of all objects of the maintenance access twin (identifier = lexical key).",
+      "@properties": {
+        "identifier": "Stable lexical key of the object (kebab-case).",
+        "name": "Human readable name."
+      }
+    },
+    "@abstract": [],
+    "identifier": "xsd:string",
+    "name": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Enum",
+    "@id": "UseClass",
+    "@documentation": {
+      "@comment": "Nutzungsklasse T1, T2, T3 (Table A.1): low, medium, high modelled use; must be stated explicitly (4.1.2)."
+    },
+    "@value": [
+      "T1",
+      "T2",
+      "T3"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "AccessPurpose",
+    "@documentation": {
+      "@comment": "Zweck des Zugangs: Wartungszugang (in scope), Fluchtweg (excluded by 1.2) or another purpose."
+    },
+    "@value": [
+      "maintenance_access",
+      "escape_route",
+      "other_access"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "DriveKind",
+    "@documentation": {
+      "@comment": "nicht angetrieben (in scope) or angetrieben (excluded by 1.2)."
+    },
+    "@value": [
+      "non_powered",
+      "powered"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "ModelCategory",
+    "@documentation": {
+      "@comment": "Modellkategorie: ordinary permanent access or \"temporärer Transport\" (excluded by 1.2)."
+    },
+    "@value": [
+      "permanent_access",
+      "temporary_transport"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "HandrailSide",
+    "@documentation": {
+      "@comment": "Side of a handrail (Handlauf links / rechts) when climbing."
+    },
+    "@value": [
+      "left",
+      "right"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "EdgeBoundary",
+    "@documentation": {
+      "@comment": "Boundary of a platform edge: open, or completely bounded by a closed wall (geschlossene Wand, must be proven for the very edge)."
+    },
+    "@value": [
+      "open",
+      "closed_wall_full"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "DamageStatus",
+    "@documentation": {
+      "@comment": "Status of a damage: geringfügig, eingeschränkt nutzbar or zugangssperrend (4.2.1)."
+    },
+    "@value": [
+      "minor",
+      "restricted_use",
+      "access_blocking"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "DamageFinding",
+    "@documentation": {
+      "@comment": "Result of a damage assessment: \"kein Schaden bekannt\" (explicit statement) or damages recorded (4.2.2)."
+    },
+    "@value": [
+      "no_damage_known",
+      "damage_recorded"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "SurfaceProofKind",
+    "@documentation": {
+      "@comment": "Kind of evidence for the surface suitability: objektspezifischer Nachweis or a mere text statement \"sicher\" (4.2.3)."
+    },
+    "@value": [
+      "object_specific_test",
+      "textual_statement_only"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "MarkingForm",
+    "@documentation": {
+      "@comment": "Form of the maintenance marking (Wartungskennzeichnung): kontrastreiche Textmarkierung (4.3.1) or colour coding only."
+    },
+    "@value": [
+      "high_contrast_text",
+      "colour_code_only"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "InterlockProofKind",
+    "@documentation": {
+      "@comment": "Evidence for the mutual blocking of a double barrier: test of exactly this pair or a description of the working principle without object reference (8.2.3)."
+    },
+    "@value": [
+      "pair_specific_test",
+      "generic_description"
+    ]
+  },
+  {
+    "@type": "Class",
+    "@id": "AccessComponent",
+    "@documentation": {
+      "@label": "Access component",
+      "@comment": "Zugangsobjekt / Zugangsbauteil: non-powered maintenance access object of the digital plant model (Modelltreppe, Modell-Stufenleiter or Plattform).",
+      "@properties": {
+        "classification": "Classification record deciding the applicability of FTS-1 (1.1, 1.2) and the use class.",
+        "damage_assessment": "Damage assessment of the component (Schadensangabe, 4.2).",
+        "surface_proof": "Evidence for the suitability of the walking surface (Oberflächeneignung, 4.2.3).",
+        "maintenance_marking": "Form in which the maintenance marking (Wartungskennzeichnung) is stored at the model object (4.3.1)."
+      }
+    },
+    "@inherits": "Asset",
+    "@abstract": [],
+    "classification": {
+      "@type": "Optional",
+      "@class": "AccessClassification"
+    },
+    "damage_assessment": {
+      "@type": "Optional",
+      "@class": "DamageAssessment"
+    },
+    "surface_proof": {
+      "@type": "Optional",
+      "@class": "SurfaceSuitabilityProof"
+    },
+    "maintenance_marking": {
+      "@type": "Optional",
+      "@class": "MarkingForm"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "ModelStair",
+    "@documentation": {
+      "@label": "Model stair",
+      "@comment": "Modelltreppe: access object with the type \"Modelltreppe\", an ordered sequence of steps and a stated pitch angle (FTS-1 3.1); section 5 applies.",
+      "@properties": {
+        "clear_width_mm": "Clear walking width w (lichte Laufbreite) in millimetres (mm); handrails and protruding parts are already deducted.",
+        "pitch_angle_deg": "Stated pitch angle alpha (Steigungswinkel) in degrees (deg).",
+        "steps": "Ordered steps of the stair (geordnete Folge von Stufen).",
+        "lower_platform": "Platform or landing at the foot of the stair.",
+        "upper_platform": "Platform at the head of the stair.",
+        "total_rise_mm": "Stated total rise of the stair in millimetres (mm); equals the sum of the step rises h.",
+        "documented_access_control": "A documented access control exists (dokumentierte Zutrittskontrolle, 5.1.3).",
+        "single_person_marking": "The stair is marked as single-person access (als Einpersonen-Zugang gekennzeichnet, 5.1.3)."
+      }
+    },
+    "@inherits": "AccessComponent",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "clear_width_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "pitch_angle_deg": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "steps": {
+      "@type": "Set",
+      "@class": "StairStep"
+    },
+    "lower_platform": {
+      "@type": "Optional",
+      "@class": "MaintenancePlatform"
+    },
+    "upper_platform": {
+      "@type": "Optional",
+      "@class": "MaintenancePlatform"
+    },
+    "total_rise_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "documented_access_control": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "single_person_marking": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "ModelLadder",
+    "@documentation": {
+      "@label": "Model step ladder",
+      "@comment": "Modell-Stufenleiter: access object with the type \"Modell-Stufenleiter\"; section 6 applies and section 5 is not applied additionally (FTS-1 3.2).",
+      "@properties": {
+        "clear_width_mm": "Clear width w (lichte Laufbreite) of the ladder in millimetres (mm).",
+        "pitch_angle_deg": "Stated pitch angle alpha (Steigungswinkel) in degrees (deg).",
+        "rungs": "Rungs (Stufen) of the ladder.",
+        "handrails": "Handrails assigned to the ladder by its identifier (6.2.2).",
+        "release": "Access release by a responsible person (Zugangsfreigabe, 6.2.3).",
+        "lower_platform": "Platform or landing at the foot of the ladder.",
+        "upper_platform": "Platform at the head of the ladder.",
+        "total_rise_mm": "Stated total rise of the ladder in millimetres (mm); equals the sum of the rung rises."
+      }
+    },
+    "@inherits": "AccessComponent",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "clear_width_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "pitch_angle_deg": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "rungs": {
+      "@type": "Set",
+      "@class": "LadderRung"
+    },
+    "handrails": {
+      "@type": "Set",
+      "@class": "Handrail"
+    },
+    "release": {
+      "@type": "Optional",
+      "@class": "AccessRelease"
+    },
+    "lower_platform": {
+      "@type": "Optional",
+      "@class": "MaintenancePlatform"
+    },
+    "upper_platform": {
+      "@type": "Optional",
+      "@class": "MaintenancePlatform"
+    },
+    "total_rise_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "MaintenancePlatform",
+    "@documentation": {
+      "@label": "Maintenance platform",
+      "@comment": "Plattform / Podest / Bühne: walking platform at a height H_P above the datum; its accessible edges need a guardrail above 480 mm (7.1.1).",
+      "@properties": {
+        "height_above_datum_mm": "Platform height H_P above the datum level (Plattformhöhe über Bezugsniveau) in millimetres (mm)."
+      }
+    },
+    "@inherits": "AccessComponent",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "height_above_datum_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "AccessClassification",
+    "@documentation": {
+      "@label": "Access classification",
+      "@comment": "Einstufung des Zugangsobjekts: records what the object is (purpose, drive, category, use class); kept apart from the requirements that follow.",
+      "@properties": {
+        "purpose": "Purpose of the access object (Zweck).",
+        "drive": "Powered or non-powered (angetrieben / nicht angetrieben).",
+        "model_category": "Model category; temporary transport is excluded.",
+        "use_class": "Use class T1, T2 or T3 (Nutzungsklasse); omitted when not given - an empty field is not a valid use class.",
+        "evidence_id": "Identifier of the evidence that proves the classification for this very object (Nachweis); without it applicability stays open (1.1, 1.3)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "purpose": {
+      "@type": "Optional",
+      "@class": "AccessPurpose"
+    },
+    "drive": {
+      "@type": "Optional",
+      "@class": "DriveKind"
+    },
+    "model_category": {
+      "@type": "Optional",
+      "@class": "ModelCategory"
+    },
+    "use_class": {
+      "@type": "Optional",
+      "@class": "UseClass"
+    },
+    "evidence_id": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "DamageRecord",
+    "@documentation": {
+      "@label": "Damage record",
+      "@comment": "Schadenseintrag: one damage assigned to an access component.",
+      "@properties": {
+        "status": "Status of the damage (Schadensstatus).",
+        "is_open": "The damage is still open (offener Schaden)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "status": {
+      "@type": "Optional",
+      "@class": "DamageStatus"
+    },
+    "is_open": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "DamageAssessment",
+    "@documentation": {
+      "@label": "Damage assessment",
+      "@comment": "Schadensangabe / Schadensbewertung: distinguishes \"kein Schaden bekannt\" from a missing statement.",
+      "@properties": {
+        "finding": "Explicit result: no damage known, or damages recorded. Omitted = no statement (not the same as no damage, 4.2.2).",
+        "damages": "Damages recorded for the component.",
+        "assessed_on": "Date of the assessment, ISO date."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "finding": {
+      "@type": "Optional",
+      "@class": "DamageFinding"
+    },
+    "damages": {
+      "@type": "Set",
+      "@class": "DamageRecord"
+    },
+    "assessed_on": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "SurfaceSuitabilityProof",
+    "@documentation": {
+      "@label": "Surface suitability proof",
+      "@comment": "Nachweis der Oberflächeneignung: object-specific evidence with identifier and date (4.2.3).",
+      "@properties": {
+        "proof_kind": "Kind of evidence.",
+        "proof_date": "Date of the evidence (Datum), ISO date; the identifier of the object is the Kennung."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "proof_kind": {
+      "@type": "Optional",
+      "@class": "SurfaceProofKind"
+    },
+    "proof_date": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "AccessRelease",
+    "@documentation": {
+      "@label": "Access release",
+      "@comment": "Zugangsfreigabe durch eine verantwortliche Person mit Datum (6.2.3); an own piece of evidence that does not replace a geometric check.",
+      "@properties": {
+        "released_by": "Responsible person who released the access (verantwortliche Person).",
+        "release_date": "Date of the release, ISO date."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "released_by": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    },
+    "release_date": {
+      "@type": "Optional",
+      "@class": "xsd:date"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "AccessStep",
+    "@documentation": {
+      "@label": "Access step",
+      "@comment": "Stufe / Sprosse: single step with rise h and tread a.",
+      "@properties": {
+        "step_number": "Position in the sequence, 1 at the foot.",
+        "rise_mm": "Rise h of the step (Steigung einer Stufe) in millimetres (mm).",
+        "tread_mm": "Horizontal tread a (horizontaler Auftritt einer Stufe) in millimetres (mm)."
+      }
+    },
+    "@inherits": "Asset",
+    "@abstract": [],
+    "step_number": "xsd:nonNegativeInteger",
+    "rise_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "tread_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "StairStep",
+    "@documentation": {
+      "@label": "Stair step",
+      "@comment": "Treppenstufe einer Modelltreppe; equation (1) applies.",
+      "@properties": {
+        "stair": "Stair the step belongs to (assignment by identifier, 4.1.1)."
+      }
+    },
+    "@inherits": "AccessStep",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "stair": "ModelStair"
+  },
+  {
+    "@type": "Class",
+    "@id": "LadderRung",
+    "@documentation": {
+      "@label": "Ladder rung",
+      "@comment": "Sprosse / Leiterstufe einer Modell-Stufenleiter; equation (1) does not apply.",
+      "@properties": {
+        "ladder": "Ladder the rung belongs to (assignment by identifier, 4.1.1)."
+      }
+    },
+    "@inherits": "AccessStep",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "ladder": "ModelLadder"
+  },
+  {
+    "@type": "Class",
+    "@id": "HandrailInspection",
+    "@documentation": {
+      "@label": "Handrail inspection",
+      "@comment": "Explizites, objektspezifisches Prüfergebnis der Handlaufkontinuität (6.3.1).",
+      "@properties": {
+        "inspected_run": "Run of the handrail that was inspected (geprüfter Verlauf).",
+        "inspector": "Inspecting person (prüfende Person)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "inspected_run": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    },
+    "inspector": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Handrail",
+    "@documentation": {
+      "@label": "Handrail",
+      "@comment": "Handlauf einer Modell-Stufenleiter: must be continuous on both sides (6.2.1).",
+      "@properties": {
+        "side": "Side of the handrail.",
+        "assigned_ladder": "Ladder the handrail is assigned to by identifier (6.2.2); a similar name alone does not count.",
+        "continuous_by_geometry": "Continuity evaluated from gap-free geometry; omitted when the geometry cannot be evaluated.",
+        "inspection": "Explicit inspection result as alternative evidence (6.3.1)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "side": "HandrailSide",
+    "assigned_ladder": {
+      "@type": "Optional",
+      "@class": "ModelLadder"
+    },
+    "continuous_by_geometry": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "inspection": {
+      "@type": "Optional",
+      "@class": "HandrailInspection"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "PlatformEdge",
+    "@documentation": {
+      "@label": "Platform edge",
+      "@comment": "Plattformkante / begehbare Kante: edge of a platform to which a guardrail is assigned.",
+      "@properties": {
+        "platform": "Platform the edge belongs to.",
+        "accessible": "Edge is accessible (zugängliche Plattformkante).",
+        "boundary": "Boundary of this very edge.",
+        "wall_evidence_id": "Evidence identifier for the closed wall of this edge (7.1.2).",
+        "guardrails": "Guardrails assigned to the edge (zugeordnete Umwehrung); empty = none recorded."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "platform": "MaintenancePlatform",
+    "accessible": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "boundary": {
+      "@type": "Optional",
+      "@class": "EdgeBoundary"
+    },
+    "wall_evidence_id": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    },
+    "guardrails": {
+      "@type": "Set",
+      "@class": "Guardrail"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Guardrail",
+    "@documentation": {
+      "@label": "Guardrail",
+      "@comment": "Umwehrung / Geländer: component assigned to a walkable edge; its height H_G is measured from the local standing surface (3.4).",
+      "@properties": {
+        "edge": "Edge the guardrail is assigned to (4.1.1).",
+        "top_elevation_mm": "Global elevation of the top of the guardrail above the datum in millimetres (mm); NOT the guardrail height.",
+        "standing_surface_elevation_mm": "Global elevation of the local standing surface (lokale Standfläche) in millimetres (mm); H_G = top - standing surface.",
+        "openings": "Modelled openings of the filling (freie Öffnungen).",
+        "toeboards": "Toeboards (Fußleisten) of the guardrail; empty = none fitted."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "edge": "PlatformEdge",
+    "top_elevation_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "standing_surface_elevation_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "openings": {
+      "@type": "Set",
+      "@class": "GuardOpening"
+    },
+    "toeboards": {
+      "@type": "Set",
+      "@class": "Toeboard"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "GuardOpening",
+    "@documentation": {
+      "@label": "Guardrail opening",
+      "@comment": "Freie Öffnung in der Füllung einer Umwehrung (Füllstäbe).",
+      "@properties": {
+        "guardrail": "Guardrail the opening belongs to.",
+        "clear_opening_mm": "Clear opening in the filling in millimetres (mm)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "guardrail": "Guardrail",
+    "clear_opening_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Toeboard",
+    "@documentation": {
+      "@label": "Toeboard",
+      "@comment": "Fußleiste: optional; no duty to fit one, but a fitted toeboard must be at least 145 mm high (7.2.3).",
+      "@properties": {
+        "guardrail": "Guardrail the toeboard belongs to.",
+        "height_mm": "Height of the toeboard in millimetres (mm)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "guardrail": "Guardrail",
+    "height_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "WalkwayObstacle",
+    "@documentation": {
+      "@label": "Walkway obstacle",
+      "@comment": "Hindernis in der Begehungszone (z. B. Rohrleitung, Ventilkonsole): free distance g is limited for use class T3 (7.3.1, A.2).",
+      "@properties": {
+        "platform": "Platform whose walking zone contains the obstacle.",
+        "clear_distance_mm": "Free distance g to the assigned obstacle in millimetres (mm)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "platform": "MaintenancePlatform",
+    "clear_distance_mm": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "ClosingTestRun",
+    "@documentation": {
+      "@label": "Closing test run",
+      "@comment": "Wiederholung des Funktionstests eines selbstschließenden Flügels (9.2.1).",
+      "@properties": {
+        "closing_time_s": "Measured closing time t_C of one repetition in seconds (s)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "closing_time_s": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "SelfClosingLeaf",
+    "@documentation": {
+      "@label": "Self-closing leaf",
+      "@comment": "Selbstschließender Flügel eines Durchgangs.",
+      "@properties": {
+        "test_runs": "Documented test repetitions."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "test_runs": {
+      "@type": "Set",
+      "@class": "ClosingTestRun"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "MonitoredSlidingLock",
+    "@documentation": {
+      "@label": "Monitored sliding lock",
+      "@comment": "Überwachte Schiebesperre eines Durchgangs: needs both documented locking state and function test (8.1.3).",
+      "@properties": {
+        "locking_state_documented": "A locking state is documented (dokumentierter Verriegelungszustand).",
+        "function_test_documented": "A function test is documented (dokumentierter Funktionstest)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "locking_state_documented": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "function_test_documented": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "InterlockProof",
+    "@documentation": {
+      "@label": "Interlock proof",
+      "@comment": "Nachweis der gegenseitigen Sperrung eines Sperrenpaares.",
+      "@properties": {
+        "interlock_kind": "Kind of evidence.",
+        "proves_pair": "The barrier pair the evidence refers to (8.2.3)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "interlock_kind": {
+      "@type": "Optional",
+      "@class": "InterlockProofKind"
+    },
+    "proves_pair": {
+      "@type": "Optional",
+      "@class": "BarrierPair"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "BarrierPair",
+    "@documentation": {
+      "@label": "Barrier pair",
+      "@comment": "Doppelte Trennsperre / Sperrenpaar einer Material-Übergabestelle.",
+      "@properties": {
+        "interlock_proof": "Evidence that both barriers cannot be open at the same time (8.2.1)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "interlock_proof": {
+      "@type": "Optional",
+      "@class": "InterlockProof"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "GuardrailPassage",
+    "@documentation": {
+      "@label": "Guardrail passage",
+      "@comment": "Durchgang / Übergabestelle in einer Umwehrung: needs a self-closing leaf or a monitored sliding lock (8.1.1), or a double barrier for pure material transfer (8.2.1).",
+      "@properties": {
+        "guardrail": "Guardrail containing the passage (Kennung der Umwehrung, 8.3.1).",
+        "serves_personnel": "Opening is classified as personnel passage (Personendurchgang).",
+        "serves_material_transfer": "Opening is classified as material transfer point (Material-Übergabestelle).",
+        "self_closing_leaf": "Self-closing leaf of the passage.",
+        "sliding_lock": "Monitored sliding lock of the passage.",
+        "barrier_pair": "Double barrier of the passage (only allowed for pure material transfer, 8.2.1)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "guardrail": "Guardrail",
+    "serves_personnel": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "serves_material_transfer": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "self_closing_leaf": {
+      "@type": "Optional",
+      "@class": "SelfClosingLeaf"
+    },
+    "sliding_lock": {
+      "@type": "Optional",
+      "@class": "MonitoredSlidingLock"
+    },
+    "barrier_pair": {
+      "@type": "Optional",
+      "@class": "BarrierPair"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "MaintenanceAccessComplex",
+    "@documentation": {
+      "@label": "Maintenance access complex",
+      "@comment": "Wartungszugang einer Anlage (hier ein Kesselhaus): Gesamtheit der Treppen, Stufenleitern und Plattformen im digitalen Anlagenmodell.",
+      "@properties": {
+        "stairs": "Model stairs of the complex.",
+        "ladders": "Model step ladders of the complex.",
+        "platforms": "Platforms of the complex."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "stairs": {
+      "@type": "Set",
+      "@class": "ModelStair"
+    },
+    "ladders": {
+      "@type": "Set",
+      "@class": "ModelLadder"
+    },
+    "platforms": {
+      "@type": "Set",
+      "@class": "MaintenancePlatform"
+    }
+  }
+]

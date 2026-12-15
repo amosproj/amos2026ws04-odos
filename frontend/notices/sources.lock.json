@@ -1079,5 +1079,26 @@
    ]
   }
  },
- "notes": {}
+ "notes": {
+  "tesseract-ocr": {
+   "source": "https://metadata.ftp-master.debian.org/changelogs/main/t/tesseract/tesseract_5.3.0-2_copyright",
+   "sourcePackage": "tesseract",
+   "referenceVersion": "5.3.0-2",
+   "retrieved": "2026-12-14",
+   "normalizedTextSha256": "6970bc4b54eea0b95aa1bdddc713e6c568ccfc527857739d6bb9056faa85ab9c",
+   "normalization": "Text retrieved from the official Debian copyright metadata; paragraph spacing normalized. Hash covers stored normalized text, not raw HTTP response.",
+   "installedVersion": "not inspected; Dockerfile is unpinned",
+   "standardLicenseTextHash": "cfc7749b96f63bd3"
+  },
+  "tesseract-ocr-eng": {
+   "source": "https://metadata.ftp-master.debian.org/changelogs/main/t/tesseract-lang/tesseract-lang_4.1.0-2_copyright",
+   "sourcePackage": "tesseract-lang",
+   "referenceVersion": "4.1.0-2",
+   "retrieved": "2026-12-14",
+   "normalizedTextSha256": "33fb8161898e34fcf5c6b8585d6be97642d7e8f34a922e783c6c5c970d0b09ad",
+   "normalization": "Text retrieved from the official Debian copyright metadata; paragraph spacing normalized. Hash covers stored normalized text, not raw HTTP response.",
+   "installedVersion": "not inspected; Dockerfile is unpinned",
+   "standardLicenseTextHash": "cfc7749b96f63bd3"
+  }
+ }
 }

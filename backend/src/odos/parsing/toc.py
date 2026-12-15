@@ -46,7 +46,17 @@ def _norm_title(s: str | None) -> str:
 # ---- page numbers ---------------------------------------------------------------------------------------------------
 _PAGE_HEADINGS = {"seite", "seiten", "page", "pages", "s.", "p."}
 _PAGE_VALUE_RX = re.compile(r"^(?:\d{1,4}|[ivxl]+)$")
-_TRAILING_PAGE_RX = re.compile(r"^(.*[^\W\d_)\]].*?)\s+(\d{1,4})$", re.S)
+_TRAILING_PAGE = re.compile(r"\s+(\d{1,4})$")
+_LETTER = re.compile(r"[^\W\d_]")
+
+
+def _trailing_page(title: str) -> tuple[str, int] | None:
+    """("Title", page) for a title that ends in a page number set off by white space, the title holding a letter.
+    Linear in the title's length: a backtracking pattern for the same took minutes on a page-long text."""
+    m = _TRAILING_PAGE.search(title)
+    if m is None or not _LETTER.search(title, 0, m.start()):
+        return None
+    return title[: m.start()], int(m.group(1))
 _PLACEHOLDERS = {"-", "–", "—"}  # "no number" in a numbering column
 MIN_PAGE_SHARE = 0.8
 
@@ -87,13 +97,13 @@ def _non_title_cells(table) -> set[tuple[int, int]]:
 def _without_page_numbers(titles: list[str | None], headings: set[str]) -> list[str | None]:
     """Titles of a contents list that prints the page right after each title, without leaders: when most titles end in a
     number and these never decrease, the numbers are pages. A title a body heading prints in full keeps its number."""
-    found = [(k, m) for k, t in enumerate(titles) if t and _norm_title(t) not in headings and (m := _TRAILING_PAGE_RX.match(t))]
+    found = [(k, m) for k, t in enumerate(titles) if t and _norm_title(t) not in headings and (m := _trailing_page(t))]
     present = sum(1 for t in titles if t)
-    if len(found) < 3 or len(found) < MIN_PAGE_SHARE * present or not _rising([int(m.group(2)) for _, m in found]):
+    if len(found) < 3 or len(found) < MIN_PAGE_SHARE * present or not _rising([page for _, (_, page) in found]):
         return titles
     out = list(titles)
-    for k, m in found:
-        out[k] = m.group(1).strip()
+    for k, (title, _) in found:
+        out[k] = title.strip()
     return out
 
 
@@ -544,8 +554,8 @@ def normalize_toc(model: DocumentModel, evidence=None) -> dict:
             status, why = "candidate", f"{len(fits)} body elements share kind, number and enclosing headings"
         elif len(fits) == 1:
             c = fits[0]
-            if voc.page_numbers and title and (m := _TRAILING_PAGE_RX.match(title)) and _same_title(m.group(1), c.title, kind, voc):
-                title = m.group(1).strip()  # the body heading shows that the last number is the page
+            if voc.page_numbers and title and (tp := _trailing_page(title)) and _same_title(tp[0], c.title, kind, voc):
+                title = tp[0].strip()  # the body heading shows that the last number is the page
             if _same_title(title, c.title, kind, voc):
                 status, target, why = "linked", c.id, "kind, number, title and enclosing headings agree"
             else:

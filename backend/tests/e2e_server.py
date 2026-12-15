@@ -147,7 +147,7 @@ class FakeModel:
 
     def converse(self, system, user, **kwargs):
         from odos.llm.bedrock import BedrockResponse
-        from odos.rule_json import verification
+        from odos.llm.extraction import verification
 
         if user.startswith(verification.HEADER):
             body = {"findings": []}

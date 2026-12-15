@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import copy
 
-from odos.rule_json import correction, list_coverage
+from odos.llm.extraction import correction
+from odos.rule_json import list_coverage
 from odos.rule_json.completeness import applicability_provisions
 from odos.rule_json.validate import coverage, validate
-from odos.rule_json.vocabulary import Part
+from odos.llm.extraction.vocabulary import Part
 
 from .test_v3_correction import answer, extract, part_report
 from .test_v3_fidelity import ENTITIES, FACTS, HEATED, ORDINANCE, SCOPE, WEIGHT, changed

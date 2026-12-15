@@ -16,7 +16,7 @@ from __future__ import annotations
 import copy
 
 from odos.rule_json.validate import validate
-from odos.rule_json.vocabulary import Part, merge, resolve_element_references
+from odos.llm.extraction.vocabulary import Part, merge, resolve_element_references
 from rule_json_v3 import oracle as H
 from rule_json_v3.test_v3_profile_runs import node
 

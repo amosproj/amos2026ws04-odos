@@ -18,7 +18,7 @@ from aws_guard import LIVE_SETTINGS, LiveAwsRequestBlocked, isolated_aws_environ
 from odos.artifact_names import DOCUMENT_MODEL, LEGAL_JSON
 from odos.pipeline import Outcome, PipelineResult
 
-SCHEMAS = [Path(__file__).resolve().parents[1] / "db" / name for name in ("001_documents.sql", "002_rule_reviews.sql")]
+SCHEMAS = [Path(__file__).resolve().parents[1] / "db" / name for name in ("001_documents.sql", "002_rule_reviews.sql", "005_rule_review_rejection.sql")]
 TEST_DATABASE = os.environ.get("ODOS_TEST_DATABASE", "odos_test")
 MINIMAL_PDF = b"%PDF-1.4\n%%EOF\n"
 LEGAL_DOCUMENT = {
@@ -120,3 +120,11 @@ def wait_for(client, job_id: str) -> dict:
             return job
         time.sleep(0.02)
     raise AssertionError(f"job {job_id} did not finish: {job}")
+
+
+@pytest.fixture(autouse=True)
+def _manual_ontology_review(request, monkeypatch):
+    """The established ontology mapping tests exercise the manual flow: automatic acceptance is off unless a test is
+    marked `auto_accept`."""
+    if "ontology_mapping" in str(request.node.fspath) and request.node.get_closest_marker("auto_accept") is None:
+        monkeypatch.setattr("odos.ontology_mapping.store.auto_acceptable", lambda suggestion, *args: None)

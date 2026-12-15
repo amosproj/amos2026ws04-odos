@@ -13,11 +13,11 @@ practice. All content is invented; the model answer is faked.
 
 The frontend also reads and renders every `backend/tests/rule_json_v3/fixtures/*.rules-3.0.json`.
 
-Tests: `backend/tests/test_rule_json_contract.py` and `frontend/src/demo/rule3Contract.test.ts`. After an intended
+Tests: `backend/tests/rule_json/test_rule_json_contract.py` and `frontend/src/demo/rule3Contract.test.ts`. After an intended
 change of either side, regenerate and review the diff of this folder:
 
 ```bash
-cd backend && ODOS_UPDATE_CONTRACTS=1 python -m pytest tests/test_rule_json_contract.py
+cd backend && ODOS_UPDATE_CONTRACTS=1 python -m pytest tests/rule_json/test_rule_json_contract.py
 ```
 
 ```bash

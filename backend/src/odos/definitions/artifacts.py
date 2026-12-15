@@ -34,7 +34,7 @@ from odos import legal_structure_reviews as lsr
 from odos.artifact_names import DEFINITIONS_JSON, DEFINITIONS_STATUS
 from odos.definitions.extractor import extract_definitions
 from odos.definitions.model import EXTRACTOR_VERSION, SCHEMA_ID, DefinitionsDocument, Source, published_schema
-from odos.llm_input.artifacts import _write
+from odos.llm.inputs.artifacts import _write
 
 log = logging.getLogger("odos.definitions")
 

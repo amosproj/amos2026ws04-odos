@@ -1,0 +1,823 @@
+[
+  {
+    "@type": "@context",
+    "@base": "https://example.invalid/odos/fixtures/school-building/data/",
+    "@schema": "https://example.invalid/odos/fixtures/school-building/schema#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+  },
+  {
+    "@type": "Class",
+    "@id": "Asset",
+    "@documentation": {
+      "@label": "Asset",
+      "@comment": "Common root of all objects of the school building twin (identifier = lexical key).",
+      "@properties": {
+        "identifier": "Stable lexical key of the object (kebab-case).",
+        "name": "Human readable name."
+      }
+    },
+    "@abstract": [],
+    "identifier": "xsd:string",
+    "name": {
+      "@type": "Optional",
+      "@class": "xsd:string"
+    }
+  },
+  {
+    "@type": "Enum",
+    "@id": "ClassroomKind",
+    "@documentation": {
+      "@comment": "Teaching purpose of a classroom (Klassenraum, Fachraum)."
+    },
+    "@value": [
+      "general",
+      "science",
+      "art",
+      "music",
+      "computer"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "SpecialtyKind",
+    "@documentation": {
+      "@comment": "Kind of special teaching room: Sporthalle or Werkraum (rooms of the § 47 Abs. 3 kind)."
+    },
+    "@value": [
+      "sports_hall",
+      "workshop"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "BuildingUse",
+    "@documentation": {
+      "@comment": "Primary use of the building as declared in the design; input to the Sonderbau classification (MBO § 2 Abs. 4 Nr. 13)."
+    },
+    "@value": [
+      "school",
+      "university",
+      "similar_education_facility"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "StairExitKind",
+    "@documentation": {
+      "@comment": "How a necessary stairwell reaches the outdoors (MBO § 35 Abs. 3)."
+    },
+    "@value": [
+      "direct_to_outdoors",
+      "via_protected_hall",
+      "via_unprotected_space"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "HandrailSide",
+    "@documentation": {
+      "@comment": "Position of a handrail on a stair flight (Handlauf links, rechts, Zwischenhandlauf)."
+    },
+    "@value": [
+      "left",
+      "right",
+      "intermediate"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "LightingKind",
+    "@documentation": {
+      "@comment": "Allgemeinbeleuchtung or Sicherheitsbeleuchtung of a stairwell."
+    },
+    "@value": [
+      "general",
+      "safety"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "GuardrailLocation",
+    "@documentation": {
+      "@comment": "Where a Umwehrung (guardrail) stands: gallery around an atrium, edge of a usable roof, open stair well, additional guard in front of a window, or edge of a loading dock."
+    },
+    "@value": [
+      "atrium_gallery",
+      "roof_edge",
+      "stair_open_well",
+      "window_guard",
+      "loading_edge"
+    ]
+  },
+  {
+    "@type": "Enum",
+    "@id": "SegmentKind",
+    "@documentation": {
+      "@comment": "Part of an escape route: within the room, along the corridor, or from the corridor to the stairwell/exit door."
+    },
+    "@value": [
+      "in_room",
+      "corridor",
+      "stair_approach"
+    ]
+  },
+  {
+    "@type": "Class",
+    "@id": "Site",
+    "@documentation": {
+      "@label": "Site",
+      "@comment": "Grundstück: the building plot; the terrain slope explains different fall heights (Absturzhöhen) per facade.",
+      "@properties": {
+        "terrain_fall_across_building_m": "Height difference of the terrain between the south and north facade in metres (terrain falls towards the north)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "terrain_fall_across_building_m": "xsd:decimal"
+  },
+  {
+    "@type": "Class",
+    "@id": "LegalClassification",
+    "@documentation": {
+      "@label": "Legal classification",
+      "@comment": "Declared Sonderbau/Hochhaus classification of the building. Kept separate from the obligations that follow from the classification (Einstufung, Klassifizierung).",
+      "@properties": {
+        "declared_special_building": "Designer declares the building a Sonderbau (MBO § 2 Abs. 4).",
+        "declared_high_rise": "Designer declares the building a Hochhaus (Höhe > 22 m, MBO § 2 Abs. 4 Nr. 1)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "declared_special_building": "xsd:boolean",
+    "declared_high_rise": "xsd:boolean"
+  },
+  {
+    "@type": "Class",
+    "@id": "Level",
+    "@documentation": {
+      "@label": "Level",
+      "@comment": "Geschoss or usable roof level of the building.",
+      "@properties": {
+        "floor_elevation_m": "Top of finished floor above the reference level at the main entrance in metres (Fußbodenoberkante, Geschosshöhenlage).",
+        "guardrails": "Guardrails (Umwehrungen, Geländer, Brüstungen) protecting open edges of this level."
+      }
+    },
+    "@inherits": "Asset",
+    "@abstract": [],
+    "floor_elevation_m": "xsd:decimal",
+    "guardrails": {
+      "@type": "Set",
+      "@class": "Guardrail"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Storey",
+    "@documentation": {
+      "@label": "Storey",
+      "@comment": "Geschoss (MBO § 2 Abs. 6): a floor of the building (Erdgeschoss, Obergeschoss).",
+      "@properties": {
+        "aufenthaltsraum_possible": "An Aufenthaltsraum is possible in this storey; decides the building height under MBO § 2 Abs. 3 Satz 2.",
+        "unit_storey_count": "Number of storeys of the Nutzungseinheit this storey belongs to (Nutzungseinheit = usage unit).",
+        "rooms": "Rooms of the storey (Räume).",
+        "corridors": "Corridors (Flure) of the storey.",
+        "all_escape_paths": "All escape routes (Rettungswege) starting in the rooms of this storey.",
+        "lifts_stopping": "Lifts (Aufzüge) with a stop in this storey."
+      }
+    },
+    "@inherits": "Level",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "aufenthaltsraum_possible": "xsd:boolean",
+    "unit_storey_count": "xsd:nonNegativeInteger",
+    "rooms": {
+      "@type": "Set",
+      "@class": "Room"
+    },
+    "corridors": {
+      "@type": "Set",
+      "@class": "Corridor"
+    },
+    "all_escape_paths": {
+      "@type": "Set",
+      "@class": "EscapePath"
+    },
+    "lifts_stopping": {
+      "@type": "Set",
+      "@class": "Lift"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "RoofTerrace",
+    "@documentation": {
+      "@label": "Roof terrace",
+      "@comment": "Dachterrasse: usable roof area above the top storey.",
+      "@properties": {
+        "intended_for_occupancy": "The roof area is intended for the (even temporary) stay of people (MBO § 38 Abs. 1 Nr. 3)."
+      }
+    },
+    "@inherits": "Level",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "intended_for_occupancy": "xsd:boolean"
+  },
+  {
+    "@type": "Class",
+    "@id": "Room",
+    "@documentation": {
+      "@label": "Room",
+      "@comment": "Raum of the building.",
+      "@properties": {
+        "net_area_m2": "Net floor area (Netto-Raumfläche) in square metres.",
+        "clear_height_m": "Clear room height (lichte Raumhöhe) in metres; omitted when not surveyed.",
+        "windows": "Windows of the room (Fenster)."
+      }
+    },
+    "@inherits": "Asset",
+    "@abstract": [],
+    "net_area_m2": "xsd:decimal",
+    "clear_height_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "windows": {
+      "@type": "Set",
+      "@class": "Window"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "OccupiedRoom",
+    "@documentation": {
+      "@label": "Room for staying (Aufenthaltsraum)",
+      "@comment": "Aufenthaltsraum (MBO § 2 Abs. 5): room intended or suitable for the not only temporary stay of people.",
+      "@properties": {
+        "planned_occupancy": "Planned maximum number of persons (Personenzahl).",
+        "escape_paths": "Escape routes starting in this room (Rettungswege aus dem Raum)."
+      }
+    },
+    "@inherits": "Room",
+    "@abstract": [],
+    "planned_occupancy": "xsd:nonNegativeInteger",
+    "escape_paths": {
+      "@type": "Set",
+      "@class": "EscapePath"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Window",
+    "@documentation": {
+      "@label": "Window",
+      "@comment": "Fenster / Fenstertür / Fensteröffnung in an external wall.",
+      "@properties": {
+        "rough_opening_width_m": "Rough opening width (Rohbaumaß Breite) in metres.",
+        "rough_opening_height_m": "Rough opening height (Rohbaumaß Höhe) in metres.",
+        "sill_height_m": "Parapet height (Brüstungshöhe) above the finished floor in metres.",
+        "drop_to_terrain_m": "Fall height (Absturzhöhe) from the room floor to the terrain below the window in metres.",
+        "additional_guardrail": "Guardrail in front of the window that replaces a low parapet (MBO § 38 Abs. 3 Satz 2)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "rough_opening_width_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "rough_opening_height_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "sill_height_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "drop_to_terrain_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "additional_guardrail": {
+      "@type": "Optional",
+      "@class": "Guardrail"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Guardrail",
+    "@documentation": {
+      "@label": "Guardrail",
+      "@comment": "Umwehrung / Geländer / Brüstung (MBO § 38). Fall height = floor elevation of the protected level minus elevation of the lower surface.",
+      "@properties": {
+        "location_kind": "Where the guardrail stands.",
+        "height_m": "Height of the guardrail (Umwehrungshöhe) in metres.",
+        "protects_level": "Level whose floor edge or opening the guardrail secures.",
+        "lower_surface_elevation_m": "Elevation of the lower surface below the guardrail, same reference level as the floor elevation, in metres."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "location_kind": "GuardrailLocation",
+    "height_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "protects_level": "Level",
+    "lower_surface_elevation_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "SmokeSection",
+    "@documentation": {
+      "@label": "Smoke section",
+      "@comment": "Rauchabschnitt of a necessary corridor, bounded by smoke-tight self-closing doors (MBO § 36 Abs. 3).",
+      "@properties": {
+        "section_length_m": "Length of the smoke section in metres."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "section_length_m": "xsd:decimal"
+  },
+  {
+    "@type": "Class",
+    "@id": "Corridor",
+    "@documentation": {
+      "@label": "Corridor",
+      "@comment": "Flur / Gang: horizontal circulation space.",
+      "@properties": {
+        "length_m": "Corridor length in metres; equals the sum of its smoke sections.",
+        "necessary_corridor": "Declared necessary corridor (notwendiger Flur, MBO § 36 Abs. 1): rescue routes lead over it to stairwells or the outdoors.",
+        "escape_directions": "Number of directions in which people can leave the corridor (Fluchtrichtungen).",
+        "only_direction_target": "For a corridor with one escape direction: the stairwell or exit it leads to.",
+        "smoke_sections": "Smoke sections of the corridor (Rauchabschnitte)."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "length_m": "xsd:decimal",
+    "necessary_corridor": "xsd:boolean",
+    "escape_directions": "xsd:nonNegativeInteger",
+    "only_direction_target": {
+      "@type": "Optional",
+      "@class": "EscapeTarget"
+    },
+    "smoke_sections": {
+      "@type": "Set",
+      "@class": "SmokeSection"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "EscapeTarget",
+    "@documentation": {
+      "@label": "Escape target",
+      "@comment": "Where an escape route ends: a necessary stairwell or an exit to the outdoors."
+    },
+    "@inherits": "Asset",
+    "@abstract": []
+  },
+  {
+    "@type": "Class",
+    "@id": "Exit",
+    "@documentation": {
+      "@label": "Exit to the outdoors",
+      "@comment": "Ausgang ins Freie / Haupteingang / Notausgang.",
+      "@properties": {
+        "exit_width_m": "Clear width of the exit door in metres."
+      }
+    },
+    "@inherits": "EscapeTarget",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "exit_width_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Luminaire",
+    "@documentation": {
+      "@label": "Luminaire",
+      "@comment": "Leuchte / Sicherheitsleuchte in a stairwell.",
+      "@properties": {
+        "lighting_kind": "General or safety lighting.",
+        "at_level": "Level at which the luminaire is installed.",
+        "operational": "Functional check result; omitted when not inspected."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "lighting_kind": "LightingKind",
+    "at_level": "Level",
+    "operational": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Handrail",
+    "@documentation": {
+      "@label": "Handrail",
+      "@comment": "Handlauf of a stair flight (MBO § 34 Abs. 6).",
+      "@properties": {
+        "side": "Position of the handrail.",
+        "fixed": "Handrail is firmly attached (fest); omitted when not inspected.",
+        "grip_secure": "Handrail offers a secure grip (griffsicher); omitted when not inspected."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "side": "HandrailSide",
+    "fixed": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "grip_secure": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "StairFlight",
+    "@documentation": {
+      "@label": "Stair flight",
+      "@comment": "Treppenlauf: one flight of a necessary stair (notwendige Treppe).",
+      "@properties": {
+        "flight_width_m": "Clear usable width of the flight (nutzbare Laufbreite) in metres.",
+        "lower_level": "Level at the bottom of the flight.",
+        "upper_level": "Level at the top of the flight.",
+        "handrails": "Handrails of the flight."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "flight_width_m": "xsd:decimal",
+    "lower_level": "Level",
+    "upper_level": "Level",
+    "handrails": {
+      "@type": "Set",
+      "@class": "Handrail"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "StairwellBase",
+    "@documentation": {
+      "@label": "Stairwell (any kind)",
+      "@comment": "Notwendiger Treppenraum (MBO § 35) in all its kinds: common properties of ordinary and safety stairwells.",
+      "@properties": {
+        "window_count": "Number of windows in the stairwell enclosure; 0 = windowless.",
+        "serves_levels": "Levels connected by the stairwell.",
+        "flights": "Stair flights of the stairwell.",
+        "luminaires": "Luminaires of the stairwell.",
+        "exit_kind": "How the stairwell reaches the outdoors; omitted when not documented.",
+        "exit_to_outdoors": "The exit used by the stairwell.",
+        "protected_hall_conforms": "Where the stairwell leads into a protected hall: the hall meets MBO § 35 Abs. 3 Satz 2 Nr. 1–4.",
+        "open_well": "The stairwell has an open stair well (Treppenauge) at the landings.",
+        "well_guardrails": "Guardrails securing the open stair well."
+      }
+    },
+    "@inherits": "EscapeTarget",
+    "@abstract": [],
+    "window_count": "xsd:nonNegativeInteger",
+    "serves_levels": {
+      "@type": "Set",
+      "@class": "Level"
+    },
+    "flights": {
+      "@type": "Set",
+      "@class": "StairFlight"
+    },
+    "luminaires": {
+      "@type": "Set",
+      "@class": "Luminaire"
+    },
+    "exit_kind": {
+      "@type": "Optional",
+      "@class": "StairExitKind"
+    },
+    "exit_to_outdoors": {
+      "@type": "Optional",
+      "@class": "Exit"
+    },
+    "protected_hall_conforms": {
+      "@type": "Optional",
+      "@class": "xsd:boolean"
+    },
+    "open_well": "xsd:boolean",
+    "well_guardrails": {
+      "@type": "Set",
+      "@class": "Guardrail"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Stairwell",
+    "@documentation": {
+      "@label": "Necessary stairwell",
+      "@comment": "Notwendiger Treppenraum / Treppenhaus (MBO § 35): enclosed stairwell with its own continuous enclosure. Synonyms: staircase enclosure, stair core."
+    },
+    "@inherits": "StairwellBase",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "PathSegment",
+    "@documentation": {
+      "@label": "Route segment",
+      "@comment": "Section of an escape route with its walking length (Teilstrecke).",
+      "@properties": {
+        "segment_kind": "Where the segment lies.",
+        "segment_length_m": "Walking length of the segment in metres; omitted when not measured."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "segment_kind": "SegmentKind",
+    "segment_length_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "EscapePath",
+    "@documentation": {
+      "@label": "Escape route",
+      "@comment": "Rettungsweg: route from the most remote point of a room to a necessary stairwell or the outdoors (MBO § 33, § 35 Abs. 2).",
+      "@properties": {
+        "leads_to": "Necessary stairwell or exit reached by the route.",
+        "via_corridor": "Corridor used by the route.",
+        "segments": "Segments from the most remote point of the room to the stairwell door or exit; their sum is the escape distance."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "leads_to": "EscapeTarget",
+    "via_corridor": {
+      "@type": "Optional",
+      "@class": "Corridor"
+    },
+    "segments": {
+      "@type": "Set",
+      "@class": "PathSegment"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Lift",
+    "@documentation": {
+      "@label": "Lift",
+      "@comment": "Aufzug / Personenaufzug / Bettenaufzug.",
+      "@properties": {
+        "cabin_width_m": "Usable cabin width in metres.",
+        "cabin_depth_m": "Usable cabin depth in metres.",
+        "door_clear_width_m": "Clear door width in metres."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "cabin_width_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "cabin_depth_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    },
+    "door_clear_width_m": {
+      "@type": "Optional",
+      "@class": "xsd:decimal"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "SchoolBuilding",
+    "@documentation": {
+      "@label": "School building",
+      "@comment": "Schulgebäude (Sonderbau nach MBO § 2 Abs. 4 Nr. 13): general-education school with classrooms, special rooms, administration and a gymnasium.",
+      "@properties": {
+        "site": "Plot the building stands on.",
+        "usage_category": "Declared primary use.",
+        "storeys": "Storeys of the building.",
+        "stairwells": "Necessary stairwells.",
+        "exits": "Exits to the outdoors.",
+        "lifts": "Lifts of the building.",
+        "classification": "Declared legal classification.",
+        "roof_terraces": "Usable roof areas."
+      }
+    },
+    "@inherits": "Asset",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "site": "Site",
+    "usage_category": "BuildingUse",
+    "storeys": {
+      "@type": "Set",
+      "@class": "Storey"
+    },
+    "stairwells": {
+      "@type": "Set",
+      "@class": "StairwellBase"
+    },
+    "exits": {
+      "@type": "Set",
+      "@class": "Exit"
+    },
+    "lifts": {
+      "@type": "Set",
+      "@class": "Lift"
+    },
+    "classification": "LegalClassification",
+    "roof_terraces": {
+      "@type": "Set",
+      "@class": "RoofTerrace"
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Classroom",
+    "@documentation": {
+      "@label": "Classroom",
+      "@comment": "Klassenraum / Fachraum / Unterrichtsraum: teaching room; an Aufenthaltsraum.",
+      "@properties": {
+        "classroom_kind": "Kind of classroom."
+      }
+    },
+    "@inherits": "OccupiedRoom",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "classroom_kind": "ClassroomKind"
+  },
+  {
+    "@type": "Class",
+    "@id": "SpecialtyRoom",
+    "@documentation": {
+      "@label": "Special teaching room",
+      "@comment": "Sporthalle, Werkraum: Sport- und Werkräume. An Aufenthaltsraum that MBO § 47 Abs. 3 permits without windows.",
+      "@properties": {
+        "specialty_kind": "Kind of special room."
+      }
+    },
+    "@inherits": "OccupiedRoom",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    },
+    "specialty_kind": "SpecialtyKind"
+  },
+  {
+    "@type": "Class",
+    "@id": "StaffRoom",
+    "@documentation": {
+      "@label": "Staff room",
+      "@comment": "Lehrerzimmer / Lehrerarbeitsraum; an Aufenthaltsraum."
+    },
+    "@inherits": "OccupiedRoom",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "AdministrationRoom",
+    "@documentation": {
+      "@label": "Administration room",
+      "@comment": "Sekretariat / Schulleitung / Verwaltungsraum; an Aufenthaltsraum."
+    },
+    "@inherits": "OccupiedRoom",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "Toilet",
+    "@documentation": {
+      "@label": "Toilet room",
+      "@comment": "Toilettenraum / WC-Anlage; not an Aufenthaltsraum."
+    },
+    "@inherits": "Room",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    }
+  },
+  {
+    "@type": "Class",
+    "@id": "StorageRoom",
+    "@documentation": {
+      "@label": "Storage room",
+      "@comment": "Abstellraum / Lagerraum / Technikraum; not an Aufenthaltsraum."
+    },
+    "@inherits": "Room",
+    "@key": {
+      "@type": "Lexical",
+      "@fields": [
+        "identifier"
+      ]
+    }
+  }
+]

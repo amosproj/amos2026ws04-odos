@@ -39,6 +39,7 @@ const PATHS = {
   "chevron-down": "M6 9l6 6 6-6",
   clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2",
   filter: "M22 3H2l8 9.46V19l4 2v-8.54L22 3z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
 } as const;
 
 export type IconName = keyof typeof PATHS;

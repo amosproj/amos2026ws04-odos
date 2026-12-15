@@ -42,7 +42,7 @@ def build_report(model: DocumentModel, docling_json: Path) -> ValidationReport:
 
     counts = Counter(e.type.value for e in model.elements)
     body = [e for e in model.elements if e.region == "body"]
-    structural = {T.TEIL, T.KAPITEL, T.ABSCHNITT, T.UNTERABSCHNITT, T.PARAGRAPH, T.ABSATZ, T.NUMMER, T.BUCHSTABE, T.DOPPELBUCHSTABE,
+    structural = {T.TEIL, T.KAPITEL, T.ABSCHNITT, T.UNTERABSCHNITT, T.PARAGRAPH, T.ARTICLE, T.ABSATZ, T.NUMMER, T.BUCHSTABE, T.DOPPELBUCHSTABE,
                   T.ANLAGE, T.ANNEX_HEADING}  # fmt: skip
 
     traced = [e for e in [*model.elements, *model.furniture] if e.source_refs]
@@ -58,14 +58,15 @@ def build_report(model: DocumentModel, docling_json: Path) -> ValidationReport:
     }
 
     toc_paras = set()
+    sign = r"(?:Art\.|Artikel)" if model.of_type(T.ARTICLE) else "§"
     for e in model.elements:
         if e.region == "toc":
-            toc_paras |= set(re.findall(r"§\s*(\d+[a-z]?)\b", e.original_text))
+            toc_paras |= set(re.findall(rf"{sign}\s*(\d+[a-z]?)\b", e.original_text))
             if e.table:
                 for row in e.table.rows:
                     for cell in row:
-                        toc_paras |= set(re.findall(r"§\s*(\d+[a-z]?)\b", cell))
-    body_paras = {e.number for e in body if e.type == T.PARAGRAPH}
+                        toc_paras |= set(re.findall(rf"{sign}\s*(\d+[a-z]?)\b", cell))
+    body_paras = {e.number for e in body if e.type in (T.PARAGRAPH, T.ARTICLE)}
     toc_info = {
         "toc_elements": sum(1 for e in model.elements if e.region == "toc"),
         "toc_paragraph_numbers": len(toc_paras),
@@ -77,12 +78,12 @@ def build_report(model: DocumentModel, docling_json: Path) -> ValidationReport:
 
     ex: dict[str, str] = {}
     by_id = model.by_id()
-    first_pars = [e for e in body if e.type == T.PARAGRAPH][:2]
+    first_pars = [e for e in body if e.type in (T.PARAGRAPH, T.ARTICLE)][:2]
     for par in first_pars:
         ex[par.id] = render_tree(model, par.id, max_depth=3)
     first_nr = next((e for e in model.elements if e.type == T.BUCHSTABE), None)
     if first_nr:
-        par = next((p for p in model.path(first_nr.id) if p.type == T.PARAGRAPH), None)
+        par = next((p for p in model.path(first_nr.id) if p.type in (T.PARAGRAPH, T.ARTICLE)), None)
     if first_nr and par:
         ex[f"{par.id} (contains Buchstabe lists)"] = render_tree(model, par.id, max_depth=4)
     top = next((e for e in body if e.type in (T.TEIL, T.ANLAGE) and e.children_ids), None)

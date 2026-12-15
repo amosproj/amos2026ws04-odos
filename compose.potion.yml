@@ -1,0 +1,9 @@
+# Optional: the pinned embedding model of the twin-mapping generator, read from a local directory (never downloaded).
+# ODOS_TWIN_MAPPING_MODEL_HOST_DIR must hold the model's real files (copy a Hugging Face snapshot with `cp -RL`).
+#   ODOS_TWIN_MAPPING_MODEL_HOST_DIR=/path/potion-multilingual-128M docker compose -f compose.yaml -f compose.potion.yml up
+services:
+  backend:
+    environment:
+      ODOS_TWIN_MAPPING_MODEL_DIR: /models/twin-mapping
+    volumes:
+      - ${ODOS_TWIN_MAPPING_MODEL_HOST_DIR:?set ODOS_TWIN_MAPPING_MODEL_HOST_DIR to the directory of the model files}:/models/twin-mapping:ro

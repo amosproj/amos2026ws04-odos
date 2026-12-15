@@ -12,7 +12,7 @@ const NEEDS_RULES = "Available once rules have been extracted";
 export const stepsWithoutRules = (hasRules: boolean): Partial<Record<WorkflowStep, string>> =>
   hasRules ? {} : { review: NEEDS_RULES, validation: NEEDS_RULES };
 
-/** The header of every workflow page: logo, the four steps, "Back to Document" (not on the document itself) and help. */
+/** The header of every workflow page: logo, the five steps, "Back to Document" (not on the document itself) and help. */
 export function WorkflowNav({ current, hasRules, unavailable, onStep, onHome, documentId = "preview" }: {
   current: WorkflowStep;
   documentId?: string;

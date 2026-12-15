@@ -134,7 +134,8 @@ export interface ExtractionStatus {
 export interface ExtractionPart {
   targetId: string;
   label: string;
-  /** "completed" (also a repaired or empty answer), "partial" (some records kept), "failed" (none kept) or "stopped". */
+  /** "completed" (also a repaired or empty answer), "partial" (some records kept), "failed" (none kept), "stopped", or
+   *  "superseded" (cut off at a token limit and extracted again in smaller parts, which are listed themselves; not lost). */
   status: string;
   /** complete, repaired, empty, partially_recovered, unreadable, truncated, not_sent or request_failed */
   response: string | null;

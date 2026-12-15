@@ -8,9 +8,14 @@ items of a list were dropped. These checks name such cases. None of them repairs
 
 Logic only (no Legal JSON needed):
 
-* `exception_negates_requirement` (invalid): a `not_applicable` or `replace` exception whose condition is that the
-  requirement is not met (for a prohibition: that the forbidden state holds). It releases exactly the objects that
-  violate the rule, so the rule can never be violated ("… genügt nicht" read as an exception);
+* `exception_negates_requirement` (invalid): a `not_applicable` exception whose condition is that the requirement is
+  not met (for a prohibition also a `replace` one: that the forbidden state holds). It releases exactly the objects
+  that violate the rule, so the rule can never be violated ("… genügt nicht" read as an exception). A `replace`
+  exception of a duty is the permitted alternative: it states what must hold instead where the requirement is not met;
+* `alternative_as_rule`: a second rule of the same provision applies exactly where the requirement of the first is not
+  met, and the first has no alternative: the first alone fails what the text permits;
+* `cases_without_default`: a requirement that is a table of cases without `else`, in a rule without a condition: an
+  object no case covers stays undecided;
 * `exception_never_applies`, `derogation_never_applies`: the exception's (the derogation's) condition contradicts the
   condition of the rule it changes, so it never changes anything. Invalid when the contradiction is in the logic
   (`x` and `not x`, `> 110` and `<= 110`); a potential issue when it follows from the labels of yes/no facts that state
@@ -96,6 +101,37 @@ CLASS_RESTRICTION = {
     "de": re.compile(r"(?i)\b(?:für|bei)\s+(?P<class>[^.;:]{3,240}?)\b(?:nur|ausschließlich|lediglich)\b"),
     "en": re.compile(r"(?i)\b(?:for|in the case of|as regards)\s+(?P<class>[^.;:]{3,240}?)\b(?:only|solely)\b"),
 }
+
+# "gilt nur / ausschließlich für X", "applies only to X": the restricting word stands directly before the class, so the
+# class is the condition of applicability (not the class a further restriction is about: "für X gilt … nur, wenn Y")
+EXCLUSIVE_CLASS = {
+    "de": re.compile(r"(?i)\b(?:nur|ausschließlich|lediglich)\s+(?:für|bei|auf)\b"),
+    "en": re.compile(r"(?i)\b(?:only|solely|exclusively)\s+(?:to|for)\b"),
+}
+
+
+def exclusive_class_as_condition(ruleset: dict, legal: dict | None) -> list[dict]:
+    """A scope that names a class of objects (`for`) and no condition (`when`), while the wording it cites says the
+    document applies only to that class: `for` would leave every other object in scope, the opposite of the wording.
+    The class becomes the scope's condition (`when`) and nothing else changes. Returns what was changed (for the
+    extraction report; a scope is accepted by a person in the review before any rule it governs is exported). A `for` without that wording is only reported (`scope_class_without_condition`)."""
+    pattern = EXCLUSIVE_CLASS.get(_language(ruleset, legal))
+    if not pattern or not legal:
+        return []
+    index = Index(legal)
+    changed = []
+    for scope in ruleset.get("scopes") or []:
+        if not isinstance(scope, dict) or "for" not in scope or "when" in scope or scope.get("except"):
+            continue
+        cited = sorted(c for c in _cited(scope) if c in index.nodes)
+        if not any(pattern.search(str(index.nodes[c].get("text") or "")) for c in cited):
+            continue
+        scope["when"] = scope.pop("for")
+        changed.append({"scope": scope.get("id"), "elements": cited,
+                        "note": "the scope named its objects as the class it restricts (`for`), while the cited wording says the "
+                                "document applies only to them: the class was written as the condition of applicability "
+                                "(`when`), so that every other object is out of scope"})
+    return changed
 
 
 def class_as_condition(scope: dict, texts: list[str], language: str, facts: dict, entities: dict) -> bool:
@@ -247,10 +283,72 @@ def together(a, b, facts: dict) -> str:
 
 
 # ── logic checks ────────────────────────────────────────────────────────────────────────────────────────────────────
+def _same_state(a, b, facts: dict) -> bool:
+    """Whether two expressions state the same thing: the same expression, or two yes/no facts of one object whose names
+    share most of their words (parts of one provision name one state twice: `hat_direkten_zugang`, `zugang_direkt`)."""
+    from odos.rule_json.fidelity import _roots, _shares
+    from odos.rule_json.validate import _same
+    if _same(a, b):
+        return True
+    found = [x.get("fact") if isinstance(x, dict) and set(x) <= {"fact", "src"} else None for x in (a, b)]
+    names = [n for n in found if isinstance(n, str) and (facts.get(n) or {}).get("type") == "boolean"]
+    if len(names) != 2 or names[0].split(".")[0] != names[1].split(".")[0]:
+        return False
+    words = [_roots(n.split(".", 1)[1].replace("_", " ")) for n in names]
+    shared = [w for w in words[0] if _shares({w}, words[1])]
+    return len(shared) >= 2 and len(shared) >= max(len(words[0]), len(words[1])) - 1
+
+
+def _alternative_as_rule(v) -> None:
+    """Two requirements of one provision, the second applying exactly where the first is not met ("Jeder Raum muss einen
+    direkten Zugang haben. Sofern der Zugang nicht direkt ist, muss der Vorraum …"): the text permits that case under
+    the second requirement, while the first rule, read alone, fails every such object."""
+    from odos.rule_json.fidelity import conjuncts
+    from odos.rule_json.model import primary_elements
+    requirements = [r for r in v.rules if r.get("type") == "requirement" and r.get("modality") in ("must", "should") and "require" in r]
+    for a in requirements:
+        own = set(primary_elements(a))
+        handled = [c.get("args", [None])[0] for e in a.get("exceptions") or [] if isinstance(e, dict)
+                   for c in conjuncts(e.get("when")) if isinstance(c, dict) and c.get("op") == "not" and len(c.get("args", [])) == 1]
+        for b in requirements:
+            if b is a or "when" not in b or not own & set(primary_elements(b)):
+                continue
+            for c in conjuncts(b["when"]):
+                negated = c.get("args", [None])[0] if isinstance(c, dict) and c.get("op") == "not" and len(c.get("args", [])) == 1 else None
+                if negated is None or not _same_state(negated, a["require"], v.facts) or any(_same_state(negated, h, v.facts) for h in handled):
+                    continue
+                if any(isinstance(e, dict) and e.get("effect") in ("alternative", "replace") for e in a.get("exceptions") or []):
+                    continue
+                v.add("potential_issue", "alternative_as_rule",
+                      f"rule {b.get('id')} of the same provision applies exactly where this requirement is not met: the wording "
+                      "permits that case under what that rule demands, but this rule alone fails every such object. Give this rule "
+                      f"an exception for that case (`when`: the condition of {b.get('id')}; effect `replace` with what must hold "
+                      "instead, read through a relation when it concerns another object), unless the text means both duties.",
+                      ("exceptions",), rule=a.get("id"))
+                break
+
+
+def _cases_without_default(v) -> None:
+    """A requirement that is one table of cases without `else`, in a rule without a condition: an object no case covers
+    is left undecided, although a text that lists the cases usually demands nothing of the others. Reported so that
+    the rule says which it is: a condition (the rule applies where a case applies) or an `else`."""
+    for rule in v.rules:
+        require = rule.get("require")
+        if (rule.get("type") == "requirement" and isinstance(require, dict) and isinstance(require.get("cases"), list)
+                and "else" not in require and rule.get("when") is None and len(require["cases"]) >= 1):
+            v.add("potential_issue", "cases_without_default",
+                  "the requirement is a table of cases without `else`, and the rule has no condition: an object that no case "
+                  "covers stays undecided. If the text demands nothing of such objects, give the rule the condition that "
+                  "one of the cases applies (`when`: the cases' conditions joined by `or`); if it demands something, "
+                  "state it as `else`", ("require",), rule=rule.get("id"))
+
+
 def logic(v) -> None:
     """The checks that need only the rule set (`v`: the validator)."""
     from odos.rule_json.fidelity import conjuncts
     from odos.rule_json.validate import _same
+    _alternative_as_rule(v)
+    _cases_without_default(v)
     by_id = {r.get("id"): r for r in v.rules}
     for rule in v.rules:
         if rule.get("type") != "requirement":
@@ -262,7 +360,7 @@ def logic(v) -> None:
             if not isinstance(e, dict) or "when" not in e:
                 continue
             path = ("exceptions", i, "when")
-            if e.get("effect") in ("not_applicable", "replace") and parts:
+            if (e.get("effect") == "not_applicable" or e.get("effect") == "replace" and prohibition) and parts:
                 for c in conjuncts(e["when"]):
                     negated = c.get("args", [None])[0] if isinstance(c, dict) and c.get("op") == "not" and len(c.get("args", [])) == 1 else None
                     hit = any(_same(c, p) for p in parts) if prohibition else negated is not None and any(_same(negated, p) for p in parts)
@@ -519,6 +617,13 @@ def check_sources(v, legal: dict) -> None:
                   "a restriction is about (\"für … nur …\"). That class is `for` and the restriction `when`: with the class as "
                   "`when`, nothing would apply to any other object.",
                   ("scopes", i, "when"), rule=None)
+        if "for" in scope and "when" not in scope and not excepted:
+            v.add("potential_issue", "scope_class_without_condition",
+                  f"scope {scope.get('id')} names a class of objects (`for`) and no condition that restricts them (`when`): "
+                  "`for` X says which objects the scope restricts, and it restricts no other object, so every object outside "
+                  "the class stays in scope. A statement that the document applies only to X (\"gilt nur / ausschließlich für "
+                  "X\", \"applies only to X\") is `when` X; `for` X stands with the `when` that holds for those objects only.",
+                  ("scopes", i, "for"), rule=None)
     _list_items(v, index)
     _conventions(v, legal, language)
     _derogation_wording(v, index)

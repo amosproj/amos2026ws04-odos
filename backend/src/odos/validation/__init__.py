@@ -1,6 +1,6 @@
 """ODOS 08C Digital Twin Validation Layer (`odos.validation`)."""
 
-from odos.validation.llm_evaluator import (
+from odos.validation.shacl.llm_evaluator import (
     BedrockRuleEvaluator,
     CitedEntity,
     LlmEvaluationResult,
@@ -8,26 +8,28 @@ from odos.validation.llm_evaluator import (
     extract_entity_evidence,
     llm_eval_to_finding,
 )
-from odos.validation.models import (
-    AttachedDefinition,
+from odos.validation.shacl.models import (
     CachedShape,
     CacheLookupResult,
-    FindingProvenance,
     GeneratedShapeResult,
+    TechnicalGateResult,
+)
+from odos.validation.shared.models import (
+    AttachedDefinition,
+    FindingProvenance,
     PatternCard,
     PropertyPathSummary,
     RuleScoutBundle,
     ScoutMatch,
-    TechnicalGateResult,
     TriagedRule,
     TwinIndex,
     ValidationFinding,
     ValidationReport,
     ValidationSummary,
 )
-from odos.validation.pipeline import run_validation_pipeline
-from odos.validation.shacl_executor import build_validation_report, count_shape_targets, execute_shacl_for_rule
-from odos.validation.shacl_generator import (
+from odos.validation.shacl.pipeline import run_validation_pipeline
+from odos.validation.shacl.shacl_executor import count_shape_targets, execute_shacl_for_rule
+from odos.validation.shacl.shacl_generator import (
     BedrockShaclGenerator,
     ConverseClient,
     ShaclGenerator,
@@ -35,13 +37,14 @@ from odos.validation.shacl_generator import (
     build_shacl_user_prompt,
     run_technical_gate,
 )
-from odos.validation.shape_cache import (
+from odos.validation.shacl.shape_cache import (
     InMemoryShapeCache,
     PostgresShapeCache,
     ShapeCacheBackend,
     judge_cache_reuse,
 )
-from odos.validation.triage_scout import (
+from odos.validation.shared.report import build_validation_report
+from odos.validation.shared.triage_scout import (
     canonical_rule_sha256,
     extract_definitions,
     load_rule_json,
@@ -49,7 +52,7 @@ from odos.validation.triage_scout import (
     triage_rule,
     triage_rules,
 )
-from odos.validation.twin_indexer import compute_pattern_hash, index_twin, load_twin_graph
+from odos.validation.shared.twin_indexer import compute_pattern_hash, index_twin, load_twin_graph
 
 __all__ = [
     "AttachedDefinition",

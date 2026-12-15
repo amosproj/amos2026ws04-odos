@@ -16,9 +16,11 @@ import json
 import pytest
 
 from odos.llm.bedrock import BedrockConfig
-from odos.llm.document_extraction import prepare_chunk
-from odos.llm.sampling import provision_candidates, selected_groups
-from odos.rule_json import correction, units
+from odos.llm.extraction.request_context import prepare_chunk
+from odos.llm.chunking.chunk_planner import Index, selectable_units
+from odos.llm.chunking.selection import selected_groups
+from odos.llm.extraction import correction
+from odos.rule_json import units
 from odos.rule_json import review as review3
 from odos.rule_json.fidelity import modal_readings, norm
 from odos.rule_json.model import parent_map
@@ -228,11 +230,11 @@ def _standard() -> dict:
     (_standard(), ["doc/c-1", "doc/c-4", "doc/annex-a"]),
 ], ids=["eu", "german", "standard"])
 def test_annexes_can_be_selected_as_provisions_in_every_document_type(legal, expected):
-    assert [c.id for c in provision_candidates(legal)] == expected
+    assert [c.id for c in selectable_units(Index(legal))] == expected
 
 
 def test_an_annex_part_is_not_offered_apart_from_its_annex():
-    assert "doc/annex-2/part-a" not in [c.id for c in provision_candidates(_eu())]
+    assert "doc/annex-2/part-a" not in [c.id for c in selectable_units(Index(_eu()))]
 
 
 def _body(legal: dict, element_ids: list[str]):

@@ -16,11 +16,12 @@ from pathlib import Path
 import pytest
 
 from odos.llm.bedrock import BedrockConfig, BedrockResponse, BedrockThrottledError
-from odos.llm.document_extraction import plan_chunks
-from odos.rule_json import model, prompt, review, verification
-from odos.rule_json.extraction import extract_document, write_forms
+from odos.llm.chunking.chunk_planner import plan_chunks
+from odos.rule_json import model, review
+from odos.llm.extraction import prompt, verification
+from odos.llm.extraction.runner import extract_document, write_forms
 from odos.rule_json.schemas import rule_set_validator
-from odos.rule_json.vocabulary import Part, Vocabulary, merge
+from odos.llm.extraction.vocabulary import Part, Vocabulary, merge
 
 FIX = Path(__file__).parent / "fixtures"
 LEGAL = json.loads((FIX / "spec.legal.json").read_text(encoding="utf-8"))
@@ -116,7 +117,7 @@ def test_the_parts_merge_back_into_the_handwritten_rule_set():
     assert data["facts"] == {k: v for k, v in SPEC["facts"].items() if k in data["facts"]}
     assert result.report["validation"]["counts"]["invalid_logic"] == 0
     assert result.generation["extractionStatus"]["complete"] is True
-    assert result.generation["promptVersion"] == prompt.PROMPT_VERSION == "15"
+    assert result.generation["promptVersion"] == prompt.PROMPT_VERSION == "19"
     assert all("rawResponse" in r for c in result.report["chunks"] for r in c["report"]["rounds"])
 
 
@@ -169,7 +170,7 @@ def test_an_unreadable_answer_with_one_call_leaves_the_part_failed():
     assert next(c for c in result.report["chunks"] if c["targetId"] == "doc/c-5")["response"] == "unreadable"
 
 
-def test_invalid_logic_is_sent_back_once_and_the_corrected_answer_is_a_suggestion():
+def test_invalid_logic_is_sent_back_once_and_the_valid_correction_replaces_it():
     answers = answers_by_part()
     broken = copy.deepcopy(answers["doc/c-6"])
     rule = next(r for r in broken["rules"] if r["id"] == "r-6.1.1")
@@ -179,12 +180,14 @@ def test_invalid_logic_is_sent_back_once_and_the_corrected_answer_is_a_suggestio
     result = extract_document(LEGAL, client=fake, max_workers=1, max_model_calls=3)
     feedback = [r for r in fake.requests if r["history"]]
     assert len(feedback) == 1 and "r-6.1.1" in feedback[0]["user"]
-    # the corrected interval changes the thresholds the rule states: a suggestion; the original stays invalid and visible
+    # the first version could not be evaluated (an empty interval): the valid correction replaces it and says so
     good = next(r for r in answers_by_part()["doc/c-6"]["rules"] if r["id"] == "r-6.1.1")
-    [suggestion] = [s for s in result.generation["correctionSuggestions"] if s["target"] == "r-6.1.1"]
-    assert suggestion["record"]["require"] == good["require"]
-    assert next(r for r in result.rules if r["id"] == "r-6.1.1")["require"] == rule["require"]
-    assert result.report["validation"]["counts"]["invalid_logic"] == 1
+    kept = next(r for r in result.rules if r["id"] == "r-6.1.1")
+    assert kept["require"] == good["require"] and "invalid logic" in kept["review"]["ambiguities"][-1]["text"]
+    assert not [s for s in result.generation["correctionSuggestions"] if s["target"] == "r-6.1.1"]
+    outcome = next(o for c in result.report["chunks"] for o in (c["report"].get("correction") or {}).get("outcomes", []) if o["target"] == "r-6.1.1")
+    assert outcome["outcome"] == "applied" and outcome["replaced"]["require"] == rule["require"]
+    assert result.report["validation"]["counts"]["invalid_logic"] == 0
 
 
 def test_a_rule_that_is_not_valid_3_0_is_rejected_with_its_reasons_and_kept_for_the_reviewer():
@@ -309,4 +312,6 @@ def test_the_prompt_example_is_valid_rule_json_3_0():
 
 def test_the_system_prompt_stays_within_its_budget():
     # 26,720 characters (about 8.9k estimated tokens) at prompt 15; the retired 2.0 prompt had about 13.7k estimated tokens
-    assert len(prompt.system_prompt(LEGAL)) < 27_500
+    # 27,806 characters at prompt 18 (four instructions added after the live comparison of 2026-12-12)
+    # 28,069 characters at prompt 19 (the `args` requirement of the schema shown again, one sentence on aggregates)
+    assert len(prompt.system_prompt(LEGAL)) < 28_200

@@ -27,7 +27,7 @@ V2 remains a separate saved/downloadable JSON and the actual input to rule extra
 
 ### Configure exclusions later
 
-Edit the clearly marked configuration at the top of `backend/src/odos/llm_input/applicability.py`:
+Edit the clearly marked configuration at the top of `backend/src/odos/llm/inputs/applicability.py`:
 
 ```python
 EU_ARTICLES: set[str] = set()
@@ -63,7 +63,7 @@ The module requires only Python's standard library when `backend/src` is on the 
 
 ```powershell
 $env:PYTHONPATH = Join-Path (Get-Location) "backend/src"
-python -m odos.llm_input "C:/path/document.legal.json" --output-dir "C:/path/reduced-inputs"
+python -m odos.llm.inputs "C:/path/document.legal.json" --output-dir "C:/path/reduced-inputs"
 ```
 
 The input file is never overwritten; the output folder receives V1, V2 and the report. There is no need to reprocess the PDF to regenerate derived views from an existing original Legal JSON.

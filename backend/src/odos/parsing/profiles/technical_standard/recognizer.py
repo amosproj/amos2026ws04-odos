@@ -33,15 +33,16 @@ from odos.parsing.toc import TOC_HEADING_REPEATED
 PROFILE = "technical_standard"
 
 # --- title and metadata ----------------------------------------------------------------------------------
-_ORG = r"(?:ETSI|DIN|CEN|CENELEC|DKE|VDMA)"
+_ORG = r"(?:ETSI|DIN|CEN|CENELEC|DKE|VDMA|UNI)"
 _KIND = r"(?:VDE-AR(?:-[A-Z])?|EN|ISO|IEC|VDE(?:\s+V)?|SPEC|CLC|TS|TR|PAS|ES|EG)(?:/(?:IEC|ISO|TS|TR))?"
-LANGUAGES = {"D": "de", "E": "en", "F": "fr"}
+_CEN_PUBLICATION = r"(?:CEN/(?:TS|TR)|CEN Guide|CWA)"
+LANGUAGES = {"D": "de", "E": "en", "F": "fr", "I": "it"}
 _AMEND = r"/?[A-Z]{1,3}\d*"  # "/A1", "/AA", "/AC1", and glued "A3" ("9900100-743A3")
 # A standard identifier on its own line (the numbers are fictional): "DIN EN ISO 9900001:2091-03", "E DIN EN ISO 9900014-1:2096-03" (draft),
 # "DIN SPEC 9900015:2086-04 (D)", "DIN VDE V 9900100-781-1 (VDE V 9900100-781-1):2088-05", "DIN VDE 9900100-743/A3 (VDE 9900100-743/A3):2092-09",
 # "ETSI EN 999 001 V7.1.1 (2090-06)", "DIN VDE 9900100-752 (VDE 9900100-752) Beiblatt 1:2084-07", "VDE-AR-N 9900028 (VDE-AR-N 9900028) Ber1 zur Anwendungsregel:2094-11".
 TITLE_RX = re.compile(
-    rf"^(?:E\s+)?(?P<family>(?:{_ORG}\s+)?(?:{_KIND}\s+)*{_KIND}|{_ORG})\s+"
+    rf"^(?:E\s+)?(?P<family>(?:{_ORG}\s+)?(?:{_KIND}\s+)*{_KIND}|{_CEN_PUBLICATION}|{_ORG})\s+"
     r"(?P<number>\d+(?:[‑-]\d+)*(?: \d{3})*)"
     rf"(?P<amend>{_AMEND})?"
     rf"(?:\s*\(\s*VDE(?:-AR(?:-[A-Z])?)?(?:\s+V)?\s+[\d-]+(?:{_AMEND})?\s*\)|\s*;\s*VDE(?:\s+V)?\s+[\d-]+(?=:))?"
@@ -50,7 +51,7 @@ TITLE_RX = re.compile(
     r"(?:/(?P<amend2>(?:A|AMD|Amd|AC|COR|Cor)\s?\d*)(?::(?P<issue3>\d{4}(?:-\d{2})?))?)?"  # "EN ISO 9900016:2085/A1:2094"
     r"(?:\s+V(?P<version>\d+(?:\.\d+){1,2}))?"
     r"(?:\s*\((?P<issue2>\d{4}-\d{2})\))?"
-    r"(?:\s*\((?P<lang>[DEF](?:/[DEF]){0,2})\))?"
+    r"(?:\s*\((?P<lang>[DEFI](?:/[DEFI]){0,3})\)|:?\s+(?P<bare_lang>[DEFI]))?"
     r"\s*$"
 )
 EDITION_RX = re.compile(r"^Edition\s+\d+(?:\.\d+)?\s+(\d{4}-\d{2})$")
@@ -64,7 +65,8 @@ def _clean(text: str) -> str:
 
 def _ident(t: str):
     """The identifier match of a line, or of its first line when the item carries the edition on further lines."""
-    return TITLE_RX.match(t) or (TITLE_RX.match(t.splitlines()[0].strip()) if "\n" in t else None)
+    line = t.split("\n", 1)[0].strip()
+    return TITLE_RX.match(t) or TITLE_RX.match(re.sub(r"^Ref\.\s*No\.\s*", "", line, flags=re.I))
 
 
 MONTH_YEAR_RX = re.compile(r"^(\w+)\s+(\d{4})$")
@@ -78,7 +80,7 @@ QUALIFIED_FOREWORD_RX = re.compile(r"^(?:[^\W\d_][\w-]*\s+){0,2}(?:[^\W\d_]*vorw
 INTRO_RX = re.compile(r"^(Einleitung|Introduction)\s*$", re.I)
 INDEX_RX = re.compile(r"^(Stichwortverzeichnis(?:se)?|Sachwortverzeichnis|Alphabetisches\s+(?:Stichwort)?verzeichnis|Alphabetical\s+index|Index)\s*$", re.I)
 BIBLIO_RX = re.compile(r"^(Literaturhinweise|Literaturverzeichnis|Bibliography|Bibliographie|References)\s*$", re.I)
-TOC_RX = re.compile(r"^(Inhalt|Inhaltsverzeichnis|Contents|Table\s+of\s+contents|Sommaire)\s*$", re.I)
+TOC_RX = re.compile(r"^(Inhalt|Inhaltsverzeichnis|Inhaltsübersicht|Contents|Table\s+of\s+contents|Sommaire)\s*$", re.I)
 COVER_RX = re.compile(r"^EUROPÄISCHE\s+NORM\b|^EUROPEAN\s+STANDARD\b|^INTERNATIONAL\s+STANDARD\b")  # cover of an adopted EN / ISO
 BLANK_PAGE_RX = re.compile(r"^\W*(Leerseite|Blank\s+page)\W*$", re.I)
 # An amendment's instruction line: "Ändere Abschnitt 743.6.2 der DIN VDE 9900100-743 wie folgt:", "Replace Table 2 by the following:". It
@@ -469,7 +471,7 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             continue
 
         # --- the contents list ends at a heading it names (its title printed alone, on a page of its own) -----------------------
-        if b.zone == "toc" and item.label in ("section_header", "title") and _named_in_toc(b, item, t):
+        if b.zone == "toc" and item.label in ("section_header", "title") and _named_in_toc(b, item, t) and not _printed_again(b, i, t):
             b.zone, b.stack = "front", []
 
         # --- amendment body: instruction lines are not foreword text ---------------------------------------------------------------
@@ -535,7 +537,9 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
             if TOC_RX.match(t):  # the contents heading printed again on its next page: no entry of the list
                 b.add(item, T.TOC_ENTRY, toc, "toc", local=b.seq_local(toc, "entry")).hygiene_flags.append(TOC_HEADING_REPEATED)
                 continue
-            if not ((hm := _heading(b, i)) is not None and hm.number == "1"):  # "1 Anwendungsbereich" without leaders: the body
+            # "1 Anwendungsbereich" without leaders is the body, unless the same heading is printed again later (a
+            # contents list without page numbers: the body repeats its lines)
+            if not ((hm := _heading(b, i)) is not None and hm.number == "1") or _printed_again(b, i, t):
                 b.add(item, T.TOC_ENTRY, toc, "toc", local=b.seq_local(toc, "entry"))
                 continue
             b.zone, b.stack = "body", []
@@ -603,7 +607,8 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
         _attach_text(b, item, t, region)
 
     if meta.document_number and meta.language is None:  # the mark may stand only in the running header ("EN ISO 9900016:2085 (D/E)")
-        marks = {fm["lang"] for _, fm, _, _ in running.values() if fm["lang"] and fm["number"].replace("\u2011", "-") == meta.document_number}
+        marks = {fm["lang"] or fm["bare_lang"] for _, fm, _, _ in running.values()
+                 if (fm["lang"] or fm["bare_lang"]) and fm["number"].replace("\u2011", "-") == meta.document_number}
         if len(marks) == 1:
             meta.language = ",".join(LANGUAGES[c] for c in marks.pop().split("/"))
     _detect_language(meta, b.elements)
@@ -631,10 +636,28 @@ def parse_ts_items(info, items: list[SourceItem], page_sizes: dict[int, tuple[fl
 
 # ---- helpers ------------------------------------------------------------------------------------------------
 def _is_toc_table(item: SourceItem) -> bool:
-    """A table whose rows are mostly "title ........ page": Docling puts a whole contents list (heading included) in one table."""
+    """A table whose rows are mostly "title ........ page", or that starts with the contents heading ("Inhaltsverzeichnis"
+    above numbered titles without page numbers): Docling puts a whole contents list (heading included) in one table."""
     rows = [r for r in (item.table.rows if item.table else []) if any(c.strip() for c in r)]
     leaders = sum(1 for r in rows if any(LEADER_RX.search(c) for c in r))
-    return len(rows) >= 4 and leaders >= 0.6 * len(rows)
+    first = next((c.strip() for c in rows[0] if c.strip()), "") if rows else ""
+    return len(rows) >= 4 and (leaders >= 0.6 * len(rows) or TOC_RX.match(first) is not None)
+
+
+def _printed_again(b: _TsBuilder, i: int, t: str) -> bool:
+    """The numbered heading of item i ("1 Anwendungsbereich") is printed again on a later page, with the same number and
+    title: item i is a line of a contents list."""
+    key, number = _toc_key(t), re.match(rf"^{NUM}", _clean(t))
+    if not key or number is None or not b.items[i].pages:
+        return False
+    page = b.items[i].pages[0]
+    for later in b.items[i + 1:]:
+        if later.is_furniture or not later.pages or later.pages[0] <= page or later.label not in ("section_header", "text", "list_item", "title"):
+            continue
+        lt = _clean(later.orig)
+        if lt.startswith(number.group(0)) and _toc_key(lt) == key:
+            return True
+    return False
 
 
 _TOC_LINE_TAIL_RX = re.compile(r"(?:[\s.\u2026]{2,}|\s+)\d{1,4}\s*$")
@@ -695,8 +718,8 @@ def _set_identifier(meta: DocumentMetadata, m: re.Match, text: str) -> None:
                                    (m["amend"] or m["amend2"] or "").lstrip("/") or None,
                                    m["variant"] if m["variant"] != "Entwurf" else None) if x) or None
     meta.title, meta.document_type, meta.document_number, meta.document_variant = text.strip(), family, number, variant
-    if m["lang"]:  # "(D)", "(E)", "(F)", "(D/E)": the language edition this file is
-        meta.language = ",".join(LANGUAGES[c] for c in m["lang"].split("/"))
+    if lang := m["lang"] or m["bare_lang"]:
+        meta.language = ",".join(LANGUAGES[c] for c in lang.split("/"))
     meta.short_title = f"{family} {number}" + (f" {variant}" if variant else "") + (f":{when}" if when else "")
     if m["version"] or when:
         meta.stated_version_text = " ".join(x for x in (f"V{m['version']}" if m["version"] else None, f"({when})" if m["issue2"] and not (m["issue"] or m["issue3"]) else when) if x)
@@ -987,22 +1010,70 @@ def _continued_table(b: _TsBuilder, i: int, item: SourceItem, m: re.Match | None
     return prev, "uncaptioned_segment_opens_the_next_page_with_the_same_edges"
 
 
+def _matching_header_row(previous: TableData, incoming: TableData, row: int) -> bool:
+    expected, actual = previous.rows[row], incoming.rows[row]
+    if row == 0 or len(expected) != len(actual):
+        return False
+    # Some Docling segments repeat the text of a vertical span only on its
+    # first row. Match an empty slot only when the original span covers it.
+    covered = {column for span in previous.spans if span.row < row < span.row + span.row_span
+               for column in range(span.col, span.col + span.col_span)}
+    return any(value.strip() and col not in covered for col, value in enumerate(actual)) and all(
+        left == right or (not right.strip() and col in covered)
+        for col, (left, right) in enumerate(zip(expected, actual))
+    )
+
+
+def _split_row_at_break(previous: TableData, incoming: TableData, header_rows: int) -> bool:
+    """A blank row key starts a continued row when the next key and text both confirm it."""
+    if not header_rows or header_rows + 1 >= len(incoming.rows) or len(previous.rows) <= header_rows:
+        return False
+    last = previous.rows[-1]
+    first, following = incoming.rows[header_rows : header_rows + 2]
+    if not (len(last) == len(first) == len(following) == previous.num_cols) or first[0].strip():
+        return False
+    key = re.fullmatch(r"([A-Za-z]+)([0-9]+)", last[0].strip())
+    next_key = re.fullmatch(r"([A-Za-z]+)([0-9]+)", following[0].strip())
+    if not (key and next_key and key[1] == next_key[1] and int(next_key[2]) == int(key[2]) + 1):
+        return False
+    if any(span.row <= len(previous.rows) - 1 < span.row + span.row_span for span in previous.spans):
+        return False
+    if any(span.row <= header_rows < span.row + span.row_span for span in incoming.spans):
+        return False
+    return any(
+        before.rstrip() and before.rstrip()[-1] not in ".!?;:"
+        and after.lstrip() and after.lstrip()[0].islower()
+        for before, after in zip(last[1:], first[1:])
+    )
+
+
 def _join_segment(prev: Element, item: SourceItem, cap: SourceItem | None, evidence: str) -> None:
-    """Joins a table segment of the next page to the table: one grid, the source items and pages of both. Leading rows of the
-    segment that repeat the table's leading rows (the header printed again) are recorded, not repeated in the grid."""
+    """Join consecutive table segments, retaining source boxes for both parts of a split row."""
     t0, t1 = prev.table, item.table
+    assert t0 is not None and t1 is not None, "Joining table segments requires two tables"
+    marked_continuation = evidence.endswith("_and_marks_continuation")
     k = 0
-    while k < min(3, len(t1.rows) - 1, len(t0.rows)) and t1.rows[k] == t0.rows[k]:
+    while k < min(3, len(t1.rows) - 1, len(t0.rows)):
+        if t0.rows[k] != t1.rows[k] and not (marked_continuation and _matching_header_row(t0, t1, k)):
+            break
         k += 1
-    shift = len(t0.rows) - k
+    split = marked_continuation and _split_row_at_break(t0, t1, k)
+    start_row = len(t0.rows) - int(split)
+    rows = [*t0.rows, *t1.rows[k:]]
+    if split:
+        rows[start_row : start_row + 2] = [
+            [" ".join(part.strip() for part in (a, b) if part.strip()) for a, b in zip(t0.rows[-1], t1.rows[k])]
+        ]
+        prev.hygiene_flags.append("table_row_continued_across_page")
+    shift = start_row - k
     segments = list(t0.segments) or [TableSegment(ref=prev.source_refs[0], page=prev.pages[0], first_row=0, rows=len(t0.rows), evidence="first_segment")]
-    segments.append(TableSegment(ref=item.ref, page=item.pages[0], first_row=len(t0.rows), rows=len(t1.rows) - k, repeated_header_rows=k, evidence=evidence))
+    segments.append(TableSegment(ref=item.ref, page=item.pages[0], first_row=start_row, rows=len(t1.rows) - k, repeated_header_rows=k, evidence=evidence))
     prev.table = TableData(
-        num_rows=len(t0.rows) + len(t1.rows) - k, num_cols=t0.num_cols, rows=[*t0.rows, *t1.rows[k:]],
+        num_rows=len(rows), num_cols=t0.num_cols, rows=rows,
         cells=[*t0.cells, *(c.model_copy(update={"row": c.row + shift}) for c in t1.cells if c.row >= k)],
         spans=[*t0.spans, *(x.model_copy(update={"row": x.row + shift}) for x in t1.spans if x.row >= k)],
         segments=segments,
-    )  # fmt: skip
+    )
     for part in [item, *([cap] if cap is not None else [])]:
         prev.source_refs.append(part.ref)
         prev.provenance.extend(part.provenance)
@@ -1150,14 +1221,23 @@ def _expression(text: str) -> str:
 
 
 def _formula(b, item, number, text, region, reasons: list[str] | None = None) -> None:
-    if (n := _lone_equation_number(text)) is not None and (host := _formula_beside(b, item)) is not None:
+    expression = _expression(text)
+    image_text = item.image_formula_text if not expression else None
+    if image_text:
+        expression = _expression(image_text)
+        number = number or equation_number(image_text)
+        text = f"{expression} ({number})" if number else expression
+        reasons = ["formula_ocr_needs_review"]
+    elif (n := _lone_equation_number(text)) is not None and (host := _formula_beside(b, item)) is not None:
         _join_equation_number(host, item, n)
         return
     parent = b.top()
     local = f"f-{number.replace('.', '_')}" if number else b.seq_local(parent, "f")
-    expression = _expression(text)  # a formula printed as an image: its number is its marker, not its content
     el = b.add(item, T.FORMULA, parent, region, local=b.local(parent, local), number=number,
                marker=f"({number})" if number else None, content=text.strip() if expression else "", reasons=reasons)  # fmt: skip
+    if image_text:
+        el.hygiene_flags.append("formula_read_from_image")
+        b.warn("TS_FORMULA_OCR_REVIEW", "Formula transcribed from an image. Verify its symbols against the PDF.", el=el, severity="info")
     if not expression:
         what = "only its number is in the text layer" if text.strip() else "it has no text layer"
         b.warn("TS_IMAGE_ONLY_CONTENT", f"Page {el.pages[0] if el.pages else '?'}: a formula printed as an image ({what}). "

@@ -1,6 +1,6 @@
 # Definitions JSON 1.3 and definition extraction
 
-Status: implemented on `feature/definition-extraction` (December 2026). **Definitions JSON 1.3 is the only published and supported version**, produced by extractor 1.3.1. Versions 1.0 to 1.2 and the extractor versions before 1.3.1 were development stages that were never released; where sections 12 to 15 or the benchmark name them, they say which stage a measurement or change belongs to. The Phase 1 benchmark and design record are in [definition-extraction-benchmark.md](definition-extraction-benchmark.md) and [definitions-json-proposal.md](definitions-json-proposal.md); section 9 lists where the implementation differs from the proposal. The frontend view is described in section 10, the context of each definition and the status of its scope in section 11, the defining expression, category and validation in section 12, and the audit rounds in sections 13 to 15.
+Status: implemented on `feature/definition-extraction` (December 2026). **Definitions JSON 1.3 is the only published and supported version**, produced by extractor 1.3.2 (section 16). Versions 1.0 to 1.2 and the extractor versions before 1.3.1 were development stages that were never released; where sections 12 to 15 or the benchmark name them, they say which stage a measurement or change belongs to. The Phase 1 benchmark and design record are in [definition-extraction-benchmark.md](definition-extraction-benchmark.md) and [definitions-json-proposal.md](definitions-json-proposal.md); section 9 lists where the implementation differs from the proposal. The frontend view is described in section 10, the context of each definition and the status of its scope in section 11, the defining expression, category and validation in section 12, and the audit rounds in sections 13 to 15.
 
 ODOS writes a `definitions.json` for every processed document: the terms the document defines, each with its verbatim definition text, scope, references and provenance. Extraction reads only the Legal JSON. It uses the document structure and regular expressions (Approach A of the benchmark). It never calls Docling again, an LLM or any other external service, and it has no new dependencies. Rule JSON 3.0 and its prompts are unchanged.
 
@@ -49,7 +49,7 @@ Every rule is generic. No document title, term, section number or document id ap
   "language": "de",
   "legalJsonSha256": "b13893c8b199ebf5…",
   "legalJsonSource": "original",
-  "extractor": { "name": "odos.definitions", "version": "1.3.1", "approach": "legal-json-structure+regex" },
+  "extractor": { "name": "odos.definitions", "version": "1.3.2", "approach": "legal-json-structure+regex" },
   "definitions": [
     {
       "id": "def-2d78041f5ff2c379",
@@ -104,7 +104,7 @@ Every rule is generic. No document title, term, section number or document id ap
 }
 ```
 
-This example follows the output for the invented test act in `backend/tests/test_definitions_extraction.py`. `text` and `parts` are the source statement; `definiens` is the defining expression inside it (section 12).
+This example follows the output for the invented test act in `backend/tests/definitions/test_definitions_extraction.py`. `text` and `parts` are the source statement; `definiens` is the defining expression inside it (section 12).
 
 | Field | Rule |
 |---|---|
@@ -142,7 +142,7 @@ Rules the model and the tests enforce:
 3. **Which Legal JSON.** The *effective* Legal JSON is `document.json` with the text edits of its structure review (`legal_structure_reviews.working_document`). Recording a review decision writes no other file. Definitions follow lazily: they are extracted again on the next request.
 4. **How stale definitions are prevented.** Every read compares the stored `legalJsonSha256`, `legalJsonSource`, `extractor.version` and `$schema` with the current effective Legal JSON, the installed extractor and the published schema. If any differs, extraction runs again from the Legal JSON before the API answers. Only the current schema and extractor are supported; a stored file is never migrated or read as an older version. The same applies to the file route `GET /api/jobs/{id}/files/definitions.json`. A damaged or foreign `definitions.json` is never served. Documents processed before this feature get their definitions on the first request.
 5. **Failures.** An extraction error is logged and recorded in `definitions_status.json` (`state: failed`, error code and message). `definitions.json` is removed, so no definitions of an older text remain. The document stays `completed`. A later request tries again. If `document.json` was produced again while a structure review of the previous text exists, definitions are refused with `structure_review_outdated` (409), exactly as the structure review itself is.
-6. **Atomic writes.** Both files are written to a temporary file and renamed (`llm_input.artifacts._write`). In the API, extraction runs under the job lock, like the reviewed Legal JSON.
+6. **Atomic writes.** Both files are written to a temporary file and renamed (`llm.inputs.artifacts._write`). In the API, extraction runs under the job lock, like the reviewed Legal JSON.
 7. **Status states.** `current` (stored file matches), `stale` (a file or record exists for another text or extractor), `missing` (never extracted) and `failed` (the last extraction for this text failed).
 
 ## 5. API
@@ -175,7 +175,7 @@ Errors carry `detail` (a sentence) and `code`:
 ## 7. Quality
 
 - **Tests** (all content invented):
-  - `backend/tests/test_definitions_extraction.py`: German law, EU English and technical standards. It covers numbered, lettered and nested items; separate term and definition elements; embedded, multi-sentence and parenthetical definitions; scope, exceptions, conditions and inclusions; cross-references; external definitions and imports; duplicate terms; missing and ambiguous entries; soft hyphens; verbatim ranges; stable ids; empty documents; and schema drift and validation.
+  - `backend/tests/definitions/test_definitions_extraction.py`: German law, EU English and technical standards. It covers numbered, lettered and nested items; separate term and definition elements; embedded, multi-sentence and parenthetical definitions; scope, exceptions, conditions and inclusions; cross-references; external definitions and imports; duplicate terms; missing and ambiguous entries; soft hyphens; verbatim ranges; stable ids; empty documents; and schema drift and validation.
   - `test_definitions_patterns.py`: one invented sentence per pattern, plus look-alikes that must not match.
   - `test_definitions_lifecycle.py`: automatic extraction after processing; stale results after reviewed edits and extractor changes; regeneration of an artifact of another schema or extractor version; failure handling; the API; and persistence across an API restart with PostgreSQL.
   - `test_definitions_context.py`: the context layer and citation resolution (section 11) on an invented German act and an invented ISO-style standard (both through the real parser) and an English EU-style act.
@@ -384,7 +384,7 @@ Search, filters, JSON view and download, PDF navigation and stale protection wor
 
 ### 11.7 Example
 
-An invented act (`backend/tests/test_definitions_context.py`) contains these provisions:
+An invented act (`backend/tests/definitions/test_definitions_context.py`) contains these provisions:
 - § 2 (1) 1.: "Glimmtürme: erdachte Türme, die nachts schwach leuchten;"
 - § 2 (2) S. 1: "Leuchtsäulen aus Papier gelten nicht als Glimmtürme."
 - § 3 (1): "1 Der Schutzabstand bemisst sich nach der Glimmhöhe. 2 Glimmhöhe ist das Maß vom Boden bis zur Spitze des Glimmturms. 3 Antennen werden der Glimmhöhe hinzugerechnet. 4 Die Sätze 1 bis 3 gelten für Glimmmasten entsprechend. 5 Das sich ergebende Maß ist G."
@@ -798,4 +798,30 @@ The same four PDFs processed in the Docker image (Linux Docling, isolated stack)
 - **Uses of a second name.** A later use of a second name that is recorded as a designation of a definition ("Leuchtamt") is not linked as `uses_definition`.
 - **Distinction and non-application sentences** inside a technical-standard entry, and diagram designations, remain as in section 14.6.
 - **No live LLM check**, as in section 14.5.
+
+## 16. Printed sentence numbers (extractor 1.3.2)
+
+Found in a benchmark of German building regulations (Bavarian and Saxon acts print Satz numbers, "1 Bauliche Anlagen
+sind …"). A definition part that starts at a printed Satz number (the `marker` of a Legal JSON sentence) now starts
+after it, so `parts[].text` and `text` hold the sentence without its number ("Bauliche Anlagen sind …"). The number
+stays in the Legal JSON text; offsets still point into it. No field changed; `extractor.version` is `1.3.2`, so stored
+1.3.1 results count as stale and are extracted again.
+
+## 17. Classifications, graded designations and sentence scope (12 December 2026)
+
+Found by comparing three documents with expectations written from their text. No field and no version changed, so
+stored results stay as they are until a document is processed again or `EXTRACTOR_VERSION` is raised.
+
+- **Classification.** "Kammern sind helle Kammern, wenn …; im Übrigen sind sie Dunkelkammern" sorts its subject. The
+  record is the class the predicate names (the same noun with an attributive adjective; method `classified-if`), its
+  defining expression the condition, as for an adjective definition. The subject is no longer recorded as defined by
+  "helle Kammern, wenn …". The other branch (after a semicolon, a comma or in the next sentence; method
+  `classified-otherwise`) is a record of its own: its statement is the classification with that clause, its defining
+  expression the kind and the words for the rest of it ("Kammern im Übrigen"). German only.
+- **Graded designation.** A parenthesis whose adjective follows an uninflected adverb of degree or manner is a
+  designation: "(dreifach gelagerte Glocke)", "(ständig bewachter Turm)". The word after it must be a participle;
+  "(einschließlich …)" and "(beispielsweise …)" add or list things and stay excluded.
+- **Sentence scope.** "im Sinne des Satzes N": `scope.governsElementId` is the element in which sentence N of the unit
+  starts (Legal JSON sentence index), not the element of the defining sentence; without the index it is the anchor
+  element as before.
 

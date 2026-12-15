@@ -18,10 +18,14 @@ dependencies = [
     "boto3>=1.40,<2",  # Amazon Bedrock client (odos.llm); reads the Bedrock API key from AWS_BEARER_TOKEN_BEDROCK
     "rdflib>=7.0,<8",  # Digital Twin RDF/JSON-LD ingestion & Pattern Card indexing (odos.validation)
     "pyshacl>=0.26,<1",  # Deterministic W3C SHACL / SHACL-SPARQL execution & meta-SHACL gate (odos.validation)
+    "PyYAML>=6,<7",  # SSSOM metadata block check (odos.ontology_mapping.sssom); already locked as a docling dependency
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=7"]
+# optional multilingual embeddings of the twin-mapping generator (odos.validation.twin_mapping.semantic); without them it
+# falls back to lexical, type, unit and structural evidence. All three already come with docling.
+semantic = ["numpy>=2", "tokenizers>=0.20", "huggingface_hub>=0.30"]
 
 [project.scripts]
 odos = "odos.cli:main"
@@ -41,9 +45,14 @@ select = ["F", "E9"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests"]  # tests/private/ imports conftest and golden_outputs like the tests next to it
+# tests/private/ imports conftest and golden_outputs like the tests next to it. The test directories are on the path too:
+# tests share helpers by module name (`from test_rule_extraction_api import ...`), so every test file name stays unique.
+pythonpath = ["tests", "tests/api", "tests/definitions", "tests/integration", "tests/legal_json", "tests/llm",
+              "tests/ci", "tests/ontology_mapping", "tests/llm/chunking", "tests/llm/extraction", "tests/llm/inputs", "tests/normalization", "tests/parsing",
+              "tests/rule_json", "tests/validation"]
 addopts = "-rs"  # always show why a test was skipped (missing fixtures are reported, never silent)
 markers = [
+    "auto_accept: ontology mapping test with automatic acceptance on",
     "slow: runs the real Docling conversion on a PDF",
     "postgres: needs the odos_test PostgreSQL database (set automatically for tests that use the `db` fixture)",
 ]
