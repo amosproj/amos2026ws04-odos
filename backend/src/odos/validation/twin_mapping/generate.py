@@ -562,6 +562,32 @@ class Generator:
             if not values:
                 return [], {**gates, "type": f"fail: {pi.kind} without a known set of values"}
             table, unmatched = self.value_table(need, values)
+            if not table and pi.kind == "enum":
+                pattern_table = self._prefixed_numeric_table(
+                    need, values
+                )
+
+                if pattern_table:
+                    g = {
+                        **gates,
+                        "type": (
+                            "ok: enum read through a tentative "
+                            "numeric code value table"
+                        ),
+                        "values": (
+                            "choose: consistent numeric suffixes "
+                            "suggest a translation; verify the meaning "
+                            "of every value before confirming"
+                        ),
+                    }
+
+                    spec = {
+                        "path": pi.path,
+                        "values": pattern_table,
+                    }
+
+                    out.append((spec, "derived", 0.5, g))
+                    return out, gates
             if not table:
                 # a declared enum, or a text whose few values repeat across objects (categorical), has the fact's type:
                 # unmatched values leave its meaning open, they do not show that the data is missing
@@ -793,6 +819,64 @@ class Generator:
                 return []
             seen += [v for v in d if v not in seen]
         return seen if 0 < len(seen) <= MAX_DISTINCT and all(isinstance(v, str) for v in seen) else []
+
+    @staticmethod
+    def _prefixed_numeric_table(
+        need: FactNeed, values: list
+    ) -> dict:
+        """A consistent numeric code pattern for human review only.
+
+        Matching numeric suffixes do not prove semantic equivalence.
+        Require a complete, unambiguous one-to-one correspondence.
+        """
+        rule_values = list(need.values)
+
+        if len(values) < 2 or len(values) != len(rule_values):
+            return {}
+
+        if not all(
+            isinstance(v, str)
+            and re.fullmatch(r"(?:0|[1-9][0-9]*)", v)
+            for v in rule_values
+        ):
+            return {}
+
+        if len(set(rule_values)) != len(rule_values):
+            return {}
+
+        table = {}
+        prefixes = set()
+
+        for value in values:
+            if not isinstance(value, str):
+                return {}
+
+            match = re.fullmatch(
+                r"([A-Za-z]+)(0|[1-9][0-9]*)",
+                value,
+            )
+
+            if match is None:
+                return {}
+
+            prefix, number = match.groups()
+            prefixes.add(prefix)
+
+            if number not in rule_values:
+                return {}
+
+            if value in table or number in table.values():
+                return {}
+
+            table[value] = number
+
+        if len(prefixes) != 1:
+            return {}
+
+        if set(table.values()) != set(rule_values):
+            return {}
+
+        return table
 
     def _value_match(self, a: str, b: str) -> float:
         if fold(a).strip() == fold(b).strip():

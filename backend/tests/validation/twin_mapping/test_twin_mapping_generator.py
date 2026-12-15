@@ -161,6 +161,329 @@ def test_an_unknown_unit_or_unmatched_values_never_prove_data_missing():
     _, p = generate(enum, twin, None, entity_classes={"site": ["Site"]})
     assert p["facts"]["site.x"]["status"] == "not_in_twin"
 
+def test_prefixed_numeric_enum_is_offered_for_review_only():
+    rules = _one_fact(
+        {
+            "label": "building class",
+            "type": "enum",
+            "values": ["1", "2", "3", "4", "5"],
+        },
+        "2",
+    )
+
+    schema = [
+        {
+            "@type": "@context",
+            "@base": "b/",
+            "@schema": "s#",
+        },
+        {
+            "@type": "Class",
+            "@id": "Site",
+            "building_class": {
+                "@type": "Optional",
+                "@class": "BuildingClass",
+            },
+        },
+        {
+            "@type": "Enum",
+            "@id": "BuildingClass",
+            "@value": ["GK1", "GK2", "GK3", "GK4", "GK5"],
+        },
+    ]
+
+    twin = [
+        {
+            "@type": "Site",
+            "@id": "Site/1",
+            "building_class": "GK2",
+        },
+        {
+            "@type": "Site",
+            "@id": "Site/2",
+            "building_class": "GK3",
+        },
+    ]
+
+    mapping, proposal = generate(
+        rules,
+        twin,
+        schema,
+        entity_classes={"site": ["Site"]},
+    )
+
+    fact = proposal["facts"]["site.x"]
+
+    # A coding pattern is not proof of semantic equivalence.
+    assert fact["status"] == "unresolved"
+    assert fact["chosen"] is None
+    assert "site.x" not in mapping["facts"]
+
+    candidates = fact["candidates"] + fact.get("moreCandidates", [])
+
+    expected_table = {
+        "GK1": "1",
+        "GK2": "2",
+        "GK3": "3",
+        "GK4": "4",
+        "GK5": "5",
+    }
+
+    matches = [
+        candidate
+        for candidate in candidates
+        if candidate["value"].get("path") == ["building_class"]
+        and candidate["value"].get("values") == expected_table
+    ]
+
+    assert len(matches) == 1
+
+    assert matches[0]["gates"]["values"].startswith("choose")
+
+    binding = compile_mapping(mapping)
+    assert "site.x" not in binding.facts
+
+
+    # A review without a decision must not confirm the candidate.
+    untouched = apply_review(
+        mapping,
+        proposal,
+        [],
+        reviewer="Test Reviewer",
+        date="2026-12-14",
+        ruleset=rules,
+    )
+
+    assert "site.x" not in untouched.mapping["facts"]
+
+    # An unresolved candidate cannot be confirmed without choosing it.
+    with pytest.raises(ReviewError):
+        apply_review(
+            mapping,
+            proposal,
+            [
+                {
+                    "kind": "fact",
+                    "name": "site.x",
+                    "decision": "confirm",
+                }
+            ],
+            reviewer="Test Reviewer",
+            date="2026-12-14",
+            ruleset=rules,
+        )
+
+    # Explicit human selection makes the translation usable.
+    reviewed = apply_review(
+        mapping,
+        proposal,
+        [
+            {
+                "kind": "entity",
+                "name": "site",
+                "decision": "confirm",
+            },
+            {
+                "kind": "fact",
+                "name": "site.x",
+                "decision": "choose",
+                "candidate": matches[0]["id"],
+            },
+        ],
+        reviewer="Test Reviewer",
+        date="2026-12-14",
+        ruleset=rules,
+    )
+
+    confirmed = reviewed.mapping["facts"]["site.x"]
+
+    assert confirmed["mapping"]["status"] == "confirmed"
+
+    assert confirmed["mapping"]["mapping_justification"] == (
+        "semapv:ManualMappingCuration"
+    )
+
+    assert confirmed["value"]["values"] == expected_table
+    assert "site.x" not in reviewed.mapping["unmapped"]
+
+    assert reviewed.coverage["factsConfirmed"] == 1
+
+    assert not [
+        issue for issue in reviewed.issues
+        if issue["severity"] == "error"
+    ], reviewed.issues
+
+    confirmed_binding = compile_mapping(reviewed.mapping)
+
+    assert "site.x" in confirmed_binding.facts
+
+    # Reviewing must not mutate the original generated mapping.
+    assert "site.x" not in mapping["facts"]
+    assert mapping["reviews"] == {}
+
+
+
+@pytest.mark.parametrize(
+    "twin_values, rule_values, expected",
+    [
+        (
+            ["GK1", "GK2", "GK3"],
+            ["1", "2", "3"],
+            {"GK1": "1", "GK2": "2", "GK3": "3"},
+        ),
+        (
+            ["Class1", "Class2", "Class3"],
+            ["1", "2", "3"],
+            {"Class1": "1", "Class2": "2", "Class3": "3"},
+        ),
+        (
+            ["A1", "B2", "C3"],
+            ["1", "2", "3"],
+            {},
+        ),
+        (
+            ["GK1", "GK2", "GK4"],
+            ["1", "2", "3"],
+            {},
+        ),
+        (
+            ["GK1", "GK01", "GK2"],
+            ["1", "2", "3"],
+            {},
+        ),
+        (
+            ["GK1", "GK1", "GK2"],
+            ["1", "2", "3"],
+            {},
+        ),
+        (
+            ["GK1", "GK2"],
+            ["1", "2", "3"],
+            {},
+        ),
+        (
+            ["Dry", "Wet"],
+            ["1", "2"],
+            {},
+        ),
+        (
+            ["GK1"],
+            ["1"],
+            {},
+        ),
+        (
+            ["1", "2", "3"],
+            ["1", "2", "3"],
+            {},
+        ),
+        (
+            ["GK1", "GK2"],
+            [1, 2],
+            {},
+        ),
+        (
+            ["GK1", "GK2"],
+            ["1", "1"],
+            {},
+        ),
+    ],
+)
+def test_prefixed_numeric_enum_pattern_safety(
+    twin_values, rule_values, expected
+):
+    from types import SimpleNamespace
+    from odos.validation.twin_mapping.generate import Generator
+
+    need = SimpleNamespace(values=rule_values)
+
+    assert Generator._prefixed_numeric_table(
+        need, twin_values
+    ) == expected
+
+def test_competing_prefixed_numeric_enums_require_review():
+    rules = _one_fact(
+        {
+            "label": "building class",
+            "type": "enum",
+            "values": ["1", "2", "3"],
+        },
+        "2",
+    )
+
+    schema = [
+        {
+            "@type": "@context",
+            "@base": "b/",
+            "@schema": "s#",
+        },
+        {
+            "@type": "Class",
+            "@id": "Site",
+            "building_class": {
+                "@type": "Optional",
+                "@class": "BuildingClass",
+            },
+            "alternative_class": {
+                "@type": "Optional",
+                "@class": "AlternativeClass",
+            },
+        },
+        {
+            "@type": "Enum",
+            "@id": "BuildingClass",
+            "@value": ["GK1", "GK2", "GK3"],
+        },
+        {
+            "@type": "Enum",
+            "@id": "AlternativeClass",
+            "@value": ["AC1", "AC2", "AC3"],
+        },
+    ]
+
+    twin = [
+        {
+            "@type": "Site",
+            "@id": "Site/1",
+            "building_class": "GK2",
+            "alternative_class": "AC3",
+        },
+        {
+            "@type": "Site",
+            "@id": "Site/2",
+            "building_class": "GK3",
+            "alternative_class": "AC1",
+        },
+    ]
+
+    mapping, proposal = generate(
+        rules,
+        twin,
+        schema,
+        entity_classes={"site": ["Site"]},
+    )
+
+    fact = proposal["facts"]["site.x"]
+    candidates = fact["candidates"] + fact.get(
+        "moreCandidates", []
+    )
+
+    paths = {
+        tuple(candidate["value"]["path"])
+        for candidate in candidates
+        if candidate["gates"].get(
+            "values", ""
+        ).startswith("choose")
+    }
+
+    assert ("building_class",) in paths
+    assert ("alternative_class",) in paths
+
+    assert fact["status"] == "unresolved"
+    assert fact["chosen"] is None
+    assert "site.x" not in mapping["facts"]
+
+    binding = compile_mapping(mapping)
+    assert "site.x" not in binding.facts
 
 def test_an_inverse_reading_equal_to_a_forward_reference_is_dropped():
     rules = {"schemaVersion": "3.0", "document": {"id": "t"},
@@ -736,3 +1059,102 @@ def test_a_class_the_schema_shows_to_be_of_no_subtype_is_proposed_as_exact():
     assert "exact" not in mapping["entities"]["access"]  # a deck may be a lift: the twin has no class for lifts
     mapping, _ = generate(*_walkways(stair_inherits="Deck"), entity_classes=classes, created="2026-12-12")
     assert "exact" not in mapping["entities"]["access"]  # a stair is a deck in this schema
+
+def test_prefixed_numeric_enum_competing_with_exact_values():
+    rules = _one_fact(
+        {
+            "label": "building class",
+            "type": "enum",
+            "values": ["1", "2", "3"],
+        },
+        "2",
+    )
+
+    schema = [
+        {
+            "@type": "@context",
+            "@base": "b/",
+            "@schema": "s#",
+        },
+        {
+            "@type": "Class",
+            "@id": "Site",
+            "building_class": {
+                "@type": "Optional",
+                "@class": "PrefixedClass",
+            },
+            "alternative_class": {
+                "@type": "Optional",
+                "@class": "ExactClass",
+            },
+        },
+        {
+            "@type": "Enum",
+            "@id": "PrefixedClass",
+            "@value": ["GK1", "GK2", "GK3"],
+        },
+        {
+            "@type": "Enum",
+            "@id": "ExactClass",
+            "@value": ["1", "2", "3"],
+        },
+    ]
+
+    twin = [
+        {
+            "@type": "Site",
+            "@id": "Site/1",
+            "building_class": "GK2",
+            "alternative_class": "3",
+        },
+        {
+            "@type": "Site",
+            "@id": "Site/2",
+            "building_class": "GK3",
+            "alternative_class": "1",
+        },
+    ]
+
+    mapping, proposal = generate(
+        rules,
+        twin,
+        schema,
+        entity_classes={"site": ["Site"]},
+    )
+
+    fact = proposal["facts"]["site.x"]
+
+    candidates = fact["candidates"] + fact.get(
+        "moreCandidates", []
+    )
+
+    tentative = next(
+        c for c in candidates
+        if c["value"].get("path") == ["building_class"]
+    )
+
+    exact = next(
+        c for c in candidates
+        if c["value"].get("path") == ["alternative_class"]
+    )
+
+    assert tentative["gates"]["values"].startswith("choose")
+
+    assert not exact["gates"].get(
+        "values", ""
+    ).startswith("choose")
+
+    assert fact["chosen"] != tentative["id"]
+
+    if "site.x" in mapping["facts"]:
+        assert (
+            mapping["facts"]["site.x"]["mapping"]["status"]
+            == "proposed"
+        )
+        assert (
+            mapping["facts"]["site.x"]["value"]["path"]
+            == ["alternative_class"]
+        )
+
+    binding = compile_mapping(mapping)
+    assert "site.x" not in binding.facts
