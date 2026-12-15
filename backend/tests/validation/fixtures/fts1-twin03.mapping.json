@@ -1,0 +1,1287 @@
+{
+  "mappingFormat": "odos-twin-mapping",
+  "mappingVersion": "0.1",
+  "id": "fts1-twin03",
+  "note": "Mapping of the fictional FTS-1 rule set to the fictional maintenance-access twin. Migrated from the phase 2 binding (fts1-twin03.binding.json, format 1.1). Changes: gate.closing_time is a measurement series checked for every run (was: one value only when all runs agree); guard.height, edge.guard_assigned are computed in the RUML document (were computed in Python).",
+  "ruleSet": {
+    "document": "odos-test-zugang-001-2026-11",
+    "file": "backend/tests/rule_json_v3/fixtures/spec.rules-3.0.json"
+  },
+  "ontology": {
+    "schema": "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#",
+    "format": "terminusdb-schema",
+    "file": "dev-fixtures/validation-test-suite/03-fictional-technical-equipment/ontology.json"
+  },
+  "twin": {
+    "format": "terminusdb-documents",
+    "references": "string-id"
+  },
+  "provenance": {
+    "method": "manual",
+    "authors": [
+      "ODOS RUML prototype (Issue #145)"
+    ],
+    "created": "2026-12-10",
+    "derivedFrom": "fts1-twin03.binding.json (binding 1.1, phase 2)",
+    "proposedReadings": {
+      "A-4": "fall height read as the platform height H_P (FTS-1 7.1.1, A.2)",
+      "A-5": "coverage read as 'at least one assigned guardrail' (FTS-1 3.4, 7.1.1)",
+      "status": "awaiting human confirmation; not a review"
+    }
+  },
+  "reviews": {
+    "audit-2026-12-10": {
+      "reviewer": "project lead",
+      "date": "2026-12-10",
+      "scope": "Binding interpretations of Documentation/ruml-validation.md §5.2, approved with the audit."
+    },
+    "phase3-2026-12-10": {
+      "reviewer": "project lead",
+      "date": "2026-12-10",
+      "scope": "Phase 3 decisions: closing-time runs are checked per measurement; a missing release date is unknown unless a rule defines it as a violation."
+    }
+  },
+  "assumptions": {
+    "A-1": {
+      "text": "An omitted self-closing leaf or sliding lock of a passage means the passage has none (closed world).",
+      "risk": "wrong_fail",
+      "status": "accepted",
+      "review": "audit-2026-12-10",
+      "note": "In FTS-1 these facts only enter OR branches of requirements; safe only while no rule uses them in a condition, an exception or must_not."
+    },
+    "A-2": {
+      "text": "An omitted barrier pair means the passage has no double barrier (closed world).",
+      "risk": "wrong_fail",
+      "status": "accepted",
+      "review": "audit-2026-12-10"
+    },
+    "A-3": {
+      "text": "Edges, guardrails and passages take the classification, damages, surface proof and marking of their platform.",
+      "risk": "either",
+      "status": "accepted",
+      "review": "audit-2026-12-10",
+      "note": "The twin records these only per platform."
+    },
+    "A-4": {
+      "text": "The platform height H_P of an edge is its platform's height above the datum.",
+      "risk": "none",
+      "status": "open",
+      "note": "PROPOSED READING, requires human confirmation. Source check by the RUML prototype (2026-12-10): 7.1.1 and A.2 use the platform height H_P, a property of the platform, not a per-edge fall height; the twin documents H_P as height_above_datum_mm. The standard defines no other reference level."
+    },
+    "A-5": {
+      "text": "An edge has an assigned guardrail when PlatformEdge.guardrails lists at least one.",
+      "risk": "none",
+      "status": "open",
+      "note": "PROPOSED READING, requires human confirmation. Source check by the RUML prototype (2026-12-10): 7.1.1 requires an assigned guardrail (3.4: assigned to a specific walkable edge); it states no covered length, so coverage is not part of this requirement."
+    },
+    "A-6": {
+      "text": "A field omitted from a present access release leaves that stated item unknown (open world).",
+      "risk": "none",
+      "status": "accepted",
+      "review": "phase3-2026-12-10",
+      "note": "r-6.2.3 does not define a missing date as a violation."
+    },
+    "A-7": {
+      "text": "AccessPurpose is one closed value, so maintenance_access and other_access are not escape routes.",
+      "risk": "wrong_fail",
+      "status": "accepted",
+      "review": "audit-2026-12-10"
+    },
+    "A-8": {
+      "text": "The closing time t_C of a leaf is measured once per test run; a requirement on t_C must hold for every run.",
+      "risk": "none",
+      "status": "accepted",
+      "review": "phase3-2026-12-10"
+    }
+  },
+  "entities": {
+    "stair": {
+      "classes": [
+        "ModelStair"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ModelStair"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    },
+    "stair_ladder": {
+      "classes": [
+        "ModelLadder"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ModelLadder"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    },
+    "access_component": {
+      "classes": [
+        "MaintenancePlatform"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "MaintenancePlatform"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "exact": [
+        "MaintenancePlatform"
+      ],
+      "note": "A MaintenancePlatform is an access component and none of its subtypes (a platform is not a stair)."
+    },
+    "edge": {
+      "classes": [
+        "PlatformEdge"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "PlatformEdge"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    },
+    "guard": {
+      "classes": [
+        "Guardrail"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "Guardrail"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    },
+    "passage": {
+      "classes": [
+        "GuardrailPassage"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "GuardrailPassage"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    },
+    "gate": {
+      "classes": [
+        "SelfClosingLeaf"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "SelfClosingLeaf"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    },
+    "sliding_lock": {
+      "classes": [
+        "MonitoredSlidingLock"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "MonitoredSlidingLock"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    },
+    "step": {
+      "classes": [
+        "StairStep",
+        "LadderRung"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "StairStep",
+          "LadderRung"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    },
+    "damage": {
+      "classes": [
+        "DamageRecord"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "DamageRecord"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    },
+    "repetition": {
+      "classes": [
+        "ClosingTestRun"
+      ],
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ClosingTestRun"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      }
+    }
+  },
+  "facts": {
+    "access_component.purpose": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "AccessComponent.classification",
+          "AccessClassification.purpose"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "classification",
+          "purpose"
+        ],
+        "values": {
+          "maintenance_access": "Wartungszugang",
+          "escape_route": "Fluchtweg",
+          "other_access": "sonstiger Zugang"
+        },
+        "requires": [
+          [
+            "classification",
+            "evidence_id"
+          ]
+        ]
+      },
+      "byClass": {
+        "PlatformEdge": {
+          "from": [
+            "platform"
+          ]
+        },
+        "Guardrail": {
+          "from": [
+            "edge",
+            "platform"
+          ]
+        },
+        "GuardrailPassage": {
+          "from": [
+            "guardrail",
+            "edge",
+            "platform"
+          ]
+        }
+      },
+      "assumptions": [
+        "A-3",
+        "A-7"
+      ]
+    },
+    "access_component.escape_route": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "AccessComponent.classification",
+          "AccessClassification.purpose"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10",
+        "comment": "AccessPurpose is one value; only escape_route is an escape route."
+      },
+      "value": {
+        "path": [
+          "classification",
+          "purpose"
+        ],
+        "values": {
+          "escape_route": true,
+          "maintenance_access": false,
+          "other_access": false
+        },
+        "requires": [
+          [
+            "classification",
+            "evidence_id"
+          ]
+        ]
+      },
+      "byClass": {
+        "PlatformEdge": {
+          "from": [
+            "platform"
+          ]
+        },
+        "Guardrail": {
+          "from": [
+            "edge",
+            "platform"
+          ]
+        },
+        "GuardrailPassage": {
+          "from": [
+            "guardrail",
+            "edge",
+            "platform"
+          ]
+        }
+      },
+      "assumptions": [
+        "A-3",
+        "A-7"
+      ]
+    },
+    "access_component.powered": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "AccessComponent.classification",
+          "AccessClassification.drive"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "classification",
+          "drive"
+        ],
+        "values": {
+          "non_powered": false,
+          "powered": true
+        },
+        "requires": [
+          [
+            "classification",
+            "evidence_id"
+          ]
+        ]
+      },
+      "byClass": {
+        "PlatformEdge": {
+          "from": [
+            "platform"
+          ]
+        },
+        "Guardrail": {
+          "from": [
+            "edge",
+            "platform"
+          ]
+        },
+        "GuardrailPassage": {
+          "from": [
+            "guardrail",
+            "edge",
+            "platform"
+          ]
+        }
+      },
+      "assumptions": [
+        "A-3"
+      ]
+    },
+    "access_component.model_category": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "AccessComponent.classification",
+          "AccessClassification.model_category"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "classification",
+          "model_category"
+        ],
+        "values": {
+          "permanent_access": "dauerhafter Zugang",
+          "temporary_transport": "temporärer Transport"
+        },
+        "requires": [
+          [
+            "classification",
+            "evidence_id"
+          ]
+        ]
+      },
+      "byClass": {
+        "PlatformEdge": {
+          "from": [
+            "platform"
+          ]
+        },
+        "Guardrail": {
+          "from": [
+            "edge",
+            "platform"
+          ]
+        },
+        "GuardrailPassage": {
+          "from": [
+            "guardrail",
+            "edge",
+            "platform"
+          ]
+        }
+      },
+      "assumptions": [
+        "A-3"
+      ]
+    },
+    "access_component.usage_class": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "AccessComponent.classification",
+          "AccessClassification.use_class"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "classification",
+          "use_class"
+        ]
+      },
+      "byClass": {
+        "PlatformEdge": {
+          "from": [
+            "platform"
+          ]
+        },
+        "Guardrail": {
+          "from": [
+            "edge",
+            "platform"
+          ]
+        },
+        "GuardrailPassage": {
+          "from": [
+            "guardrail",
+            "edge",
+            "platform"
+          ]
+        }
+      },
+      "assumptions": [
+        "A-3"
+      ]
+    },
+    "access_component.damages": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "AccessComponent.damage_assessment",
+          "DamageAssessment.damages"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "damage_assessment",
+          "damages"
+        ]
+      },
+      "byClass": {
+        "PlatformEdge": {
+          "from": [
+            "platform"
+          ]
+        },
+        "Guardrail": {
+          "from": [
+            "edge",
+            "platform"
+          ]
+        },
+        "GuardrailPassage": {
+          "from": [
+            "guardrail",
+            "edge",
+            "platform"
+          ]
+        }
+      },
+      "assumptions": [
+        "A-3"
+      ]
+    },
+    "damage.open": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "DamageRecord.is_open"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "is_open"
+        ]
+      }
+    },
+    "damage.status": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "DamageRecord.status"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "status"
+        ],
+        "values": {
+          "access_blocking": "zugangssperrend",
+          "restricted_use": "nutzungseingeschränkt",
+          "minor": "geringfügig"
+        }
+      }
+    },
+    "stair.clear_width": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ModelStair.clear_width_mm"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "clear_width_mm"
+        ],
+        "unit": "mm"
+      }
+    },
+    "stair.pitch_angle": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ModelStair.pitch_angle_deg"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "pitch_angle_deg"
+        ],
+        "unit": "deg"
+      }
+    },
+    "stair.single_person_access": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ModelStair.single_person_marking"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "single_person_marking"
+        ]
+      }
+    },
+    "stair.steps": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ModelStair.steps"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "steps"
+        ]
+      }
+    },
+    "stair_ladder.pitch_angle": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ModelLadder.pitch_angle_deg"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "pitch_angle_deg"
+        ],
+        "unit": "deg"
+      }
+    },
+    "stair_ladder.steps": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ModelLadder.rungs"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "rungs"
+        ]
+      }
+    },
+    "step.riser_height": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "AccessStep.rise_mm"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "rise_mm"
+        ],
+        "unit": "mm"
+      }
+    },
+    "step.tread_depth": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "AccessStep.tread_mm"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "tread_mm"
+        ],
+        "unit": "mm"
+      }
+    },
+    "edge.platform_height": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "PlatformEdge.platform",
+          "MaintenancePlatform.height_above_datum_mm"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10",
+        "comment": "7.1.1 and A.2 key on the platform height H_P of the edge's platform."
+      },
+      "value": {
+        "path": [
+          "platform",
+          "height_above_datum_mm"
+        ],
+        "unit": "mm"
+      },
+      "assumptions": [
+        "A-4"
+      ]
+    },
+    "edge.closed_wall": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "PlatformEdge.boundary"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "boundary"
+        ],
+        "values": {
+          "open": false,
+          "closed_wall_full": true
+        },
+        "requiresFor": {
+          "closed_wall_full": [
+            [
+              "wall_evidence_id"
+            ]
+          ]
+        }
+      }
+    },
+    "edge.guard_assigned": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "PlatformEdge.guardrails"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10",
+        "comment": "7.1.1 'eine zugeordnete Umwehrung besitzen': at least one guardrail in PlatformEdge.guardrails, counted in the RUML document."
+      },
+      "value": {
+        "path": [
+          "guardrails"
+        ],
+        "derive": "nonEmpty"
+      },
+      "assumptions": [
+        "A-5"
+      ]
+    },
+    "guard.edge": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "Guardrail.edge"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "edge"
+        ]
+      }
+    },
+    "guard.height": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "Guardrail.top_elevation_mm",
+          "Guardrail.standing_surface_elevation_mm"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10",
+        "comment": "H_G is measured from the local standing surface (3.4): top elevation minus standing-surface elevation, computed in the RUML document."
+      },
+      "value": {
+        "derive": "difference",
+        "operands": [
+          {
+            "path": [
+              "top_elevation_mm"
+            ]
+          },
+          {
+            "path": [
+              "standing_surface_elevation_mm"
+            ]
+          }
+        ],
+        "unit": "mm"
+      }
+    },
+    "guard.platform_height": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "Guardrail.edge",
+          "PlatformEdge.platform",
+          "MaintenancePlatform.height_above_datum_mm"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "edge",
+          "platform",
+          "height_above_datum_mm"
+        ],
+        "unit": "mm"
+      },
+      "assumptions": [
+        "A-4"
+      ]
+    },
+    "passage.guard": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "GuardrailPassage.guardrail"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "guardrail"
+        ]
+      }
+    },
+    "passage.gate": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "GuardrailPassage.self_closing_leaf"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "self_closing_leaf"
+        ],
+        "missing": "none"
+      },
+      "assumptions": [
+        "A-1"
+      ]
+    },
+    "passage.sliding_lock": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "GuardrailPassage.sliding_lock"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "sliding_lock"
+        ],
+        "missing": "none"
+      },
+      "assumptions": [
+        "A-1"
+      ]
+    },
+    "passage.material_transfer": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "GuardrailPassage.serves_material_transfer"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "serves_material_transfer"
+        ]
+      }
+    },
+    "passage.person_passage": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "GuardrailPassage.serves_personnel"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "serves_personnel"
+        ]
+      }
+    },
+    "passage.double_barrier": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "GuardrailPassage.barrier_pair"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "barrier_pair"
+        ],
+        "derive": "present"
+      },
+      "assumptions": [
+        "A-2"
+      ]
+    },
+    "gate.closing_time": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "SelfClosingLeaf.test_runs",
+          "ClosingTestRun.closing_time_s"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "phase3-2026-12-10",
+        "comment": "t_C is recorded once per test run; 8.1.2 and 9.2.1 require every run to lie in (0, 4.5] s, so the requirement is checked for every measurement in the RUML document."
+      },
+      "value": {
+        "path": [
+          "test_runs"
+        ],
+        "derive": "series",
+        "item": [
+          "closing_time_s"
+        ],
+        "reading": "every",
+        "unit": "s"
+      },
+      "assumptions": [
+        "A-8"
+      ]
+    },
+    "gate.test_repetitions": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "SelfClosingLeaf.test_runs"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "test_runs"
+        ]
+      }
+    },
+    "repetition.closing_time": {
+      "mapping": {
+        "predicate_id": "skos:exactMatch",
+        "object_id": [
+          "ClosingTestRun.closing_time_s"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "value": {
+        "path": [
+          "closing_time_s"
+        ],
+        "unit": "s"
+      }
+    }
+  },
+  "evidence": {
+    "dokumentierte_zutrittskontrolle": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "ModelStair.documented_access_control"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "present": {
+        "path": [
+          "documented_access_control"
+        ]
+      }
+    },
+    "nachweis_oberflaecheneignung_objektspezi": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "AccessComponent.surface_proof",
+          "SurfaceSuitabilityProof.proof_kind",
+          "Asset.identifier",
+          "SurfaceSuitabilityProof.proof_date"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "present": {
+        "path": [
+          "surface_proof",
+          "proof_kind"
+        ],
+        "values": {
+          "object_specific_test": true,
+          "textual_statement_only": false
+        }
+      },
+      "states": {
+        "Kennung": {
+          "path": [
+            "surface_proof",
+            "identifier"
+          ],
+          "derive": "present"
+        },
+        "Datum": {
+          "path": [
+            "surface_proof",
+            "proof_date"
+          ],
+          "derive": "present"
+        }
+      },
+      "partial": true,
+      "byClass": {
+        "PlatformEdge": {
+          "from": [
+            "platform"
+          ]
+        },
+        "Guardrail": {
+          "from": [
+            "edge",
+            "platform"
+          ]
+        },
+        "GuardrailPassage": {
+          "from": [
+            "guardrail",
+            "edge",
+            "platform"
+          ]
+        }
+      }
+    },
+    "kontrastreiche_textmarkierung_wartungske": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "AccessComponent.maintenance_marking"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "present": {
+        "path": [
+          "maintenance_marking"
+        ],
+        "values": {
+          "high_contrast_text": true,
+          "colour_code_only": false
+        }
+      },
+      "byClass": {
+        "PlatformEdge": {
+          "from": [
+            "platform"
+          ]
+        },
+        "Guardrail": {
+          "from": [
+            "edge",
+            "platform"
+          ]
+        },
+        "GuardrailPassage": {
+          "from": [
+            "guardrail",
+            "edge",
+            "platform"
+          ]
+        }
+      }
+    },
+    "zugangsfreigabe": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "ModelLadder.release",
+          "AccessRelease.released_by",
+          "AccessRelease.release_date"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "phase3-2026-12-10"
+      },
+      "present": {
+        "path": [
+          "release"
+        ],
+        "derive": "present"
+      },
+      "states": {
+        "verantwortliche Person": {
+          "path": [
+            "release",
+            "released_by"
+          ],
+          "derive": "exists"
+        },
+        "Datum": {
+          "path": [
+            "release",
+            "release_date"
+          ],
+          "derive": "exists"
+        }
+      },
+      "assumptions": [
+        "A-6"
+      ]
+    },
+    "dokumentierter_verriegelungszustand": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "MonitoredSlidingLock.locking_state_documented"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "present": {
+        "path": [
+          "locking_state_documented"
+        ]
+      }
+    },
+    "dokumentierter_funktionstest": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "MonitoredSlidingLock.function_test_documented"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10"
+      },
+      "present": {
+        "path": [
+          "function_test_documented"
+        ]
+      }
+    },
+    "nachweis_gegenseitigen_sperrung": {
+      "mapping": {
+        "predicate_id": "skos:closeMatch",
+        "object_id": [
+          "GuardrailPassage.barrier_pair",
+          "BarrierPair.interlock_proof",
+          "InterlockProof.interlock_kind",
+          "InterlockProof.proves_pair"
+        ],
+        "mapping_justification": "semapv:ManualMappingCuration",
+        "status": "confirmed",
+        "review": "audit-2026-12-10",
+        "comment": "The proof states the barrier pair only for a pair-specific test that names this passage's own pair (8.2.3)."
+      },
+      "present": {
+        "path": [
+          "barrier_pair",
+          "interlock_proof",
+          "interlock_kind"
+        ],
+        "values": {
+          "pair_specific_test": true,
+          "generic_description": true
+        }
+      },
+      "states": {
+        "betreffendes Sperrenpaar": {
+          "path": [
+            "barrier_pair",
+            "interlock_proof",
+            "interlock_kind"
+          ],
+          "values": {
+            "pair_specific_test": true,
+            "generic_description": false
+          },
+          "requires": [
+            [
+              "barrier_pair",
+              "interlock_proof",
+              "proves_pair"
+            ]
+          ],
+          "sameAs": [
+            [
+              "barrier_pair",
+              "interlock_proof",
+              "proves_pair"
+            ],
+            [
+              "barrier_pair"
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "unmapped": {
+    "guard.g_min": "derived from H_P in the rule set (A.2); obstacles are modelled per platform, not per guardrail",
+    "guard.obstacle_present": "obstacles (WalkwayObstacle) belong to platforms, not to guardrails",
+    "guard.obstacle_clearance": "obstacles (WalkwayObstacle) belong to platforms, not to guardrails",
+    "stair_ladder.continuous_handrail_left": "continuity is recorded per handrail (side, geometry, inspection), not per ladder",
+    "stair_ladder.continuous_handrail_right": "continuity is recorded per handrail (side, geometry, inspection), not per ladder",
+    "stair_ladder.geometry_complete": "recorded per handrail, not per ladder",
+    "evidence objektspezifisches_pruefergebnis_handlau": "handrail inspection is recorded per handrail",
+    "evidence pruefbericht": "no test report in the twin",
+    "evidence test_schiebesperre": "the sliding-lock test is recorded as two booleans, not as stated items",
+    "action objekt_fehlender_einstufungsangabe_als_e": "reporting actions are not twin data"
+  }
+}

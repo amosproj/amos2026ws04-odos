@@ -279,4 +279,3 @@ def test_the_consumer_refuses_an_alignment_of_a_changed_rule_set(tmp_path):
     other = copy.deepcopy(ruleset)
     other["document"] = {**other["document"], "id": "another-document"}
     assert "wrong_document" in states(ask_consumer(tmp_path, alignment, other)).values()
-

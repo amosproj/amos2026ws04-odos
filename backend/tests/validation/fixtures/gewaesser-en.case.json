@@ -1,0 +1,650 @@
+{
+  "rules": {
+    "schemaVersion": "3.0",
+    "document": {
+      "id": "odos-test-gewaesser-synthetic-2026-12",
+      "title": "Synthetische RUML-Generalitätsregeln: fiktive Gewässerrandstreifenverordnung (von Hand geschrieben, aus keinem Dokument extrahiert)",
+      "version": "Testfixture Konverter 0.4.0",
+      "language": "de",
+      "type": "de_legislation"
+    },
+    "entities": {
+      "flaeche": {"label": "landwirtschaftliche Fläche (synthetisch)"},
+      "gewaesser": {"label": "Gewässer (synthetisch)"},
+      "betrieb": {"label": "Betrieb (synthetisch)"},
+      "lager": {"label": "Güllelager (synthetisch)"}
+    },
+    "facts": {
+      "flaeche.gewaesser": {"label": "angrenzendes Gewässer", "type": "relation", "items": "gewaesser"},
+      "flaeche.betrieb": {"label": "bewirtschaftender Betrieb", "type": "relation", "items": "betrieb"},
+      "flaeche.groesse": {"label": "Flächengröße", "type": "quantity", "unit": "ha"},
+      "flaeche.randstreifen": {"label": "Breite des Randstreifens", "type": "quantity", "unit": "m"},
+      "flaeche.duengung": {"label": "Düngung vorgesehen", "type": "boolean"},
+      "flaeche.groessenklasse": {"label": "Größenklasse", "type": "enum", "values": ["klein", "mittel", "gross"]},
+      "flaeche.gewaessernah": {"label": "gewässernah", "type": "boolean"},
+      "gewaesser.ordnung": {"label": "Gewässerordnung", "type": "enum", "values": ["1", "2", "3"]},
+      "gewaesser.schutzgebiet": {"label": "liegt im Schutzgebiet", "type": "boolean"},
+      "betrieb.oekologisch": {"label": "ökologisch wirtschaftend", "type": "boolean"},
+      "betrieb.konventionell": {"label": "konventionell wirtschaftend", "type": "boolean"},
+      "betrieb.betriebsflaeche": {"label": "Betriebsfläche", "type": "quantity", "unit": "m²"},
+      "lager.volumen": {"label": "Lagervolumen", "type": "quantity", "unit": "m3"}
+    },
+    "rules": [
+      {
+        "id": "def-w-groessenklasse", "type": "definition", "defines": "flaeche.groessenklasse",
+        "text": "Flächen unter 1 ha sind klein, unter 10 ha mittel, sonst groß (synthetisch).",
+        "means": {"cases": [{"when": {"op": "<", "args": [{"fact": "flaeche.groesse"}, {"value": 1, "unit": "ha"}]}, "then": "klein"},
+                            {"when": {"op": "<", "args": [{"fact": "flaeche.groesse"}, {"value": 10, "unit": "ha"}]}, "then": "mittel"}],
+                  "else": "gross"},
+        "src": ["synthetisch/grv/d-1"]
+      },
+      {
+        "id": "def-w-gewaessernah", "type": "definition", "defines": "flaeche.gewaessernah",
+        "text": "Eine Fläche ist gewässernah, wenn sie an ein Gewässer grenzt (synthetisch).",
+        "means": {"op": ">=", "args": [{"op": "count", "over": "flaeche.gewaesser", "as": "$g", "args": [true]}, 1]},
+        "src": ["synthetisch/grv/d-2"]
+      },
+      {
+        "id": "def-w-konventionell", "type": "definition", "defines": "betrieb.konventionell",
+        "text": "Ein Betrieb, der nicht ökologisch wirtschaftet, wirtschaftet konventionell (synthetisch).",
+        "means": {"op": "not", "args": [{"fact": "betrieb.oekologisch"}]},
+        "src": ["synthetisch/grv/d-3"]
+      },
+      {
+        "id": "r-w1", "type": "requirement", "modality": "must", "subject": "flaeche",
+        "text": "Der Randstreifen ist an Gewässern erster Ordnung mindestens 10 m, zweiter Ordnung 5 m und sonst 3 m breit (synthetisch).",
+        "require": {"op": ">=", "args": [{"fact": "flaeche.randstreifen"}, {"cases": [
+          {"when": {"op": "any", "over": "flaeche.gewaesser", "as": "$g", "args": [{"op": "==", "args": [{"fact": "$g.ordnung"}, "1"]}]}, "then": {"value": 10, "unit": "m"}},
+          {"when": {"op": "any", "over": "flaeche.gewaesser", "as": "$g", "args": [{"op": "==", "args": [{"fact": "$g.ordnung"}, "2"]}]}, "then": {"value": 5, "unit": "m"}}],
+          "else": {"value": 3, "unit": "m"}}]},
+        "src": ["synthetisch/grv/1"]
+      },
+      {
+        "id": "r-w2", "type": "requirement", "modality": "must_not", "subject": "flaeche",
+        "text": "Eine Fläche an einem Gewässer im Schutzgebiet darf nicht gedüngt werden (synthetisch).",
+        "when": {"fact": "flaeche.duengung"},
+        "require": {"op": "any", "over": "flaeche.gewaesser", "as": "$g", "args": [{"fact": "$g.schutzgebiet"}]},
+        "src": ["synthetisch/grv/2"]
+      },
+      {
+        "id": "r-w3", "type": "requirement", "modality": "must", "subject": "betrieb",
+        "text": "Die Betriebsfläche beträgt höchstens 50 ha (synthetisch).",
+        "require": {"op": "<=", "args": [{"fact": "betrieb.betriebsflaeche"}, {"value": 50, "unit": "ha"}]},
+        "src": ["synthetisch/grv/3"]
+      },
+      {
+        "id": "r-w4", "type": "requirement", "modality": "must", "subject": "flaeche",
+        "text": "Gewässernahe Flächen über 2 ha haben einen Randstreifen von mindestens 5 m (synthetisch).",
+        "when": {"op": "and", "args": [{"fact": "flaeche.gewaessernah"}, {"op": ">", "args": [{"fact": "flaeche.groesse"}, {"value": 2, "unit": "ha"}]}]},
+        "require": {"op": ">=", "args": [{"fact": "flaeche.randstreifen"}, {"value": 5, "unit": "m"}]},
+        "src": ["synthetisch/grv/4"]
+      },
+      {
+        "id": "r-w5", "type": "requirement", "modality": "must", "subject": "flaeche",
+        "text": "Große Flächen werden von einem ökologisch wirtschaftenden Betrieb bewirtschaftet (synthetisch).",
+        "when": {"op": "==", "args": [{"fact": "flaeche.groessenklasse"}, "gross"]},
+        "require": {"op": "any", "over": "flaeche.betrieb", "as": "$b", "args": [{"fact": "$b.oekologisch"}]},
+        "src": ["synthetisch/grv/5"]
+      },
+      {
+        "id": "r-w6", "type": "requirement", "modality": "must", "subject": "flaeche",
+        "text": "Flächen konventionell wirtschaftender Betriebe haben einen Randstreifen von mindestens 5 m (synthetisch).",
+        "when": {"fact": "flaeche.betrieb.konventionell"},
+        "require": {"op": ">=", "args": [{"fact": "flaeche.randstreifen"}, {"value": 5, "unit": "m"}]},
+        "src": ["synthetisch/grv/6"]
+      },
+      {
+        "id": "r-w7", "type": "requirement", "modality": "must", "subject": "gewaesser",
+        "text": "Gewässer erster Ordnung liegen im Schutzgebiet; für andere entscheidet die Behörde (synthetisch).",
+        "require": {"cases": [{"when": {"op": "==", "args": [{"fact": "gewaesser.ordnung"}, "1"]}, "then": {"fact": "gewaesser.schutzgebiet"}}],
+                    "else": {"judgement": "Ist ein Schutz des Gewässers nach Einschätzung der Behörde erforderlich?"}},
+        "src": ["synthetisch/grv/7"]
+      },
+      {
+        "id": "r-w8", "type": "requirement", "modality": "must", "subject": "lager",
+        "text": "Das Lagervolumen beträgt höchstens 500 m³ (synthetisch; Volumen hat kein Raster: abgelehnt).",
+        "require": {"op": "<=", "args": [{"fact": "lager.volumen"}, {"value": 500, "unit": "m3"}]},
+        "src": ["synthetisch/grv/8"]
+      }
+    ]
+  },
+  "twin": [
+   {
+    "@type": "Farm",
+    "@id": "Farm/hof-a",
+    "identifier": "hof-a",
+    "name": "Hof A",
+    "organic_certified": true,
+    "holding_area_m2": 412000,
+    "livestock_units": 35
+   },
+   {
+    "@type": "Farm",
+    "@id": "Farm/hof-b",
+    "identifier": "hof-b",
+    "name": "Hof B",
+    "organic_certified": false,
+    "holding_area_m2": 1250000
+   },
+   {
+    "@type": "Farm",
+    "@id": "Farm/hof-c",
+    "identifier": "hof-c",
+    "name": "Hof C",
+    "livestock_units": 120
+   },
+   {
+    "@type": "WaterBody",
+    "@id": "WaterBody/muehlbach",
+    "identifier": "muehlbach",
+    "name": "Mühlbach",
+    "order": "third",
+    "navigable": false
+   },
+   {
+    "@type": "WaterBody",
+    "@id": "WaterBody/fluss",
+    "identifier": "fluss",
+    "name": "Fluss",
+    "order": "first",
+    "navigable": true
+   },
+   {
+    "@type": "WaterBody",
+    "@id": "WaterBody/graben",
+    "identifier": "graben",
+    "name": "Graben",
+    "order": "second"
+   },
+   {
+    "@type": "Parcel",
+    "@id": "Parcel/p-1",
+    "identifier": "p-1",
+    "operator": "Farm/hof-a",
+    "adjacent_watercourse": "WaterBody/muehlbach",
+    "area_ha": 3.2,
+    "buffer_strip_width_m": 5,
+    "fertilisation_planned": true,
+    "crop": "wheat",
+    "slope_pct": 4
+   },
+   {
+    "@type": "Parcel",
+    "@id": "Parcel/p-2",
+    "identifier": "p-2",
+    "operator": "Farm/hof-a",
+    "area_ha": 12.5,
+    "fertilisation_planned": true,
+    "crop": "maize"
+   },
+   {
+    "@type": "Parcel",
+    "@id": "Parcel/p-3",
+    "identifier": "p-3",
+    "operator": "Farm/hof-b",
+    "adjacent_watercourse": "WaterBody/fluss",
+    "area_ha": 28,
+    "buffer_strip_width_m": 2.5,
+    "fertilisation_planned": false,
+    "slope_pct": 9
+   },
+   {
+    "@type": "Parcel",
+    "@id": "Parcel/p-4",
+    "identifier": "p-4",
+    "operator": "Farm/hof-b",
+    "adjacent_watercourse": "WaterBody/graben",
+    "area_ha": 0.8,
+    "buffer_strip_width_m": 1,
+    "fertilisation_planned": true
+   },
+   {
+    "@type": "Parcel",
+    "@id": "Parcel/p-5",
+    "identifier": "p-5",
+    "operator": "Farm/hof-c",
+    "adjacent_watercourse": "WaterBody/muehlbach",
+    "fertilisation_planned": true,
+    "crop": "grassland"
+   },
+   {
+    "@type": "SlurryStore",
+    "@id": "SlurryStore/t-1",
+    "identifier": "t-1",
+    "farm": "Farm/hof-a",
+    "capacity_m3": 900,
+    "covered": true
+   },
+   {
+    "@type": "SlurryStore",
+    "@id": "SlurryStore/t-2",
+    "identifier": "t-2",
+    "farm": "Farm/hof-c",
+    "capacity_m3": 2400,
+    "covered": false
+   }
+  ],
+  "schema": [
+   {
+    "@type": "@context",
+    "@base": "https://example.invalid/odos/fixtures/farm-holdings/data/",
+    "@schema": "https://example.invalid/odos/fixtures/farm-holdings/schema#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+   },
+   {
+    "@type": "Class",
+    "@id": "Thing",
+    "@documentation": {
+     "@label": "Thing",
+     "@comment": "Common root of the farm holdings twin.",
+     "@properties": {
+      "identifier": "Stable key.",
+      "name": "Display name."
+     }
+    },
+    "@abstract": [],
+    "identifier": "xsd:string",
+    "name": {
+     "@type": "Optional",
+     "@class": "xsd:string"
+    }
+   },
+   {
+    "@type": "Enum",
+    "@id": "WatercourseOrder",
+    "@documentation": {
+     "@comment": "Administrative order of a watercourse (first order = largest)."
+    },
+    "@value": [
+     "first",
+     "second",
+     "third"
+    ]
+   },
+   {
+    "@type": "Class",
+    "@id": "Parcel",
+    "@documentation": {
+     "@label": "Field parcel",
+     "@comment": "An agricultural field parcel managed by one farm.",
+     "@properties": {
+      "adjacent_watercourse": "Watercourse bordering the parcel, if any.",
+      "operator": "Farm that manages the parcel.",
+      "area_ha": "Parcel size in hectares (ha).",
+      "buffer_strip_width_m": "Width of the unfertilised strip along the water in metres (m).",
+      "fertilisation_planned": "Whether fertiliser application is planned this season.",
+      "crop": "Main crop.",
+      "slope_pct": "Mean slope in percent."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Thing",
+    "adjacent_watercourse": {
+     "@type": "Optional",
+     "@class": "WaterBody"
+    },
+    "operator": "Farm",
+    "area_ha": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    },
+    "buffer_strip_width_m": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    },
+    "fertilisation_planned": {
+     "@type": "Optional",
+     "@class": "xsd:boolean"
+    },
+    "crop": {
+     "@type": "Optional",
+     "@class": "xsd:string"
+    },
+    "slope_pct": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    }
+   },
+   {
+    "@type": "Class",
+    "@id": "WaterBody",
+    "@documentation": {
+     "@label": "Water body",
+     "@comment": "A river, stream or ditch.",
+     "@properties": {
+      "order": "Order of the watercourse.",
+      "navigable": "Whether the water body is navigable."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Thing",
+    "order": {
+     "@type": "Optional",
+     "@class": "WatercourseOrder"
+    },
+    "navigable": {
+     "@type": "Optional",
+     "@class": "xsd:boolean"
+    }
+   },
+   {
+    "@type": "Class",
+    "@id": "Farm",
+    "@documentation": {
+     "@label": "Farm",
+     "@comment": "An agricultural holding.",
+     "@properties": {
+      "organic_certified": "Certified organic farming.",
+      "holding_area_m2": "Total utilised area of the holding in square metres (m²).",
+      "livestock_units": "Livestock units (LU)."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Thing",
+    "organic_certified": {
+     "@type": "Optional",
+     "@class": "xsd:boolean"
+    },
+    "holding_area_m2": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    },
+    "livestock_units": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    }
+   },
+   {
+    "@type": "Class",
+    "@id": "SlurryStore",
+    "@documentation": {
+     "@label": "Slurry store",
+     "@comment": "A tank or lagoon for liquid manure.",
+     "@properties": {
+      "farm": "Farm owning the store.",
+      "capacity_m3": "Storage capacity in cubic metres (m³).",
+      "covered": "Whether the store is covered."
+     }
+    },
+    "@key": {
+     "@type": "Lexical",
+     "@fields": [
+      "identifier"
+     ]
+    },
+    "@inherits": "Thing",
+    "farm": "Farm",
+    "capacity_m3": {
+     "@type": "Optional",
+     "@class": "xsd:decimal"
+    },
+    "covered": {
+     "@type": "Optional",
+     "@class": "xsd:boolean"
+    }
+   }
+  ],
+  "gold": {
+   "mappingFormat": "odos-twin-mapping",
+   "mappingVersion": "0.1",
+   "id": "gold-gewaesser-en",
+   "note": "Gold: German synthetic water-protection rules -> English-named fictional farm twin. WaterBody.navigable is a boolean distractor.",
+   "ruleSet": {
+    "document": "odos-test-gewaesser-synthetic-2026-12"
+   },
+   "ontology": {
+    "schema": "https://example.invalid/odos/fixtures/farm-holdings/schema#",
+    "format": "terminusdb-schema"
+   },
+   "twin": {
+    "format": "terminusdb-documents",
+    "references": "string-id"
+   },
+   "provenance": {
+    "method": "manual",
+    "authors": [
+     "ODOS twin-mapping benchmark"
+    ],
+    "created": "2026-12-11"
+   },
+   "reviews": {
+    "gold-2026-12-11": {
+     "reviewer": "ODOS twin-mapping benchmark (hand-written gold)",
+     "date": "2026-12-11",
+     "scope": "Fictional test twin; written before the generator was run on it."
+    }
+   },
+   "entities": {
+    "flaeche": {
+     "classes": [
+      "Parcel"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Parcel"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    },
+    "gewaesser": {
+     "classes": [
+      "WaterBody"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "WaterBody"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    },
+    "betrieb": {
+     "classes": [
+      "Farm"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Farm"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    },
+    "lager": {
+     "classes": [
+      "SlurryStore"
+     ],
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "SlurryStore"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     }
+    }
+   },
+   "facts": {
+    "flaeche.gewaesser": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Parcel.adjacent_watercourse"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "adjacent_watercourse"
+      ],
+      "missing": "none"
+     }
+    },
+    "flaeche.betrieb": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Parcel.operator"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "operator"
+      ]
+     }
+    },
+    "flaeche.groesse": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Parcel.area_ha"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "area_ha"
+      ],
+      "unit": "ha"
+     }
+    },
+    "flaeche.randstreifen": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Parcel.buffer_strip_width_m"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "buffer_strip_width_m"
+      ],
+      "unit": "m"
+     }
+    },
+    "flaeche.duengung": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Parcel.fertilisation_planned"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "fertilisation_planned"
+      ]
+     }
+    },
+    "gewaesser.ordnung": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "WaterBody.order"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "order"
+      ],
+      "values": {
+       "first": "1",
+       "second": "2",
+       "third": "3"
+      }
+     }
+    },
+    "betrieb.oekologisch": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Farm.organic_certified"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "organic_certified"
+      ]
+     }
+    },
+    "betrieb.betriebsflaeche": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "Farm.holding_area_m2"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "holding_area_m2"
+      ],
+      "unit": "m2"
+     }
+    },
+    "lager.volumen": {
+     "mapping": {
+      "predicate_id": "skos:exactMatch",
+      "object_id": [
+       "SlurryStore.capacity_m3"
+      ],
+      "mapping_justification": "semapv:ManualMappingCuration",
+      "status": "confirmed",
+      "review": "gold-2026-12-11"
+     },
+     "value": {
+      "path": [
+       "capacity_m3"
+      ],
+      "unit": "m3"
+     }
+    }
+   },
+   "unmapped": {
+    "gewaesser.schutzgebiet": "not in twin: the twin does not record protected areas"
+   }
+  }
+}

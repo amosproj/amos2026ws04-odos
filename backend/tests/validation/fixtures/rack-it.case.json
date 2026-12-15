@@ -1,0 +1,1352 @@
+{
+  "rules": {
+    "schemaVersion": "3.0",
+    "document": {
+      "id": "odos-test-rack-it",
+      "title": "Synthetic blind test rules: fictional warehouse racking standard FRS-7 (hand-written, not extracted from any document)",
+      "version": "generator 2.0 blind fixture",
+      "language": "en",
+      "type": "technical_standard"
+    },
+    "entities": {
+      "warehouse": {
+        "label": "warehouse"
+      },
+      "rack": {
+        "label": "storage rack"
+      },
+      "beam": {
+        "label": "beam level"
+      },
+      "upright": {
+        "label": "upright frame"
+      },
+      "inspection": {
+        "label": "rack inspection"
+      }
+    },
+    "facts": {
+      "warehouse.sprinklered": {
+        "label": "protected by sprinklers",
+        "type": "boolean"
+      },
+      "warehouse.seismic_zone": {
+        "label": "seismic zone",
+        "type": "enum",
+        "values": [
+          "zone_1",
+          "zone_2",
+          "zone_3"
+        ]
+      },
+      "warehouse.floor_area": {
+        "label": "floor area",
+        "type": "quantity",
+        "unit": "m2"
+      },
+      "warehouse.racks": {
+        "label": "racks of the warehouse",
+        "type": "collection",
+        "items": "rack"
+      },
+      "rack.warehouse": {
+        "label": "warehouse of the rack",
+        "type": "relation",
+        "items": "warehouse"
+      },
+      "rack.height": {
+        "label": "overall rack height",
+        "type": "quantity",
+        "unit": "m"
+      },
+      "rack.total_load": {
+        "label": "total load on all beam levels",
+        "type": "quantity",
+        "unit": "kg"
+      },
+      "rack.highest_beam_level": {
+        "label": "height of the highest beam level",
+        "type": "quantity",
+        "unit": "m"
+      },
+      "rack.has_load_notice": {
+        "label": "load notice displayed",
+        "type": "boolean"
+      },
+      "rack.all_uprights_anchored": {
+        "label": "all upright frames anchored to the floor",
+        "type": "boolean"
+      },
+      "rack.has_damaged_upright": {
+        "label": "an upright frame is damaged",
+        "type": "boolean"
+      },
+      "rack.upright_count": {
+        "label": "number of upright frames",
+        "type": "integer"
+      },
+      "rack.has_passed_inspection": {
+        "label": "has an inspection with the result compliant",
+        "type": "boolean"
+      },
+      "beam.load": {
+        "label": "load on the beam level",
+        "type": "quantity",
+        "unit": "kg"
+      },
+      "beam.safe_working_load": {
+        "label": "safe working load of the beam level",
+        "type": "quantity",
+        "unit": "kg"
+      },
+      "beam.warehouse": {
+        "label": "warehouse of the beam level",
+        "type": "relation",
+        "items": "warehouse"
+      },
+      "upright.anchored": {
+        "label": "anchored to the floor",
+        "type": "boolean"
+      },
+      "inspection.date": {
+        "label": "inspection date",
+        "type": "date"
+      },
+      "inspection.inspector_qualified": {
+        "label": "inspector holds a racking qualification",
+        "type": "boolean"
+      }
+    },
+    "rules": [
+      {
+        "id": "r-k1",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "beam",
+        "text": "The load on a beam level does not exceed its safe working load. (synthetic)",
+        "require": {
+          "op": "<=",
+          "args": [
+            {
+              "fact": "beam.load"
+            },
+            {
+              "fact": "beam.safe_working_load"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-k1"
+        ]
+      },
+      {
+        "id": "r-k2",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "rack",
+        "text": "The total load of a rack is at most 24000 kg. (synthetic)",
+        "require": {
+          "op": "<=",
+          "args": [
+            {
+              "fact": "rack.total_load"
+            },
+            {
+              "value": 24000,
+              "unit": "kg"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-k2"
+        ]
+      },
+      {
+        "id": "r-k3",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "rack",
+        "text": "A rack displays a load notice. (synthetic)",
+        "require": {
+          "fact": "rack.has_load_notice"
+        },
+        "src": [
+          "synthetic/r-k3"
+        ]
+      },
+      {
+        "id": "r-k4",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "rack",
+        "text": "A rack higher than 6 m has all upright frames anchored to the floor. (synthetic)",
+        "require": {
+          "fact": "rack.all_uprights_anchored"
+        },
+        "src": [
+          "synthetic/r-k4"
+        ],
+        "when": {
+          "op": ">",
+          "args": [
+            {
+              "fact": "rack.height"
+            },
+            {
+              "value": 6,
+              "unit": "m"
+            }
+          ]
+        }
+      },
+      {
+        "id": "r-k5",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "rack",
+        "text": "A rack with a damaged upright frame is not used. (synthetic)",
+        "require": {
+          "op": "not",
+          "args": [
+            {
+              "fact": "rack.has_damaged_upright"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-k5"
+        ]
+      },
+      {
+        "id": "r-k6",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "rack",
+        "text": "A rack has at least two upright frames. (synthetic)",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "rack.upright_count"
+            },
+            2
+          ]
+        },
+        "src": [
+          "synthetic/r-k6"
+        ]
+      },
+      {
+        "id": "r-k7",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "rack",
+        "text": "The highest beam level of a rack is at most 10 m above the floor. (synthetic)",
+        "require": {
+          "op": "<=",
+          "args": [
+            {
+              "fact": "rack.highest_beam_level"
+            },
+            {
+              "value": 10,
+              "unit": "m"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-k7"
+        ]
+      },
+      {
+        "id": "r-k8",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "rack",
+        "text": "A rack in a warehouse without sprinklers is at most 7.5 m high. (synthetic)",
+        "require": {
+          "op": "<=",
+          "args": [
+            {
+              "fact": "rack.height"
+            },
+            {
+              "value": 7.5,
+              "unit": "m"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-k8"
+        ],
+        "when": {
+          "op": "not",
+          "args": [
+            {
+              "fact": "rack.warehouse.sprinklered"
+            }
+          ]
+        }
+      },
+      {
+        "id": "r-k9",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "rack",
+        "text": "A rack has passed an inspection. (synthetic)",
+        "require": {
+          "fact": "rack.has_passed_inspection"
+        },
+        "src": [
+          "synthetic/r-k9"
+        ]
+      },
+      {
+        "id": "r-k10",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "inspection",
+        "text": "Racks are inspected by a qualified inspector. (synthetic)",
+        "require": {
+          "fact": "inspection.inspector_qualified"
+        },
+        "src": [
+          "synthetic/r-k10"
+        ]
+      },
+      {
+        "id": "r-k11",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "beam",
+        "text": "Beam levels in sprinklered warehouses carry at most 3000 kg. (synthetic)",
+        "require": {
+          "op": "<=",
+          "args": [
+            {
+              "fact": "beam.load"
+            },
+            {
+              "value": 3000,
+              "unit": "kg"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-k11"
+        ],
+        "when": {
+          "fact": "beam.warehouse.sprinklered"
+        }
+      },
+      {
+        "id": "r-k12",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "warehouse",
+        "text": "A warehouse in seismic zone 3 has at most 2000 m2 of floor area. (synthetic)",
+        "require": {
+          "op": "<=",
+          "args": [
+            {
+              "fact": "warehouse.floor_area"
+            },
+            {
+              "value": 2000,
+              "unit": "m2"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-k12"
+        ],
+        "when": {
+          "op": "==",
+          "args": [
+            {
+              "fact": "warehouse.seismic_zone"
+            },
+            "zone_3"
+          ]
+        }
+      },
+      {
+        "id": "r-k13",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "warehouse",
+        "text": "Every rack of a warehouse displays a load notice. (synthetic)",
+        "require": {
+          "op": "all",
+          "over": "warehouse.racks",
+          "as": "$r",
+          "args": [
+            {
+              "fact": "$r.has_load_notice"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-k13"
+        ]
+      },
+      {
+        "id": "r-k14",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "inspection",
+        "text": "Inspections are dated after 2020-01-01. (synthetic)",
+        "require": {
+          "op": ">",
+          "args": [
+            {
+              "fact": "inspection.date"
+            },
+            {
+              "date": "2020-01-01"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/r-k14"
+        ]
+      },
+      {
+        "id": "r-k15",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "upright",
+        "text": "Every upright frame is anchored. (synthetic)",
+        "require": {
+          "fact": "upright.anchored"
+        },
+        "src": [
+          "synthetic/r-k15"
+        ]
+      }
+    ]
+  },
+  "twin": [
+    {
+      "@type": "Magazzino",
+      "@id": "Magazzino/nord",
+      "identificativo": "nord",
+      "sprinkler": true,
+      "lunghezza_m": 60,
+      "larghezza_m": 40,
+      "scaffali": [
+        "ScaffalePallet/n1",
+        "ScaffalePallet/n2",
+        "ScaffaleCantilever/n3"
+      ]
+    },
+    {
+      "@type": "Magazzino",
+      "@id": "Magazzino/sud",
+      "identificativo": "sud",
+      "sprinkler": false,
+      "lunghezza_m": 30,
+      "larghezza_m": 25,
+      "scaffali": [
+        "ScaffalePallet/s1"
+      ]
+    },
+    {
+      "@type": "Carrello",
+      "@id": "Carrello/c1",
+      "identificativo": "c1",
+      "portata_kg": 2500,
+      "altezza_m": 9.5
+    },
+    {
+      "@type": "Carrello",
+      "@id": "Carrello/c2",
+      "identificativo": "c2",
+      "portata_kg": 1600,
+      "altezza_m": 6.0
+    },
+    {
+      "@type": "ScaffalePallet",
+      "@id": "ScaffalePallet/n1",
+      "identificativo": "n1",
+      "altezza_m": 8.5,
+      "cartelli_portata": 2,
+      "livelli": [
+        "Livello/n1-0",
+        "Livello/n1-1",
+        "Livello/n1-2"
+      ],
+      "montanti": [
+        "Montante/n1-0",
+        "Montante/n1-1",
+        "Montante/n1-2"
+      ],
+      "ispezioni": [
+        "Ispezione/n1-0"
+      ]
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/n1-0",
+      "identificativo": "n1-0",
+      "quota_m": 1.5,
+      "carico_kg": 1800,
+      "portata_kg": 2400
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/n1-1",
+      "identificativo": "n1-1",
+      "quota_m": 3.0,
+      "carico_kg": 2200,
+      "portata_kg": 2400
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/n1-2",
+      "identificativo": "n1-2",
+      "quota_m": 4.5,
+      "carico_kg": 2600,
+      "portata_kg": 2400
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/n1-0",
+      "identificativo": "n1-0",
+      "ancorato": true,
+      "danneggiato": false
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/n1-1",
+      "identificativo": "n1-1",
+      "ancorato": true,
+      "danneggiato": false
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/n1-2",
+      "identificativo": "n1-2",
+      "ancorato": true,
+      "danneggiato": false
+    },
+    {
+      "@type": "Ispezione",
+      "@id": "Ispezione/n1-0",
+      "identificativo": "n1-0",
+      "data": "2025-03-10",
+      "esito": "conforme"
+    },
+    {
+      "@type": "ScaffalePallet",
+      "@id": "ScaffalePallet/n2",
+      "identificativo": "n2",
+      "altezza_m": 11.0,
+      "cartelli_portata": 0,
+      "livelli": [
+        "Livello/n2-0",
+        "Livello/n2-1",
+        "Livello/n2-2",
+        "Livello/n2-3"
+      ],
+      "montanti": [
+        "Montante/n2-0",
+        "Montante/n2-1",
+        "Montante/n2-2"
+      ],
+      "ispezioni": [
+        "Ispezione/n2-0"
+      ]
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/n2-0",
+      "identificativo": "n2-0",
+      "quota_m": 2.0,
+      "carico_kg": 2000,
+      "portata_kg": 3000
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/n2-1",
+      "identificativo": "n2-1",
+      "quota_m": 4.0,
+      "carico_kg": 2000,
+      "portata_kg": 3000
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/n2-2",
+      "identificativo": "n2-2",
+      "quota_m": 6.0,
+      "carico_kg": 1500,
+      "portata_kg": 3000
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/n2-3",
+      "identificativo": "n2-3",
+      "quota_m": 10.5,
+      "carico_kg": 900,
+      "portata_kg": 3000
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/n2-0",
+      "identificativo": "n2-0",
+      "ancorato": true,
+      "danneggiato": false
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/n2-1",
+      "identificativo": "n2-1",
+      "ancorato": false,
+      "danneggiato": true
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/n2-2",
+      "identificativo": "n2-2",
+      "ancorato": true,
+      "danneggiato": false
+    },
+    {
+      "@type": "Ispezione",
+      "@id": "Ispezione/n2-0",
+      "identificativo": "n2-0",
+      "data": "2025-04-02",
+      "esito": "non_conforme"
+    },
+    {
+      "@type": "ScaffaleCantilever",
+      "@id": "ScaffaleCantilever/n3",
+      "identificativo": "n3",
+      "altezza_m": 5.0,
+      "cartelli_portata": 1,
+      "livelli": [
+        "Livello/n3-0",
+        "Livello/n3-1"
+      ],
+      "montanti": [
+        "Montante/n3-0",
+        "Montante/n3-1"
+      ],
+      "ispezioni": [],
+      "lunghezza_bracci_m": 1.2
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/n3-0",
+      "identificativo": "n3-0",
+      "quota_m": 1.0,
+      "carico_kg": 800,
+      "portata_kg": 1200
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/n3-1",
+      "identificativo": "n3-1",
+      "quota_m": 2.5,
+      "carico_kg": 700,
+      "portata_kg": 1200
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/n3-0",
+      "identificativo": "n3-0",
+      "ancorato": true,
+      "danneggiato": false
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/n3-1",
+      "identificativo": "n3-1",
+      "ancorato": true,
+      "danneggiato": false
+    },
+    {
+      "@type": "ScaffalePallet",
+      "@id": "ScaffalePallet/s1",
+      "identificativo": "s1",
+      "altezza_m": 8.0,
+      "cartelli_portata": 1,
+      "livelli": [
+        "Livello/s1-0",
+        "Livello/s1-1"
+      ],
+      "montanti": [
+        "Montante/s1-0",
+        "Montante/s1-1"
+      ],
+      "ispezioni": [
+        "Ispezione/s1-0",
+        "Ispezione/s1-1"
+      ]
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/s1-0",
+      "identificativo": "s1-0",
+      "quota_m": 2.0,
+      "carico_kg": 3200,
+      "portata_kg": 3500
+    },
+    {
+      "@type": "Livello",
+      "@id": "Livello/s1-1",
+      "identificativo": "s1-1",
+      "quota_m": 4.0,
+      "carico_kg": 3100,
+      "portata_kg": 3500
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/s1-0",
+      "identificativo": "s1-0",
+      "ancorato": false,
+      "danneggiato": false
+    },
+    {
+      "@type": "Montante",
+      "@id": "Montante/s1-1",
+      "identificativo": "s1-1",
+      "ancorato": false,
+      "danneggiato": false
+    },
+    {
+      "@type": "Ispezione",
+      "@id": "Ispezione/s1-0",
+      "identificativo": "s1-0",
+      "data": "2019-11-20",
+      "esito": "con_riserva"
+    },
+    {
+      "@type": "Ispezione",
+      "@id": "Ispezione/s1-1",
+      "identificativo": "s1-1",
+      "data": "2025-05-05",
+      "esito": "conforme"
+    }
+  ],
+  "schema": [
+    {
+      "@type": "@context",
+      "@base": "https://example.invalid/odos/fixtures/scaffalature/data/",
+      "@schema": "https://example.invalid/odos/fixtures/scaffalature/schema#",
+      "xsd": "http://www.w3.org/2001/XMLSchema#"
+    },
+    {
+      "@type": "Enum",
+      "@id": "Esito",
+      "@value": [
+        "conforme",
+        "non_conforme",
+        "con_riserva"
+      ]
+    },
+    {
+      "@type": "Class",
+      "@id": "Oggetto",
+      "@abstract": [],
+      "identificativo": "xsd:string",
+      "@documentation": {
+        "@comment": "Radice comune.",
+        "@properties": {
+          "identificativo": "Chiave stabile."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Magazzino",
+      "@inherits": [
+        "Oggetto"
+      ],
+      "sprinkler": {
+        "@type": "Optional",
+        "@class": "xsd:boolean"
+      },
+      "lunghezza_m": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "larghezza_m": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "scaffali": {
+        "@type": "Set",
+        "@class": "Scaffale"
+      },
+      "@documentation": {
+        "@comment": "Magazzino con scaffalature.",
+        "@properties": {
+          "sprinkler": "Impianto sprinkler presente.",
+          "lunghezza_m": "Lunghezza interna in metri.",
+          "larghezza_m": "Larghezza interna in metri.",
+          "scaffali": "Scaffalature installate."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Scaffale",
+      "@abstract": [],
+      "@inherits": [
+        "Oggetto"
+      ],
+      "altezza_m": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "livelli": {
+        "@type": "Set",
+        "@class": "Livello"
+      },
+      "montanti": {
+        "@type": "Set",
+        "@class": "Montante"
+      },
+      "ispezioni": {
+        "@type": "Set",
+        "@class": "Ispezione"
+      },
+      "cartelli_portata": {
+        "@type": "Optional",
+        "@class": "xsd:integer"
+      },
+      "@documentation": {
+        "@comment": "Scaffalatura (astratta).",
+        "@properties": {
+          "altezza_m": "Altezza complessiva.",
+          "livelli": "Livelli di carico (correnti).",
+          "montanti": "Spalle verticali.",
+          "ispezioni": "Verifiche periodiche eseguite.",
+          "cartelli_portata": "Numero di cartelli di portata esposti."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "ScaffalePallet",
+      "@inherits": [
+        "Scaffale"
+      ],
+      "@documentation": {
+        "@comment": "Scaffalatura porta-pallet."
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "ScaffaleCantilever",
+      "@inherits": [
+        "Scaffale"
+      ],
+      "lunghezza_bracci_m": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "@documentation": {
+        "@comment": "Scaffalatura cantilever per carichi lunghi.",
+        "@properties": {
+          "lunghezza_bracci_m": "Lunghezza dei bracci."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Livello",
+      "@inherits": [
+        "Oggetto"
+      ],
+      "quota_m": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "carico_kg": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "portata_kg": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "@documentation": {
+        "@comment": "Livello di carico di una scaffalatura.",
+        "@properties": {
+          "quota_m": "Altezza del livello dal pavimento.",
+          "carico_kg": "Carico attuale sul livello.",
+          "portata_kg": "Portata ammessa del livello."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Montante",
+      "@inherits": [
+        "Oggetto"
+      ],
+      "ancorato": {
+        "@type": "Optional",
+        "@class": "xsd:boolean"
+      },
+      "danneggiato": {
+        "@type": "Optional",
+        "@class": "xsd:boolean"
+      },
+      "@documentation": {
+        "@comment": "Spalla (montante) di una scaffalatura.",
+        "@properties": {
+          "ancorato": "Fissato al pavimento con tasselli.",
+          "danneggiato": "Danno visibile rilevato."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Ispezione",
+      "@inherits": [
+        "Oggetto"
+      ],
+      "data": {
+        "@type": "Optional",
+        "@class": "xsd:date"
+      },
+      "esito": {
+        "@type": "Optional",
+        "@class": "Esito"
+      },
+      "@documentation": {
+        "@comment": "Verifica periodica della scaffalatura.",
+        "@properties": {
+          "data": "Data della verifica.",
+          "esito": "Esito della verifica."
+        }
+      }
+    },
+    {
+      "@type": "Class",
+      "@id": "Carrello",
+      "@inherits": [
+        "Oggetto"
+      ],
+      "portata_kg": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "altezza_m": {
+        "@type": "Optional",
+        "@class": "xsd:decimal"
+      },
+      "@documentation": {
+        "@comment": "Carrello elevatore.",
+        "@properties": {
+          "portata_kg": "Portata nominale del carrello.",
+          "altezza_m": "Altezza massima di sollevamento."
+        }
+      }
+    }
+  ],
+  "gold": {
+    "mappingFormat": "odos-twin-mapping",
+    "mappingVersion": "0.1",
+    "id": "gold-rack-it",
+    "note": "Gold (blind fixture, Generator 2.0): English synthetic racking rules -> Italian-named fictional warehouse twin.",
+    "ruleSet": {
+      "document": "odos-test-rack-it"
+    },
+    "ontology": {
+      "schema": "https://example.invalid/odos/fixtures/scaffalature/schema#",
+      "format": "terminusdb-schema"
+    },
+    "twin": {
+      "format": "terminusdb-documents",
+      "references": "string-id"
+    },
+    "provenance": {
+      "method": "manual",
+      "authors": [
+        "ODOS twin-mapping benchmark"
+      ],
+      "created": "2026-12-11"
+    },
+    "reviews": {
+      "gold-2026-12-11": {
+        "reviewer": "ODOS twin-mapping benchmark (hand-written gold)",
+        "date": "2026-12-11",
+        "scope": "Fictional blind test twin for Generator 2.0; written before the 2.0 code."
+      }
+    },
+    "entities": {
+      "warehouse": {
+        "classes": [
+          "Magazzino"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "Magazzino"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        }
+      },
+      "rack": {
+        "classes": [
+          "ScaffaleCantilever",
+          "ScaffalePallet"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "ScaffaleCantilever",
+            "ScaffalePallet"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        }
+      },
+      "beam": {
+        "classes": [
+          "Livello"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "Livello"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        }
+      },
+      "upright": {
+        "classes": [
+          "Montante"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "Montante"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        }
+      },
+      "inspection": {
+        "classes": [
+          "Ispezione"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "Ispezione"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        }
+      }
+    },
+    "facts": {
+      "warehouse.sprinklered": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "sprinkler"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "sprinkler"
+          ]
+        }
+      },
+      "warehouse.racks": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "scaffali"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "scaffali"
+          ]
+        }
+      },
+      "rack.warehouse": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "^scaffali"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "^scaffali"
+          ]
+        }
+      },
+      "rack.height": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "altezza_m"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "altezza_m"
+          ],
+          "unit": "m"
+        }
+      },
+      "rack.total_load": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "livelli"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "livelli"
+          ],
+          "derive": "sum",
+          "item": [
+            "carico_kg"
+          ],
+          "unit": "kg"
+        }
+      },
+      "rack.highest_beam_level": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "livelli"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "livelli"
+          ],
+          "derive": "max",
+          "item": [
+            "quota_m"
+          ],
+          "unit": "m"
+        }
+      },
+      "rack.has_load_notice": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "cartelli_portata"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "cartelli_portata"
+          ],
+          "derive": "positive"
+        }
+      },
+      "rack.all_uprights_anchored": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "montanti"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "montanti"
+          ],
+          "derive": "every",
+          "item": [
+            "ancorato"
+          ]
+        }
+      },
+      "rack.has_damaged_upright": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "montanti"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "montanti"
+          ],
+          "derive": "any",
+          "item": [
+            "danneggiato"
+          ]
+        }
+      },
+      "rack.upright_count": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "montanti"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "montanti"
+          ],
+          "derive": "count"
+        }
+      },
+      "rack.has_passed_inspection": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "ispezioni"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "ispezioni"
+          ],
+          "derive": "any",
+          "where": [
+            {
+              "path": [
+                "esito"
+              ],
+              "equals": "conforme"
+            }
+          ]
+        }
+      },
+      "beam.load": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "carico_kg"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "carico_kg"
+          ],
+          "unit": "kg"
+        }
+      },
+      "beam.safe_working_load": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "portata_kg"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "portata_kg"
+          ],
+          "unit": "kg"
+        }
+      },
+      "beam.warehouse": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "^livelli.^scaffali"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "^livelli",
+            "^scaffali"
+          ]
+        }
+      },
+      "upright.anchored": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "ancorato"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "ancorato"
+          ]
+        }
+      },
+      "inspection.date": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "data"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "gold-2026-12-11"
+        },
+        "value": {
+          "path": [
+            "data"
+          ]
+        }
+      }
+    },
+    "unmapped": {
+      "warehouse.seismic_zone": "not in twin: no seismic data recorded",
+      "inspection.inspector_qualified": "not in twin: inspectors are not recorded",
+      "warehouse.floor_area": "unsupported: length x width, a product the mapping contract does not offer"
+    }
+  }
+}

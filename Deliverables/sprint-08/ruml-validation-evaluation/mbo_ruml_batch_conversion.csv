@@ -1,0 +1,135 @@
+﻿dataset,rule_id,sections,type,modality,review_status,status,repeatable,source_link,document_sha256,unsupported,notes,error,elapsed_ms
+original,r-47.1.1,47,requirement,must,draft,converted,True,True,df5081642162552b125c63c1ca076dcf3d4b302728437aa142cf312b43deeb1d,[],[],,18.51
+original,r-47.1.2,47,requirement,must,draft,converted,True,True,437da3f0b5375425b22640db4c5a2924c6a94bce38e2af849fd6565d340be883,[],[],,17.971
+original,r-47.1.2-def,47,definition,,draft,non_requirement,,True,,[],[],,0.074
+original,r-47.2.1,47,requirement,must,draft,converted,True,True,04443c61eeb276f4d38eb5cdd5c359da5c6427e323ba9688d59aba8a5c18e5bc,[],[],,13.756
+original,r-47.2.2,47,requirement,must,draft,converted,True,True,7e8445576f5019b708e408df5286fcd79593665c9e78d7879e6bc8629b154eb7,[],"[""Ambiguity: Es ist unklar, ob die Netto-Raumfläche verglaster Vorbauten und Loggien zur Netto-Raumfläche des Raumes addiert wird (Nenner) oder ob das Rohbaumaß der Fensteröffnungen dieser Vorbauten einbezogen wird (Zähler).""]",,14.718
+original,r-47.3,47,requirement,may,draft,converted,True,True,33f9ac6a498db03c728c0523f1ba59a921ee6efaf693fd20e49452dba53b156f,[],[],,17.299
+original,r-47-1-s1,47,requirement,must,draft,converted,True,True,c6c300d51172a5095168677343763c984658202ed301c9b8af47f0838e2e3886,[],[],,16.402
+original,r-47-1-s2,47,requirement,must,draft,converted,True,True,f3b737358d8216d4c0f6b15e9f9bce822cf1f7fb8e37ae2d623dceec4cc0155d,[],[],,33.405
+original,d-47-1-raumteil,47,definition,,draft,non_requirement,,True,,[],[],,0.031
+original,r-47-2-s1,47,requirement,must,draft,converted,True,True,1405fc2851b3fe43e54db5f5004f6cfc33bf868a3b2a7b26ec1893825a93a357,[],[],,13.227
+original,r-47-2-s2,47,requirement,must,draft,converted,True,True,ef34af6905846390a69d8a24c3d4488105e55540a145156fe6aafddadfa8b211,[],[],,15.089
+original,r-47-3,47,requirement,may,draft,converted,True,True,e894f8f7d0312b4e5f09481b4b52b0ca90fbbac2e41d06734e260be5e5676f72,[],[],,17.4
+original,d-2-1-bauliche-anlage,2,definition,,draft,non_requirement,,True,,[],[],,0.067
+original,d-2-1-bauliche-anlage-auch,2,definition,,draft,non_requirement,,True,,[],[],,0.043
+original,d-2-1-anlage,2,definition,,draft,non_requirement,,True,,[],[],,0.044
+original,d-2-2-gebaeude,2,definition,,draft,non_requirement,,True,,[],[],,0.028
+original,d-2-3-gebaeudeklassen,2,definition,,draft,non_requirement,,True,,[],[],,0.024
+original,d-2-3-hoehe,2,definition,,draft,non_requirement,,True,,[],[],,0.01
+original,d-2-3-brutto-grundflaeche,2,definition,,draft,non_requirement,,True,,[],[],,0.02
+original,d-2-4,2,definition,,draft,non_requirement,,True,,[],[],,0.075
+original,d-2-4-nr-8-spielhalle,2,definition,,draft,non_requirement,,True,,[],[],,0.026
+original,d-2-5,2,definition,,draft,non_requirement,,True,,[],[],,0.018
+original,d-2-6-s1,2,definition,,draft,non_requirement,,True,,[],[],,0.05
+original,d-2-6-s2,2,definition,,draft,non_requirement,,True,,[],[],,0.014
+original,d-2-7-s1,2,definition,,draft,non_requirement,,True,,[],[],,0.02
+original,d-2-7-s2,2,definition,,draft,non_requirement,,True,,[],[],,0.011
+original,d-2-7-s3,2,definition,,draft,non_requirement,,True,,[],[],,0.018
+original,d-2-8,2,definition,,draft,non_requirement,,True,,[],[],,0.01
+original,d-2-9,2,definition,,draft,non_requirement,,True,,[],[],,0.01
+original,d-2-10,2,definition,,draft,non_requirement,,True,,[],[],,0.01
+original,d-2-11,2,definition,,draft,non_requirement,,True,,[],[],,0.008
+original,r-6.1.1,6,requirement,must,draft,converted,True,True,e420a8a4a94043c541cdfe51bb2c79bd6a5a7be477ecc34e753a25a325cfff37,[],"[""Ambiguity: The model wrote 1 AND/OR group(s) with a single operand; each is read as that operand. Check whether the text names a further alternative or condition.""]",,15.147
+original,r-6.1.2,6,requirement,must,draft,unsupported,,True,,"[{""construct"": ""fact of another object"", ""pointer"": ""/rules/32/exceptions/0/when/args/0"", ""reason"": ""'antenne.im_aussenbereich' is not a fact of 'aussenanlage' or a supertype""}, {""construct"": ""fact of another object"", ""pointer"": ""/rules/32/require/args/0"", ""reason"": ""'gebaeude.abstandsflaechen' is not a fact of 'aussenanlage' or a supertype""}]",[],,8.536
+original,r-6.2.1,6,requirement,must,draft,converted,True,True,4b9a274f4b24e7bfb9027081e10a58e0d35c918a6d32ce5ce0d01ad2aef0908d,[],[],,14.614
+original,r-6.2.3,6,requirement,must_not,draft,converted,True,True,7b41c1e3d289b26d044d618ffc47e0a19e7cb0db3b547c42441e2ffc3ad976e6,[],[],,12.371
+original,r-6.3,6,requirement,must_not,draft,converted,True,True,38b47bf7605a40c0532ef0c6f9577d4362cbe3698e874174cd9928d083c0dbff,[],[],,14.959
+original,d-6.4.wandhoehe,6,definition,,draft,non_requirement,,True,,[],[],,0.047
+original,d-6.4.h_mass,6,definition,,draft,non_requirement,,True,,[],[],,0.035
+original,r-6.5.1,6,requirement,must,draft,unsupported,,True,,"[{""construct"": ""replace"", ""pointer"": ""/rules/38"", ""reason"": ""r-6.5.1 has 2 replace exceptions (competing replacements)""}]",[],,5.91
+original,d-6.6.vortretende-bauteile,6,definition,,draft,non_requirement,,True,,[],[],,0.072
+original,d-6.6.vorbauten,6,definition,,draft,non_requirement,,True,,[],[],,0.041
+original,d-6.6.seitenwaende-vorbauten,6,definition,,draft,non_requirement,,True,,[],[],,0.031
+original,d-6.7.energieeinsparung,6,definition,,draft,non_requirement,,True,,[],[],,0.024
+original,r-6.8.1,6,requirement,may,draft,unsupported,,True,,"[{""construct"": ""fact of another object"", ""pointer"": ""/rules/43/require/args/0/args/0/args/0"", ""reason"": ""'garage_nebenanlage.mittlere_wandhoehe' is not a fact of 'gebaeude' or a supertype""}]","[""Ambiguity: Nr. 3: Stützmauern und geschlossene Einfriedungen sind in Gewerbe- und Industriegebieten ohne Höhenbeschränkung zulässig; außerhalb nur bis 2 m. Die Formulierung „außerhalb dieser Baugebiete mit einer Höhe bis zu 2 m“ ist als Bedingung für den Nicht-Gewerbe/Industrie-Fall ausgelegt.""]",,7.727
+original,r-6.8.2,6,requirement,must_not,draft,unsupported,,True,,"[{""construct"": ""fact of another object"", ""pointer"": ""/rules/44/require/args/0"", ""reason"": ""'grundstueck.bebauung_ohne_abstandsflaecheneinhalten_gesamtlaenge' is not a fact of 'gebaeude' or a supertype""}]",[],,5.778
+original,r-61.1.1a,61,definition,,draft,non_requirement,,True,,[],[],,0.048
+original,r-61.1.1b,61,definition,,draft,non_requirement,,True,,[],[],,0.032
+original,r-61.1.1c,61,definition,,draft,non_requirement,,True,,[],[],,0.02
+original,r-61.1.1d,61,definition,,draft,non_requirement,,True,,[],[],,0.056
+original,r-61.1.1e,61,definition,,draft,non_requirement,,True,,[],[],,0.021
+original,r-61.1.1f,61,definition,,draft,non_requirement,,True,,[],[],,0.017
+original,r-61.1.1g,61,definition,,draft,non_requirement,,True,,[],[],,0.011
+original,r-61.1.1h,61,definition,,draft,non_requirement,,True,,[],[],,0.016
+original,r-61.1.1i,61,definition,,draft,non_requirement,,True,,[],[],,0.011
+original,r-61.1.2,61,definition,,draft,non_requirement,,True,,[],[],,0.03
+original,r-61.1.3a,61,definition,,draft,non_requirement,,True,,[],[],,0.012
+original,r-61.1.3b,61,definition,,draft,non_requirement,,True,,[],[],,0.015
+original,r-61.1.3c,"61,86",definition,,draft,non_requirement,,True,,[],[],,0.051
+original,r-61.1.3d,61,definition,,draft,non_requirement,,True,,[],[],,0.017
+original,r-61.1.3e,61,definition,,draft,non_requirement,,True,,[],[],,0.016
+original,r-61.1.3f,61,definition,,draft,non_requirement,,True,,[],[],,0.01
+original,r-61.1.4a,61,definition,,draft,non_requirement,,True,,[],[],,0.013
+original,r-61.1.4b,61,definition,,draft,non_requirement,,True,,[],[],,0.012
+original,r-61.1.5a,61,definition,,draft,non_requirement,,True,,[],[],,0.008
+original,r-61.1.5a-standsicherheit,61,requirement,must,draft,unsupported,,True,,"[{""construct"": ""action time limit"", ""pointer"": ""/rules/64/require"", ""reason"": ""actions with ['before'] are not supported yet""}]",[],,5.475
+original,r-61.1.5b,61,definition,,draft,non_requirement,,True,,[],[],,0.075
+original,r-61.1.5c,61,definition,,draft,non_requirement,,True,,[],[],,0.046
+original,r-61.1.5d,61,definition,,draft,non_requirement,,True,,[],[],,0.067
+original,r-61.1.5e,61,definition,,draft,non_requirement,,True,,[],[],,0.016
+original,r-61.1.5f,61,definition,,draft,non_requirement,,True,,[],[],,0.032
+original,r-61.1.5f-standsicherheit,61,requirement,must,draft,unsupported,,True,,"[{""construct"": ""action time limit"", ""pointer"": ""/rules/70/require"", ""reason"": ""actions with ['before'] are not supported yet""}]",[],,6.723
+original,r-61.1.6a,61,definition,,draft,non_requirement,,True,,[],[],,0.055
+original,r-61.1.6b,61,definition,,draft,non_requirement,,True,,[],[],,0.024
+original,r-61.1.6c,61,definition,,draft,non_requirement,,True,,[],[],,0.032
+original,r-61.1.6d,61,definition,,draft,non_requirement,,True,,[],[],,0.025
+original,r-61.1.6e,61,definition,,draft,non_requirement,,True,,[],[],,0.017
+original,r-61.1.6f,61,definition,,draft,non_requirement,,True,,[],[],,0.018
+original,r-61-1-7a,61,requirement,may,draft,converted,True,True,95454df3bd1d8307b914910ee5e2d8b6a5a53168e8e1791b163e27d122d1005a,[],[],,11.73
+original,r-61-1-7a-einfriedung,61,requirement,may,draft,converted,True,True,e1823488f4531ba8549449220c3560fd56cd94320fb3e22cfa64e679fc23ad03,[],[],,11.852
+original,r-61-1-7b,61,requirement,may,draft,converted,True,True,e2af66182732c1e9013d457466d5a68105d09e59e144131adaf4ba15b8c49cb1,[],"[""Ambiguity: Verweis auf §§ 35 Abs. 1 Nrn. 1 und 2, 201 BauGB – Plural/range citation requires review""]",,12.491
+original,r-61-1-8,61,requirement,may,draft,unsupported,,True,,"[{""construct"": ""fact"", ""pointer"": ""/rules/80/when/args/0/args/0/args/0/args/0"", ""reason"": ""verkehrsanlage_privat.lichte_weite is not a boolean""}]","[""Ambiguity: Ob die lichte Weite von 5 m auch für Untertunnelungen gilt oder nur der Durchmesser von 3 m maßgeblich ist, ist unklar.""]",,7.312
+original,r-61-1-9-aufschuettung,61,requirement,may,draft,converted,True,True,29c3786296dbfb6bde3ce03854be704269097c4b0a4e77698f9c7a0ce7c25ffe,[],[],,13.411
+original,r-61-1-9-abgrabung,61,requirement,may,draft,converted,True,True,385a3e8db3ce9b2a5b05114dd6b042a3b7e6359eb4ed205c8b9618c5fa8d4c5f,[],[],,14.394
+original,r-61-1-10a,61,requirement,may,draft,unsupported,,True,,"[{""construct"": ""unit"", ""pointer"": ""/rules/83/when/args/0"", ""reason"": ""schwimmbecken.beckeninhalt: no resolution declared for the dimension length^3 of 'm3'""}]",[],,7.654
+original,r-61-1-10b,61,requirement,may,draft,converted,True,True,f0102d0eae4c4f3f132ea67dfd95d180c1ec3def4d38d4e6c6a0d0d195383371,[],[],,11.853
+original,r-61-1-10b-turm,61,requirement,may,draft,converted,True,True,2227484aad331c6d59657a091278128a3d09a4ea4449b5f3a1ffbf65aefad700,[],[],,12.749
+original,r-61-1-10b-rutsch,61,requirement,may,draft,converted,True,True,66d140c7e0f3388e54a668e1477667f03981903418b02b162652bba7ec59fd9e,[],[],,12.932
+original,r-61-1-10c,61,requirement,may,draft,converted,True,True,67a642c7914f5c115eaa75e77947d9765072223d86354671991a729b97946f48,[],[],,25.906
+original,r-61-1-10d,61,requirement,may,draft,converted,True,True,cdff77971bd5140de1a1b857dfebbdccd20c5bba7f2d9780559fd3ad709ec278,[],[],,13.387
+original,r-61-1-10e,61,requirement,may,draft,converted,True,True,b20d8c269141f0a34905d4ba8ce1142b6ad82437a8443172fa7ee439437344ac,[],[],,13.599
+original,r-61-1-11a,61,requirement,may,draft,converted,True,True,b64e2c92e0989f5fd0a795bbcc58b21810db398885786e5c6dc451f1fbbe8280,[],[],,13.617
+original,r-61-1-11b,61,requirement,may,draft,converted,True,True,960390324edc1c4f72832bde79b8c1e3ffeef71fe5c9eb05151822fea34cd5f9,[],[],,11.271
+original,r-61-1-11c,61,requirement,may,draft,converted,True,True,7264a6d6e95ee687f8e8e4ad0814828213a521412aeddd81765a318e1e934f45,[],[],,11.665
+original,r-61-1-11d,61,requirement,may,draft,converted,True,True,45c53cbcbd001f7f1815fd2177dc42cddb9541486fbda3060702a80d1536a8c9,[],[],,13.675
+original,r-61-1-11e,61,requirement,may,draft,converted,True,True,9a15bf0262ed72e0c3d4db4e732b7ea902f8862aef41b04ef881abcb1db5a52a,[],[],,16.465
+original,r-61-1-12a,61,requirement,may,draft,converted,True,True,ee1cde04a87e5dc8e1dbc8f08e58e3142a53b4fd73935d8cded30954c621bd23,[],[],,17.276
+original,r-61-1-12b,61,requirement,may,draft,converted,True,True,5450f9ec0b29bc04a48b51b9aaa971d815e2c5d45b1f01a2cd7e5b896f04fd9f,[],[],,13.888
+original,r-61-1-12c,61,requirement,may,draft,converted,True,True,ee98a4f6e474ea221a740c8a5eeb8e5bcd30fb54d0b6f2bcfa7221eaf5933276,[],[],,17.818
+original,r-61-1-12d,61,requirement,may,draft,converted,True,True,e9cb05cfa05c0c56ce44cda3b2f353f19f86932ecca8d0c4f09a9701db95d996,[],[],,15.99
+original,r-61-1-12e,61,requirement,may,draft,converted,True,True,a3c210968e9c2102ea27a5eeef1651c51fef311aee8402ddc4e9ceb52792ca5d,[],[],,13.641
+original,r-61-1-13a,61,requirement,may,draft,converted,True,True,75c7c5c30485e178ce29412d2e16fa4841e6464ed6fb66878898c2e744338b1b,[],[],,15.125
+original,r-61-1-13b,61,requirement,may,draft,converted,True,True,d06e800d3508b33840a022bd1ff22e097df5300e9109e876f4ce465b4b387873,[],[],,15.757
+original,r-61-1-13c,61,requirement,may,draft,converted,True,True,0162a0cd4e06dd526b0eee469dd06fbb4edff48ddb033652da579322e69ec731,[],[],,11.163
+original,r-61-1-13d,61,requirement,may,draft,converted,True,True,ce6d29d46d9b6f8a1358538cb2be8f8462f7eb52c3c453563e11316a4adf301d,[],[],,12.406
+original,r-61-1-13e,61,requirement,may,draft,unsupported,,True,,"[{""construct"": ""fact type duration"", ""pointer"": ""/rules/104/when/args/1/args/0"", ""reason"": ""messeanlage.aufstelldauer: facts of type 'duration' are not supported yet""}]",[],,6.643
+original,r-61-1-13f,61,requirement,may,draft,converted,True,True,6d1c95461362926d823f0a1cadc8a2642893464612c8596e160e733d67519d92,[],[],,11.694
+original,r-61-1-14a,61,requirement,may,draft,converted,True,True,7dee779a553dc30dddd7d582d874802d0db425eb14f740afd9e7eaba89b1ce94,[],"[""Ambiguity: Verweis auf §§ 35 Abs. 1 Nrn. 1 und 2, 201 BauGB – Plural/range citation requires review""]",,11.291
+original,r-61-1-14b,61,requirement,may,draft,converted,True,True,5ab531d7405a923ee0aa18de0b838abbcaa9be62def9ed4b9b866cf1615109a8,[],[],,12.84
+original,r-61-1-14b-fahrrad,61,requirement,may,draft,converted,True,True,2273b1f110a57a32c3bdebd21c116046957e26340056989a1b47cdb5dff2de6c,[],[],,11.709
+original,r-61-1-14c,61,requirement,may,draft,converted,True,True,932ed1a22efa4e2663b43fa1b3f26c7cdfc79ff3fd6350c31b18ee1020848689,[],[],,10.978
+original,r-61-1-15a,61,requirement,may,draft,converted,True,True,687146a8ba0f98f99ffb9ef02295788472b4876dfc7112499424fb2366c4bbd9,[],[],,13.319
+original,r-61-1-15b,61,requirement,may,draft,converted,True,True,c2b50a55061d340b2458644e8ed81747a6d3d565f76fbfe0e3c8e21621cde49f,[],[],,12.887
+original,r-61-1-15c,61,requirement,may,draft,converted,True,True,3051eae3fdbd7e653ba8d0f7f5c3333d50c1d05740454394d43f4a0b1b8816e6,[],[],,12.055
+original,r-61-1-15d,61,requirement,may,draft,converted,True,True,df0cf68e61845327b8b04cad3d2d5efd00334d60d15a4369aee8352fe6fe0687,[],[],,10.785
+original,r-61.2,61,definition,,draft,non_requirement,,True,,[],[],,0.019
+original,r-61.3.1,61,definition,,draft,non_requirement,,True,,[],[],,0.038
+original,r-61.3.2,61,requirement,must,draft,unsupported,,True,,"[{""construct"": ""action time limit"", ""pointer"": ""/rules/116/require"", ""reason"": ""actions with ['within', 'from'] are not supported yet""}]","[""Ambiguity: \""mindestens einen Monat zuvor\"" bedeutet: die Anzeige muss mindestens einen Monat vor der Beseitigung erfolgen; als \""within\"" mit from=\""beabsichtigte Beseitigung\"" nicht exakt darstellbar (Frist läuft rückwärts)""]",,6.728
+original,r-61.3.3,61,requirement,must,draft,unsupported,,True,,"[{""construct"": ""evidence assess"", ""pointer"": ""/rules/117/require/args/0"", ""reason"": ""evidence whose content a person must assess is not supported yet""}]","[""Ambiguity: This part declared entity gebaeude differently (is); the rule set keeps {\""is\"":\""bauliche_anlage\""}. Check that the rule still means what the text says.""]",,5.621
+original,r-61.3.4,61,requirement,must,draft,converted,True,True,d453547df64b82540c40054b1dc8a9c385440a2eb9da36c9b7892b6d4b5d7ae2,[],"[""Ambiguity: This part declared entity gebaeude differently (is); the rule set keeps {\""is\"":\""bauliche_anlage\""}. Check that the rule still means what the text says.""]",,13.469
+original,r-61.3.5,61,requirement,must,draft,converted,True,True,df2ea5429e1cf883a89ae2fdaef4ab1b9a42766883805c012ad702ed1845d6cd,[],[],,26.309
+original,r-61.4,61,definition,,draft,non_requirement,,True,,[],[],,0.042
+original,r-85-1,85,requirement,may,draft,converted,True,True,337d3db749526da7d425a612905a0217025261d71da1af9b691f1afb88dd62b9,[],"[""Ambiguity: §§ 3 Satz 1, 16a Abs. 1 und 16b Abs. 1 – Plural/range citation; § 16b Abs. 1 not provided in context"", ""Ambiguity: §§ 4 bis 48 – range citation not fully resolvable""]",,11.882
+original,r-85-2-s1,85,requirement,may,draft,converted,True,True,5706dc716f27ea7591640de8230b888628d4450b028547dd50cf8686ae7ce05d,[],[],,11.224
+original,r-85-2-s2,85,requirement,must,draft,converted,True,True,c05fe656e8f6b3b6ed71aaa05992f5358152e7755ce288b053300103b6499c7f,[],[],,12.471
+original,r-85-2-s3,85,requirement,may,draft,converted,True,True,9532d5aa1d5350a7efbec759da3373799e3db37fdfd9f90e8ca5207695aa59e4,[],[],,13.137
+original,r-85-3-s1,85,requirement,may,draft,converted,True,True,4fc03948b44bc81ee68190d0f4665120fcad7d91a85c3d3c57d8192f01bfe830,[],[],,12.722
+original,r-85-3-s2,85,requirement,may,draft,converted,True,True,cadf987b425d7c72f41c9e87c448c47036d3c7319eb74e0ca44ece30b9b76187,[],[],,13.125
+original,r-85-4,85,requirement,may,draft,converted,True,True,dc08210da02b7328637ef0bc5ca46da00ef5174fcb3655558331a3d11539043d,[],[],,11.448
+original,r-85-4a,85,requirement,may,draft,converted,True,True,f3fec7bbab92dcf5e7e8eeed88e7eee865bb85d63eb768362e76ceff2acc358d,[],"[""Ambiguity: §§ 16a Abs. 2, 17 bis 25 – range citation not fully resolvable from context""]",,11.572
+original,r-85-5-s1,85,requirement,may,draft,converted,True,True,c13dd6284a83e5af10f79859690a3d955a6186e72bbf1817ffe6133a6229c453,[],"[""Ambiguity: § 31 ÜAnlG ist eine externe Vorschrift und wurde nicht aufgelöst.""]",,13.413
+original,r-85-5-s2,85,requirement,may,draft,converted,True,True,6c3f4aa7fc293004e1ed8bcf2a43b198b030dc603bdfa22beb4afd364db652f9,[],[],,12.571
+original,r-85-5-s3,85,requirement,may,draft,converted,True,True,298a36ef16cf8a23c9beb547666cc398abe401f4f6b44e47095a7d70c70ae13b,[],"[""Ambiguity: § 27 Abs. 5 ÜAnlG ist eine externe Vorschrift und wurde nicht aufgelöst.""]",,13.469
+approved,r-47-1-s1,47,requirement,must,approved,converted,True,True,d75d7c90c3d292ed9b2cbc5c5a5da08aca880097f9e52a91d44e987771371d02,[],[],,2.232
+approved,d-2-5,2,definition,,approved,non_requirement,,True,,[],[],,0.055

@@ -1,0 +1,17 @@
+# compose.ruml.yml: OPTIONAL, EXPERIMENTAL, local only: the backend with the RUML engine (Issue #145).
+#
+#   docker build -t odos-backend:ruml-base ./backend
+#   docker compose -f compose.yaml -f compose.ruml.yml up --build
+#
+# Adds the RUML CLI to the backend image (backend/ruml-cli/Dockerfile). The CLI contains the third-party crate ruml-parser 0.3.0,
+# whose copyright notice is unresolved: do not push or distribute the image (Documentation/ruml-validation.md §10).
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ruml-cli/Dockerfile
+      args:
+        BACKEND_IMAGE: odos-backend:ruml-base
+    image: odos-backend-ruml:local-only
+    pull_policy: build
