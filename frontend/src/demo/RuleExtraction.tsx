@@ -240,7 +240,7 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
   const step: WorkflowStep = stage.kind === "results" && view === "review" ? "review" : "extraction";
   const unavailable = {
     ...stepsWithoutRules(hasStored),
-    ...(onDefinitions ? {} : { definitions: "Definition Extraction is not available here" }),
+    ...(onDefinitions ? {} : { definitions: "Ontology Mapping is not available here" }),
     ...(stage.kind === "active" ? { review: "Available when the running extraction has ended" } : {}),
     ...(onContinueToValidation ? {} : { validation: "Compliance Validation is not available here" }),
   };
@@ -323,7 +323,7 @@ export function ontologyMappingsText(context: RuleExtractionPreview["ontologyCon
   if (!context) return "None (no ontology)";
   if (context.definitionsState === "mapping_unreadable") return "None used: the stored ontology mapping cannot be read";
   if (context.definitionsState && context.definitionsState !== "current")
-    return "None used: the definitions are not current. Open Definition Extraction to update them";
+    return "None used: the definitions are not current. Open Ontology Mapping to update them";
   return `${format(context.applicableMappings)} for ${format(context.definitionsWithMappings)} definitions`;
 }
 

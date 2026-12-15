@@ -1,7 +1,7 @@
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { ontologyMappingsText } from "./RuleExtraction";
-import { PREDICATE_LABELS, evidenceText, notApplicableText, termName, warningText } from "./ontologyMapping";
+import { PREDICATE_LABELS, evidenceText, matchQuality, notApplicableText, scopeText, uncertaintyText, warningText } from "./ontologyMapping";
 
 describe("ontology mapping presentation", () => {
   it("names all five SKOS relations and none other", () => {
@@ -20,9 +20,20 @@ describe("ontology mapping presentation", () => {
     assert.equal(notApplicableText("ontology_term_changed"), "the ontology term changed since the decision");
     assert.equal(notApplicableText(null), "");
   });
-  it("names a property with its owning class", () => {
-    assert.equal(termName({ id: "x", iri: "x", curie: null, kind: "property", label: "height", description: null, synonyms: [], parents: [], owner: { id: "r", label: "Room" }, range: null, sourceKey: null }, "x"), "height (Room)");
-    assert.equal(termName(undefined, "urn:x"), "urn:x");
+  it("names the relations in plain words, with the ontology term as the object", () => {
+    assert.equal(PREDICATE_LABELS["skos:broadMatch"], "Ontology term is broader");
+    assert.equal(PREDICATE_LABELS["skos:narrowMatch"], "Ontology term is narrower");
+    assert.equal(PREDICATE_LABELS["skos:exactMatch"], "Equivalent meaning");
+  });
+  it("describes a similarity in words and never as a percentage", () => {
+    assert.deepEqual([0.95, 0.9, 0.8, 0.7, 0.6].map(s => matchQuality(s).level), ["strong", "strong", "moderate", "moderate", "weak"]);
+    for (const s of [0.55, 0.8, 1]) assert.doesNotMatch(matchQuality(s).label, /\d|%/);
+  });
+  it("explains uncertainty and scope in plain language", () => {
+    assert.equal(uncertaintyText("scope_default"), "The scope of this definition was inferred automatically.");
+    assert.equal(uncertaintyText("something_new"), "something new");
+    assert.equal(scopeText({ kind: "document", status: "inferred" }), "Applies to the whole document (inferred automatically)");
+    assert.equal(scopeText({ kind: "sentence", phrase: "im Sinne des Satzes 1" }), "Applies to sentence: “im Sinne des Satzes 1”");
   });
 });
 

@@ -47,19 +47,37 @@ export interface MappingLlmContext {
   excluded?: Record<string, number>; definitionsState?: string;
 }
 
+/** Reviewer-facing names of the SKOS relations. Direction: the legal term is the subject, the ontology term the object
+ *  (`skos:broadMatch` = the ontology term is broader than the legal term). The raw predicate stays in the advanced details. */
 export const PREDICATE_LABELS: Record<Predicate, string> = {
-  "skos:exactMatch": "exact match",
-  "skos:closeMatch": "close match",
-  "skos:broadMatch": "broader ontology term",
-  "skos:narrowMatch": "narrower ontology term",
-  "skos:relatedMatch": "related",
+  "skos:exactMatch": "Equivalent meaning",
+  "skos:closeMatch": "Similar meaning",
+  "skos:broadMatch": "Ontology term is broader",
+  "skos:narrowMatch": "Ontology term is narrower",
+  "skos:relatedMatch": "Related meaning",
+};
+export const PREDICATE_HINTS: Record<Predicate, string> = {
+  "skos:exactMatch": "The legal term and the ontology term are interchangeable.",
+  "skos:closeMatch": "Similar meaning, but not interchangeable in every context.",
+  "skos:broadMatch": "The ontology term covers more than the legal term.",
+  "skos:narrowMatch": "The ontology term covers less than the legal term.",
+  "skos:relatedMatch": "Associated, but neither the same nor broader or narrower.",
 };
 
 export const LANE_LABELS: Record<Lane, string> = {
-  auto: "Matched automatically", approved: "Approved", review: "Needs review", unmatched: "No candidate", rejected: "Rejected", unmappable: "No fitting term",
+  auto: "Auto-matched", approved: "Approved", review: "Needs review", unmatched: "No match found", rejected: "Rejected", unmappable: "No fitting term",
 };
 /** Where a lane is listed; review and unmatched first, because they are the ones that need a person. */
 export const LANE_ORDER: Lane[] = ["review", "unmatched", "auto", "approved", "rejected", "unmappable"];
+
+/** How close a suggestion is, in words. The score is a similarity, never a probability, so no percentage is shown. */
+export type MatchQuality = "strong" | "moderate" | "weak";
+export function matchQuality(score: number): { level: MatchQuality; label: string } {
+  if (score >= 0.9) return { level: "strong", label: "Strong match" };
+  if (score >= 0.7) return { level: "moderate", label: "Possible match" };
+  return { level: "weak", label: "Weak match" };
+}
+export const MATCH_QUALITY_HINT = "Based on how similar the names and descriptions are. It is a similarity, not a probability or a confidence.";
 
 const WARNINGS: Record<string, string> = {
   several_candidates_score_alike: "Several candidates score almost the same: compare them before choosing.",
@@ -69,7 +87,35 @@ const WARNINGS: Record<string, string> = {
   term_defined_more_than_once: "The document defines this term more than once.",
   definition_scope_limited: "The definition applies only within a limited scope of the document.",
   term_too_short_for_matching: "The term is too short for reliable name matching.",
+  definition_scope_default: "The scope of this definition was inferred automatically.",
+  definition_deeming: "The text deems something to be this term rather than defining it.",
+  definition_extension: "The text extends or amends a definition given elsewhere.",
+  definition_external_definition: "The definition is given in another document.",
+  definition_duplicate_term: "The document defines this term more than once.",
+  definition_ambiguous_term: "The term can be read in more than one way.",
+  definition_missing_definition_text: "No definition text was found for this term.",
 };
+
+/** Plain-language form of a definition uncertainty flag (the raw flag stays in the advanced details). */
+const UNCERTAINTY: Record<string, string> = {
+  scope_default: "The scope of this definition was inferred automatically.",
+  spans_pages: "The definition continues over several pages.",
+  abbreviation: "The term is an abbreviation.",
+  duplicate_term: "The document defines this term more than once.",
+  deeming: "The text deems something to be this term rather than defining it.",
+  extension: "The text extends or amends a definition given elsewhere.",
+  missing_definition_text: "No definition text was found.",
+  ambiguous_term: "The term can be read in more than one way.",
+  external_definition: "The definition is given in another document.",
+};
+export const uncertaintyText = (code: string) => UNCERTAINTY[code] ?? code.replace(/_/g, " ");
+
+/** Where a definition applies, in a sentence. */
+export function scopeText(scope: DefinitionSummary["scope"]): string {
+  const where = !scope.kind || scope.kind === "document" ? "the whole document" : scope.kind.replace(/_/g, " ");
+  const how = scope.status === "inferred" ? " (inferred automatically)" : scope.status === "unresolved" ? " (not clearly stated)" : "";
+  return `Applies to ${where}${how}${scope.phrase ? `: “${scope.phrase}”` : ""}`;
+}
 /** A reviewer-facing sentence for a backend warning code (unknown codes are shown as they are). */
 export function warningText(code: string): string {
   if (WARNINGS[code]) return WARNINGS[code];
@@ -90,6 +136,3 @@ export function evidenceText(e: Evidence): string {
   const fields = e.subjectField || e.objectField ? ` (${e.subjectField ?? "definition"} → ${e.objectField ?? "term"})` : "";
   return `${e.stage} · ${e.measure.replace(/_/g, " ")} ${e.score.toFixed(2)}${fields}${e.matched ? `: “${e.matched}”` : ""}${e.detail ? ` — ${e.detail}` : ""}`;
 }
-
-export const termName = (t: OntologyTermSummary | undefined, id: string) =>
-  t ? `${t.label}${t.owner ? ` (${t.owner.label})` : ""}` : id;
