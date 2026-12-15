@@ -80,7 +80,7 @@ def test_a_single_operand_group_that_only_adds_a_citation_keeps_the_rule_and_the
     assert rejected == [] and part.rules[0]["when"] == {"fact": "fluegel.automatisch"}  # a bare fact carries no `src`
 
 
-def test_a_count_without_an_item_name_and_a_condition_counts_every_item_and_keeps_the_rule():
+def test_a_count_without_a_condition_counts_every_item_and_keeps_the_rule():
     # what a correction of a live run wrote by analogy with `exists` (and lost for it): {"op": "count", "over": relation}
     data = {"entities": {"fluegel": {"label": "Flügel"}, "antrieb": {"label": "Antrieb"}},
             "facts": {"fluegel.antriebe": {"label": "Antriebe", "type": "collection", "items": "antrieb"},
@@ -90,7 +90,8 @@ def test_a_count_without_an_item_name_and_a_condition_counts_every_item_and_keep
     assert rejected == []
     assert part.rules[0]["when"]["args"][0] == {"op": "count", "over": "fluegel.antriebe", "as": "$item", "args": [True]}
     named = req(when={"op": "<", "args": [{"op": "count", "over": "fluegel.antriebe", "as": "$a"}, 1]}, require={"fact": "fluegel.automatisch"})
-    assert finalize(data, [named], "doc/c-8", 0, {P})[1]  # a half-written aggregate is not completed by guessing
+    part, rejected, _ = finalize(data, [named], "doc/c-8", 0, {P})  # the schema of the answer demands `as`, so a model writes it
+    assert rejected == [] and part.rules[0]["when"]["args"][0] == {"op": "count", "over": "fluegel.antriebe", "as": "$a", "args": [True]}
 
 
 def test_a_fact_declared_without_its_entity_is_rejected_and_the_rule_set_stays_valid():
@@ -289,3 +290,14 @@ def test_the_review_state_lists_findings_that_belong_to_no_element(tmp_path, mon
     entry = rv.review_state("doc", tmp_path)["rules"][rule["id"]]
     finding = next(f for f in entry["findings"] if f["code"] == "cardinality_fixed")
     assert finding["category"] == "potential_issue" and finding["element"] is None
+
+
+def test_an_exists_over_items_with_a_condition_keeps_the_condition():
+    # live runs wrote "there is a left handrail that is continuous" as exists with `as` and `args`; it must not become "there is a handrail"
+    data = {"entities": {"fluegel": {"label": "Flügel"}, "antrieb": {"label": "Antrieb"}},
+            "facts": {"fluegel.antriebe": {"label": "Antriebe", "type": "collection", "items": "antrieb"},
+                      "antrieb.links": {"label": "links", "type": "boolean"}, "fluegel.automatisch": {"label": "a", "type": "boolean"}}}
+    some = req(when={"op": "exists", "over": "fluegel.antriebe", "as": "$a", "args": [{"fact": "$a.links"}]}, require={"fact": "fluegel.automatisch"})
+    part, rejected, _ = finalize(data, [some], "doc/c-8", 0, {P})
+    assert rejected == []
+    assert part.rules[0]["when"] == {"op": ">=", "args": [{"op": "count", "over": "fluegel.antriebe", "as": "$a", "args": [{"fact": "$a.links"}]}, 1]}

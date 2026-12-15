@@ -66,6 +66,14 @@ stayed in `text` only. (3) An enum was declared with the one value its rule comp
 again on a subtype, so a twin value outside that list could not be read. (4) `cases` without `else` left every object of
 no case undecided where the text demands nothing of it. The correction request repeats (1) and (2).
 
+Version 19 (2026-12-14, after the root-cause analysis of the ontology-mapping benchmark): 41 of 54 rejected rules were
+one defect, a `count` over a collection written with `as` and without `args`, which the schema the prompt showed allowed
+(it had left out that every operator but `exists` has `args`) and the validation did not. The prompt shows that
+requirement again and says what `args` holds in an aggregate; `write_forms` completes a `count` without `args` whatever
+else it has, and keeps the condition of an `exists` written with `as` and one condition. Nine more rejections were one
+rule with both `forbid` and `require` (a prohibition and a duty of one sentence); the prompt now says that is two rules
+(splitting it by the system would guess which side `require` states).
+
 The other two requests of a part are the source check (`odos.llm.extraction.verification.SYSTEM`) and the patch request
 (`CORRECTION`, see `odos.llm.extraction.correction`)."""
 
@@ -77,7 +85,7 @@ import json
 from odos.rule_json.document_profiles import profile_for
 from odos.rule_json import schemas
 
-PROMPT_VERSION = "18"
+PROMPT_VERSION = "19"
 
 INSTRUCTIONS = """1. ANSWER. Your whole reply is ONE JSON object {"entities":{},"facts":{},"scopes":[],"rules":[]}, from its first character { to its last }: no analysis, code fence or second version around it; fix a mistake in place. Keep the quotation marks of the text („…“, “…”); write every other double quote inside a string as \\". No rule in the target: {"rules":[]}.
 
@@ -92,13 +100,13 @@ INSTRUCTIONS = """1. ANSWER. Your whole reply is ONE JSON object {"entities":{},
 
 3. NAMES. Declare every entity and fact you use. Use VOCABULARY names for the same meaning; never rename them or change their type, unit or meaning: declare a new name. Names are ASCII snake_case from the document's own term, not translated: entities `leihrad`, facts `entity.property` (`leihrad.reifendruck`). Labels are the document's term as written. A subtype names its supertype in `is`. Fact types: boolean, number, integer, quantity (`unit`), enum (`values`), text, date, duration, collection (the object's parts or objects, however many: "die Bremsen"; `items`: the entity) / relation (exactly one other object: "der Akku"; `items`). Classes the text names are enum values as written ("R1"); an enum lists every value the document names for it. A supertype's property is not declared again on a subtype. Declaring what the wording needs is no invention: the object it speaks of, a state or class it names, and a relation it names or presupposes ("der Akku des Leihrads": `leihrad.akku`), in the direction the rule reads it.
 
-4. RULES. One rule per independent requirement; never the same requirement twice (as two rules, or as a rule and an exception). `type`:
+4. RULES. One rule per independent requirement; never the same requirement twice (as two rules, or as a rule and an exception). A sentence with a prohibition and a duty is two rules, never `forbid` and `require` in one. `type`:
    - `requirement`: as in 2.
    - `definition`: a kind of object ("Lastenrad: Leihrad mit …") `defines` the entity (declared with `is`) and `means` the criterion over the supertype's facts; a quantity `defines` its fact, with `means` only for a formula or value (how it is measured stays in `text`). A rule of measuring or counting ("bleibt außer Betracht", "wird nicht mitgezählt", "is disregarded") is a definition, never a duty or prohibition: of the quantity when the text gives its formula, else of the kind of object that is disregarded (an entity with `is`; `means`: every stated criterion and value). Never define a fact by comparing it with a value. One definition per term. Cite the definition's own wording.
    - `derogation`: a provision that changes a rule of ANOTHER provision ("abweichend von", "by way of derogation"): `target` {`rule`} when you know its ID, else {`element`}, `effect`, and its limit: `subject` for an object class, `when` for a condition, never `when`: true. Its `when` must be possible together with its target's.
    Text that only supplies values or a formula for a requirement of another provision (an annex or table it names) is no second rule: cite it in that requirement's `src` with role `reference`; at most the `definition` of a calculated quantity. Recitals, notes, examples, headings, informative text and statements of fact are never rules.
 
-5. LOGIC, NOT PROSE. Every threshold, value, unit, class, period and table value is in the expressions, never only in `text`. One expression language: literals, {"value":3,"unit":"m"}, {"fact":"x.y"}, {"op":">=","args":[a,b]}. Operators as in the schema: between has args [low, value, high]; `known` says a fact is recorded at all; "there is a …" is {"op":"exists","over":relation or collection}, never `known`; all / any / none / count / sum take `over` (a collection or relation) and `as` "$item" (inside: "$item.property"). A table is a `lookup` (key, nested `table`, `unit`), never an `or` of its rows. Cases the text decides are `cases`, exceptions or several rules (`cases` without `else` leaves other objects undecided: where the text demands nothing of them, one rule per case, the case its `when`); a choice left to the addressee ("eine der folgenden Prüfungen") is one `or` of the alternatives, each `and` its own condition. "at least" >=, "more than" >, "at most" <=, "less than" <, "is" ==; "X, at least Y" == max(X, Y). A fraction is exact (x / 3), never rounded. Each item of a list in the wording is a condition or alternative of its own.
+5. LOGIC, NOT PROSE. Every threshold, value, unit, class, period and table value is in the expressions, never only in `text`. One expression language: literals, {"value":3,"unit":"m"}, {"fact":"x.y"}, {"op":">=","args":[a,b]}. Operators as in the schema: between has args [low, value, high]; `known` says a fact is recorded at all; "there is a …" is {"op":"exists","over":relation or collection}, never `known`; all / any / none / count / sum take `over` (a collection or relation), `as` "$item" (inside: "$item.property") and `args` with one condition on the item (`count`: how many items it holds for; every item: `args`:[true]); "there is a … that …" is `any` with that condition. A table is a `lookup` (key, nested `table`, `unit`), never an `or` of its rows. Cases the text decides are `cases`, exceptions or several rules (`cases` without `else` leaves other objects undecided: where the text demands nothing of them, one rule per case, the case its `when`); a choice left to the addressee ("eine der folgenden Prüfungen") is one `or` of the alternatives, each `and` its own condition. "at least" >=, "more than" >, "at most" <=, "less than" <, "is" ==; "X, at least Y" == max(X, Y). A fraction is exact (x / 3), never rounded. Each item of a list in the wording is a condition or alternative of its own.
    OBJECTS AND PARTS. A requirement on every part ("jede Bremse") is written for the object with `all` over its collection (`leihrad.bremsen`, items `bremse`); what an object can have several of is a collection, never a relation. A fact of another object is reached only through a relation you declare, written as that path: `leihrad.akku.ladezustand`, or `bremse.leihrad.radklasse` for the object the subject belongs to; never a bare `akku.ladezustand` in a rule about `leihrad`. A yes/no fact states only a state or class the text names in one word, never a comparison, a list, a part, another object or a whole requirement ("hat_mangel" for a list of defects, "erfuellt_anforderung").
    EXCEPTIONS (in the same rule, each `when` and `effect`): `not_applicable`; `replace` (its `require` replaces the rule's; in a prohibition it is the state forbidden in that case); `alternative` (meeting its `require` also suffices); `review` (the text leaves the effect open). One level of nested exceptions ("es sei denn" inside an exception), which only cancel it (`when`, `text`, `src`). Another way to meet or prove a requirement ("kann auch durch … belegt werden", "genügt") is an `alternative` exception of it, not a rule; without a condition its `when` is true. A sentence saying what must hold where the requirement before it is not met ("Hat der Raum keinen direkten Zugang, muss der Vorraum …") is a `replace` exception of that requirement (`when`: that case; `require`: what must hold instead), never a second rule: the first alone would fail what the text permits. An exception for a class of objects has that class's condition as `when`.
 
@@ -180,7 +188,8 @@ def _shortened(schema: dict) -> dict:
     length bounds of strings; `additionalProperties: false` and `type: object` beside `properties` (the prompt: "what
     has `properties` is an object and takes no other property"); `src` on every expression object (the prompt says
     so); the keys a rule type does not take (section 4 names the keys each type has); the number of operands of
-    comparisons and unary operators, and that every operator but `exists` has `args`."""
+    comparisons and unary operators. That every operator but `exists` has `args` stays: the prompt does not say it in
+    words, and a `count` without `args` was a rejected rule."""
     def visit(value):
         if isinstance(value, dict):
             out = {k: visit(v) for k, v in value.items() if k not in ("minLength", "maxLength") and not (k == "additionalProperties" and v is False)}
@@ -207,8 +216,7 @@ def _shortened(schema: dict) -> dict:
     defs["Operation"]["allOf"] = [
         b for b in defs["Operation"]["allOf"]
         if not ({"minItems", "maxItems"} <= b.get("then", {}).get("properties", {}).get("args", {}).keys()
-                and b["if"].get("properties", {}).get("op", {}).get("enum"))
-        and b["if"] != {"properties": {"op": {"const": "exists"}}}]
+                and b["if"].get("properties", {}).get("op", {}).get("enum"))]
     return schema
 
 
@@ -306,8 +314,9 @@ def user_message(user: str) -> str:
     return USER_HEADER + "\n" + user.split("\n", 1)[1] if "\n" in user else user
 
 
-def system_prompt(legal_json: dict | None, vocabulary_text: str = "") -> str:
-    """The whole system prompt for one document (identical for every part of a run)."""
+def system_prompt(legal_json: dict | None, vocabulary_text: str = "", ontology_note: bool = False) -> str:
+    """The whole system prompt for one document (identical for every part of a run). `ontology_note`: the run gives
+    reviewer-approved ontology mappings (`context.ontologyMappings`); without them the prompt is unchanged."""
     legal_json = legal_json or {}
     language = (legal_json.get("language") or "").split("-")[0].lower()
     parts = [
@@ -325,6 +334,9 @@ def system_prompt(legal_json: dict | None, vocabulary_text: str = "") -> str:
     parts.append("EXAMPLES (invented, not from the input):\n" + json.dumps(EXAMPLE, ensure_ascii=False, separators=(",", ":"))
                  + "\n" + json.dumps(EXAMPLE_2, ensure_ascii=False, separators=(",", ":")))
     parts.append(CONTEXT_NOTE)
+    if ontology_note:
+        from odos.ontology_mapping.llm_context import SYSTEM_NOTE
+        parts.append(SYSTEM_NOTE)
     parts.append(ANSWER_FORMAT)
     return "\n\n".join(parts)
 

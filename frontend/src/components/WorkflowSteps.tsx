@@ -4,7 +4,7 @@ export type WorkflowStep = "document" | "definitions" | "extraction" | "review" 
 
 const STEPS: Array<{ id: WorkflowStep; label: string }> = [
   { id: "document", label: "Document" },
-  { id: "definitions", label: "Definition Extraction" },
+  { id: "definitions", label: "Ontology Mapping" },
   { id: "extraction", label: "Rule Extraction" },
   { id: "review", label: "Rule Review" },
   { id: "validation", label: "Compliance Validation" },

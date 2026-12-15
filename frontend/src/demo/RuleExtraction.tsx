@@ -240,7 +240,7 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
   const step: WorkflowStep = stage.kind === "results" && view === "review" ? "review" : "extraction";
   const unavailable = {
     ...stepsWithoutRules(hasStored),
-    ...(onDefinitions ? {} : { definitions: "Definition Extraction is not available here" }),
+    ...(onDefinitions ? {} : { definitions: "Ontology Mapping is not available here" }),
     ...(stage.kind === "active" ? { review: "Available when the running extraction has ended" } : {}),
     ...(onContinueToValidation ? {} : { validation: "Compliance Validation is not available here" }),
   };
@@ -317,6 +317,15 @@ const PROVISION_LABEL: Record<string, string> = {
 };
 
 // ── before and during an extraction ──────────────────────────────────────────────────────────────────────────────────────
+
+/** The preview line on the reviewed ontology mappings the run gives the model, with the reason when none can be used. */
+export function ontologyMappingsText(context: RuleExtractionPreview["ontologyContext"], format: (n: number) => string): string {
+  if (!context) return "None (no ontology)";
+  if (context.definitionsState === "mapping_unreadable") return "None used: the stored ontology mapping cannot be read";
+  if (context.definitionsState && context.definitionsState !== "current")
+    return "None used: the definitions are not current. Open Ontology Mapping to update them";
+  return `${format(context.applicableMappings)} for ${format(context.definitionsWithMappings)} definitions`;
+}
 
 function ExtractionPreview({ jobId, onCancel, onStart }: {
   jobId: string; onCancel: () => void; onStart: (calls: 1 | 3, articleIds: string[] | null) => void;
@@ -405,6 +414,7 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
           <div><dt>Previous rules kept</dt><dd>{format(preview.preservedRules ?? 0)}</dd></div>
           <div><dt>Protected targets skipped</dt><dd>{format(preview.protectedChunksSkipped ?? 0)}</dd></div>
           <div><dt>Output token ceiling for this run</dt><dd>{format(preview.maximumOutputTokens)}</dd></div>
+          <div><dt>Accepted ontology mappings</dt><dd>{ontologyMappingsText(preview.ontologyContext, format)}</dd></div>
         </dl>
         {!!preview.sampleArticles?.length && <div aria-label="Selected extraction articles">
           <h3>Selected articles / § provisions / annexes</h3>

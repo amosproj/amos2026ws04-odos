@@ -27,8 +27,8 @@ test("a processed document is extracted, reviewed, exported and still there afte
   await expect(structure).toContainText("Anwendungsbereich");
   await expect(structure).toContainText("Glimmrad");
 
-  await page.getByRole("button", { name: "Continue to Definition Extraction", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Definition Extraction", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Continue to Ontology Mapping", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ontology Mapping", exact: true })).toBeVisible();
   await page.getByRole("radio", { name: /No ontology available/ }).check();
   await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
   await page.getByRole("button", { name: "Preview Rule Extraction" }).click();
@@ -109,8 +109,8 @@ test("a processed document is extracted, reviewed, exported and still there afte
   // a reload forgets the page's state: the document and the decisions come back from the API and the database
   await page.reload();
   await page.getByRole("button", { name: /quirlophongesetz\.pdf/ }).first().click();
-  await page.getByRole("button", { name: "Continue to Definition Extraction", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Definition Extraction", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Continue to Ontology Mapping", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ontology Mapping", exact: true })).toBeVisible();
   await page.getByRole("radio", { name: /No ontology available/ }).check();
   await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
   // Explicit extraction-step navigation keeps existing rules available without running the model again.

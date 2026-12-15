@@ -1,18 +1,49 @@
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
-import { importOntology, suggestMappings, mappingOutputs, checkDefinitionSources, hashJson } from "./ontologyMapping";
-import type { DefinitionsDocument } from "./definitions";
-const legal = { id: "doc", structure: [{ id: "p1", text: "Gebäude sind Anlagen." }] };
-const defs = { legalJsonSha256: "source", definitions: [{ id: "d1", term: { original: "Gebäude", aliases: [] }, text: "Gebäude sind Anlagen.", provenance: { anchorElementId: "p1", citation: "§2" }, parts: [{ elementId: "p1", row: null, start: 0, end: 21, text: "Gebäude sind Anlagen." }], scope: { kind: "document" }, uncertainty: [], validation: { reasons: [] } }] } as unknown as DefinitionsDocument;
-const schema = [{ "@type": "@context", "@schema": "https://example.test/#" }, { "@type": "Class", "@id": "Gebaeude", width: "xsd:decimal" }];
-describe("ontology mapping", () => {
- it("imports classes and properties with separate owner and property IRI", () => { const t=importOntology(schema);assert.equal(t.length,2);assert.equal(t[1].iri,"https://example.test/#width");assert.equal(t[1].owner,t[0].id); });
- it("does not assume parentId means inheritance", () => {const t=importOntology({ id:"plant", classes:[{id:"Cell",parentId:"Line",properties:[]}]});assert.equal(t[0].kind,"class");assert.equal(t[0].owner,undefined);});
- it("rejects unsupported, empty and duplicate schemas", () => {for(const bad of [{}, {id:"x",classes:[]},[...schema,schema[1]]])assert.throws(()=>importOntology(bad));});
- it("handles German transliteration but never auto-accepts", () => {const m=suggestMappings(defs,importOntology(schema))[0];assert.equal(m.targetId,"https://example.test/#Gebaeude");assert.equal(m.status,"pending");assert.equal(m.relation,"approximate");});
- it("leaves unrelated domains unmapped", () => {const m=suggestMappings(defs,importOntology({id:"plant",classes:[{id:"Robot"}]}))[0];assert.equal(m.targetId,"");});
- it("does not arbitrarily choose equally named properties", () => {const d=structuredClone(defs);d.definitions[0].term.original="width";const t=importOntology([...schema,{"@id":"Room","@type":"Class",width:"xsd:decimal"}]);assert.equal(suggestMappings(d,t)[0].targetId,"");});
- it("checks definitions against source spans", () => {checkDefinitionSources(defs,legal,legal);assert.throws(()=>checkDefinitionSources(defs,{structure:[]},legal));assert.throws(()=>checkDefinitionSources(defs,legal,{structure:[{id:"p1",text:"changed"}]}));});
- it("exports only accepted links into V3 without mutating legal input", () => {const before=JSON.stringify(legal);const targets=importOntology(schema),mappings=suggestMappings(defs,targets);const run={targets,mappings,definitions:defs,legal,base:legal,ontology:schema,ontologyHash:"o",legalHash:"l",baseHash:"b",createdAt:"now"};assert.equal(mappingOutputs(run).v3.ontologyContext.approvedMappings.length,0);const accepted=mappings.map(m=>({...m,status:"accepted" as const,comment:"Reviewed"}));assert.equal(mappingOutputs(run,accepted).v3.ontologyContext.approvedMappings.length,1);assert.equal(mappingOutputs(run).mappedDefinitions.mappings.length,1);assert.equal(JSON.stringify(legal),before);});
- it("hashes object keys canonically and detects changes",async()=>{assert.equal(await hashJson({a:1,b:2}),await hashJson({b:2,a:1}));assert.notEqual(await hashJson({a:1}),await hashJson({a:2}));});
+import { ontologyMappingsText } from "./RuleExtraction";
+import { PREDICATE_LABELS, evidenceText, matchQuality, notApplicableText, scopeText, uncertaintyText, warningText } from "./ontologyMapping";
+
+describe("ontology mapping presentation", () => {
+  it("names all five SKOS relations and none other", () => {
+    assert.deepEqual(Object.keys(PREDICATE_LABELS).sort(), ["skos:broadMatch", "skos:closeMatch", "skos:exactMatch", "skos:narrowMatch", "skos:relatedMatch"]);
+  });
+  it("explains backend warnings and keeps unknown codes readable", () => {
+    assert.match(warningText("several_candidates_score_alike"), /compare them/);
+    assert.match(warningText("definition_open_ended"), /open ended/);
+    assert.equal(warningText("something_new"), "something new");
+  });
+  it("shows evidence with stage, measure, score and what matched", () => {
+    assert.equal(evidenceText({ stage: "lexical", measure: "normalized_label_equality", score: 1, subjectField: "term", objectField: "label", matched: "geschoss" }),
+      "lexical · normalized label equality 1.00 (term → label): “geschoss”");
+  });
+  it("explains why an accepted mapping is not used", () => {
+    assert.equal(notApplicableText("ontology_term_changed"), "the ontology term changed since the decision");
+    assert.equal(notApplicableText(null), "");
+  });
+  it("names the relations in plain words, with the ontology term as the object", () => {
+    assert.equal(PREDICATE_LABELS["skos:broadMatch"], "Ontology term is broader");
+    assert.equal(PREDICATE_LABELS["skos:narrowMatch"], "Ontology term is narrower");
+    assert.equal(PREDICATE_LABELS["skos:exactMatch"], "Equivalent meaning");
+  });
+  it("describes a similarity in words and never as a percentage", () => {
+    assert.deepEqual([0.95, 0.9, 0.8, 0.7, 0.6].map(s => matchQuality(s).level), ["strong", "strong", "moderate", "moderate", "weak"]);
+    for (const s of [0.55, 0.8, 1]) assert.doesNotMatch(matchQuality(s).label, /\d|%/);
+  });
+  it("explains uncertainty and scope in plain language", () => {
+    assert.equal(uncertaintyText("scope_default"), "The scope of this definition was inferred automatically.");
+    assert.equal(uncertaintyText("something_new"), "something new");
+    assert.equal(scopeText({ kind: "document", status: "inferred" }), "Applies to the whole document (inferred automatically)");
+    assert.equal(scopeText({ kind: "sentence", phrase: "im Sinne des Satzes 1" }), "Applies to sentence: “im Sinne des Satzes 1”");
+  });
+});
+
+describe("ontologyMappingsText", () => {
+  const format = (n: number) => String(n);
+  const base = { applicableMappings: 3, definitionsWithMappings: 2, excluded: {} };
+  it("says how many mappings are used, or why none are", () => {
+    assert.equal(ontologyMappingsText(null, format), "None (no ontology)");
+    assert.equal(ontologyMappingsText({ ...base, definitionsState: "current" }, format), "3 for 2 definitions");
+    assert.match(ontologyMappingsText({ ...base, applicableMappings: 0, definitionsState: "stale" }, format), /definitions are not current/);
+    assert.match(ontologyMappingsText({ ...base, applicableMappings: 0, definitionsState: "mapping_unreadable" }, format), /cannot be read/);
+  });
 });

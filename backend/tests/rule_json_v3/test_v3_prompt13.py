@@ -173,6 +173,9 @@ def test_the_schema_on_disk_has_the_reading_and_not_the_write_forms():
                         ({"op": "known", "args": [{"fact": "a.b"}]}, True), ({"op": "count", "over": "a.b"}, False)):
         op["rules"][0]["when"] = when
         assert (list(answer.iter_errors(op)) == []) is valid, when
+    # the schema the prompt shows says what is enforced: every operator but `exists` has `args` (a `count` without them was a rejected rule)
+    shown = json.loads(prompt.prompt_schema())["$defs"]["Operation"]
+    assert {"if": {"properties": {"op": {"const": "exists"}}}, "then": {"required": ["over"]}, "else": {"required": ["args"]}} in shown["allOf"]
     both = {**op["rules"][0], "when": True, "forbid": True}
     assert list(answer.iter_errors({**op, "rules": [both]})) != []  # `require` or `forbid`, never both
 
