@@ -3,6 +3,7 @@
 // rule, mapping, RUML document and engine build. And, above the findings, the run: what was evaluated and what was not.
 import type { FindingInfo, ValidationFinding } from "../RuleValidationResults";
 import { MappingSummaryView, RuleSetLabel } from "./RumlValidationPanel";
+import { SavedResultNote } from "./SavedValidation";
 import { recordOf, type EngineProvenance, type GapCategory, type GapItem, type GapReport, type RumlRecord, type RumlRunResult } from "./rumlApi";
 import { check, inputText, legalPlace, opText, summarize, termText, whyTree, type Aggregate, type Row, type WhyNode } from "./explanation";
 import type { ReactNode } from "react";
@@ -351,6 +352,7 @@ export function RumlRunSummary({ result }: { result: RumlRunResult }) {
   const inconclusive = run.conclusion === "inconclusive" || (run.conclusion == null && by("evaluated").length === 0);
   return (
     <section className="ruml-run" aria-label="RUML run">
+      <SavedResultNote result={result} />
       {inconclusive && (
         <div className="alert error ruml-inconclusive" role="alert">
           <strong>Inconclusive: no rule was evaluated.</strong>{" "}

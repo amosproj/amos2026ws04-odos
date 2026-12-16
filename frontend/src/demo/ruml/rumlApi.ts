@@ -147,6 +147,9 @@ export interface RumlRun {
   conclusionReason?: string | null;
   /** a partial approved export: the accepted rules it left out were not validated */
   coverageNote?: string | null;
+  /** a run of a document's rules: whether its result was saved with the document (absent for uploaded rules) */
+  saved?: boolean | null;
+  saveError?: string | null;
 }
 
 export interface NodeTrace { path: string; role: string; label: string; status: string; reason?: string | null; src: string[];
@@ -221,7 +224,43 @@ export interface GapItem { key: string; kind: string; reason: string | null; sta
 export interface GapCategory { id: string; title: string; description: string; items: GapItem[]; count: number; rules: number; objects: number }
 export interface GapReport { note: string; categories: GapCategory[] }
 
-export interface RumlRunResult { run: RumlRun; report: BackendReport; records: RumlRecord[]; rules: RuleOutcome[]; gaps?: GapReport | null }
+export interface RumlRunResult { run: RumlRun; report: BackendReport; records: RumlRecord[]; rules: RuleOutcome[]; gaps?: GapReport | null;
+  /** set when the result was opened from the document's saved results: when it was saved and whether it is still current */
+  saved?: SavedState }
+
+// ── the document's saved validation workspace (backend odos/validation/workspace.py) ──
+
+/** Why a saved result no longer matches what the document would use now (`what`: rules, twin, mapping, schema, …). */
+export interface SavedChange { what: string; text: string; was?: unknown; now?: unknown }
+export interface SavedState { savedAt: string; current: boolean; changes: SavedChange[]; fingerprint?: Record<string, unknown> }
+export interface SavedInput { sha256: string; name: string; bytes: number; savedAt: string; origin: string }
+export interface SavedRun extends SavedState {
+  id: string;
+  summary: { counts: Record<string, number> | null; rules: RuleCounts | null; conclusion: string | null; findings: number; finishedAt: string | null;
+    twinName: string | null; mappingName: string | null; mappingId: string | null; schemaName: string | null; ruleSource: string | null };
+}
+export interface SavedProposal extends SavedState {
+  id: string; reviews: string[];
+  summary: { coverage: Record<string, number> | null; entities: number; facts: number; step: string; twinName: string | null; assistantUsd?: number | null };
+}
+export interface SavedReview { id: string; proposalId: string; savedAt: string;
+  summary: { reviewer: string; date: string; decisions: number; byDecision: Record<string, number>; coverage: Record<string, number> | null; errors: number } }
+export interface ValidationWorkspace {
+  jobId: string;
+  inputs: Partial<Record<"twin" | "schema" | "mapping", SavedInput | null>>;
+  runs: SavedRun[]; proposals: SavedProposal[]; reviews: SavedReview[];
+}
+
+const workspace = (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/validation-workspace`;
+export const getValidationWorkspace = (jobId: string) => call<ValidationWorkspace>(workspace(jobId));
+export const getSavedRun = (jobId: string, runId: string) => call<RumlRunResult>(`${workspace(jobId)}/runs/${encodeURIComponent(runId)}`);
+/** A saved input file (twin, schema, mapping), byte for byte as it was received, as a File again. */
+export async function savedFile(jobId: string, input: SavedInput): Promise<File> {
+  let res: Response;
+  try { res = await fetch(`${workspace(jobId)}/files/${input.sha256}`); } catch { throw new UnreachableError(); }
+  if (!res.ok) throw await errorOf(res, "saved file");
+  return new File([await res.blob()], input.name, { type: "application/json" });
+}
 
 /** The inputs of a check or a run: the rule source is a document's rules (approved or draft) or a Rule JSON file. */
 export interface RumlInputs {

@@ -101,13 +101,16 @@ export function formula(text: string, names: ReadonlyMap<string, string>, values
   }
 }
 
-/** An aggregate `count|sum|min|max $item in <fact>: <expr>` in words ("sum of Brutto-Grundfläche over Nutzungseinheiten"). */
+/** An aggregate `count|sum|min|max $<var> in <fact>: <expr>` in words ("Sum of Brutto-Grundfläche over Nutzungseinheiten";
+ * a count's expression filters the items: "Count of Rettungswege with Ist zweiter"). The rule names the item variable. */
 export function aggregateText(label: string, names: ReadonlyMap<string, string>): string | null {
-  const m = /^(count|sum|min|max) \$item in ([\w.]+):\s*(.*)$/.exec(label);
+  const m = /^(count|sum|min|max) \$([a-z_]\w*) in ([\w.]+):\s*(.*)$/i.exec(label);
   if (!m) return null;
-  const over = readableName(m[2], names);
-  const field = /\$item\.([a-z_]\w*)/i.exec(m[3])?.[1];
-  const what = { count: "Count", sum: "Sum", min: "Smallest", max: "Largest" }[m[1] as "count"];
+  const [, kind, item, fact, expr] = m;
+  const over = readableName(fact, names);
+  const field = [...expr.matchAll(/\$(\w+)\.([a-z_]\w*)/gi)].find((r) => r[1] === item)?.[2];
+  if (kind === "count") return field ? `Count of ${over} with ${humanize(field)}` : `Count of ${over}`;
+  const what = { sum: "Sum", min: "Smallest", max: "Largest" }[kind as "sum"];
   return field ? `${what} of ${humanize(field)} over ${over}` : `${what} of ${over}`;
 }
 

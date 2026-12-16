@@ -2,7 +2,7 @@
 // selects and formats what the backend reported (node statuses of the engine, the operators of the converter, the values
 // of the explain request, the inputs); it computes no value and decides no status.
 import { aggregateText, exactDifference, formula, readableName, readableTerm, withNames } from "./formula";
-import type { InputValue, LeafExplanation, NodeTrace, RumlRecord, TermValue } from "./rumlApi";
+import type { InputIssue, InputValue, LeafExplanation, NodeTrace, RumlRecord, TermValue } from "./rumlApi";
 
 const SEGMENT: Record<string, string> = { par: "§", art: "Art.", abs: "Abs.", satz: "Satz", nr: "Nr.", buchst: "Buchst.", anhang: "Anhang", anlage: "Anlage" };
 
@@ -164,11 +164,15 @@ export function check(record: RumlRecord, w: WhyNode, ancestors: NodeTrace[] = [
     input: cmp ? undefined : inputOfLeaf(record, w.node), aggregates: aggregatesOf(record, terms) };
 }
 
-/** The twin value a leaf that tests one boolean fact reads (its label is the fact, e.g. `treppe.hat_handlauf`). */
+/** The twin value a leaf that tests one boolean fact reads: its label is the fact (e.g. `treppe.hat_handlauf`), or,
+ * when the leaf is titled with the legal sentence, the one input its expression tests (`treppe__hat_handlauf = true`). */
 function inputOfLeaf(record: RumlRecord, node: NodeTrace): InputValue | undefined {
+  const values = record.inputValues ?? {};
   const fact = bareFact(node.label);
-  if (!FACT.test(fact)) return undefined;
-  return Object.values(record.inputValues ?? {}).find((v) => v.fact === fact || (v.fact && fact.endsWith(v.fact)));
+  if (FACT.test(fact)) return Object.values(values).find((v) => v.fact === fact || (v.fact && fact.endsWith(v.fact)));
+  const used = new Set(node.expression?.match(/[a-z_]\w*__\w+/gi) ?? []);
+  const read = Object.keys(values).filter((k) => used.has(k));
+  return used.size === 1 && read.length === 1 ? values[read[0]] : undefined;
 }
 
 const PREFIX = /^(dann|sonst|wenn|Bedingung|Fall \d+): /;
@@ -217,15 +221,10 @@ const valueOf = (t: TermValue | undefined) => (t && t.value !== null ? termText(
 
 /** One row (or, for a leaf with several comparisons, several) of the conditions table. */
 export function rowsOf(c: Check, names: ReadonlyMap<string, string>, values: ReadonlyMap<string, string>): Row[] {
-  // const status = c.node.status;
   const labelNegated = /^nicht \(/.test(
     c.node.label.replace(PREFIX, "")
   );
 
-  // const parentNegated =
-  //   c.comparisons.length === 0 &&
-  //   FACT.test(bareFact(c.node.label)) &&
-  //   (c.via === "NOT_AND" || c.via === "NOT_OR");
   const parentNegated =
     c.comparisons.length === 0 &&
     FACT.test(bareFact(c.node.label)) &&
@@ -249,7 +248,6 @@ export function rowsOf(c: Check, names: ReadonlyMap<string, string>, values: Rea
   const base = { path: c.node.path, kind: c.kind, via: c.via, status, tone, result, steps, aggregates, unknown: c.unknown.map((t) => readableTerm(t.label, names)) };
   const byLabel = new Map(c.terms.map((t) => [t.label, t]));
   if (c.comparisons.length === 0) {
-    // const negated = /^nicht \(/.test(c.node.label.replace(PREFIX, ""));
     const fact = bareFact(c.node.label);
     const label = FACT.test(fact) ? readableName(fact, names) : readableTerm(c.node.label.replace(PREFIX, ""), names);
     return [{ ...base, label, required: negated ? "no" : "yes", actual: c.input ? inputText(c.input) : "—" }];
@@ -313,60 +311,29 @@ export function summarize(record: RumlRecord): Summary {
   const have = new Set(rows.map((r) => r.label + r.required));
   const context = contextChecks(record).flatMap((c) => rowsOf(c, names, values)).filter((r) => !have.has(r.label + r.required));
   const single = rows.length === 1 && rows[0].required.match(/^[≥≤><=≠]/) && rows[0].actual !== "—" ? rows[0] : null;
-  // const issues = [...new Set(record.inputIssues.filter((i) => i.code !== "unconfirmed_mapping").map((i) => i.message))];
-  // const blocking = record.validationStatus === "needs_data" ? issues : [];
-  // return { rows, context, single, blocking, nonDecisive: record.validationStatus === "needs_data" ? [] : issues };
-  const issues = record.inputIssues.filter(
-    (i) => i.code !== "unconfirmed_mapping"
-  );
-
-  const unresolved = [
-    ...flattenLeaves(whyTree(record, record.decidingNodePath ?? "")),
-    ...flattenLeaves(whyTree(record, "1.1")),
-  ].filter(({ leaf }) => leaf.node.status === "undefined");
-
-  const relevantFacts = new Set<string>();
-
-  for (const { leaf } of unresolved) {
-    const labels = [
-      leaf.node.label,
-      ...((leaf.leaf?.comparisons ?? []).flatMap(
-        (c) => [c.left, c.right]
-      )),
-      ...((leaf.leaf?.terms ?? []).map(
-        (id) => record.terms?.[id]?.label ?? ""
-      )),
-    ];
-
-    for (const label of labels) {
-      for (const fact of label.match(
-        /[a-z_]\w*(?:\.[a-z_]\w*)+/gi
-      ) ?? []) {
-        relevantFacts.add(fact);
-      }
-    }
+  // Missing data blocks the result when an unknown condition reads it: every unknown leaf below an unknown node, from the
+  // root down (an unknown applicability does not make an unknown requirement's data unnecessary: both are still to be
+  // decided). A leaf below a decided node did not matter. Leaves name their data by fact (labels) and by datapoint
+  // (the converter's expressions: `fact__datapoint`, `…__recorded`).
+  const issues = record.inputIssues.filter((i) => i.code !== "unconfirmed_mapping");
+  const unknownLeaves = ["1", "1.1", record.decidingNodePath ?? ""]
+    .flatMap((root) => flattenLeaves(whyTree(record, root)))
+    .filter(({ leaf }) => leaf.node.status === "undefined");
+  const facts = new Set<string>();
+  const datapoints = new Set<string>();
+  for (const { leaf } of unknownLeaves) {
+    const labels = [leaf.node.label, ...(leaf.leaf?.comparisons ?? []).flatMap((c) => [c.left, c.right]),
+      ...(leaf.leaf?.terms ?? []).map((id) => record.terms?.[id]?.label ?? "")];
+    for (const label of labels) for (const fact of label.match(/[a-z_]\w*(?:\.[a-z_]\w*)+/gi) ?? []) facts.add(fact);
+    for (const id of leaf.node.expression?.match(/[a-z_]\w*__\w+/gi) ?? []) datapoints.add(id);
   }
-
-  const needsData = record.validationStatus === "needs_data";
-
-  const blocking = [...new Set(
-    issues.filter((i) =>
-      needsData &&
-      (
-        relevantFacts.size === 0 ||
-        !i.fact ||
-        relevantFacts.has(i.fact)
-      )
-    ).map((i) => i.message)
-  )];
-
-  const nonDecisive = [...new Set(
-    issues.map((i) => i.message)
-      .filter((message) => !blocking.includes(message))
-  )];
-
+  const reads = (i: InputIssue) => (!!i.fact && facts.has(i.fact))
+    || (!!i.datapoint && [...datapoints].some((d) => d === i.datapoint || d.startsWith(`${i.datapoint}__`)));
+  const traced = facts.size > 0 || datapoints.size > 0;
+  const blocking = record.validationStatus !== "needs_data" ? []
+    : [...new Set(issues.filter((i) => !traced || !i.fact || reads(i)).map((i) => i.message))];
+  const nonDecisive = [...new Set(issues.map((i) => i.message).filter((m) => !blocking.includes(m)))];
   return { rows, context, single, blocking, nonDecisive };
-
 }
 
 export { withNames };
