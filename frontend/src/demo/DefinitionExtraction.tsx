@@ -10,6 +10,7 @@ import {
   type MappingDecisionRequest, type MappingLlmContext, type MappingView, type OntologySource,
 } from "./ontologyMapping";
 import { MappingReview } from "./MappingReview";
+import { OntologyGraphExplorer } from "./graph/OntologyGraphExplorer";
 import { Popover } from "./Popover";
 import { useReviewerName } from "./useRuleReviews";
 
@@ -42,6 +43,12 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
   const [busy, setBusy] = useState<string | null>(null);
   const [reviewer, setReviewer] = useReviewerName(); // the same remembered name as in Rule Review
   const [error, setError] = useState<string | null>(null);
+  // the review is the default; the graph is an optional second view of the same mapping (the review stays mounted, so
+  // its tab, drafts and notes survive a visit to the graph)
+  const [mode, setMode] = useState<"review" | "graph">("review");
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ id: string; seq: number } | null>(null);
+  const openInReview = (id: string) => { setMode("review"); setFocus(f => ({ id, seq: (f?.seq ?? 0) + 1 })); };
 
   const refreshContext = useCallback(async (id: number) => {
     if (!job) return;
@@ -131,6 +138,10 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
           <p>Connect the legal definitions of <strong>{filename}</strong> to your ontology.</p>
         </div>
         {stored && job && <div className="om-head-tools">
+          {view?.rows && <div className="om-viewswitch" role="radiogroup" aria-label="Show the mapping as">
+            <button type="button" role="radio" aria-checked={mode === "review"} onClick={() => setMode("review")}><Icon name="list" size={16} />Review</button>
+            <button type="button" role="radio" aria-checked={mode === "graph"} onClick={() => setMode("graph")}><Icon name="network" size={16} />Graph</button>
+          </div>}
           <label className="om-reviewer mapping-reviewer" title="Your name is saved with each decision (optional)"><Icon name="user" size={16} />
             <span className="sr-only">Reviewing as</span><input value={reviewer} placeholder="Your name" onChange={e => setReviewer(e.target.value)} /></label>
           <Popover title="Ontology settings" buttonClassName="om-chip" label={<><Icon name="file" size={16} /><span>{ontology.filename}</span><Icon name="chevron-down" size={14} /></>}>
@@ -168,8 +179,9 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
         <details className="om-how"><summary>How suggestions are made</summary><p>{HOW}</p></details>
       </section>}
 
-      {view?.rows && ontology && job && <MappingReview view={view} job={job} busy={busy !== null} onDecide={decide}
-        onRegenerate={() => void act("Matching again…", () => regenerateOntologyMapping(job))} />}
+      {view?.rows && ontology && job && <div hidden={mode !== "review"}><MappingReview view={view} job={job} busy={busy !== null} onDecide={decide}
+        onRegenerate={() => void act("Matching again…", () => regenerateOntologyMapping(job))} focus={focus} onCurrentChange={setReviewing} /></div>}
+      {view?.rows && ontology && job && mode === "graph" && <OntologyGraphExplorer view={view} job={job} initialDefinition={reviewing} onOpenInReview={openInReview} />}
 
       {ontology && <section className="om-output" aria-labelledby="om-output-heading">
         <div><h2 id="om-output-heading">Used in rule extraction</h2><LlmContextSummary context={context} /></div>

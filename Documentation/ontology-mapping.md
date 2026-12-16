@@ -84,6 +84,16 @@ qualify or apply (changed definition or ontology) are withdrawn at the next matc
 optional; to make an automatic close match exact a person changes the relation and approves; a missing relation defaults to the suggested one (`closeMatch` for a manually chosen term). SSSOM marks
 automatic rows `semapv:LexicalMatching`; the alignment `review` block carries `approval: "automatic"` only for them.
 
+**Graph view (optional).** The page opens on the review, as before; a Review / Graph switch beside the reviewer name shows
+the same mapping as a graph and back, keeping the review's selection and state. It is read-only: decisions are made in the
+review, which "Open in review" leads to. *Mappings* shows the definitions (grouped by lane) and the ontology terms they
+are connected to, with the stored relation and state on each line (best suggestion only by default; filters for lanes,
+states, relations and every suggestion). *Neighborhood* shows one term with its superclasses, subterms, related terms and
+definitions, and moves on with a click. An inspector shows the stored score (a similarity, not a probability), match
+words, rank, decision and the term's hierarchy. Every node and line comes from the review view and `GET /ontology`; nothing is inferred, and an older backend
+without that route gives a "Mapped terms only" picture. Code: `frontend/src/demo/graph/`; test data from
+`backend/tests/ontology_mapping/write_graph_fixture.py`; browser test `frontend/e2e/ontology-graph.spec.ts`.
+
 ## 4. Matching
 
 Never a model or the network. A term is compared (term, citation form, aliases, definition text) with every ontology

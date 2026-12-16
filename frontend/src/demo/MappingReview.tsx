@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon, type IconName } from "../components/Icon";
 import { searchOntologyTerms } from "./live";
 import {
@@ -62,9 +62,13 @@ function Quality({ score }: { score: number | null }) {
     <span className="om-quality-icon"><Icon name={QUALITY_ICON[q.level]} size={12} /></span>{q.label}</span>;
 }
 
-export function MappingReview({ view, job, busy, onDecide, onRegenerate }: {
+export function MappingReview({ view, job, busy, onDecide, onRegenerate, focus, onCurrentChange }: {
   view: MappingView; job: string; busy: boolean;
   onDecide: (body: MappingDecisionRequest) => Promise<string | null>; onRegenerate: () => void;
+  /** a definition to show (from the graph view): it is selected, and its tab opened when the current one hides it */
+  focus?: { id: string; seq: number } | null;
+  /** the definition shown in the detail, whenever it changes */
+  onCurrentChange?: (definitionId: string | null) => void;
 }) {
   const rows = view.rows ?? [];
   const lanesOf = (lanes: Lane[]) => rows.filter(r => lanes.includes(r.lane)).length;
@@ -85,6 +89,21 @@ export function MappingReview({ view, job, busy, onDecide, onRegenerate }: {
     .map((r, i) => ({ r, i })).sort((a, b) => LANE_ORDER.indexOf(a.r.lane) - LANE_ORDER.indexOf(b.r.lane) || a.i - b.i).map(x => x.r), [rows, tabLanes, lane, needle]);
   const current = rows.find(r => r.definition.id === selectedId) ?? list[0] ?? null;
   const position = current ? list.findIndex(r => r.definition.id === current.definition.id) : -1;
+
+  const currentId = current?.definition.id ?? null;
+  useEffect(() => { onCurrentChange?.(currentId); }, [currentId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const row = focus && rows.find(r => r.definition.id === focus.id);
+    if (!row) return;
+    if (!list.some(r => r.definition.id === row.definition.id)) {
+      setTab(TABS.find(t => t.id !== "all" && t.lanes.includes(row.lane))?.id ?? "all"); setLane(null); setQuery(""); setSearching(false); setChecked(new Set());
+    }
+    setSelectedId(row.definition.id); setNotice(null);
+    requestAnimationFrame(() => {
+      [...(listRef.current?.querySelectorAll<HTMLElement>("button[data-id]") ?? [])].find(b => b.dataset.id === row.definition.id)?.scrollIntoView?.({ block: "nearest" });
+      revealDetail();
+    });
+  }, [focus?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = rows.length, auto = lanesOf(["auto"]), awaiting = lanesOf(WAITING), reviewed = lanesOf(["approved", "rejected", "unmappable"]);
   const switchTab = (next: Tab) => { setTab(next); setLane(null); setChecked(new Set()); };

@@ -667,6 +667,16 @@ export const decideOntologyMapping = (job: string, decision: MappingDecisionRequ
 export const removeOntologyMapping = (job: string) => request(mappingUrl(job), { method: "DELETE" }).then(() => undefined);
 export const searchOntologyTerms = (job: string, query: string, signal?: AbortSignal) =>
   call<OntologyTermSummary[]>(`${mappingUrl(job)}/terms?q=${encodeURIComponent(query)}&limit=25`, { signal });
+/** Every term of the uploaded ontology (for the graph explorer). null when the backend does not offer it (an older
+ *  backend answers 404 or 405): the explorer then shows only the terms the mapping refers to. */
+export async function getOntologyTerms(job: string, signal?: AbortSignal): Promise<{ ontology: MappingView["ontology"]; terms: OntologyTermSummary[] } | null> {
+  try {
+    return await call(`${mappingUrl(job)}/ontology`, { signal });
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 404 || e.status === 405)) return null;
+    throw e;
+  }
+}
 /** What rule extraction will receive: the accepted mappings that apply, and why others are left out. */
 export const getOntologyMappingLlmContext = (job: string, signal?: AbortSignal) => call<MappingLlmContext>(`${mappingUrl(job)}/llm-context`, { signal });
 export const downloadOntologyMapping = (job: string, filename: string, kind: "json" | "sssom" | "sssom-candidates") => {
