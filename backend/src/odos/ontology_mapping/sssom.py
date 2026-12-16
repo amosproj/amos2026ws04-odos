@@ -45,7 +45,7 @@ REQUIRED = ("subject_id", "predicate_id", "object_id", "mapping_justification")
 SIMILARITY_MEASURE = "ODOS staged matcher: max(normalized label equality, token/character-trigram Dice, documented names, description) + structural evidence"
 _CURIE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*:[^\s]*$")
 _MATCH_FIELDS = {"label": "rdfs:label", "local_name": "rdfs:label", "synonym": "skos:altLabel",
-                 "description_lead_term": "rdfs:comment", "description": "rdfs:comment"}
+                 "description_lead_term": "rdfs:comment", "description_gloss": "rdfs:comment", "description": "rdfs:comment"}
 _SUBJECT_FIELDS = {"term": "rdfs:label", "citation_form": "rdfs:label", "alias": "skos:altLabel", "definition_text": "skos:definition"}
 
 
