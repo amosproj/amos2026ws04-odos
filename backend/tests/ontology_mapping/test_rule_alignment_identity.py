@@ -6,19 +6,16 @@ canonical JSON and compares document id, hash and mapping set before it confirms
 ways:
 
 * golden hashes that were computed with the consumer's own `canonical_sha256` (always run);
-* the real consumer, run in a subprocess from the RUML worktree on authentic producer output for the fictional FTS-1
-  fixtures (skipped when that worktree is not next to this one; set ODOS_RUML_WORKTREE to point at it). The RUML worktree
-  is only read, never written (no bytecode, no output there).
+* the real consumer, called in process on authentic producer output for the fictional FTS-1 fixtures (the producer and
+  the consumer never import each other; only this test joins them).
 
 All data is fictional."""
 
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -35,6 +32,7 @@ from odos.ontology_mapping.rule_alignment import (
     rule_set_identity,
 )
 from odos.ontology_mapping.store import definition_fingerprint, term_fingerprint
+from odos.validation.shared import anchors
 
 NS = "https://example.invalid/odos/tests/plant#"
 SCHEMA = [
@@ -123,7 +121,7 @@ def test_identity_does_not_change_what_is_reused_or_reviewed():
     assert "mappingSetId" not in without and without["ruleSet"]["document"] == "plant-doc-2026"  # optional, as before
 
 
-def test_review_provenance_is_kept(tmp_path):
+def test_review_provenance_is_kept():
     term = next(t for t in ONTOLOGY.terms if t.id == NS + "WorkRoom")
     definition = {"id": "def-1", "term": {"original": "Work rooms"}, "text": "…",
                   "provenance": {"anchorElementId": "doc/s-2/p-1", "elementIds": ["doc/s-2/p-1"], "citation": "§ 2"},
@@ -166,11 +164,9 @@ def test_a_mapping_set_of_another_scheme_is_kept_as_given():
 
 # ── the real consumer confirms authentic producer output ─────────────────────────────────────────────────────────────
 
-RUML = Path(os.environ.get("ODOS_RUML_WORKTREE", Path(__file__).resolve().parents[3].parent / "amos2026ws04-odos-next"))
-RULES_FILE = RUML / "backend" / "tests" / "rule_json_v3" / "fixtures" / "spec.rules-3.0.json"
-ONTOLOGY_FILE = RUML / "dev-fixtures" / "validation-test-suite" / "03-fictional-technical-equipment" / "ontology.json"
-PYTHON = next((p for p in (RUML / "backend" / ".venv" / "bin" / "python", Path(sys.executable)) if p.is_file()), Path(sys.executable))
-CONSUMER_MODULE = RUML / "backend" / "src" / "odos" / "validation" / "shared" / "anchors.py"
+REPO = Path(__file__).resolve().parents[3]
+RULES_FILE = REPO / "backend" / "tests" / "rule_json_v3" / "fixtures" / "spec.rules-3.0.json"
+ONTOLOGY_FILE = REPO / "dev-fixtures" / "validation-test-suite" / "03-fictional-technical-equipment" / "ontology.json"
 FTS1_NS = "https://example.invalid/odos/fixtures/fictional-technical-equipment/schema#"
 REVIEWER, DECIDED = "Simulated reviewer (fixture)", "2026-12-11T18:00:00+00:00"
 # (definition id, term, citation, element, scope governs, object, predicate): the fictional FTS-1 definitions, as in the
@@ -186,22 +182,6 @@ FTS1 = [
     ("def-fts1-3-8", "Durchgang", "3 3.8", "doc/c-3/c-3_8", None, "GuardrailPassage", "skos:closeMatch"),
     ("def-fts1-8-1", "Schaden", "8 8.1", "doc/c-8/c-8_1", "doc/c-8", "DamageRecord", "skos:exactMatch"),
 ]
-CONSUMER = """
-import hashlib, json, sys
-sys.dont_write_bytecode = True
-sys.path.insert(0, sys.argv[1])
-from odos.validation.shared.anchors import canonical_sha256, resolve
-alignment, ruleset = (json.load(open(p, encoding="utf-8")) for p in sys.argv[2:4])
-schema_bytes = open(sys.argv[4], "rb").read()
-found = resolve(alignment, ruleset, json.loads(schema_bytes), schema_sha256=hashlib.sha256(schema_bytes).hexdigest())
-print(json.dumps({"states": {n: a.state for n, a in found.anchors.items()}, "checks": found.checks,
-                  "ruleSetHash": canonical_sha256(ruleset)}))
-"""
-# The consumer is the RUML branch's code, never imported here: the tests run it in a subprocess when a worktree of that
-# branch is available (set ODOS_RUML_WORKTREE; by default the worktree `amos2026ws04-odos-next` next to this one, which
-# holds it only while that branch is checked out there) and say so when it is not. With the consumer present they run in full.
-consumer = pytest.mark.skipif(not (RULES_FILE.is_file() and ONTOLOGY_FILE.is_file() and CONSUMER_MODULE.is_file()),
-                              reason=f"no RUML consumer (odos/validation/shared/anchors.py) in the worktree at {RUML}: set ODOS_RUML_WORKTREE")
 
 
 def fts1_alignment(ruleset: dict) -> dict:
@@ -221,28 +201,24 @@ def fts1_alignment(ruleset: dict) -> dict:
     return align(ruleset, entries, ontology, decisions, mapping_set_id=f"urn:odos:mapping-set:fts1:{ontology.sha256[:16]}")
 
 
-def ask_consumer(tmp_path: Path, alignment: dict, ruleset: dict) -> dict:
-    files = []
-    for name, value in (("alignment", alignment), ("rules", ruleset)):
-        path = tmp_path / f"{name}.json"
-        path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-        files.append(str(path))
-    out = subprocess.run([str(PYTHON), "-I", "-B", "-c", CONSUMER, str(RUML / "backend" / "src"), *files, str(ONTOLOGY_FILE)],
-                         capture_output=True, text=True, check=False, env={"PYTHONDONTWRITEBYTECODE": "1"})
-    assert out.returncode == 0, out.stderr
-    return json.loads(out.stdout)
+def ask_consumer(alignment: dict, ruleset: dict) -> dict:
+    """The consumer on JSON round trips of both documents (as they travel between the two) and the ontology file's bytes."""
+    alignment, ruleset = json.loads(json.dumps(alignment, ensure_ascii=False)), json.loads(json.dumps(ruleset, ensure_ascii=False))
+    schema_bytes = ONTOLOGY_FILE.read_bytes()
+    found = anchors.resolve(alignment, ruleset, json.loads(schema_bytes), schema_sha256=hashlib.sha256(schema_bytes).hexdigest())
+    return {"states": {n: a.state for n, a in found.anchors.items()}, "checks": found.checks,
+            "ruleSetHash": anchors.canonical_sha256(ruleset)}
 
 
 def states(result: dict) -> dict[str, str]:
     return result["states"]
 
 
-@consumer
-def test_the_consumer_confirms_authentic_producer_output(tmp_path):
+def test_the_consumer_confirms_authentic_producer_output():
     ruleset = json.loads(RULES_FILE.read_text(encoding="utf-8"))
     alignment = fts1_alignment(ruleset)
     assert alignment["ruleSet"]["sha256"] == canonical_sha256(ruleset)
-    result = ask_consumer(tmp_path, alignment, ruleset)
+    result = ask_consumer(alignment, ruleset)
     assert result["ruleSetHash"] == alignment["ruleSet"]["sha256"]  # the consumer computes the same hash
     confirmed = {n for n, s in states(result).items() if s == "confirmed"}
     assert confirmed == {"access_component", "gate", "stair", "stair_ladder", "step"}
@@ -250,32 +226,30 @@ def test_the_consumer_confirms_authentic_producer_output(tmp_path):
     assert "proposed" not in states(result).values()
 
 
-@consumer
-def test_the_consumer_confirms_with_the_mapping_set_the_rules_were_extracted_with(tmp_path):
+def test_the_consumer_confirms_with_the_mapping_set_the_rules_were_extracted_with():
     ruleset = json.loads(RULES_FILE.read_text(encoding="utf-8"))
     ontology = parse_ontology(ONTOLOGY_FILE.read_bytes(), ONTOLOGY_FILE.name)
     ruleset["_generation"] = {"ontologyMapping": {"mappingSetId": f"urn:odos:mapping-set:fts1:{ontology.sha256[:16]}"}}
-    result = ask_consumer(tmp_path, fts1_alignment(ruleset), ruleset)
+    result = ask_consumer(fts1_alignment(ruleset), ruleset)
     assert {n for n, s in states(result).items() if s == "confirmed"} == {"access_component", "gate", "stair", "stair_ladder", "step"}
 
 
-@consumer
-def test_the_consumer_only_proposes_for_another_mapping_set(tmp_path):
+def test_the_consumer_only_proposes_for_another_mapping_set():
     ruleset = json.loads(RULES_FILE.read_text(encoding="utf-8"))
     ruleset["_generation"] = {"ontologyMapping": {"mappingSetId": "urn:odos:mapping-set:fts1:" + "f" * 16}}
-    result = ask_consumer(tmp_path, fts1_alignment(ruleset), ruleset)
+    result = ask_consumer(fts1_alignment(ruleset), ruleset)
     assert "confirmed" not in states(result).values() and "proposed" in states(result).values()
     assert any("mapping set" in c["message"] for c in result["checks"])
 
 
-@consumer
-def test_the_consumer_refuses_an_alignment_of_a_changed_rule_set(tmp_path):
+def test_the_consumer_refuses_an_alignment_of_a_changed_rule_set():
     ruleset = json.loads(RULES_FILE.read_text(encoding="utf-8"))
     alignment = fts1_alignment(ruleset)
     changed = copy.deepcopy(ruleset)
     changed["entities"]["stair"]["label"] = "Stair (edited after the alignment)"
-    result = ask_consumer(tmp_path, alignment, changed)
+    result = ask_consumer(alignment, changed)
     assert set(states(result).values()) <= {"stale", "no_reuse", "conflict"} and "stale" in states(result).values()
     other = copy.deepcopy(ruleset)
     other["document"] = {**other["document"], "id": "another-document"}
-    assert "wrong_document" in states(ask_consumer(tmp_path, alignment, other)).values()
+    assert "wrong_document" in states(ask_consumer(alignment, other)).values()
+

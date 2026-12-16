@@ -2,23 +2,25 @@
 // reject or correct each proposal, see which data is missing, export the mapping, and use it for a RUML run. Every
 // generated entry starts as `proposed`; only what the user confirms here is ever read by a validation.
 import { useEffect, useMemo, useState } from "react";
-import type { RumlInputs } from "./rumlApi";
+import type { RumlInputs, SavedProposal, SavedState } from "./rumlApi";
+import { SavedBadge } from "./SavedValidation";
 import {
-  applyReview, generateProposals, jsonFile, problemOf, schemaClasses, twinMappingStatus,
+  applyReview, generateProposals, getSavedProposal, jsonFile, problemOf, schemaClasses, twinMappingStatus,
   type AssistantChoice, type AssistantReport, type Candidate, type Decision, type EntityAnchor, type EntityProposal, type FactProposal, type FactStatus,
   type Generated, type Problem, type Reviewed, type TwinMappingStatus,
 } from "./twinMappingApi";
 
 const STATUS_TEXT: Record<FactStatus, string> = {
-  proposed: "Proposed", ambiguous: "Ambiguous", unresolved: "Unresolved", unsupported: "Unsupported derivation",
-  not_in_twin: "Missing data", not_recorded: "Not recorded", entity_unresolved: "Entity unresolved",
+  proposed: "Suggested", ambiguous: "Several fit", unresolved: "No clear match", unsupported: "Needs a calculation",
+  not_in_twin: "Missing data", not_recorded: "Not recorded", entity_unresolved: "Object type open",
 };
-const GROUPS: { title: string; statuses: FactStatus[]; hint: string }[] = [
-  { title: "Proposed readings", statuses: ["proposed"], hint: "One candidate leads. Check it, then confirm or choose another." },
-  { title: "Ambiguous", statuses: ["ambiguous"], hint: "Several candidates are about equally supported: choose one." },
-  { title: "Unresolved", statuses: ["unresolved", "entity_unresolved"], hint: "Not enough evidence to propose anything. Choose a candidate, or mark the data as missing." },
-  { title: "Unsupported derivations", statuses: ["unsupported"], hint: "The twin seems to hold the data, but the value would need a computation the mapping does not offer (for example a product). Rules that need these facts stay unknown." },
-  { title: "Missing data", statuses: ["not_in_twin", "not_recorded"], hint: "Decided from types, units and paths, never from a score. Rules that need these facts stay unknown." },
+// what needs the reviewer first is open; the rest is one click away (progressive disclosure)
+const GROUPS: { title: string; statuses: FactStatus[]; hint: string; open: boolean }[] = [
+  { title: "Suggested readings", statuses: ["proposed"], open: true, hint: "One candidate clearly leads. Check it, then confirm it or choose another." },
+  { title: "Several possible readings", statuses: ["ambiguous"], open: true, hint: "Several candidates fit about equally well: choose the right one." },
+  { title: "No clear reading", statuses: ["unresolved", "entity_unresolved"], open: true, hint: "Not enough evidence to suggest anything. Choose a candidate, or mark the data as missing." },
+  { title: "Needs a calculation", statuses: ["unsupported"], open: false, hint: "The twin seems to hold the data, but the value would need a computation the mapping does not offer (for example a product). Rules that need these facts stay unknown." },
+  { title: "Missing data", statuses: ["not_in_twin", "not_recorded"], open: false, hint: "The twin does not record this (decided from types, units and paths, never from a score). Rules that need these facts stay unknown." },
 ];
 const MISSING: FactStatus[] = ["not_in_twin", "not_recorded"];
 const LISTED = 12; // search results listed at once
@@ -212,12 +214,35 @@ function overlaps(chosen: Record<string, string[]>): { cls: string; entities: st
   return Object.entries(by).filter(([, ns]) => ns.length > 1).map(([cls, entities]) => ({ cls, entities: entities.sort() }));
 }
 
-export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = null, onExportRefused, onUse }: {
+/** The proposals saved with the document, newest first: each reopens exactly as generated, with its latest review. */
+function SavedProposals({ saved, busy, onOpen }: { saved: SavedProposal[]; busy: boolean; onOpen: (id: string) => void }) {
+  if (!saved.length) return null;
+  return (
+    <section className="tm-saved" aria-label="Saved mapping proposals">
+      <h4>Saved with this document ({saved.length})</h4>
+      <ul>{saved.map((p) => (
+        <li key={p.id}>
+          <div><SavedBadge state={p} /> <strong>{new Date(p.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</strong>
+            <small>{p.summary.twinName ?? "twin"} · {p.summary.entities} entities, {p.summary.facts} facts · {p.summary.step === "facts" ? "facts proposed on confirmed classes" : "first proposal"}
+              {" "}· {p.reviews.length ? `${p.reviews.length} saved review${p.reviews.length === 1 ? "" : "s"}` : "not reviewed"}</small>
+            {!p.current && <small>Historical: {[...new Set(p.changes.map((c) => c.text))].join("; ")}.</small>}</div>
+          <button className="btn small" type="button" disabled={busy} onClick={() => onOpen(p.id)}>Open</button>
+        </li>))}
+      </ul>
+    </section>
+  );
+}
+
+const decisionKey = (d: Decision) => `${d.kind}:${d.name}`;
+
+export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = null, saved = [], onExportRefused, onUse }: {
   rules: RumlInputs["rules"] | null;
   twinFile: File | null;
   schemaFile: File | null;
   /** the document's ontology, if it has one: a TerminusDB schema can be the twin schema without a second upload */
   jobOntology?: { filename: string; format: string } | null;
+  /** the proposals saved with the document (only for a document's rules) */
+  saved?: SavedProposal[];
   /** a partial approved export or a changed plan: the user decides (above), never this component; true when handled */
   onExportRefused?: (problem: Problem) => boolean;
   /** hands the reviewed mapping (and, when the user gave no schema, the schema the proposals used) to the RUML run */
@@ -234,13 +259,15 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
   const [reviewed, setReviewed] = useState<Reviewed | null>(null);
   const [generation, setGeneration] = useState(0); // fact rows start afresh on new proposals
   const [assistant, setAssistant] = useState<AssistantChoice>("off");
+  // a proposal reopened from the saved ones: when it was saved and whether it still fits the document's inputs
+  const [opened, setOpened] = useState<(SavedState & { reviewer: string | null; reviewedAt: string | null }) | null>(null);
   const usableOntology = !!jobOntology && jobOntology.format === "terminusdb" && !!rules && "jobId" in rules && !schemaFile;
   const [useOntology, setUseOntology] = useState(true); // the document's ontology is the twin schema unless the user unticks it
   const withOntology = usableOntology && useOntology;
 
   useEffect(() => { twinMappingStatus().then(setStatus, () => setStatus(null)); }, []);
   // new inputs make earlier proposals stale
-  useEffect(() => { setGenerated(null); setDecisions({}); setEntityChoice({}); setReviewed(null); setShared(false); },
+  useEffect(() => { setGenerated(null); setDecisions({}); setEntityChoice({}); setReviewed(null); setShared(false); setOpened(null); },
     [rules && ("jobId" in rules ? `${rules.jobId}:${rules.ruleSet}:${rules.acknowledge ?? ""}` : rules.file), twinFile, schemaFile, withOntology]);
 
   const generate = async (entityClasses?: Record<string, string[]>) => {
@@ -250,10 +277,27 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
     try {
       const g = await generateProposals({ rules, twin: twinFile, schema: schemaFile, entityClasses, sharedClasses: !!entityClasses && shared, assistant,
                                          useJobOntology: withOntology });
-      setGenerated(g); setGeneration((n) => n + 1);
+      setGenerated(g); setGeneration((n) => n + 1); setOpened(null);
       // entity decisions survive a regeneration; fact decisions refer to the old candidates and are dropped
       setDecisions((d) => Object.fromEntries(Object.entries(d).filter(([, x]) => x.kind === "entity")));
     } catch (e) { const p = problemOf(e); if (!onExportRefused?.(p)) setProblem(p); }
+    finally { setBusy(null); }
+  };
+
+  const jobId = rules && "jobId" in rules ? rules.jobId : null;
+  /** reopens a saved proposal with the decisions, reviewer and reviewed mapping of its latest review */
+  const open = async (id: string) => {
+    if (!jobId) return;
+    setBusy("Opening the saved proposal…"); setProblem(null);
+    try {
+      const s = await getSavedProposal(jobId, id);
+      const last = s.reviews[0] ?? null;
+      setGenerated({ mapping: s.mapping, proposal: s.proposal, saved: { proposalId: s.saved.proposalId } }); setGeneration((n) => n + 1);
+      setDecisions(Object.fromEntries((last?.decisions ?? []).map((d) => [decisionKey(d), d])));
+      setEntityChoice({}); setReviewed(last?.reviewed ?? null); setReviewer(last?.reviewer ?? "");
+      setShared((last?.decisions ?? []).some((d) => d.kind === "entity" && d.decision === "correct" && !!d.sharedWith?.length));
+      setOpened({ ...s.saved, reviewer: last?.reviewer ?? null, reviewedAt: last?.savedAt ?? null });
+    } catch (e) { setProblem(problemOf(e)); }
     finally { setBusy(null); }
   };
 
@@ -288,7 +332,9 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
       return d;
     });
     try {
-      const r = await applyReview({ mapping: generated.mapping, proposal: generated.proposal, decisions: list, reviewer });
+      // a proposal saved with the document keeps its reviews with it
+      const where = jobId && generated.saved ? { jobId, proposalId: generated.saved.proposalId } : {};
+      const r = await applyReview({ mapping: generated.mapping, proposal: generated.proposal, decisions: list, reviewer, ...where });
       setReviewed(r);
     } catch (e) { setProblem(problemOf(e)); }
     finally { setBusy(null); }
@@ -361,8 +407,15 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
         {problem.code === "entity_class_conflict" && <p className="muted">Withdraw one of the confirmations in step 1, or tick
           "these objects realise both entities" there if that is what the twin records.</p>}</div>}
 
+      {!generated && <SavedProposals saved={saved} busy={!!busy} onOpen={open} />}
       {p && generated && (
         <>
+          {opened && (
+            <p className={`saved-note${opened.current ? "" : " saved-note-historical"}`} role="note"><SavedBadge state={opened} /> Saved proposal of{" "}
+              {new Date(opened.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}, as generated
+              {opened.reviewer ? <>, with the review by <strong>{opened.reviewer}</strong> ({Object.keys(decisions).length} decisions)</> : ", not reviewed yet"}.
+              {!opened.current && <> Historical: {[...new Set(opened.changes.map((c) => c.text))].join("; ")}. Generate again for the current inputs.</>}</p>
+          )}
           <p className="tm-summary" role="status">
             {p.coverage.facts} facts needed by {Object.keys(p.demand.facts).length ? "the rules" : "no rule"}. Generated proposals: {p.coverage.proposed} proposed,{" "}
             {p.coverage.ambiguous} ambiguous, {p.coverage.unresolved + p.coverage.entity_unresolved} unresolved,{" "}
@@ -436,13 +489,17 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
           </div>
 
           <h4>2. Facts</h4>
+          <p className="muted tm-legend">How to read a path: → follows a reference, ← goes back to the object that refers to this one, (each) reads every item of a list.</p>
           {GROUPS.map((g) => {
             const rows = facts.filter(([, f]) => g.statuses.includes(f.status));
             if (!rows.length) return null;
             return (
-              <section key={g.title} className="tm-group" aria-label={g.title}>
-                <h5>{g.title} ({rows.length})</h5>
-                <p className="muted">{g.hint} Paths: → follows a reference, ← goes back to the object that refers to this one, (each) reads every item of a list.</p>
+              <details key={g.title} className="tm-group" aria-label={g.title} open={g.open || undefined}>
+                <summary><h5>{g.title} ({rows.length})</h5>{(() => {
+                  const open = rows.filter(([n]) => !decisions[`fact:${n}`]).length;
+                  return <span className={`tm-group-state${open ? "" : " tm-group-done"}`}>{open ? `${open} to decide` : "all decided"}</span>;
+                })()}</summary>
+                <p className="muted">{g.hint}</p>
                 {g.statuses.some((s) => MISSING.includes(s)) && undecidedMissing.length > 0 && (
                   <div className="twin-actions"><button type="button" className="btn small" onClick={() => markMissing(undecidedMissing)}>
                     Confirm the {undecidedMissing.length} undecided as missing</button>
@@ -453,7 +510,7 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
                   <tbody>{rows.map(([n, f]) => <FactRow key={`${generation}:${n}`} name={n} fact={f} label={p.demand.facts[n]?.label ?? ""}
                                                        decision={decisions[`fact:${n}`]} onDecide={(d) => decide(`fact:${n}`, d)} />)}</tbody>
                 </table>
-              </section>
+              </details>
             );
           })}
 

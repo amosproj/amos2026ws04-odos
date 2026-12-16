@@ -30,7 +30,7 @@ from typing import Protocol
 from odos.ontology_mapping import text as tx
 from odos.ontology_mapping.model import Candidate, Evidence, Ontology, OntologyTerm, Suggestion
 
-MATCHER_VERSION = "1.2.0"
+MATCHER_VERSION = "1.2.1"
 INFLECTION_PREFIX = 5
 CANDIDATE_THRESHOLD = 0.55
 MAX_CANDIDATES = 5
@@ -70,26 +70,39 @@ def _name(field_: str, value: str) -> _Name | None:
     return _Name(field_, value, tx.key(value), tx.tokens(value), tx.trigrams(value))
 
 
-def lead_terms(description: str | None) -> list[str]:
+GLOSS_LEAD_WORDS = 4  # a parenthesis after more words than this glosses a word of the explanation
+LEAD, GLOSS = "description_lead_term", "description_gloss"  # a documented name of the term / a gloss of a word of its explanation
+
+
+def documented_names(description: str | None) -> list[tuple[str, bool]]:
     """Names a description gives before its explanation (`Treppenraum / Treppenhaus (MBO § 35): ...`) and in
-    parentheses (`... (notwendige Treppe)`): short phrases without digits or section signs."""
+    parentheses (`... (notwendige Treppe)`): short phrases without digits or section signs, each with whether it names
+    the term itself. A parenthesis in the head or right after the description's first words names the term
+    (`Ancillary building (Nebengebäude) ...`); one later in the explanation glosses a word of it (`building without
+    habitable rooms (Aufenthaltsräume)`, `Kind of storey: basement (Kellergeschoss)`): it names that word, not the term."""
     if not description:
         return []
     description = tx.expand_ellipsis(description)
-    out: list[str] = []
+    out: list[tuple[str, bool]] = []
     head = description.split(":", 1)[0] if ":" in description[:160] else ""
-    head = _PAREN.sub(" ", head)
-    out += [p for p in _LEAD_SPLIT.split(head)]
-    out += [m.group(1) for m in _PAREN.finditer(description)]
+    out += [(p, True) for p in _LEAD_SPLIT.split(_PAREN.sub(" ", head))]
+    for m in _PAREN.finditer(description):
+        before = _PAREN.sub(" ", description[:m.start()])
+        out.append((m.group(1), m.start() < len(head) or (not head and len(before.split()) <= GLOSS_LEAD_WORDS)))
     seen, result = set(), []
-    for phrase in out:
+    for phrase, names in out:
         phrase = phrase.strip(" .\"'„“”")
         words = phrase.split()
         if not (1 <= len(words) <= 5) or re.search(r"[\d§]", phrase) or phrase.casefold() in seen:
             continue
         seen.add(phrase.casefold())
-        result.append(phrase)
+        result.append((phrase, names))
     return result
+
+
+def lead_terms(description: str | None) -> list[str]:
+    """Every documented name and gloss of a description (`documented_names`), in order."""
+    return [p for p, _ in documented_names(description)]
 
 
 @dataclass
@@ -109,7 +122,7 @@ def _target(term: OntologyTerm) -> _Target:
                           *(("synonym", s) for s in term.synonyms)]:
         if (n := _name(field_, value)) and all(n.key != m.key or n.field != m.field for m in names):
             names.append(n)
-    leads = [n for p in lead_terms(term.description) if (n := _name("description_lead_term", p))]
+    leads = [n for p, names in documented_names(term.description) if (n := _name(LEAD if names else GLOSS, p))]
     introduction = " ".join(re.split(r"[;:]|\.\s", _PAREN.sub(" ", term.description or ""), maxsplit=1)[0].split())
     return _Target(term, names, leads, tx.tokens(tx.expand_ellipsis(term.description or "")), introduction=introduction)
 
@@ -462,8 +475,9 @@ def auto_acceptable(suggestion: dict, kind: str | None = None, symbol: bool = Fa
         return None
     if len(candidates) > 1 and first["score"] - candidates[1]["score"] < AUTO_MIN_MARGIN:
         return None
+    # a gloss is a word of the description, not a name of the term: it is offered, never accepted on its own
     names = [e for e in first["evidence"] if e["measure"] in AUTO_MEASURES and e["score"] >= AUTO_MIN_SCORE
-             and e["stage"] in ("lexical", "synonym")]
+             and e["stage"] in ("lexical", "synonym") and e.get("objectField") != GLOSS]
     if not names:
         return None
     if kind in ("property", "enum_value") and not symbol and all(e["stage"] == "synonym" for e in names):

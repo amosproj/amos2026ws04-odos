@@ -39,6 +39,18 @@ def cardinality(decl: object) -> str | None:
     return MANY  # Set, List, Array, and anything not known to be single-valued
 
 
+def inverse_step(step: str) -> tuple[str, frozenset[str] | None]:
+    """An inverse path step `^prop` or `^Class.prop` (`^Building|SchoolBuilding.storeys`) without its `^`: the property
+    and the twin classes whose objects count as referring (None: any object). The qualified form is how a mapping
+    reaches the one object of a kind when objects of several kinds list the current one (a room listed by its storey
+    and by its usage unit); classes are matched exactly, so a subclass that refers too must be listed."""
+    name = step[1:] if step.startswith("^") else step
+    if "." not in name:
+        return name, None
+    listed, prop = name.rsplit(".", 1)
+    return prop, frozenset(listed.split("|"))
+
+
 class Schema:
     """A TerminusDB schema (JSON array of `@context`, `Class` and `Enum` documents), read for path checks."""
 
@@ -88,6 +100,23 @@ class Schema:
                 if current is None or current not in self.classes:
                     return None, False, f"`{raw}`: {current!r} is not a class"
                 here = self.ancestors(current)
+                prop, allowed = inverse_step(step)
+                if allowed is not None:  # `^Class.prop`: only objects of the listed classes count
+                    if every:
+                        return None, False, f"`{raw}`: an inverse step reads one object, not a list"
+                    wrong = sorted(c for c in allowed if c not in self.classes or self.prop(c, prop) is None
+                                   or self.target(self.prop(c, prop))[0] not in here)
+                    if wrong:
+                        return None, False, f"`{raw}`: {wrong} do not refer to {current!r} through {prop!r}"
+                    top = sorted(c for c in allowed if all(c in self.ancestors(o) for o in allowed))
+                    if not top:
+                        return None, False, f"`{raw}`: one of the listed classes must be a superclass of the others"
+                    unlisted = sorted(c for c in {s for c in allowed for s in self.subclasses(c)} - allowed
+                                    if "@abstract" not in self.classes[c])
+                    if unlisted:
+                        return None, False, f"`{raw}`: objects of {unlisted} refer through {prop!r} too; list them"
+                    current, is_list = top[0], flattened
+                    continue
                 owners = sorted({next(a for a in self.ancestors(c) if step[1:] in self.classes[a]) for c in self.classes
                                  if self.prop(c, step[1:]) is not None and self.target(self.prop(c, step[1:]))[0] in here})
                 if len(owners) != 1:

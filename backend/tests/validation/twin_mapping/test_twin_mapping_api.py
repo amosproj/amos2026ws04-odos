@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import json
 
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from odos.validation.ruml.mapping import check_mapping, compile_mapping
 from odos.validation.ruml.service import decision_counts, RumlInputError
+from odos.validation.twin_mapping.router import create_router
 import pytest
 
 from .conftest import case, CASES, gold_entities, make_client
@@ -191,5 +193,88 @@ def test_a_shared_class_survives_the_review(blocked_client):
     assert set(binding.entities_of(chosen[a][0])) == {a, b}
 
 
+def test_a_reviewer_can_declare_a_class_exact(blocked_client):
+    """`exact` in an entity correction: the person states that objects of the class are this entity and no subtype of
+    it. It must name chosen classes; the reviewed mapping carries it to the binding."""
+    _, _, _, gold = case("clinic-nl")
+    chosen = gold_entities(gold)
+    name = sorted(chosen)[0]
+    body = blocked_client.post("/api/twin-mapping/proposals", files=_twin(), data={
+        "rulesJobId": "j", "ruleSet": "draft", "entityClasses": json.dumps(chosen)}).json()
+    review = {**body, "reviewer": "t", "date": "2026-12-11"}
+    bad = [{"kind": "entity", "name": name, "decision": "correct", "classes": chosen[name], "exact": ["NotChosen"]}]
+    assert blocked_client.post("/api/twin-mapping/review", json={**review, "decisions": bad}).status_code == 422
+    good = [{"kind": "entity", "name": name, "decision": "correct", "classes": chosen[name], "exact": chosen[name][:1]}]
+    res = blocked_client.post("/api/twin-mapping/review", json={**review, "decisions": good})
+    assert res.status_code == 200, res.text
+    assert res.json()["mapping"]["entities"][name]["exact"] == chosen[name][:1]
+    assert compile_mapping(res.json()["mapping"]).exact_types == frozenset(chosen[name][:1])
+
+
 def test_draft_rules_report_rule_review_decisions():
     assert decision_counts({"r1": "accepted", "r2": "rejected"}, ["r1", "r2", "r3"]) == {"accepted": 1, "rejected": 1, "pending": 1}
+
+
+def test_proposals_and_reviews_of_a_document_are_saved_as_generated_and_decided(monkeypatch, tmp_path):
+    """With a workspace (the application wires one per document), a proposal for a document's rules is saved exactly as
+    returned, with its twin and fingerprint; a review naming that proposal keeps the decisions and the reviewed mapping.
+    Uploaded rule files are never saved, and a review cannot name a proposal the document does not have."""
+    from odos.validation import workspace as vw
+
+    for key, value in NO_MODEL.items():
+        monkeypatch.setenv(key, value) if value else monkeypatch.delenv(key, raising=False)
+    ws = vw.Workspace(tmp_path / "electrical")
+
+    def save_proposal(job, files, bundle, fingerprint, summary):
+        ws.save_inputs(files, origin="proposal")
+        return ws.add_proposal(bundle, fingerprint, summary)
+
+    def save_review(job, pid, record, summary):  # as the application does: a refusal is an HTTP answer
+        try:
+            return ws.add_review(pid, record, summary)
+        except vw.WorkspaceError as error:
+            raise HTTPException(error.status, error.message) from None
+
+    app = FastAPI()
+    app.include_router(create_router(job_rules, save_proposal=save_proposal, save_review=save_review))
+    client = TestClient(app, raise_server_exceptions=False)
+
+    assert "saved" not in client.post("/api/twin-mapping/proposals", **upload("electrical-de")).json()  # a file: not saved
+    body = client.post("/api/twin-mapping/proposals", **upload("electrical-de", rules=False, rulesJobId="electrical")).json()
+    pid = body.pop("saved")["proposalId"]
+    entry = ws.entry("proposals", pid)
+    assert ws.get_json(entry["bundle"]) == body
+    assert entry["fingerprint"]["ruleSet"] == "approved" and entry["fingerprint"]["schemaSource"] == "inferred"
+    assert entry["fingerprint"]["twin"] == ws.state()["inputs"]["twin"]["sha256"]
+
+    decisions = [{"kind": "fact", "name": n, "decision": "missing"} for n in list(body["proposal"]["facts"])[:2]]
+    review = {**body, "decisions": decisions, "reviewer": "Test Reviewer", "jobId": "electrical", "proposalId": pid}
+    reviewed = client.post("/api/twin-mapping/review", json=review).json()
+    saved = ws.get_json(ws.entry("reviews", reviewed.pop("saved")["reviewId"])["bundle"])
+    assert saved["decisions"] == decisions and saved["reviewer"] == "Test Reviewer" and saved["reviewed"] == reviewed
+    assert client.post("/api/twin-mapping/review", json={**review, "proposalId": "unknown"}).status_code == 404
+    assert client.post("/api/twin-mapping/review", json={**review, "jobId": None}).json()["code"] == "invalid_request"
+
+
+def test_the_generator_runs_off_the_event_loop(client, monkeypatch):
+    """A large rule set keeps the generator busy for minutes; on the event loop it stalled every other request of the
+    backend (found with a 1025-fact draft rule set: even /api/ruml/status did not answer). It runs in a worker thread,
+    where no event loop is running, also without the language-model assistant."""
+    import asyncio
+    import odos.validation.twin_mapping.router as router_module
+
+    seen: list[bool] = []
+    real = router_module.generate
+
+    def spy(*args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            seen.append(True)
+        except RuntimeError:
+            seen.append(False)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(router_module, "generate", spy)
+    res = client.post("/api/twin-mapping/proposals", **upload("electrical-de", schema=True))
+    assert res.status_code == 200, res.text
+    assert seen == [False]

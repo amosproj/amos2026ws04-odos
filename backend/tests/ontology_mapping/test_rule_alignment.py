@@ -11,7 +11,8 @@ from odos.ontology_mapping import store
 from odos.ontology_mapping.llm_context import applicable_entries
 from odos.ontology_mapping.model import Decision
 from odos.ontology_mapping.parsers import parse_ontology
-from odos.ontology_mapping.rule_alignment import align, twin_entity_classes
+from odos.ontology_mapping.rule_alignment import align
+from odos.validation.shared import anchors
 
 NS = "https://example.invalid/odos/tests/plant#"
 SCHEMA = [
@@ -45,13 +46,25 @@ def rules(entities, facts=None, rule_list=None):
             "rules": rule_list or []}
 
 
+def twin_classes(ruleset, result):
+    """The twin classes the consumer (`validation.shared.anchors`) gives each reusable entity once its mappings carry a
+    complete review on this ontology file: the term's class and subclasses, without subtrees claimed more specifically."""
+    reviewed = json.loads(json.dumps(result))
+    for record in reviewed["entities"].values():
+        for m in (m for d in record["definitions"] for m in d["mappings"] if m["reuse"] != "hint"):
+            m["review"] = {"reviewer": "R", "decidedAt": "2026-12-12T10:00:00+00:00", "ontologySha256": ONTOLOGY.sha256,
+                           "objectFingerprint": "0" * 16, "definitionFingerprint": "1" * 16}
+    found = anchors.resolve(reviewed, ruleset, SCHEMA, schema_sha256=ONTOLOGY.sha256)
+    return {n: list(a.classes) for n, a in found.accepted().items()}
+
+
 def test_an_exact_match_is_reused_and_names_the_instantiated_subclasses():
-    result = align(rules({"work_room": {"label": "Work room"}}), [entry("Work rooms", ("WorkRoom", "skos:exactMatch"))], ONTOLOGY)
+    ruleset = rules({"work_room": {"label": "Work room"}})
+    result = align(ruleset, [entry("Work rooms", ("WorkRoom", "skos:exactMatch"))], ONTOLOGY)
     record = result["entities"]["work_room"]
     assert record["reuse"] == {"termId": NS + "WorkRoom", "reuse": "equivalent", "relation": "skos:exactMatch"}
     assert record["definitions"][0]["link"] == "same name"
-    assert twin_entity_classes(result, ONTOLOGY) == {"work_room": ["Laboratory", "WorkRoom"]}
-    assert twin_entity_classes(result, ONTOLOGY, instantiated={"Laboratory", "StoreRoom"}) == {"work_room": ["Laboratory"]}
+    assert twin_classes(ruleset, result) == {"work_room": ["Laboratory", "WorkRoom"]}
 
 
 def test_a_narrower_class_is_reused_as_a_subset_and_stays_narrow():
@@ -66,9 +79,10 @@ def test_a_narrower_class_is_reused_as_a_subset_and_stays_narrow():
     ("Space/clear_height_m", "skos:exactMatch", "a property term"),
 ])
 def test_approximate_relations_and_property_terms_are_hints_only(local, relation, why):
-    result = align(rules({"work_room": {"label": "Work room"}}), [entry("Work room", (local, relation))], ONTOLOGY)
+    ruleset = rules({"work_room": {"label": "Work room"}})
+    result = align(ruleset, [entry("Work room", (local, relation))], ONTOLOGY)
     record = result["entities"]["work_room"]
-    assert record["reuse"] is None and twin_entity_classes(result, ONTOLOGY) == {}
+    assert record["reuse"] is None and twin_classes(ruleset, result) == {}
     assert record["definitions"][0]["mappings"][0] | {"why": why} == record["definitions"][0]["mappings"][0]
     assert record["definitions"][0]["mappings"][0]["reuse"] == "hint"
 
@@ -87,11 +101,11 @@ def test_a_layout_flag_is_not_doubt():
 
 
 def test_a_qualified_entity_is_not_the_defined_term():
-    result = align(rules({"work_room_in_basement": {"label": "Work room in the basement", "is": "work_room"},
-                          "work_room": {"label": "Work room"}}),
-                   [entry("Work rooms", ("WorkRoom", "skos:exactMatch"))], ONTOLOGY)
+    ruleset = rules({"work_room_in_basement": {"label": "Work room in the basement", "is": "work_room"},
+                     "work_room": {"label": "Work room"}})
+    result = align(ruleset, [entry("Work rooms", ("WorkRoom", "skos:exactMatch"))], ONTOLOGY)
     assert "work_room_in_basement" not in result["entities"]
-    assert twin_entity_classes(result, ONTOLOGY) == {"work_room": ["Laboratory", "WorkRoom"]}
+    assert twin_classes(ruleset, result) == {"work_room": ["Laboratory", "WorkRoom"]}
 
 
 def test_a_definition_rule_links_an_entity_whose_name_differs():
@@ -120,11 +134,11 @@ def test_the_rule_hierarchy_must_agree_with_the_ontology():
     agreeing = align(rules(entities), [entry("Room", ("Space", "skos:exactMatch")),
                                        entry("Store rooms", ("StoreRoom", "skos:exactMatch"), element="doc/s-3")], ONTOLOGY)
     assert not agreeing["entities"]["store_room"]["conflicts"]
-    assert twin_entity_classes(agreeing, ONTOLOGY) == {"room": ["Laboratory", "Space", "WorkRoom"], "store_room": ["StoreRoom"]}
+    assert twin_classes(rules(entities), agreeing) == {"room": ["Laboratory", "Space", "WorkRoom"], "store_room": ["StoreRoom"]}
     contradicting = align(rules(entities), [entry("Room", ("WorkRoom", "skos:exactMatch")),
                                             entry("Store rooms", ("StoreRoom", "skos:exactMatch"), element="doc/s-3")], ONTOLOGY)
     assert contradicting["entities"]["store_room"]["conflicts"][0]["kind"] == "hierarchy"
-    assert twin_entity_classes(contradicting, ONTOLOGY) == {"room": ["Laboratory", "WorkRoom"]}
+    assert twin_classes(rules(entities), contradicting) == {"room": ["Laboratory", "WorkRoom"]}
 
 
 def test_two_entities_reusing_one_term_are_reported():
@@ -151,8 +165,9 @@ def test_a_fact_reuses_semantics_and_gets_a_path_only_on_the_entitys_class():
 
 
 def test_without_reviewed_mappings_nothing_is_aligned():
-    result = align(rules({"work_room": {"label": "Work room"}}), [], ONTOLOGY)
-    assert result["entities"] == {} and result["facts"] == {} and twin_entity_classes(result, ONTOLOGY) == {}
+    ruleset = rules({"work_room": {"label": "Work room"}})
+    result = align(ruleset, [], ONTOLOGY)
+    assert result["entities"] == {} and result["facts"] == {} and twin_classes(ruleset, result) == {}
 
 
 def test_only_accepted_current_decisions_reach_the_alignment(api):  # noqa: F811

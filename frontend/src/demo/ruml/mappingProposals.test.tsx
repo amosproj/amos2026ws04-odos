@@ -388,7 +388,10 @@ describe("mapping proposals on the RUML panel", () => {
     const body = check.init!.body as FormData;
     expect(JSON.parse(await (body.get("mapping") as File).text())).toEqual(review.mapping);
     expect(JSON.parse(await (body.get("twinSchema") as File).text())).toEqual(GENERATED.proposal.schemaDocuments);
-    expect(container.querySelector("[aria-label='Mapping proposals']")).toBeNull(); // the chosen mapping is shown instead
+    // the chosen mapping is shown; the proposals and their review stay one click away, folded
+    const again = container.querySelector("details.ruml-proposals-again") as HTMLDetailsElement;
+    expect(again.open).toBe(false);
+    expect(again.querySelector("[aria-label='Mapping proposals']")).not.toBeNull();
     expect(container.textContent).toContain("generated-1.reviewed.mapping.json");
   });
 
@@ -549,5 +552,36 @@ describe("a document with an ontology", () => {
     await act(async () => { button("Generate mapping proposals").click(); });
     await flush();
     expect((calls.find((c) => c.url.endsWith("/proposals"))!.init!.body as FormData).get("useJobOntology")).toBeNull();
+  });
+
+  it("reopens a saved proposal with its latest review, and saves a new review with the document", async () => {
+    const saved = { id: "p1", savedAt: "2026-12-15T10:00:00Z", current: false, reviews: ["r1"],
+      changes: [{ what: "twin", text: "another digital twin was used since" }],
+      summary: { coverage: null, entities: 1, facts: 3, step: "entities", twinName: "twin.json" } };
+    const decisions = [{ kind: "fact", name: "cable.cross_section", decision: "confirm" }];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url.endsWith("/status")) return json({ generator: "g", semantic: { state: "off", reason: "no model configured", model: null } });
+      if (url.endsWith("/validation-workspace/proposals/p1"))
+        return json({ ...GENERATED, saved: { proposalId: "p1", savedAt: saved.savedAt, current: false, changes: saved.changes },
+                      reviews: [{ id: "r1", savedAt: "2026-12-15T11:00:00Z", decisions, reviewer: "Reviewer A", date: "2026-12-15", reviewed: review }] });
+      if (url.endsWith("/review")) return json({ ...review, saved: { reviewId: "r2" } });
+      return json({ detail: "unexpected" }, 500);
+    }));
+    await act(async () => { root.render(<MappingProposals rules={{ jobId: "job-1", ruleSet: "approved" }} twinFile={twin} schemaFile={null} saved={[saved]} onUse={vi.fn()} />); });
+    await flush();
+    expect(container.textContent).toContain("Saved with this document (1)");
+    expect(container.textContent).toContain("Historical: another digital twin was used since.");
+    await act(async () => { button("Open").click(); });
+    await flush();
+    // exactly as generated, with the saved decisions, reviewer and reviewed mapping; marked historical, never current
+    expect(container.textContent).toContain("with the review by Reviewer A (1 decisions)");
+    expect(container.textContent).toContain("Generate again for the current inputs");
+    expect(container.textContent).toContain("1 of 3 needed facts can be read");
+    expect((container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement).value).toBe("Reviewer A");
+    await act(async () => { button("Apply").click(); });
+    await flush();
+    const sent = JSON.parse(calls.find((c) => c.url.endsWith("/review"))!.init!.body as string);
+    expect(sent).toMatchObject({ jobId: "job-1", proposalId: "p1", reviewer: "Reviewer A", decisions });
   });
 });

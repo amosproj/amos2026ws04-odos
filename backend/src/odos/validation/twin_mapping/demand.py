@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from odos.rule_json.model import derived_facts, implied_links, lineage
+from odos.rule_json.model import computed_facts, implied_links, lineage
 
 COMPARISONS = {"==", "!=", "<", "<=", ">", ">=", "between", "in", "not_in"}
 ROLE_OF_KEY = {"when": "condition", "unless": "condition", "require": "requirement", "exceptions": "exception",
@@ -99,7 +99,7 @@ class _Walker:
         self.rs = ruleset
         self.entities: dict = ruleset.get("entities") or {}
         self.decls: dict = ruleset.get("facts") or {}
-        self.defs = derived_facts(ruleset)
+        self.defs = computed_facts(ruleset)  # a measured value (unresolved definition) is demanded like a declared fact
         self.def_rules = {r.get("id"): r for r in ruleset.get("rules") or [] if isinstance(r, dict)}
         self.facts: dict[str, FactNeed] = {}
         self.derived: dict[str, str] = {}

@@ -62,6 +62,7 @@ from odos.artifact_names import DEFINITIONS_JSON, DOCUMENT_MODEL, LEGAL_JSON, DO
 from odos.definitions import artifacts as definitions
 from odos.llm.inputs.artifacts import write_input_artifacts
 from odos.ontology_mapping import llm_context as om_context
+from odos.ontology_mapping import rule_alignment as om_alignment
 from odos.ontology_mapping import sssom as om_sssom
 from odos.ontology_mapping import store as om
 from odos.ontology_mapping.model import DecisionRequest as MappingDecisionRequest
@@ -70,6 +71,7 @@ from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
 from odos import legal_structure_reviews as lsr
+from odos.validation import workspace as vw
 from odos.validation.ruml.router import create_router as create_ruml_router
 from odos.validation.twin_mapping.router import create_router as create_twin_mapping_router
 from odos.validation.ruml.service import RumlInputError
@@ -832,10 +834,112 @@ def _rule_decisions(job_id: str) -> dict[str, str] | None:
     return {rid: entry["state"] for rid, entry in (state.get("rules") or {}).items()}
 
 
+def _job_alignment(job_id: str, rules: dict) -> tuple[dict | None, str | None]:
+    """The alignment of a job's reviewed ontology mappings for exactly `rules` (the rule set the twin mapping reads), or
+    None and why: a document without an ontology simply has none."""
+    try:
+        with _lock:
+            alignment = om_alignment.alignment_for(_definitions_directory(job_id), rules)
+    except om_alignment.RuleSetIdentityError as error:
+        return None, f"No reviewed ontology anchors: {error}."
+    except om.MappingError as error:
+        return None, f"No reviewed ontology anchors: {error.message}"
+    if alignment is None:
+        return None, None
+    if alignment["summary"].get("definitionsState") != "current":
+        return alignment, ("The definitions are not current, so no reviewed ontology mapping is reused "
+                           f"({alignment['summary'].get('definitionsState')}).")
+    return alignment, None
+
+
+def _job_ontology(job_id: str) -> tuple[bytes, str]:
+    """A job's stored ontology file as the twin schema, when it is a TerminusDB schema (the twin's own format)."""
+    with _lock:
+        try:
+            found = om.current_file(_definitions_directory(job_id))
+        except om.MappingError as error:
+            raise RumlInputError(error.code, error.message, status=error.status_code) from None
+    if found is None:
+        raise RumlInputError("no_ontology", "No ontology has been uploaded for this document.", status=404)
+    data, ontology = found
+    if ontology.format != "terminusdb":
+        raise RumlInputError("job_ontology_incompatible", f"The document's ontology ({ontology.format}) is not a TerminusDB schema, "
+                             "so it cannot be the twin schema. Choose the twin's schema file instead.")
+    return data, ontology.filename or "ontology.json"
+
+
+@app.get("/api/jobs/{job_id}/ontology-mapping/rule-alignment")
+def get_rule_alignment(job_id: str, ruleSet: Literal["approved", "draft"] = "approved",  # noqa: N803
+                       acknowledgeExclusions: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$")) -> JSONResponse:  # noqa: N803
+    """Inspection: the `odos-rule-alignment` 0.2 of the document's reviewed ontology mappings for its approved (or draft)
+    rules, computed as the twin mapping computes it; `X-ODOS-Rules-SHA256` names the rule set. 404 without an ontology;
+    the approved export's 422 / 409 (partial export not confirmed, plan changed); 422 for rules without a document id."""
+    try:
+        data, _ = _job_rules(job_id, ruleSet, acknowledgeExclusions)
+    except RumlInputError as exc:
+        return JSONResponse({"detail": exc.message, "code": exc.code, "issues": exc.issues, **exc.extra}, status_code=exc.status,
+                            headers={"X-ODOS-Error": exc.code})
+    try:
+        with _lock:
+            alignment = _mapping(lambda: om_alignment.alignment_for(_definitions_directory(job_id), json.loads(data)))
+    except om_alignment.RuleSetIdentityError as error:
+        raise HTTPException(422, str(error), headers={"X-ODOS-Error": "no_rule_set_identity"}) from None
+    if alignment is None:
+        raise HTTPException(404, "No ontology has been uploaded for this document.", headers={"X-ODOS-Error": "no_ontology"})
+    return JSONResponse(alignment, headers={"X-ODOS-Rules-SHA256": alignment["ruleSet"]["sha256"]})
+
+
+def _workspace(job_id: str) -> vw.Workspace:
+    """The saved validation state of a document (its job directory), for the RUML run and twin mapping routers."""
+    return vw.Workspace(_storage / _job(job_id).id)
+
+
+def _save_inputs(job_id: str, files: dict[str, tuple[bytes, str] | None]) -> dict[str, str]:
+    return _workspace(job_id).save_inputs(files, origin="run")
+
+
+def _save_run(job_id: str, result, fingerprint: dict) -> None:
+    run = result.run
+    summary = {"counts": run.counts, "rules": run.rules.model_dump() if run.rules else None, "conclusion": run.conclusion,
+               "findings": len(result.records), "clock": run.clock, "startedAt": run.startedAt, "finishedAt": run.finishedAt,
+               "ruleSource": run.inputs.ruleSource.get("name"), "twinName": run.inputs.twin.get("name"),
+               "mappingName": run.inputs.mapping.name, "mappingId": run.inputs.mapping.id,
+               "schemaName": (run.inputs.schema_ or {}).get("name"), "confirmedFacts": run.inputs.mapping.confirmedFacts}
+    _workspace(job_id).add_run(run.id, result.model_dump(mode="json", by_alias=True), fingerprint, summary)
+
+
+def _save_proposal(job_id: str, files: dict, bundle: dict, fingerprint: dict, summary: dict) -> str:
+    ws = _workspace(job_id)
+    ws.save_inputs(files, origin="proposal")
+    return ws.add_proposal(bundle, fingerprint, summary)
+
+
+def _save_review(job_id: str, proposal_id: str, record: dict, summary: dict) -> str:
+    try:
+        return _workspace(job_id).add_review(proposal_id, record, summary)
+    except vw.WorkspaceError as error:
+        raise HTTPException(error.status, error.message, headers={"X-ODOS-Error": error.code}) from None
+
+
+def _job_directory(job_id: str) -> Path:
+    return _storage / _job(job_id).id
+
+
 # Optional, experimental RUML validation (Issue #145): its own endpoints under /api/ruml, independent of the rest of the
-# API. Without a configured engine (the standard setup) they only report it as disabled.
-app.include_router(create_ruml_router(_job_rules, review_decisions=_rule_decisions))
-app.include_router(create_twin_mapping_router(_job_rules))
+# API. Without a configured engine (the standard setup) they only report it as disabled. Runs, mapping proposals and
+# mapping reviews of a document's rules are saved with the document (`odos.validation.workspace`).
+_ruml_router = create_ruml_router(_job_rules, review_decisions=_rule_decisions, save_inputs=_save_inputs, save_run=_save_run)
+app.include_router(_ruml_router)
+app.include_router(create_twin_mapping_router(_job_rules, job_alignment=_job_alignment, job_ontology=_job_ontology,
+                                              save_proposal=_save_proposal, save_review=_save_review))
+
+
+def _engine_binary() -> str | None:
+    state = _ruml_router.runner.state()  # type: ignore[attr-defined]
+    return state.provenance.binarySha256 if state.provenance else None
+
+
+app.include_router(vw.create_router(_job_directory, _job_rules, _engine_binary, job_alignment=_job_alignment, job_ontology=_job_ontology))
 
 
 def _job(job_id: str) -> Job:

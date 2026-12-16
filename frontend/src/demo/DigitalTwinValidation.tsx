@@ -4,7 +4,8 @@ import type { ResultsPlace, ValidationReport } from "./RuleValidationResults";
 import "./digital-twin-validation.css";
 import { readJsonFile } from "./jsonFiles";
 import { RumlValidationPanel, newRumlChoice, type RumlChoice } from "./ruml/RumlValidationPanel";
-import type { RumlRunResult } from "./ruml/rumlApi";
+import { getSavedRun, getValidationWorkspace, savedFile, type RumlRunResult, type ValidationWorkspace } from "./ruml/rumlApi";
+import { SavedRuns } from "./ruml/SavedValidation";
 import "./ruml/ruml.css";
 
 /** The validation engines. SHACL is the existing preview; RUML (Issue #145) is optional and experimental. Only the
@@ -49,6 +50,29 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
   const [demonstrated, setDemonstrated] = useState(false);
   const [engine, setEngine] = useState<ValidationEngine>(session?.current.engine ?? "shacl");
   const rumlChoice = useRef<RumlChoice>(session?.current.ruml ?? newRumlChoice());
+  // what the backend saved with the document: its runs and mapping proposals, and the inputs of the latest one
+  const [saved, setSaved] = useState<ValidationWorkspace | null>(null);
+  const [restored, setRestored] = useState<string | null>(null); // when the inputs were restored: the RUML panel starts afresh
+  const touched = useRef(false); // the user chose something here: saved inputs never replace it
+
+  useEffect(() => {
+    if (!jobId) return;
+    let live = true;
+    (async () => {
+      const ws = await getValidationWorkspace(jobId);
+      if (!live) return;
+      setSaved(ws);
+      const { twin, mapping, schema } = ws.inputs;
+      // restore only into an untouched step of a document whose rules are validated (not an uploaded Rule JSON)
+      if (!twin || touched.current || session?.current.file || session?.current.ruleFile || !hasExtractedRules) return;
+      const [t, m, sc] = await Promise.all([savedFile(jobId, twin), mapping ? savedFile(jobId, mapping) : null, schema ? savedFile(jobId, schema) : null]);
+      if (!live || touched.current) return;
+      Object.assign(rumlChoice.current, { mappingFile: m, schemaFile: sc, runId: null });
+      setFile(t); setEngine("ruml"); setRestored(twin.savedAt);
+    })().catch(() => undefined); // nothing saved, or no backend: the step works as before
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId]);
 
   useEffect(() => {
     const kept = session?.current;
@@ -59,6 +83,7 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
 
   const choose = async (next: File | undefined) => {
     if (!next) return;
+    touched.current = true;
     const read = ++twinRead.current;
     setDemonstrated(false); setError(null); setFile(null); setReadingTwin(true);
     try {
@@ -70,6 +95,7 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
   };
   const chooseRules = async (next: File | undefined) => {
     if (!next) return;
+    touched.current = true;
     const read = ++ruleRead.current;
     setDemonstrated(false); setRuleError(null); setRuleFile(null); setReadingRule(true);
     try {
@@ -85,6 +111,7 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
     if (ruleInput.current) ruleInput.current.value = "";
   };
   const clear = () => {
+    touched.current = true;
     twinRead.current++; setReadingTwin(false);
     setFile(null); setError(null); setDemonstrated(false);
     if (input.current) input.current.value = "";
@@ -102,8 +129,8 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
         <section className="twin-card" aria-labelledby="twin-upload-heading">
           <fieldset className="engine-choice">
             <legend>Validation engine</legend>
-            <label><input type="radio" name="validation-engine" value="shacl" checked={engine === "shacl"} onChange={() => setEngine("shacl")} /> SHACL</label>
-            <label><input type="radio" name="validation-engine" value="ruml" checked={engine === "ruml"} onChange={() => setEngine("ruml")} /> RUML <span className="ruml-experimental">Experimental</span></label>
+            <label><input type="radio" name="validation-engine" value="shacl" checked={engine === "shacl"} onChange={() => { touched.current = true; setEngine("shacl"); }} /> SHACL</label>
+            <label><input type="radio" name="validation-engine" value="ruml" checked={engine === "ruml"} onChange={() => { touched.current = true; setEngine("ruml"); }} /> RUML <span className="ruml-experimental">Experimental</span></label>
           </fieldset>
           <div className="twin-source">
             <Icon name="file" size={18} />
@@ -139,9 +166,13 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
           {(readingTwin || readingRule) && <p role="status">Checking JSON syntax…</p>}
           {error && <p className="alert error" role="alert">{error}</p>}
           {engine === "ruml" ? <>
-            <RumlValidationPanel
+            {restored && <p className="saved-note saved-restored" role="note">Restored the digital twin, mapping and twin schema last used with this document
+              {" "}(saved {new Date(restored).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}). Choose other files to change them.</p>}
+            <RumlValidationPanel key={restored ?? "chosen"}
               rules={ruleFile ? { file: ruleFile } : jobId && hasExtractedRules ? { jobId } : null}
-              twinFile={file} choice={rumlChoice.current} onResult={(result) => onRumlResult?.(result)} />
+              twinFile={file} choice={rumlChoice.current} savedProposals={ruleFile ? [] : saved?.proposals}
+              onResult={(result) => onRumlResult?.(result)} />
+            {jobId && saved && <SavedRuns runs={saved.runs} open={async (id) => onRumlResult?.(await getSavedRun(jobId, id))} />}
             <div className="twin-actions">
               <button className="btn" type="button" onClick={onBack}><Icon name="back" size={16} />Back to Rule Review</button>
             </div>

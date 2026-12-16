@@ -410,7 +410,7 @@ export function RuleValidationResults({
               <div>
                 <strong>{count("pass")}</strong>
                 <span>Compliant</span>
-                <small>{percent(count("pass"))}</small>
+                <small title={`of all ${total} findings`}>{percent(count("pass"))}</small>
               </div>
             </div>
 
@@ -419,7 +419,7 @@ export function RuleValidationResults({
               <div>
                 <strong>{count("fail")}</strong>
                 <span>Non-compliant</span>
-                <small>{percent(count("fail"))}</small>
+                <small title={`of all ${total} findings`}>{percent(count("fail"))}</small>
               </div>
             </div>
 
@@ -428,7 +428,7 @@ export function RuleValidationResults({
               <div>
                 <strong>{count("needs_data")}</strong>
                 <span>Needs review</span>
-                <small>{percent(count("needs_data"))}</small>
+                <small title={`of all ${total} findings`}>{percent(count("needs_data"))}</small>
               </div>
             </div>
 
@@ -440,6 +440,7 @@ export function RuleValidationResults({
               Review {count("needs_data")} items →
             </button>
           </section>
+          {evaluator && count("not_applicable") > 0 && <ResultShares total={total} count={count} />}
 
           {/* Sidebar + detailed rule */}
           <div className="vr-layout">
@@ -592,7 +593,9 @@ export function RuleValidationResults({
                         ? "✓"
                         : selected.status === "fail"
                           ? "×"
-                          : "?"}
+                          : selected.status === "not_applicable"
+                            ? "–"
+                            : "?"}
                     </span>
                     <div>
                       <strong>{statusLabel(selected.status)}</strong>
@@ -713,5 +716,26 @@ export function RuleValidationResults({
         </footer>
       </div>
     </main>
+  );
+}
+
+/** The result distribution twice, each with its denominator named: over all findings, and over the findings whose rule
+ *  applies (not applicable left out). A not-applicable finding is a decided result, not a pass, so a compliance share is
+ *  never shown without saying what it is a share of; the counts themselves are the ones above, unchanged. */
+export function ResultShares({ total, count }: { total: number; count: (status: ValidationStatus) => number }) {
+  const notApplicable = count("not_applicable");
+  const applies = total - notApplicable;
+  const share = (n: number, of: number) => (of ? `${(n / of * 100).toFixed(1)} %` : "–");
+  const parts = (of: number) => [
+    `${share(count("pass"), of)} compliant`, `${share(count("fail"), of)} non-compliant`, `${share(count("needs_data"), of)} needs review`,
+  ];
+  return (
+    <section className="vr-shares" aria-label="Result distribution">
+      <p><span className="vr-shares-base">Of all {total} findings</span>
+        <span>{[...parts(total), `${share(notApplicable, total)} not applicable`].join(" · ")}</span></p>
+      <p><span className="vr-shares-base">Of the {applies} findings whose rule applies</span>
+        <span>{parts(applies).join(" · ")}</span>
+        <small>not applicable ({notApplicable}) left out</small></p>
+    </section>
   );
 }

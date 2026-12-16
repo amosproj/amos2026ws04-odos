@@ -320,6 +320,10 @@ class RumlRun(BaseModel):
     conclusion: Literal["conclusive", "inconclusive"] | None = None  # when completed; inconclusive: no rule was evaluated
     conclusionReason: str | None = None
     coverageNote: str | None = None  # a partial approved export: the accepted rules it left out were not validated
+    # a run of a document's rules is saved with the document when it completes (see `odos.validation.workspace`):
+    # True once saved, False with `saveError` when saving failed (the result is still shown, but not kept)
+    saved: bool | None = None
+    saveError: str | None = None
 
 
 class RumlRunResult(BaseModel):
@@ -487,7 +491,10 @@ class RumlRunner:
             raise RumlInputError(f"engine_{state.state}", message, status=503)
         return state
 
-    def submit(self, prepared: PreparedRun, clock: str | None = None) -> RumlRun:
+    def submit(self, prepared: PreparedRun, clock: str | None = None,
+               on_finish: Callable[[RumlRunResult], None] | None = None) -> RumlRun:
+        """Queue a run. `on_finish(result)` is called with the completed result before the run reports `completed`
+        (the caller saves it); its failure is recorded on the run (`saveError`), never turned into a run failure."""
         self.require_engine()
         run = RumlRun(id=uuid.uuid4().hex, status="queued", createdAt=_now(), inputs=summarize(prepared), clock=clock,
                       coverageNote=coverage_note(prepared.rules) if prepared.rule_set != "draft" else None,
@@ -497,7 +504,7 @@ class RumlRunner:
                 raise RumlInputError("busy", "Too many RUML validations are waiting; try again when one has finished.", status=429)
             self._runs[run.id] = run
             self._forget_old()
-        self._executor.submit(self._run, run.id, prepared)
+        self._executor.submit(self._run, run.id, prepared, on_finish)
         return run.model_copy(deep=True)
 
     def get(self, run_id: str) -> RumlRun | None:
@@ -529,7 +536,7 @@ class RumlRunner:
                 for k, v in changes.items():
                     setattr(run, k, v)
 
-    def _run(self, run_id: str, prepared: PreparedRun) -> None:
+    def _run(self, run_id: str, prepared: PreparedRun, on_finish: Callable[[RumlRunResult], None] | None = None) -> None:
         started = _now()
         with self._lock:
             requested = self._runs[run_id].clock if run_id in self._runs else None
@@ -565,6 +572,20 @@ class RumlRunner:
             run.conclusion = "conclusive" if run.rules.evaluated else "inconclusive"
             run.conclusionReason = None if run.rules.evaluated else inconclusive_reason(run.rules)
             run.finishedAt = _now()
+            done = run.model_copy(deep=True, update={"status": "completed"})
+        result = RumlRunResult(run=done, report=report, records=records, rules=outcomes, gaps=gap_report)
+        if on_finish is not None:  # saved before the run reports completed, so a client that sees it can reopen it
+            result.run.saved = True  # what is kept says it is kept
+            try:
+                on_finish(result)
+            except Exception as exc:  # noqa: BLE001 - the result stays valid; only keeping it failed
+                log.exception("RUML run %s could not be saved", run_id)
+                result.run.saved, result.run.saveError = False, f"{type(exc).__name__}: {exc}"
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is None:
+                return
+            if on_finish is not None:
+                run.saved, run.saveError = result.run.saved, result.run.saveError
             run.status = "completed"  # last: clients poll for it
-            self._results[run_id] = RumlRunResult(run=run.model_copy(deep=True), report=report, records=records, rules=outcomes,
-                                                  gaps=gap_report)
+            self._results[run_id] = result

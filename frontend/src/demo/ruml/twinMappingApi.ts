@@ -1,7 +1,7 @@
 // Client of the experimental mapping generator (backend/src/odos/validation/twin_mapping/router.py, /api/twin-mapping).
-// Stateless: the generated mapping and its proposal record live in the browser until the user exports or uses them.
+// Proposals and reviews of a document's rules are saved with the document by the backend; others live only in the browser.
 import { HttpError, UnreachableError } from "../live";
-import { RumlHttpError, appendRules, errorOf, type ExportPlan, type MappingIssue, type RuleCoverage, type RumlInputs } from "./rumlApi";
+import { RumlHttpError, appendRules, errorOf, type ExportPlan, type MappingIssue, type RuleCoverage, type RumlInputs, type SavedState } from "./rumlApi";
 
 const API = "/api/twin-mapping";
 
@@ -133,7 +133,8 @@ export interface Proposal {
 }
 
 export type TwinMapping = Record<string, unknown> & { id: string; mappingFormat: "odos-twin-mapping" };
-export interface Generated { mapping: TwinMapping; proposal: Proposal }
+/** `saved`: the proposal was saved with the document whose rules it was generated from */
+export interface Generated { mapping: TwinMapping; proposal: Proposal; saved?: { proposalId: string } }
 
 export type Decision =
   | { kind: "entity"; name: string; decision: "confirm" | "reject" }
@@ -141,7 +142,13 @@ export type Decision =
   | { kind: "fact"; name: string; decision: "confirm" | "reject" | "missing" }
   | { kind: "fact"; name: string; decision: "choose"; candidate: string };
 
-export interface Reviewed { mapping: TwinMapping; applied: number; issues: MappingIssue[]; coverage: Record<string, number> }
+export interface Reviewed { mapping: TwinMapping; applied: number; issues: MappingIssue[]; coverage: Record<string, number>; saved?: { reviewId: string } }
+
+/** A saved proposal of a document, exactly as generated, with its saved reviews (newest first). */
+export interface SavedReviewRecord { id: string; savedAt: string; decisions: Decision[]; reviewer: string; date: string; reviewed: Reviewed }
+export interface SavedGenerated extends Generated { saved: { proposalId: string } & SavedState; reviews: SavedReviewRecord[] }
+export const getSavedProposal = (jobId: string, proposalId: string) =>
+  call<SavedGenerated>(`/api/jobs/${encodeURIComponent(jobId)}/validation-workspace/proposals/${encodeURIComponent(proposalId)}`);
 
 export interface ProposalInputs {
   rules: RumlInputs["rules"];
@@ -170,7 +177,8 @@ export function generateProposals(inputs: ProposalInputs): Promise<Generated> {
   return call<Generated>(`${API}/proposals`, { method: "POST", body: data });
 }
 
-export const applyReview = (body: { mapping: TwinMapping; proposal: Proposal; decisions: Decision[]; reviewer: string }) =>
+/** With `jobId` and `proposalId` (a saved proposal of that document) the review is saved with the document too. */
+export const applyReview = (body: { mapping: TwinMapping; proposal: Proposal; decisions: Decision[]; reviewer: string; jobId?: string; proposalId?: string }) =>
   call<Reviewed>(`${API}/review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 export const jsonFile = (data: unknown, name: string) => new File([JSON.stringify(data, null, 2)], name, { type: "application/json" });
