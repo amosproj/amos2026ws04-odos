@@ -43,6 +43,10 @@ JobRules = Callable[[str, Literal["approved", "draft"], str | None], tuple[bytes
 bytes, display name); raises HTTPException or RumlInputError"""
 
 
+def ids_of(rule_ids: str | None) -> list[str] | None:
+    return [r.strip() for r in (rule_ids or "").split(",") if r.strip()] or None
+
+
 async def _read(upload: UploadFile, what: str, limit: int) -> bytes:
     data = await upload.read(limit + 1)
     if len(data) > limit:
@@ -55,9 +59,19 @@ def _error(exc: RumlInputError) -> JSONResponse:
                         headers={"X-ODOS-Error": exc.code})
 
 
+SaveInputs = Callable[[str, dict[str, tuple[bytes, str] | None]], dict[str, str]]
+"""job id, {"twin" | "mapping" | "schema": (bytes, file name) or None} -> the SHA-256 of each saved file: makes these the
+document's current validation inputs"""
+SaveRun = Callable[[str, RumlRunResult, dict], None]
+"""job id, the completed result, its fingerprint (what it was made from) -> None: keeps the result with the document"""
+
+
 def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
-                  review_decisions: Callable[[str], dict[str, str] | None] | None = None) -> APIRouter:
-    """`review_decisions(job_id)`: Rule Review's decision per rule of a document (read only), shown with draft rules."""
+                  review_decisions: Callable[[str], dict[str, str] | None] | None = None,
+                  save_inputs: SaveInputs | None = None, save_run: SaveRun | None = None) -> APIRouter:
+    """`review_decisions(job_id)`: Rule Review's decision per rule of a document (read only), shown with draft rules.
+    `save_inputs` / `save_run`: when given, a run of a document's rules (`rulesJobId`) is saved with that document: its
+    input files when it starts, its result when it completes (see `odos.validation.workspace`)."""
     router = APIRouter(prefix="/api/ruml", tags=["ruml (experimental)"])
     router.runner = runner or RumlRunner()  # type: ignore[attr-defined]
     run_state: RumlRunner = router.runner  # type: ignore[attr-defined]
@@ -86,11 +100,16 @@ def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
             chosen, rules_bytes, rules_name = "upload", await _read(rules, "rules", MAX_JSON_BYTES), rules.filename or "rules.json"
         ids = [r.strip() for r in (rule_ids or "").split(",") if r.strip()] or None
         decisions = review_decisions(rules_job_id) if rules_job_id and chosen == "draft" and review_decisions else None
-        return prepare(rules=rules_bytes, rules_name=rules_name, rule_set=chosen, job_id=rules_job_id, review_decisions=decisions,
-                       twin=await _read(twin, "twin", MAX_TWIN_BYTES), twin_name=twin.filename or "twin.json",
-                       mapping=await _read(mapping, "mapping", MAX_JSON_BYTES), mapping_name=mapping.filename or "mapping.json",
-                       schema=await _read(schema, "schema", MAX_JSON_BYTES) if schema else None,
-                       schema_name=schema.filename if schema else None, rule_ids=ids)
+        files: dict[str, tuple[bytes, str] | None] = {"twin": (await _read(twin, "twin", MAX_TWIN_BYTES), twin.filename or "twin.json"),
+                 "mapping": (await _read(mapping, "mapping", MAX_JSON_BYTES), mapping.filename or "mapping.json"),
+                 "schema": (await _read(schema, "schema", MAX_JSON_BYTES), schema.filename or "schema.json") if schema else None}
+        twin_file, mapping_file, schema_file = files["twin"], files["mapping"], files["schema"]
+        assert twin_file is not None and mapping_file is not None
+        prepared = prepare(rules=rules_bytes, rules_name=rules_name, rule_set=chosen, job_id=rules_job_id, review_decisions=decisions,
+                           twin=twin_file[0], twin_name=twin_file[1], mapping=mapping_file[0], mapping_name=mapping_file[1],
+                           schema=schema_file[0] if schema_file else None,
+                           schema_name=schema_file[1] if schema_file else None, rule_ids=ids)
+        return prepared, files, acknowledged
 
     @router.get("/status")
     def status() -> dict:
@@ -108,7 +127,7 @@ def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
                     twinSchema: UploadFile | None = File(default=None), ruleIds: str | None = Form(default=None),  # noqa: N803
                     acknowledgeExclusions: str | None = Form(default=None)):  # noqa: N803
         try:
-            return summarize(await _prepare(rules, rulesJobId, ruleSet, twin, mapping, twinSchema, ruleIds, acknowledgeExclusions))
+            return summarize((await _prepare(rules, rulesJobId, ruleSet, twin, mapping, twinSchema, ruleIds, acknowledgeExclusions))[0])
         except RumlInputError as exc:
             return _error(exc)
 
@@ -121,8 +140,19 @@ def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
         try:
             run_state.require_engine()  # before reading the files: nothing can run without it
             reference = parse_clock(clock)
-            return run_state.submit(await _prepare(rules, rulesJobId, ruleSet, twin, mapping, twinSchema, ruleIds,
-                                                   acknowledgeExclusions), reference)
+            prepared, files, acknowledged = await _prepare(rules, rulesJobId, ruleSet, twin, mapping, twinSchema, ruleIds,
+                                                           acknowledgeExclusions)
+            on_finish = None
+            if rulesJobId and save_inputs is not None and save_run is not None:
+                job_id = rulesJobId
+                digests = save_inputs(job_id, files)  # the run's inputs become the document's current ones
+                fingerprint = {"ruleSet": prepared.rule_set, "acknowledged": acknowledged, "ruleIds": ids_of(ruleIds),
+                               "rules": prepared.rule_source.sha256, "twin": digests["twin"], "mapping": digests["mapping"],
+                               "schema": digests.get("schema"), "converter": CONVERTER_VERSION}
+
+                def on_finish(result: RumlRunResult) -> None:
+                    save_run(job_id, result, {**fingerprint, "engine": result.run.engine.binarySha256 if result.run.engine else None})
+            return run_state.submit(prepared, reference, on_finish)
         except RumlInputError as exc:
             return _error(exc)
 
@@ -133,7 +163,8 @@ def create_router(job_rules: JobRules, runner: RumlRunner | None = None,
     def _run(run_id: str) -> RumlRun:
         run = run_state.get(run_id)
         if run is None:
-            raise HTTPException(404, "No such RUML validation (runs are kept in memory and are gone after a restart).")
+            raise HTTPException(404, "No such RUML validation in this process (runs are kept in memory; a run of a document's rules "
+                                "is also saved with the document: GET /api/jobs/{job_id}/validation-workspace).")
         return run
 
     @router.get("/validations/{run_id}", response_model=RumlRun, response_model_by_alias=True)
