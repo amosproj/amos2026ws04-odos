@@ -130,7 +130,8 @@ describe("definitions: counts, search and filters", () => {
 describe("Definitions tab", () => {
   it("asks for nothing until it is opened, then shows the counts and the definitions in document order", async () => {
     await render(view());
-    expect(definitionCalls()).toEqual([]);
+    // only the stored file's status (for the count above the workspace): nothing is extracted or downloaded before the tab is opened
+    expect(definitionCalls()).toEqual(["GET /api/jobs/j1/definitions/status"]);
     expect(qa('[role="tab"]').map((t) => t.textContent)).toEqual(["Legal structure", "Definitions", "Artifacts"]);
 
     await click(tab("Definitions"));
@@ -143,7 +144,7 @@ describe("Definitions tab", () => {
     expect(button("Show page 6 of Nebelharfe in the PDF", card(3))).toBeTruthy();
     expect(text()).toContain("Extracted automatically");
     expect(qa(".def-tag").map((t) => t.textContent).join(" ")).not.toMatch(/verified|approved|accepted/i);
-    expect(definitionCalls()).toEqual(["GET /api/jobs/j1/definitions/status", "GET /api/jobs/j1/definitions", "GET /api/jobs/j1/definitions/status"]);
+    expect(definitionCalls()).toEqual(["GET /api/jobs/j1/definitions/status", "GET /api/jobs/j1/definitions/status", "GET /api/jobs/j1/definitions", "GET /api/jobs/j1/definitions/status"]);
   });
 
   it("searches and filters, says when nothing matches, and clears the filters again", async () => {
@@ -566,7 +567,8 @@ describe("Definitions tab: states", () => {
     await open();
     expect(q('[role="alert"]')!.textContent).toContain("Definitions could not be extracted");
     expect(q('[role="alert"]')!.textContent).toContain("The document and its other results are not affected");
-    expect(definitionCalls()).toEqual(["GET /api/jobs/j1/definitions/status"]); // not retried unasked
+    // the count above the workspace and the tab each read the status once; the failed extraction is not retried unasked
+    expect(definitionCalls()).toEqual(["GET /api/jobs/j1/definitions/status", "GET /api/jobs/j1/definitions/status"]);
 
     intercept = (url) => (url.includes("/regenerate") ? json({ detail: "The definitions could not be extracted from this document's Legal JSON.", code: "extraction_failed" }, 500) : undefined);
     await click(button("Try extracting again"));

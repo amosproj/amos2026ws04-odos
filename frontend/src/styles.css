@@ -85,9 +85,9 @@ select { cursor: pointer; }
 .split { display: grid; grid-template-columns: minmax(var(--min-panel, 320px), var(--left, 1fr)) 14px minmax(var(--min-panel, 320px), var(--right, 1fr)); padding: clamp(12px, 1.4vw, 20px) clamp(16px, 2vw, 32px) clamp(14px, 1.6vw, 24px); flex: 1; min-height: 520px; }
 .pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; background: var(--panel); border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 10px 40px rgba(0, 0, 0, .35); }
 .splitter { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; cursor: col-resize; touch-action: none; border-radius: 8px; }
-.splitter::before { content: ""; width: 4px; height: 56px; border-radius: 2px; background: var(--border); transition: background-color .15s, height .15s; }
-.splitter:hover::before, .splitter.active::before { background: var(--accent); height: 80px; }
-.splitter:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -2px; }
+.splitter::before { content: ""; width: 2px; height: 36px; border-radius: 1px; background: color-mix(in srgb, var(--border) 60%, transparent); transition: background-color .15s, height .15s, width .15s; }
+.splitter:hover::before, .splitter:focus-visible::before, .splitter.active::before { width: 3px; background: var(--accent); height: 72px; }
+.splitter:focus-visible { outline: none; }
 @media (max-width: 1000px) { /* stacked: nothing to drag */
   .split { grid-template-columns: minmax(0, 1fr); row-gap: 16px; min-height: 0; }
   .splitter { display: none; }

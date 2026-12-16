@@ -113,8 +113,19 @@ export interface Sentence {
   method?: string;
 }
 
+/** A note of the parser about the structure it recognized; `element_id` is absent when it concerns the document as a whole. */
+export interface ParserWarning {
+  code: string;
+  severity: "info" | "warning";
+  message: string;
+  element_id?: string | null;
+  source_ref?: string | null;
+  category?: string | null;
+}
+
 export interface DocumentModel {
   sentences?: Sentence[];
+  warnings?: ParserWarning[]; // parser notes; absent in prepared examples
   profile?: string | null; // "eu_legislation"; absent for the German-law parser
   metadata?: { title?: string | null };
   source: { num_pages: number };

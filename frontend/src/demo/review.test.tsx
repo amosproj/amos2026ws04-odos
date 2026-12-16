@@ -6,10 +6,10 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clampSplit, HANDLE_PX, MIN_PANEL_PX } from "../components/SplitDivider";
+import { clampSplit, HANDLE_PX } from "../components/SplitDivider";
 import { highlightsOf } from "../structure";
 import { box, el, modelOf } from "../testing";
-import { ResultView } from "./DemoApp";
+import { ResultView, WORKSPACE_MIN_PX } from "./DemoApp";
 import type { DemoResult } from "./fixtures";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -83,6 +83,7 @@ const SPLIT_WIDTH = 1014; // 1000 px beside the 14 px divider; jsdom has no layo
 const measure = () => { q(".split")!.getBoundingClientRect = () => ({ left: 0, top: 0, right: SPLIT_WIDTH, bottom: 600, width: SPLIT_WIDTH, height: 600, x: 0, y: 0, toJSON: () => ({}) }); };
 
 beforeEach(() => {
+  window.localStorage.clear(); // the panel widths are kept in the browser: every test starts with the defaults
   viewerMounts = 0;
   back = vi.fn();
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -271,24 +272,24 @@ describe("resizing the panels", () => {
     measure();
     await pointer("pointerdown", 507);
     expect(divider().classList.contains("active")).toBe(true);
-    await pointer("pointermove", 400 + HANDLE_PX / 2); // 400 px for the left panel
-    expect(columns()).toEqual(["400.0fr", "600.0fr"]);
-    await pointer("pointermove", 650 + HANDLE_PX / 2);
-    expect(columns()).toEqual(["650.0fr", "350.0fr"]); // it follows the pointer
-    await pointer("pointerup", 650);
+    await pointer("pointermove", 450 + HANDLE_PX / 2); // 450 px for the left panel
+    expect(columns()).toEqual(["450.0fr", "550.0fr"]);
+    await pointer("pointermove", 570 + HANDLE_PX / 2);
+    expect(columns()).toEqual(["570.0fr", "430.0fr"]); // it follows the pointer
+    await pointer("pointerup", 570);
     expect(divider().classList.contains("active")).toBe(false);
-    expect(divider().getAttribute("aria-valuenow")).toBe("65"); // the split is kept
-    expect(columns()).toEqual(["650.0fr", "350.0fr"]);
+    expect(divider().getAttribute("aria-valuenow")).toBe("57"); // the split is kept
+    expect(columns()).toEqual(["570.0fr", "430.0fr"]);
   });
 
   it("never lets either panel get narrower than the minimum", async () => {
     await mount();
     measure();
     await drag(-200); // far past the left edge
-    expect(columns()).toEqual([`${MIN_PANEL_PX}.0fr`, `${1000 - MIN_PANEL_PX}.0fr`]);
+    expect(columns()).toEqual([`${WORKSPACE_MIN_PX}.0fr`, `${1000 - WORKSPACE_MIN_PX}.0fr`]);
     await drag(5000); // far past the right edge
-    expect(columns()).toEqual([`${1000 - MIN_PANEL_PX}.0fr`, `${MIN_PANEL_PX}.0fr`]);
-    expect(divider().getAttribute("aria-valuenow")).toBe("68");
+    expect(columns()).toEqual([`${1000 - WORKSPACE_MIN_PX}.0fr`, `${WORKSPACE_MIN_PX}.0fr`]);
+    expect(divider().getAttribute("aria-valuenow")).toBe("58");
     expect(split().style.getPropertyValue("--left")).not.toBe("");
     // and the style sheet guarantees the same minimum when the window is made narrower later
     expect(readFileSync(resolve(__dirname, "../styles.css"), "utf8")).toMatch(/grid-template-columns: minmax\(var\(--min-panel, 320px\), var\(--left, 1fr\)\) 14px minmax\(var\(--min-panel, 320px\), var\(--right, 1fr\)\)/);
@@ -322,9 +323,9 @@ describe("resizing the panels", () => {
     await press("ArrowRight", true); // a larger step with Shift
     expect(divider().getAttribute("aria-valuenow")).toBe("58");
     await press("Home");
-    expect(divider().getAttribute("aria-valuenow")).toBe("32");
+    expect(divider().getAttribute("aria-valuenow")).toBe("42");
     await press("End");
-    expect(divider().getAttribute("aria-valuenow")).toBe("68");
+    expect(divider().getAttribute("aria-valuenow")).toBe("58");
     await press("Enter");
     expect(divider().getAttribute("aria-valuenow")).toBe("50");
     expect(columns()).toEqual(["500.0fr", "500.0fr"]);

@@ -159,7 +159,7 @@ describe("review decisions in Document Review", () => {
   it("does not ask the backend for decisions when the document has no rules", async () => {
     install();
     await mount(<ResultView result={{ ...demoResult(null), model: doc }} pdfUrl="blob:pdf" onReset={() => {}} />);
-    expect(calls).toEqual([]);
+    expect(calls.filter((c) => !c.endsWith("/definitions/status"))).toEqual([]); // only the definitions' count is read
   });
 
   it("leads from a cited element to its rules: Open rule hands over that rule", async () => {

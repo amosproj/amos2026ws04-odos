@@ -2,15 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AppHeader } from "../components/AppHeader";
 import { Icon } from "../components/Icon";
 import type { WorkflowStep } from "../components/WorkflowSteps";
-import { PdfViewer } from "../components/PdfViewer";
+import { PdfViewer, type HighlightGroup } from "../components/PdfViewer";
+import { PageMinimap } from "../components/PageMinimap";
 import { ProcessingStatus } from "../components/ProcessingStatus";
 import { RecentDocuments, type DocumentProblem } from "../components/RecentDocuments";
-import { DEFAULT_ROW_SPLIT, DEFAULT_SPLIT, RowDivider, SplitDivider, splitVars } from "../components/SplitDivider";
+import { RowDivider, SplitDivider, splitVars } from "../components/SplitDivider";
 import { StructureTree } from "../components/StructureTree";
 import { TYPE_LABELS, firstPage, fullText, highlightsOf, legalReference, referencesOf, tableLayout } from "../structure";
 import type { CrossReference, DocElement } from "../types";
 import type { DemoResult } from "./fixtures";
-import { entryOf, fileUrl, getSavedValidationReport, listSavedValidationReports, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, runDigitalTwinValidation, type SavedValidationReportSummary, type StoredDocument } from "./live";
+import { entryOf, fileUrl, getDefinitionsStatus, getSavedValidationReport, listSavedValidationReports, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, runDigitalTwinValidation, type SavedValidationReportSummary, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
 import { RumlFindingDetails, RumlRunSummary, rumlCardExtras, rumlDescribe } from "./ruml/RumlResultDetails";
@@ -28,7 +29,9 @@ import {
 } from "./RuleValidationResults";
 import { applyReview, toRuleResults } from "./ruleResults";
 import { STATE_LABEL, marksByElement, type ElementMarks } from "./reviewMarks";
-import { toneOf } from "./sourceMap";
+import { CoverageBar, DocumentInsights, PdfTools, type Insight } from "./CoverageBar";
+import { buildCoverage, documentOrder, itemNumber, layerGroups, navItems, positionOf, ruleGroup, stepFrom, type NavItem, type NavKind } from "./coverage";
+import { useWorkspacePrefs } from "./workspacePrefs";
 import { useReviewerName, useRuleReviews, type ReviewApi } from "./useRuleReviews";
 import { NOT_ACCEPTABLE, useReviewActions } from "./ReviewControls";
 import type { RuleReviewEntry } from "./live";
@@ -441,21 +444,29 @@ if (
   );
 }
 
+/** Neither panel of the Document View gets narrower than this: the PDF stays readable, the structure keeps its toolbar on few lines. */
+export const WORKSPACE_MIN_PX = 420;
+
 export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onContinueToRules, onOpenRule, onStep }: { result: DemoResult; pdfUrl: string; initialSelectedId?: string; onReset: () => void; onContinueToRules?: () => void; onOpenRule?: (ruleId: string) => void; onStep?: (step: WorkflowStep) => void }) {
   const { model } = result;
   const [tab, setTab] = useState<"structure" | "definitions" | "artifacts">("structure");
   const [structureReview, setStructureReview] = useState(false);
   // asked for only while the tab is on screen; coming back from the structure review checks again that they are current
-  const definitions = useDefinitions(result.live?.jobId, tab === "definitions" && !structureReview);
+  const [prefs, setPrefs] = useWorkspacePrefs(); // the reader's layout choices, kept in this browser
+  const [navKind, setNavKind] = useState<NavKind | null>(null); // the figure above the workspace the reader last stepped through
+  // the definitions are also needed by their highlight layer and the navigation, but only once one of them asks
+  const wantsDefinitions = prefs.layers.definitions || navKind === "definition";
+  const definitionsActive = (tab === "definitions" || wantsDefinitions) && !structureReview;
+  const definitions = useDefinitions(result.live?.jobId, definitionsActive);
   const [definitionsView, setDefinitionsView] = useDefinitionsView(result.live?.jobId);
   // opened from a rule's "Show in PDF": that element is selected (the PDF shows its page and highlights it)
   const initial = initialSelectedId ? model.elements.find((e) => e.id === initialSelectedId) : undefined;
   const [selected, setSelected] = useState<string | null>(initial?.id ?? null);
   const [page, setPage] = useState(firstPage(initial) ?? 1);
   const [full, setFull] = useState(false); // live Artifacts: the complete document instead of the selected element
-  const [split, setSplit] = useState(DEFAULT_SPLIT); // the PDF panel's share of the width
+  const split = prefs.split; // the PDF panel's share of the width
   const splitRef = useRef<HTMLDivElement>(null);
-  const [rowSplit, setRowSplit] = useState(DEFAULT_ROW_SPLIT); // the tree's share of the panel; kept while other elements are selected
+  const rowSplit = prefs.rowSplit; // the tree's share of the panel; kept while other elements are selected
   const structureRef = useRef<HTMLDivElement>(null);
   const [anim, setAnim] = useState(false); // the panel animates only while the details open or close, never while the divider is dragged
   const detailsOpen = selected !== null;
@@ -468,14 +479,14 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   const [reviewer, setReviewer] = useReviewerName();
   const review: RuleReview | undefined = reviewJob ? { jobId: reviewJob, api: reviewApi, reviewer, setReviewer, onEntry: setEntry, onReload: reloadReviews } : undefined;
   const elementsById = useMemo(() => new Map(model.elements.map((e) => [e.id, e])), [model]);
-  const marks = useMemo(() => (ruleResults && reviewApi.kind === "ready"
-    ? marksByElement(ruleResults.items.map((r) => applyReview(r, entryOf(reviewApi.data, r.id))), elementsById) : undefined), [ruleResults, reviewApi, elementsById]);
+  // the rules with the persisted review decisions applied (without review storage: as extracted, nothing decided)
+  const reviewedItems = useMemo(() => (ruleResults ? (reviewApi.kind === "ready" ? ruleResults.items.map((r) => applyReview(r, entryOf(reviewApi.data, r.id))) : ruleResults.items) : null), [ruleResults, reviewApi]);
+  const marks = useMemo(() => (reviewedItems && reviewApi.kind === "ready" ? marksByElement(reviewedItems, elementsById) : undefined), [reviewedItems, reviewApi.kind, elementsById]);
   const elementMarks = element ? marks?.get(element.id) : undefined;
   const hl = highlightsOf(element);
   // one rule on the element: its meaning (fill) and review state (outline); several rules: the plain highlight, each rule listed beside
   const single = elementMarks?.rules.length === 1 ? elementMarks.rules[0] : null;
-  const groups = useMemo(() => (single && hl.boxes.length ? [{ boxes: hl.boxes, approximate: hl.approximate, tone: toneOf(single.rule.type, single.role),
-    status: single.role === "primary" || single.role === "definition" ? single.mark.state : undefined, edited: single.mark.edited }] : undefined), [single, hl.boxes, hl.approximate]);
+  const groups = useMemo(() => (single && hl.boxes.length ? [ruleGroup(hl.boxes, hl.approximate, [{ type: single.rule.type, role: single.role, state: single.mark.state, edited: single.mark.edited }])] : undefined), [single, hl.boxes, hl.approximate]);
 
   // on the Definitions tab the PDF shows the source of the definition looked at, never of an extraction that is not on screen
   const definitionGroups = useMemo(() => (definitions.state.kind === "ready" ? definitionsView.focus ?? [] : []).flatMap((id) => {
@@ -488,6 +499,87 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
     const page = firstPage(model.elements.find((e) => e.id === id));
     if (page !== null) setPage(page);
   }, [model]);
+
+  // ── coverage: what ODOS knows about each page (stored data only), the highlight layers and the navigation through passages ──
+  const definitionList = definitionsActive && definitions.state.kind === "ready" ? definitions.state.data.definitions : null;
+  const coverage = useMemo(() => buildCoverage({ model, rules: reviewedItems, ruleJson: result.live?.ruleJson, extraction: ruleResults?.generation?.status ?? null, definitions: definitionList }),
+    [model, reviewedItems, result.live?.ruleJson, ruleResults, definitionList]);
+  const order = useMemo(() => documentOrder(model), [model]);
+  const navLists = useMemo(() => ({
+    rule: navItems("rule", model, coverage, definitionList),
+    definition: navItems("definition", model, coverage, definitionList), warning: navItems("warning", model, coverage, definitionList),
+  }), [model, coverage, definitionList]);
+  const onDefinitions = tab === "definitions";
+  const currentOf = (kind: NavKind) => itemNumber(navLists[kind], selected, kind === "definition" && onDefinitions ? definitionsView.selected : null);
+  const goTo = (kind: NavKind, item: NavItem) => {
+    if (kind === "definition") {
+      const d = definitionList?.find((x) => x.id === item.definitionId);
+      setTab("definitions");
+      if (d) setDefinitionsView({ selected: d.id, focus: d.provenance.elementIds, open: definitionsView.open.includes(d.id) ? definitionsView.open : [...definitionsView.open, d.id] });
+    } else setTab("structure"); // the rules and their review sit with the structure
+    select(item.elementId);
+  };
+  const [queued, setQueued] = useState<1 | -1 | null>(null); // a step through the definitions asked for before they were loaded
+  const step = (kind: NavKind, direction: 1 | -1) => {
+    setNavKind(kind);
+    if (kind === "definition" && !definitionList) { setQueued(direction); return; }
+    const item = stepFrom(navLists[kind], currentOf(kind), positionOf(element, page, order), direction);
+    if (item) goTo(kind, item);
+  };
+  useEffect(() => {
+    if (queued === null || !definitionList) return;
+    setQueued(null);
+    const item = stepFrom(navLists.definition, 0, positionOf(element, page, order), queued);
+    if (item) goTo("definition", item);
+  }, [queued, definitionList]); // runs once the definitions arrive; the rest is read as it is then
+
+  // how many definitions the document has, from the stored file's status (cheap; nothing is extracted for it)
+  const [definitionCount, setDefinitionCount] = useState<number | null>(null);
+  useEffect(() => {
+    const job = result.live?.jobId;
+    if (!job) return;
+    const ac = new AbortController();
+    getDefinitionsStatus(job, ac.signal).then((st) => setDefinitionCount(st.state === "current" ? st.count : null), () => undefined);
+    return () => ac.abort();
+  }, [result.live?.jobId]);
+
+  const rulesExtracted = coverage.extractionRun; // before rule extraction nothing about rules or their review is shown
+  const pendingRules = useMemo(() => {
+    if (reviewApi.kind !== "ready") return 0;
+    const ids = new Set<string>();
+    for (const list of coverage.index.ruleSources.values()) for (const r of list) if (r.state === "pending") ids.add(r.ruleId);
+    return ids.size;
+  }, [coverage, reviewApi.kind]);
+  const passages = navLists.rule.length;
+  const insights: Insight[] = [];
+  if (rulesExtracted) insights.push({
+    kind: "rule", label: "Extracted rules", value: reviewedItems?.length ?? 0, stops: passages, current: currentOf("rule"),
+    detail: `In ${passages} passage${passages === 1 ? "" : "s"}${pendingRules ? ` · ${pendingRules} awaiting review` : ""}`,
+  });
+  if (result.live) {
+    const known = definitionList ? definitionList.length : definitionCount;
+    insights.push({
+      kind: "definition", label: "Definitions", value: known, stops: definitionList ? navLists.definition.length : null, current: definitionList ? currentOf("definition") : 0,
+      detail: known === null ? "Listed when opened" : "Terms the document defines", loading: queued !== null || (navKind === "definition" && definitionsActive && !definitionList && definitions.state.kind !== "failed"),
+    });
+  }
+  insights.push({
+    kind: "warning", label: "Flagged passages", value: navLists.warning.length, stops: navLists.warning.length, current: currentOf("warning"), tone: "warn",
+    detail: navLists.warning.length ? "Parser notes to check, not confirmed errors" : "The parser flagged nothing",
+  });
+
+  // the highlights: the selected passage (or, on the Definitions tab, the definition looked at) as before, plus the layers switched on
+  const live = !!result.live;
+  const layers = useMemo(() => ({ rules: prefs.layers.rules && rulesExtracted, definitions: prefs.layers.definitions && live, warnings: prefs.layers.warnings }), [prefs.layers, rulesExtracted, live]);
+  const layerBoxes = useMemo(() => {
+    const skip = new Set<string>(onDefinitions ? (definitionsView.focus ?? []) : selected ? [selected] : []);
+    return layerGroups(page, layers, coverage, elementsById, skip);
+  }, [page, layers, coverage, elementsById, onDefinitions, definitionsView.focus, selected]);
+  const ownGroups: HighlightGroup[] = onDefinitions ? definitionGroups : (groups ?? (hl.boxes.length ? [{ boxes: hl.boxes, approximate: hl.approximate }] : []));
+  const pdfGroups = layerBoxes.length === 0 ? (onDefinitions ? definitionGroups : groups) : [...layerBoxes, ...ownGroups];
+  // the page on screen and the selected passage drifted apart (the reader paged on): one quiet way back
+  const selectionPage = !onDefinitions && element && hl.boxes.length ? firstPage(element) : null;
+  const awayFromSelection = selectionPage !== null && !element!.pages.includes(page);
 
   if (structureReview) return <LegalStructureReview result={result} pdfUrl={pdfUrl} onHome={onReset}
     onBack={(elementId) => { if (elementId) select(elementId); setStructureReview(false); }} />;
@@ -502,23 +594,32 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
         <button className="btn" onClick={onReset}><Icon name="back" size={16} />Back to documents</button>
         {onContinueToRules && <button className="btn primary" onClick={onContinueToRules}>Continue to Ontology Mapping<Icon name="chevron-right" size={16} /></button>}
       </div>
-      <div className="split" ref={splitRef} style={splitVars(split)}>
+      <DocumentInsights items={insights} active={navKind} onStep={step} />
+      <div className="split" ref={splitRef} style={{ ...splitVars(split), "--min-panel": `${WORKSPACE_MIN_PX}px` } as React.CSSProperties}>
         <section className="pane left" aria-label="Original PDF">
-          <PdfViewer url={pdfUrl} page={page} onPageChange={setPage} highlights={hl.boxes} approximate={hl.approximate} groups={tab === "definitions" ? definitionGroups : groups} />
+          <PdfViewer url={pdfUrl} page={page} onPageChange={setPage} highlights={hl.boxes} approximate={hl.approximate} groups={pdfGroups}
+            toolbarStart={awayFromSelection ? (
+              <button type="button" className="pdf-back" onClick={() => setPage(selectionPage!)} title="Show the page of the passage selected in the legal structure">
+                <Icon name="target" size={14} />Selection on p. {selectionPage}
+              </button>) : null}
+            toolbarEnd={<PdfTools minimap={prefs.minimap} onMinimap={(minimap) => setPrefs({ minimap })} layers={prefs.layers} onLayers={(l) => setPrefs({ layers: l })}
+              offer={{ rules: rulesExtracted, definitions: !!result.live, warnings: navLists.warning.length }} />}
+            footer={rulesExtracted ? <CoverageBar coverage={coverage} page={page} onPage={setPage} /> : undefined}
+            sidebar={(ctx) => (prefs.minimap ? <PageMinimap pdf={ctx.pdf} pages={ctx.pages} page={ctx.page} onPage={setPage} stats={coverage.pages} /> : null)} />
         </section>
-        <SplitDivider containerRef={splitRef} value={split} onCommit={setSplit} />
+        <SplitDivider containerRef={splitRef} value={split} onCommit={(f) => setPrefs({ split: f })} minPx={WORKSPACE_MIN_PX} />
         <section className="pane right" aria-label="Recognized legal structure">
           <div className="lsr-document-toolbar"><div className="tabs" role="tablist" aria-label="Document views">
             <button role="tab" aria-selected={tab === "structure"} className={tab === "structure" ? "active" : ""} onClick={() => setTab("structure")}>Legal structure</button>
             <button role="tab" aria-selected={tab === "definitions"} className={tab === "definitions" ? "active" : ""} onClick={() => setTab("definitions")}>Definitions</button>
             <button role="tab" aria-selected={tab === "artifacts"} className={tab === "artifacts" ? "active" : ""} onClick={() => setTab("artifacts")}>Artifacts</button>
-          </div><button type="button" className="btn small lsr-open-review" disabled={!result.live} onClick={() => setStructureReview(true)}
-            title={result.live ? "Review the recognized legal text" : "Available for a document processed by the backend"}>Review legal structure</button></div>
+          </div><button type="button" className="btn small lsr-open-review" aria-label="Review legal structure" disabled={!result.live} onClick={() => setStructureReview(true)}
+            title={result.live ? "Review the recognized legal text" : "Available for a document processed by the backend"}>Review<span className="wide-only"> legal structure</span></button></div>
           <div className="tabbody">
             {tab === "structure" && (
               <div className={`structure${element ? " open" : ""}${anim ? " anim" : ""}`} ref={structureRef} style={{ "--tree": `${(rowSplit * 1000).toFixed(0)}fr`, "--det": `${((1 - rowSplit) * 1000).toFixed(0)}fr` } as React.CSSProperties}>
                 <StructureTree model={model} selectedId={selected} onSelect={select} marks={marks} />
-                <RowDivider containerRef={structureRef} value={rowSplit} onChange={setRowSplit} />
+                <RowDivider containerRef={structureRef} value={rowSplit} onChange={(f) => setPrefs({ rowSplit: f })} />
                 {element
                   ? <SourceDetail element={element} elements={elementsById} page={page} onGoToPage={setPage} marks={elementMarks} onOpenRule={onOpenRule} review={review} onClose={() => setSelected(null)} references={model.cross_references} onSelect={select} />
                   : <div className="detail-hint"><Icon name="info" size={16} /><span>Select an element to highlight its source text in the PDF.</span></div>}
