@@ -71,10 +71,17 @@ from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
 from odos import legal_structure_reviews as lsr
+from odos.llm.bedrock import BedrockClient, load_bedrock_env
 from odos.validation import workspace as vw
 from odos.validation.ruml.router import create_router as create_ruml_router
-from odos.validation.twin_mapping.router import create_router as create_twin_mapping_router
 from odos.validation.ruml.service import RumlInputError
+from odos.validation.shacl.llm_evaluator import BedrockRuleEvaluator
+from odos.validation.shacl.pipeline import ValidationCancelled, run_validation_pipeline
+from odos.validation.shacl.shacl_generator import BedrockShaclGenerator, ShaclGenerator, UnconfiguredShaclGenerator
+from odos.validation.shacl.shape_cache import InMemoryShapeCache
+from odos.validation.shared.twin_explorer import build_twin_explorer_snapshot
+from odos.validation.shared.twin_indexer import index_twin
+from odos.validation.twin_mapping.router import create_router as create_twin_mapping_router
 from odos.document_repository import (
     create_document,
     delete_document,
@@ -150,11 +157,28 @@ class StoredDocument(BaseModel):
     created_at: datetime
 
 
+class ValidationRun(BaseModel):
+    """State and result of one Digital Twin compliance validation run."""
+
+    validationId: str
+    status: Literal["queued", "processing", "completed", "failed", "cancelled"] = "queued"
+    progress: str | None = None
+    cancelRequested: bool = False
+    twinName: str
+    ruleSourceName: str
+    error: str | None = None
+    report: dict | None = None
+
+
+_ALLOWED_TWIN_EXTENSIONS = {".json", ".jsonld", ".ttl", ".turtle", ".n3"}
 _jobs: dict[str, Job] = {}
 _lock = threading.Lock()
 _storage = Path()
 _executor = ThreadPoolExecutor(max_workers=1)
 _rule_executor = ThreadPoolExecutor(max_workers=1)  # paid Bedrock calls: one at a time, never alongside each other
+_validation_executor = ThreadPoolExecutor(max_workers=1)
+_validation_runs: dict[str, ValidationRun] = {}
+_validation_cache = InMemoryShapeCache()
 _rule_run_ids: dict[str, str] = {}  # job_id -> active runId; used by should_stop to detect superseded runs
 _doc_futures: dict[str, Future] = {}  # job_id -> document processing future; used to cancel queued jobs immediately
 
@@ -769,6 +793,253 @@ def get_approved_rules(job_id: str, download: bool = False,
         name = urllib.parse.quote(f"{Path(job.filename).stem}.approved{'.partial' if partial else ''}.rules.json")
         headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{name}"
     return JSONResponse(body, headers=headers)
+
+
+def _build_validation_engines() -> tuple[ShaclGenerator, BedrockRuleEvaluator | None]:
+    env = load_bedrock_env()
+    if "AWS_BEARER_TOKEN_BEDROCK" in env.present or os.environ.get("AWS_BEARER_TOKEN_BEDROCK"):
+        client = BedrockClient()
+        return BedrockShaclGenerator(client), BedrockRuleEvaluator(client)
+    return UnconfiguredShaclGenerator(), None
+
+
+def _run_validation_job(
+    run: ValidationRun,
+    twin_bytes: bytes,
+    rules_payload: dict | list,
+) -> None:
+    with _lock:
+        if run.cancelRequested or run.status == "cancelled":
+            run.status = "cancelled"
+            run.progress = "Cancelled"
+            run.error = "Validation cancelled by user."
+            return
+        run.status = "processing"
+        run.progress = "Starting validation…"
+
+    def _on_progress(msg: str) -> None:
+        with _lock:
+            run.progress = msg
+
+    def _should_cancel() -> bool:
+        with _lock:
+            return run.cancelRequested
+
+    try:
+        generator, evaluator = _build_validation_engines()
+        report = run_validation_pipeline(
+            twin_bytes,
+            rules_payload,
+            twin_name=run.twinName,
+            rule_source_name=run.ruleSourceName,
+            cache=_validation_cache,
+            generator=generator,
+            evaluator=evaluator,
+            auto_approve_generated=True,
+            on_progress=_on_progress,
+            should_cancel=_should_cancel,
+        )
+        report_dict = report.model_dump(by_alias=True)
+        _save_validation_report(run, report_dict, twin_bytes)
+        with _lock:
+            run.report = report_dict
+            run.progress = "Completed"
+            run.status = "completed"
+    except ValidationCancelled:
+        with _lock:
+            run.status = "cancelled"
+            run.progress = "Cancelled"
+            run.error = "Validation cancelled by user."
+    except Exception as exc:
+        log.exception("validation run %s failed", run.validationId)
+        with _lock:
+            run.error = f"Validation failed: {exc}"
+            run.status = "failed"
+
+
+def _validation_reports_dir() -> Path:
+    d = _storage / "validation_reports"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _save_validation_report(run: ValidationRun, report_dict: dict, twin_bytes: bytes | None = None) -> None:
+    """Persist a completed validation report and its Digital Twin explorer snapshot to disk."""
+    try:
+        out_dir = _validation_reports_dir()
+        created_at = datetime.now().astimezone().isoformat(timespec="seconds")
+        envelope = {
+            "validationId": run.validationId,
+            "createdAt": created_at,
+            "twinName": run.twinName,
+            "ruleSourceName": run.ruleSourceName,
+            "summary": report_dict.get("summary"),
+            "report": report_dict,
+        }
+        (out_dir / f"{run.validationId}.json").write_text(
+            json.dumps(envelope, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        if twin_bytes:
+            twin_graph, _ = index_twin(twin_bytes, twin_name=run.twinName)
+            explorer = build_twin_explorer_snapshot(twin_graph, report_dict)
+            (out_dir / f"{run.validationId}.explorer.json").write_text(
+                json.dumps(explorer, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+    except Exception:
+        log.exception("could not persist validation report %s", run.validationId)
+
+
+def _list_saved_reports() -> list[dict]:
+    out_dir = _validation_reports_dir()
+    items: list[dict] = []
+    for path in out_dir.glob("*.json"):
+        if path.name.endswith(".explorer.json"):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict) or not data.get("validationId") or not isinstance(data.get("report"), dict):
+            continue
+        items.append(
+            {
+                "validationId": data["validationId"],
+                "createdAt": data.get("createdAt") or "",
+                "twinName": data.get("twinName") or data["report"].get("twinName", ""),
+                "ruleSourceName": data.get("ruleSourceName") or data["report"].get("ruleSourceName", ""),
+                "summary": data.get("summary") or data["report"].get("summary"),
+            }
+        )
+    items.sort(key=lambda x: str(x.get("createdAt") or ""), reverse=True)
+    return items
+
+
+@app.get("/api/validation/reports")
+def list_validation_reports() -> list[dict]:
+    """List saved Digital Twin validation reports, newest first."""
+    return _list_saved_reports()
+
+
+@app.get("/api/validation/reports/latest")
+def get_latest_validation_report() -> dict:
+    """Return the most recently persisted Digital Twin validation report."""
+    items = _list_saved_reports()
+    if not items:
+        raise HTTPException(404, "No saved validation report found yet.")
+    latest_id = items[0]["validationId"]
+    path = _validation_reports_dir() / f"{latest_id}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.get("/api/validation/reports/{validation_id}/explorer")
+def get_saved_validation_explorer(validation_id: str) -> dict:
+    """Return the persisted Digital Twin entity-level explorer snapshot for a validation report."""
+    if not validation_id.isalnum():
+        raise HTTPException(400, "Invalid validation report ID.")
+    path = _validation_reports_dir() / f"{validation_id}.explorer.json"
+    if not path.is_file():
+        raise HTTPException(404, "Digital Twin explorer data is not available for this report. Re-run validation to generate it.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.get("/api/validation/reports/{validation_id}")
+def get_saved_validation_report(validation_id: str) -> dict:
+    """Return a specific persisted Digital Twin validation report by ID."""
+    if not validation_id.isalnum():
+        raise HTTPException(400, "Invalid validation report ID.")
+    path = _validation_reports_dir() / f"{validation_id}.json"
+    if not path.is_file():
+        raise HTTPException(404, "Saved validation report not found.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.post("/api/validation/run", status_code=202)
+async def start_validation_run(
+    twin_file: UploadFile = File(...),
+    rule_file: UploadFile | None = File(None),
+    job_id: str | None = Form(None),
+) -> dict:
+    """Start an asynchronous 08C Digital Twin compliance validation run (supports Rule JSON 2.0 and 3.0)."""
+    twin_name = Path(twin_file.filename or "twin.json").name
+    ext = Path(twin_name).suffix.lower()
+    if ext not in _ALLOWED_TWIN_EXTENSIONS:
+        raise HTTPException(
+            422,
+            f"Unsupported Digital Twin file extension '{ext or '(none)'}'. Supported: .json, .jsonld, .ttl.",
+        )
+
+    twin_bytes = await twin_file.read()
+    if not twin_bytes:
+        raise HTTPException(422, "Uploaded Digital Twin file is empty.")
+    if len(twin_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "Digital Twin file exceeds the maximum upload size.")
+
+    rules_payload: dict | list
+    rule_source_name: str
+    if rule_file is not None:
+        rule_source_name = Path(rule_file.filename or "rules.json").name
+        raw_rules = await rule_file.read()
+        if not raw_rules:
+            raise HTTPException(422, "Uploaded Rule JSON file is empty.")
+        try:
+            rules_payload = json.loads(raw_rules.decode("utf-8-sig"))
+        except Exception as exc:
+            raise HTTPException(422, f"Uploaded Rule JSON is not valid JSON: {exc}") from exc
+    elif job_id:
+        with _lock:
+            job = _job(job_id)
+            directory = _storage / job.id
+        rules_path = directory / RULE_JSON
+        if not rules_path.is_file():
+            raise HTTPException(404, "No extracted rules.json found for this document. Extract rules or upload a Rule JSON file.")
+        try:
+            rules_payload = json.loads(rules_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise HTTPException(500, f"Could not read stored rules.json: {exc}") from exc
+        rule_source_name = f"{Path(job.filename).stem}.rules.json"
+    else:
+        raise HTTPException(422, "Provide either a rule_file upload or a job_id with extracted rules.")
+
+    val_id = uuid.uuid4().hex
+    run = ValidationRun(
+        validationId=val_id,
+        status="queued",
+        twinName=twin_name,
+        ruleSourceName=rule_source_name,
+    )
+    with _lock:
+        _validation_runs[val_id] = run
+        _validation_executor.submit(_run_validation_job, run, twin_bytes, rules_payload)
+    return run.model_dump()
+
+
+@app.post("/api/validation/{validation_id}/cancel")
+def cancel_validation_run(validation_id: str) -> dict:
+    """Request cancellation of a queued or running Digital Twin validation run."""
+    with _lock:
+        run = _validation_runs.get(validation_id)
+        if run is None:
+            raise HTTPException(404, "Unknown validation run.")
+        if run.status in ("queued", "processing"):
+            run.cancelRequested = True
+            run.progress = "Stopping…"
+            if run.status == "queued":
+                run.status = "cancelled"
+                run.progress = "Cancelled"
+                run.error = "Validation cancelled by user."
+        return run.model_dump()
+
+
+@app.get("/api/validation/{validation_id}")
+def get_validation_run(validation_id: str) -> dict:
+    """Poll the status and `ValidationReport` of a Digital Twin validation run."""
+    with _lock:
+        run = _validation_runs.get(validation_id)
+        if run is None:
+            raise HTTPException(404, "Unknown validation run.")
+        return run.model_dump()
 
 
 @app.delete("/api/jobs/{job_id}", status_code=204)

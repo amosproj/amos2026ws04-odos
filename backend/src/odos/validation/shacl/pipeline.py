@@ -12,7 +12,9 @@ Connects:
 from __future__ import annotations
 
 import json
+import logging
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -33,6 +35,12 @@ from odos.validation.shared.semantic_review import (
 )
 from odos.validation.shared.triage_scout import load_rule_json, scout_patterns, triage_rules
 from odos.validation.shared.twin_indexer import index_twin
+
+logger = logging.getLogger(__name__)
+
+
+class ValidationCancelled(Exception):
+    """Raised when a user cancels an in-progress validation run."""
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9_.\-]+")
 
@@ -91,12 +99,19 @@ def run_validation_pipeline(
     auto_approve_generated: bool = True,
     top_k: int = 3,
     output_dir: Path | None = None,
+    on_progress: Callable[[str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> ValidationReport:
     """Execute the full 08C validation pipeline and optionally persist logs, shapes, and report."""
     active_cache = cache if cache is not None else InMemoryShapeCache()
     active_generator = generator if generator is not None else UnconfiguredShaclGenerator()
 
+    def _emit(msg: str) -> None:
+        if on_progress is not None:
+            on_progress(msg)
+
     resolved_twin_name = twin_name or (twin_source.name if isinstance(twin_source, Path) else "twin.ttl")
+    _emit("Indexing Digital Twin graph…")
     twin_graph, twin_index = index_twin(twin_source, twin_name=resolved_twin_name)
     raw_rules = load_rule_json(rules_source)
     triaged_list = triage_rules(raw_rules)
@@ -107,13 +122,25 @@ def run_validation_pipeline(
     cache_hits = 0
     llm_generated = 0
 
-    for triaged in triaged_list:
+    total_rules = len(triaged_list)
+    for rule_idx, triaged in enumerate(triaged_list, start=1):
+        if should_cancel is not None and should_cancel():
+            raise ValidationCancelled("Validation cancelled by user.")
+        logger.info(
+            "validation progress %d/%d rule=%s triage=%s",
+            rule_idx,
+            total_rules,
+            triaged.ruleId,
+            triaged.category,
+        )
         if triaged.category == "skip":
+            _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): skipped")
             findings.append(build_skipped_finding(triaged))
             rule_logs.append({"ruleId": triaged.ruleId, "triage": "skip", "reason": triaged.reason})
             continue
 
         if triaged.category == "qualitative_review":
+            _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): LLM qualitative review…")
             if evaluator is not None:
                 q_bundle = scout_patterns(triaged, twin_index, top_k=top_k)
                 eval_res = evaluator.evaluate(q_bundle, twin_graph, route="qualitative_review")
@@ -139,6 +166,7 @@ def run_validation_pipeline(
         lookup = judge_cache_reuse(bundle, twin_index, active_cache)
 
         if lookup.status == "exact_hit" and lookup.matchedShape is not None:
+            _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): cache hit → pySHACL")
             cache_hits += 1
             rule_findings = execute_shacl_for_rule(
                 twin_graph,
@@ -180,6 +208,7 @@ def run_validation_pipeline(
             continue
 
         # Cache miss → Stage 4 LLM SHACL synthesis + 4-step Technical Gate.
+        _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): generating SHACL + 4-Gate check…")
         gen = active_generator.generate(bundle, twin_graph)
         if not gen.success or not gen.shaclTurtle:
             # If SHACL synthesis failed after retries (not because Twin completely lacked data),

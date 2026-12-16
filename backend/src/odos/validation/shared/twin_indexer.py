@@ -98,12 +98,29 @@ def _lift_plain_json_node(
         elif (node, RDF.type, None) not in graph:
             graph.add((node, RDF.type, ODOS_TWIN_NS[_sanitize_key(path_prefix)]))
 
+        # Support `{nodes: [...], edges: [{source, target, type}]}` graph-JSON exports directly.
+        if isinstance(data.get("nodes"), list) and isinstance(data.get("edges"), list):
+            for edge in data["edges"]:
+                if not isinstance(edge, dict):
+                    continue
+                src = edge.get("source")
+                tgt = edge.get("target")
+                etype = edge.get("type") or edge.get("label") or "relatedTo"
+                if isinstance(src, str) and isinstance(tgt, str) and isinstance(etype, str):
+                    graph.add(
+                        (
+                            ODOS_TWIN_NS[_sanitize_key(src)],
+                            ODOS_TWIN_NS[_sanitize_key(etype)],
+                            ODOS_TWIN_NS[_sanitize_key(tgt)],
+                        )
+                    )
+
         for k, v in data.items():
             if k in ("@id", "@type", "@context"):
                 continue
             pred = ODOS_TWIN_NS[_sanitize_key(k)]
             if isinstance(v, list):
-                for idx, item in enumerate(v):
+                for item in v:
                     if isinstance(item, dict):
                         child_id = item.get("@id") or item.get("id")
                         child = (
@@ -200,9 +217,19 @@ def load_twin_graph(
 
     if isinstance(payload, dict):
         root_id = payload.get("@id") or payload.get("id") or "root"
-        _lift_plain_json_node(graph, payload, ODOS_TWIN_NS[_sanitize_key(str(root_id))], path_prefix="Document")
+        _lift_plain_json_node(
+            graph,
+            payload,
+            ODOS_TWIN_NS[_sanitize_key(str(root_id))],
+            path_prefix="Document",
+        )
     elif isinstance(payload, list):
-        _lift_plain_json_node(graph, payload, ODOS_TWIN_NS["root"], path_prefix="Item")
+        _lift_plain_json_node(
+            graph,
+            payload,
+            ODOS_TWIN_NS["root"],
+            path_prefix="Item",
+        )
     return graph, "json-ld" if has_context else "json"
 
 

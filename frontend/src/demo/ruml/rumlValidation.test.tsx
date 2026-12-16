@@ -160,9 +160,9 @@ describe("validation engine selector", () => {
     install("available");
     await openValidation();
     expect(host.querySelector<HTMLInputElement>('input[value="shacl"]')!.checked).toBe(true);
-    expect(text()).toContain("Validation is not connected yet.");
+    expect(text()).toContain("Run Validation");
     await pick("Digital twin JSON file", new File(["{}"], "school.json"));
-    await click("Preview Validation Results");
+    await click("Check Result");
     expect(text()).toContain("DEMO / PLACEHOLDER");
     expect(ruml()).toEqual([]);
   });
@@ -246,7 +246,7 @@ describe("validation engine selector", () => {
     // back on the upload, SHACL's preview is still the samples, never the RUML findings
     await click("← Back to Validation Upload");
     await engine("shacl");
-    await click("Preview Validation Results");
+    await click("Check Result");
     expect(text()).toContain("DEMO / PLACEHOLDER");
   });
 

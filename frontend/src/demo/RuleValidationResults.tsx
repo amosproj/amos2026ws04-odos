@@ -1,6 +1,8 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./rule-validation-results.css";
+import { DigitalTwinExplorer } from "./DigitalTwinExplorer";
+import { getSavedValidationExplorer, type TwinExplorerSnapshot } from "./live";
 
 export type ValidationStatus =
   | "pass"
@@ -8,26 +10,48 @@ export type ValidationStatus =
   | "needs_data"
   | "not_applicable";
 
+export type FindingProvenance = {
+  pdfPages?: number[];
+  elementIds?: string[];
+  focusNodeIri?: string | null;
+  resultPath?: string | null;
+  shapeId?: string | null;
+  cacheStatus?: string | null;
+  targetCount?: number | null;
+};
+
+export type ValidationSummary = {
+  totalRules: number;
+  totalFindings: number;
+  pass: number;
+  fail: number;
+  needs_data: number;
+  not_applicable: number;
+  cacheHits: number;
+  llmGenerated: number;
+};
+
 export type ValidationFinding = {
   id: string;
   ruleId: string;
   title: string;
-  citation?: string;
+  citation?: string | null;
   status: ValidationStatus;
   explanation: string;
-  observed?: string;
-  expected?: string;
+  observed?: string | null;
+  expected?: string | null;
   /** Where the finding comes from (backend `FindingProvenance`): legal source elements and the twin object. */
-  provenance?: { pdfPages?: number[]; elementIds?: string[]; focusNodeIri?: string | null; resultPath?: string | null; shapeId?: string | null } | null;
+  provenance?: FindingProvenance | null;
 };
 
 export type ValidationReport = {
   schemaVersion: "1.0";
   source: "demo" | "evaluator";
-  /** The validation engine of an evaluator report (only RUML reports real results so far). */
-  engine?: "ruml";
+  /** The validation engine of an evaluator report ("shacl" or "ruml"). */
+  engine?: "ruml" | "shacl";
   twinName: string;
   ruleSourceName: string;
+  summary?: ValidationSummary;
   findings: ValidationFinding[];
 };
 
@@ -63,6 +87,9 @@ type DemoItem = {
   property: string;
   value: string;
   explanation: string;
+  sourceLabel?: string;
+  provenanceLabel?: string;
+  findings?: ValidationFinding[];
 };
 
 /** One row of the results: a sample (demo report) or a finding of a validation engine (evaluator report). */
@@ -192,12 +219,87 @@ function statusLabel(status: ValidationStatus) {
   }
 }
 
+function shortIri(iri: string | null | undefined): string {
+  if (!iri) return "";
+  const hashIdx = iri.lastIndexOf("#");
+  if (hashIdx >= 0 && hashIdx < iri.length - 1) return iri.slice(hashIdx + 1);
+  const slashIdx = iri.lastIndexOf("/");
+  return slashIdx >= 0 && slashIdx < iri.length - 1 ? iri.slice(slashIdx + 1) : iri;
+}
+
+function groupFindingsByRule(findings: ValidationFinding[]): Item[] {
+  const rank: Record<ValidationStatus, number> = {
+    fail: 3,
+    needs_data: 2,
+    pass: 1,
+    not_applicable: 0,
+  };
+  const grouped = new Map<string, ValidationFinding[]>();
+  for (const f of findings) {
+    const key = f.ruleId || f.id;
+    const list = grouped.get(key);
+    if (list) list.push(f);
+    else grouped.set(key, [f]);
+  }
+
+  return Array.from(grouped.entries()).map(([ruleId, list]) => {
+    const sorted = [...list].sort((a, b) => rank[b.status] - rank[a.status]);
+    const primary = sorted[0];
+    const failCount = list.filter((x) => x.status === "fail").length;
+    const prov = primary.provenance;
+
+    const pages = prov?.pdfPages?.length ? `PDF p. ${prov.pdfPages.join(", ")}` : "";
+    const elems = prov?.elementIds?.length ? prov.elementIds.join(", ") : "";
+    const legalParts = [primary.citation, pages, elems].filter(Boolean);
+
+    const engineParts: string[] = [];
+    if (prov?.shapeId) engineParts.push(`SHACL (${prov.cacheStatus ?? "generated"})`);
+    else if (prov?.cacheStatus) engineParts.push(prov.cacheStatus);
+    if (typeof prov?.targetCount === "number" && prov.targetCount > 0) {
+      engineParts.push(`${prov.targetCount} twin entities checked`);
+    }
+
+    let valueText: string;
+    if (failCount > 1) {
+      valueText = `${failCount} non-compliant elements`;
+    } else if (primary.observed) {
+      valueText = primary.observed;
+    } else if (primary.status === "pass") {
+      valueText = "Compliant";
+    } else if (primary.status === "not_applicable") {
+      valueText = "Not applicable";
+    } else {
+      valueText = "Review required";
+    }
+
+    return {
+      id: ruleId,
+      status: primary.status,
+      citation: primary.citation || ruleId,
+      requirement: primary.title,
+      property: primary.expected || shortIri(prov?.resultPath) || ruleId,
+      value: valueText,
+      explanation:
+        failCount > 1
+          ? `${failCount} Digital Twin elements violated this rule. Example: ${primary.explanation}`
+          : primary.explanation,
+      sourceLabel: legalParts.join(" · ") || ruleId,
+      provenanceLabel: engineParts.join(" · ") || (primary.status === "not_applicable" ? "Triage skip" : "LLM / Evaluator"),
+      findings: list,
+      finding: primary,
+    };
+  });
+}
+
 export function RuleValidationResults({
   report,
   header,
   initialPlace,
   onPlaceChange,
   onBack,
+  savedReports,
+  activeReportId,
+  onSelectReport,
   banner,
   renderDetails,
   describe,
@@ -208,6 +310,9 @@ export function RuleValidationResults({
   initialPlace?: ResultsPlace | null;
   onPlaceChange?: (place: ResultsPlace) => void;
   onBack: () => void;
+  savedReports?: { validationId: string; createdAt: string; twinName: string; ruleSourceName: string }[];
+  activeReportId?: string | null;
+  onSelectReport?: (validationId: string) => void | Promise<void>;
   /** Engine-specific information about the run, shown above the findings (evaluator reports). */
   banner?: ReactNode;
   /** Engine-specific evidence of one finding, shown below its assessment (evaluator reports). */
@@ -218,11 +323,16 @@ export function RuleValidationResults({
   cardExtras?: (finding: ValidationFinding) => { requirement?: ReactNode; twin?: ReactNode };
 }) {
   const evaluator = report.source === "evaluator";
-  // a demo report always shows the samples; an evaluator report only its own findings
-  const items: Item[] = useMemo(() => (evaluator ? report.findings.map(findingItem) : demoItems), [evaluator, report]);
+  const isRuml = evaluator && report.engine === "ruml";
+  const isShacl = evaluator && !isRuml;
+  // Demo shows samples; RUML shows per-finding items; SHACL groups findings by ruleId (1 item = 1 rule).
+  const items: Item[] = useMemo(
+    () => (!evaluator ? demoItems : isRuml ? report.findings.map(findingItem) : groupFindingsByRule(report.findings)),
+    [evaluator, isRuml, report]
+  );
   const filters = useMemo(() => filtersFor(items, evaluator), [items, evaluator]);
   const [filter, setFilter] = useState<Filter>(
-    initialPlace?.filter ?? (evaluator && !items.some(item => item.status === "needs_data") ? "all" : "needs_data")
+    initialPlace?.filter ?? (isShacl ? "all" : evaluator && !items.some(item => item.status === "needs_data") ? "all" : "needs_data")
   );
   const [selectedId, setSelectedId] = useState(
     initialPlace?.selectedId ?? items.find(item => filter === "all" || item.status === filter)?.id ?? ""
@@ -239,6 +349,41 @@ export function RuleValidationResults({
   >(initialPlace?.comments ?? {});
 
   const [draftComment, setDraftComment] = useState("");
+  const [explorerOpen, setExplorerOpen] = useState(false);
+  const [explorerRuleId, setExplorerRuleId] = useState<string | null>(null);
+  const [explorerData, setExplorerData] = useState<TwinExplorerSnapshot | null>(null);
+  const [explorerLoading, setExplorerLoading] = useState(false);
+  const [explorerError, setExplorerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setExplorerData(null);
+    setExplorerOpen(false);
+    setExplorerError(null);
+  }, [activeReportId, report]);
+
+  async function openExplorer(ruleId: string | null = null) {
+    const reportId = activeReportId ?? savedReports?.[0]?.validationId ?? null;
+    if (!reportId) {
+      setExplorerError("No saved report ID available for Digital Twin Explorer.");
+      return;
+    }
+    setExplorerRuleId(ruleId);
+    setExplorerError(null);
+    if (explorerData) {
+      setExplorerOpen(true);
+      return;
+    }
+    setExplorerLoading(true);
+    try {
+      const snap = await getSavedValidationExplorer(reportId);
+      setExplorerData(snap);
+      setExplorerOpen(true);
+    } catch (e) {
+      setExplorerError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExplorerLoading(false);
+    }
+  }
 
   useEffect(() => {
     onPlaceChange?.({ filter, selectedId, decisions, comments });
@@ -388,13 +533,67 @@ export function RuleValidationResults({
             </div>
           </section>
 
-          {evaluator ? banner : (
+          {isShacl ? (
+            <div className="vr-demo-label" role="status" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
+              <span>
+                LIVE 08C EVALUATION — {report.summary ? `${report.summary.totalRules} rules evaluated · ${report.summary.cacheHits} SHACL cache hits · ${report.summary.llmGenerated} newly synthesized` : `${total} rules evaluated`}.
+              </span>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                {(activeReportId || (savedReports && savedReports.length > 0)) && (
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={explorerLoading}
+                    onClick={() => (explorerOpen ? setExplorerOpen(false) : void openExplorer(null))}
+                  >
+                    {explorerLoading ? "Loading Twin…" : explorerOpen ? "← Rule View" : "Explore Digital Twin"}
+                  </button>
+                )}
+                {savedReports && savedReports.length > 0 && onSelectReport && (
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem" }}>
+                    <span>Saved report:</span>
+                    <select
+                      aria-label="Select saved validation report"
+                      value={activeReportId ?? savedReports[0].validationId}
+                      onChange={(e) => onSelectReport(e.target.value)}
+                      style={{ padding: "0.2rem 0.45rem", borderRadius: "4px" }}
+                    >
+                      {savedReports.map((item) => (
+                        <option key={item.validationId} value={item.validationId}>
+                          {item.twinName} · {item.ruleSourceName} ({item.createdAt.replace("T", " ").slice(0, 19)})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            </div>
+          ) : evaluator ? banner : (
             <div className="vr-demo-label" role="status">
               DEMO / PLACEHOLDER — All counts and findings below
               are illustrative. No files have been evaluated.
             </div>
           )}
 
+          {explorerError && (
+            <p className="alert error" role="alert" style={{ margin: "0.5rem 0" }}>
+              {explorerError}
+            </p>
+          )}
+
+          {explorerOpen && explorerData ? (
+            <DigitalTwinExplorer
+              snapshot={explorerData}
+              initialRuleId={explorerRuleId}
+              onBackToRules={() => setExplorerOpen(false)}
+              onJumpToRule={(rid) => {
+                setFilter("all");
+                setSelectedId(rid);
+                setExplorerOpen(false);
+              }}
+            />
+          ) : (
+          <>
           {/* Leon's summary bar */}
           <section className="vr-summary" aria-label={evaluator ? "Validation summary" : "Demo summary"}>
             <div className="vr-total">
@@ -504,9 +703,11 @@ export function RuleValidationResults({
               )}
 
               <p className="vr-sidebar-note">
-                {evaluator
-                  ? "One finding per rule and twin object, as the validation engine reported it. Accept, reject and comments stay in this browser session."
-                  : "Sample findings are available for exploring the interface. Counts are calculated from the sample findings."}
+                {isShacl
+                  ? `Showing ${total} rules grouped from ${report.findings.length} Digital Twin findings (${count("not_applicable")} not applicable).`
+                  : evaluator
+                    ? "One finding per rule and twin object, as the validation engine reported it. Accept, reject and comments stay in this browser session."
+                    : "Sample findings are available for exploring the interface. Counts are calculated from the sample findings."}
               </p>
             </aside>
 
@@ -556,11 +757,23 @@ export function RuleValidationResults({
                       <h3>▤ &nbsp; Requirement (from law)</h3>
                       <div className="vr-requirement-box">
                         {selected.finding ? <Clamped key={selected.id} text={selected.requirement} /> : selected.requirement}
-                        {selected.finding && extras.requirement}
+                        {isShacl && selected.sourceLabel && (
+                          <div style={{ marginTop: "0.5rem", fontSize: "0.82rem", opacity: 0.8 }}>
+                            <strong>Source:</strong> {selected.sourceLabel}
+                          </div>
+                        )}
+                        {isRuml && selected.finding && extras.requirement}
                       </div>
-                      {selected.finding
-                        ? <p className="vr-finding-meta">{info.get(selected.id)?.place?.label ? `${info.get(selected.id)!.place!.label} · ` : ""}rule {selected.finding.ruleId}</p>
-                        : <details className="vr-code"><summary>Rule JSON (demo)</summary><pre>{JSON.stringify(demoRuleJson(selected), null, 2)}</pre><small>Synthetic example; not the extracted Rule JSON.</small></details>}
+                      {isShacl ? (
+                        <details className="vr-code">
+                          <summary>Provenance & Rule Details</summary>
+                          <pre>{JSON.stringify({ ruleId: selected.id, source: selected.sourceLabel, engine: selected.provenanceLabel, findingsCount: selected.findings?.length ?? 1 }, null, 2)}</pre>
+                        </details>
+                      ) : selected.finding ? (
+                        <p className="vr-finding-meta">{info.get(selected.id)?.place?.label ? `${info.get(selected.id)!.place!.label} · ` : ""}rule {selected.finding.ruleId}</p>
+                      ) : (
+                        <details className="vr-code"><summary>Rule JSON (demo)</summary><pre>{JSON.stringify(demoRuleJson(selected), null, 2)}</pre><small>Synthetic example; not the extracted Rule JSON.</small></details>
+                      )}
                     </div>
 
                     {!evaluator && (
@@ -570,8 +783,8 @@ export function RuleValidationResults({
                     )}
 
                     <div className="vr-comparison-column">
-                      <h3>⬡ &nbsp; Digital Twin ({selected.finding ? "evaluated" : "detected"})</h3>
-                      {selected.finding ? (
+                      <h3>⬡ &nbsp; Digital Twin ({isRuml ? "evaluated" : "detected"})</h3>
+                      {isRuml && selected.finding ? (
                         <div className="vr-property-box vr-property-text">
                           <strong>{info.get(selected.id)?.objectName ?? selected.property}</strong>
                           <span>{selected.property}</span>
@@ -581,9 +794,48 @@ export function RuleValidationResults({
                         <div className="vr-property-box">
                           <span>{selected.property}</span>
                           <strong>{selected.value}</strong>
+                          {isShacl && selected.provenanceLabel && (
+                            <small style={{ display: "block", marginTop: "0.35rem", opacity: 0.78 }}>
+                              Method: {selected.provenanceLabel}
+                            </small>
+                          )}
+                          {isShacl &&
+                            (activeReportId || (savedReports && savedReports.length > 0)) &&
+                            (selected.findings?.[0]?.provenance?.targetCount ?? 0) > 0 && (
+                              <button
+                                type="button"
+                                className="btn small"
+                                style={{ marginTop: "0.55rem" }}
+                                disabled={explorerLoading}
+                                onClick={() => void openExplorer(selected.id)}
+                              >
+                                Inspect {selected.findings?.[0]?.provenance?.targetCount} matched entities in Digital Twin →
+                              </button>
+                            )}
                         </div>
                       )}
-                      {!selected.finding && <details className="vr-code"><summary>Digital Twin JSON (demo)</summary><pre>{JSON.stringify(demoTwinJson(selected), null, 2)}</pre><small>Synthetic example; the uploaded file has not been evaluated.</small></details>}
+                      {isShacl ? (
+                        <details className="vr-code">
+                          <summary>
+                            Twin Evidence ({selected.findings?.length ?? 1} {(selected.findings?.length ?? 1) === 1 ? "finding" : "findings"})
+                          </summary>
+                          <pre>
+                            {JSON.stringify(
+                              (selected.findings ?? []).map((f) => ({
+                                status: f.status,
+                                element: shortIri(f.provenance?.focusNodeIri) || f.provenance?.focusNodeIri || null,
+                                observed: f.observed ?? null,
+                                expected: f.expected ?? null,
+                                explanation: f.explanation,
+                              })),
+                              null,
+                              2
+                            )}
+                          </pre>
+                        </details>
+                      ) : !selected.finding ? (
+                        <details className="vr-code"><summary>Digital Twin JSON (demo)</summary><pre>{JSON.stringify(demoTwinJson(selected), null, 2)}</pre><small>Synthetic example; the uploaded file has not been evaluated.</small></details>
+                      ) : null}
                     </div>
                   </div>
 
@@ -685,6 +937,8 @@ export function RuleValidationResults({
               )}
             </section>
           </div>
+          </>
+          )}
         </div>
 
         {/* Mockup footer */}

@@ -724,3 +724,119 @@ export const postStructureReview = (job: string, state: StructureReviewState, bo
   body: JSON.stringify({ ...body, expectedRevision: state.revision, sourceSha256: state.sourceSha256 }),
 });
 
+// ── Digital Twin Compliance Validation (08C SHACL + LLM Advisory; POST /api/validation/run) ──────────────────────────
+
+export interface ValidationRunResponse {
+  validationId: string;
+  status: "queued" | "processing" | "completed" | "failed" | "cancelled";
+  progress?: string | null;
+  cancelRequested?: boolean;
+  twinName: string;
+  ruleSourceName: string;
+  error?: string | null;
+  report?: import("./RuleValidationResults").ValidationReport | null;
+}
+
+export async function cancelValidationRun(validationId: string): Promise<ValidationRunResponse> {
+  return call<ValidationRunResponse>(`${API}/validation/${encodeURIComponent(validationId)}/cancel`, {
+    method: "POST",
+  });
+}
+
+export async function runDigitalTwinValidation(
+  twinFile: File,
+  opts: {
+    ruleFile?: File | null;
+    jobId?: string | null;
+    onStatus?: (status: string) => void;
+    onStarted?: (validationId: string) => void;
+  } = {},
+): Promise<import("./RuleValidationResults").ValidationReport> {
+  const form = new FormData();
+  form.append("twin_file", twinFile);
+  if (opts.ruleFile) form.append("rule_file", opts.ruleFile);
+  if (opts.jobId) form.append("job_id", opts.jobId);
+
+  let run = await call<ValidationRunResponse>(`${API}/validation/run`, { method: "POST", body: form });
+  opts.onStarted?.(run.validationId);
+  while (run.status === "queued" || run.status === "processing") {
+    opts.onStatus?.(run.progress || run.status);
+    await new Promise<void>((resolve) => setTimeout(resolve, 1200));
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      run = await call<ValidationRunResponse>(`${API}/validation/${run.validationId}`, { signal: ctrl.signal });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        throw new Error("Validation backend did not respond to status poll within 15s.");
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (run.status === "cancelled") {
+    throw new Error(run.error || "Validation cancelled by user.");
+  }
+  if (run.status === "failed" || !run.report) {
+    throw new Error(run.error || "Digital Twin validation failed.");
+  }
+  return run.report;
+}
+
+export interface SavedValidationReportSummary {
+  validationId: string;
+  createdAt: string;
+  twinName: string;
+  ruleSourceName: string;
+  summary?: import("./RuleValidationResults").ValidationSummary | null;
+}
+
+export interface SavedValidationReportEnvelope extends SavedValidationReportSummary {
+  report: import("./RuleValidationResults").ValidationReport;
+}
+
+export async function listSavedValidationReports(): Promise<SavedValidationReportSummary[]> {
+  return call<SavedValidationReportSummary[]>(`${API}/validation/reports`);
+}
+
+export async function getSavedValidationReport(
+  validationId: string = "latest",
+): Promise<SavedValidationReportEnvelope> {
+  return call<SavedValidationReportEnvelope>(`${API}/validation/reports/${encodeURIComponent(validationId)}`);
+}
+
+export interface TwinExplorerRuleCheck {
+  ruleId: string;
+  title: string;
+  citation?: string | null;
+  status: "pass" | "fail";
+  observed?: string | null;
+  expected?: string | null;
+  resultPath?: string | null;
+  explanation: string;
+}
+
+export interface TwinExplorerEntity {
+  iri: string;
+  shortId: string;
+  label: string;
+  classLabel: string;
+  status: "pass" | "fail" | "unchecked";
+  properties: { key: string; value: string }[];
+  ruleChecks: TwinExplorerRuleCheck[];
+}
+
+export interface TwinExplorerSnapshot {
+  twinName: string;
+  ruleSourceName: string;
+  totalEntities: number;
+  classes: { classLabel: string; count: number }[];
+  checkedRules: { ruleId: string; title: string; citation?: string | null; passCount: number; failCount: number }[];
+  entities: TwinExplorerEntity[];
+}
+
+export async function getSavedValidationExplorer(validationId: string): Promise<TwinExplorerSnapshot> {
+  return call<TwinExplorerSnapshot>(`${API}/validation/reports/${encodeURIComponent(validationId)}/explorer`);
+}
+

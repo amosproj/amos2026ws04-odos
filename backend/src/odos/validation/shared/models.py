@@ -97,6 +97,7 @@ class FindingProvenance(BaseModel):
     shapeId: str | None = None
     cacheStatus: CacheStatus | None = None
     targetCount: int | None = None
+    matchedEntityIris: list[str] = Field(default_factory=list)
 
 
 class ValidationFinding(BaseModel):

@@ -1,0 +1,196 @@
+"""Digital Twin Explorer snapshot builder for entity-level compliance inspection.
+
+Builds a compact JSON index of Digital Twin entities, their RDF properties, and
+every rule check (pass/fail) that evaluated each entity — enabling bidirectional
+navigation between Rule Validation Results and individual Digital Twin nodes.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from rdflib import Graph, Literal, RDF, RDFS, URIRef
+
+
+def _short_iri(val: str) -> str:
+    if "#" in val:
+        return val.rsplit("#", 1)[-1]
+    if "/" in val:
+        return val.rsplit("/", 1)[-1]
+    return val
+
+
+def _compact_pred(graph: Graph, pred: Any) -> str:
+    try:
+        return graph.namespace_manager.qname(pred)
+    except Exception:
+        return _short_iri(str(pred))
+
+
+def _format_obj(graph: Graph, obj: Any) -> str:
+    if isinstance(obj, Literal):
+        text = str(obj)
+        if len(text) > 140:
+            return text[:137] + "..."
+        return text
+    return _short_iri(str(obj))
+
+
+def build_twin_explorer_snapshot(
+    twin_graph: Graph,
+    report_dict: dict[str, Any],
+    *,
+    max_entities: int = 600,
+) -> dict[str, Any]:
+    """Extract an entity-indexed Digital Twin explorer snapshot linked to `report_dict`."""
+    findings: list[dict[str, Any]] = report_dict.get("findings") or []
+
+    # Map: entity_iri -> list of rule check dicts
+    checks_by_entity: dict[str, list[dict[str, Any]]] = {}
+    # Track rule-level metadata & failed entities per rule
+    rule_failed_iris: dict[str, set[str]] = {}
+    rule_meta: dict[str, dict[str, Any]] = {}
+    rule_targets: dict[str, list[str]] = {}
+
+    for f in findings:
+        rid = str(f.get("ruleId") or f.get("id") or "")
+        if not rid:
+            continue
+        status = str(f.get("status") or "")
+        prov = f.get("provenance") or {}
+        if rid not in rule_meta:
+            rule_meta[rid] = {
+                "ruleId": rid,
+                "title": str(f.get("title") or ""),
+                "citation": f.get("citation"),
+                "expected": f.get("expected"),
+                "passCount": 0,
+                "failCount": 0,
+            }
+
+        matched_iris = prov.get("matchedEntityIris") or []
+        if matched_iris and rid not in rule_targets:
+            rule_targets[rid] = [str(x) for x in matched_iris]
+
+        focus_iri = prov.get("focusNodeIri")
+        if status == "fail" and focus_iri:
+            iri = str(focus_iri)
+            rule_failed_iris.setdefault(rid, set()).add(iri)
+            checks_by_entity.setdefault(iri, []).append(
+                {
+                    "ruleId": rid,
+                    "title": str(f.get("title") or ""),
+                    "citation": f.get("citation"),
+                    "status": "fail",
+                    "observed": f.get("observed"),
+                    "expected": f.get("expected"),
+                    "resultPath": _short_iri(str(prov.get("resultPath"))) if prov.get("resultPath") else None,
+                    "explanation": str(f.get("explanation") or ""),
+                }
+            )
+            rule_meta[rid]["failCount"] += 1
+
+    # Add explicit "pass" checks for every matched target entity that did not fail that rule
+    for rid, target_iris in rule_targets.items():
+        failed_set = rule_failed_iris.get(rid, set())
+        meta = rule_meta[rid]
+        for iri in target_iris:
+            if iri in failed_set:
+                continue
+            checks_by_entity.setdefault(iri, []).append(
+                {
+                    "ruleId": rid,
+                    "title": meta["title"],
+                    "citation": meta["citation"],
+                    "status": "pass",
+                    "observed": None,
+                    "expected": meta["expected"],
+                    "resultPath": None,
+                    "explanation": "Satisfied the SHACL compliance constraint.",
+                }
+            )
+            meta["passCount"] += 1
+
+    # Prioritize all checked entities first, then fill remaining slots with core building entities
+    selected_iris: list[str] = list(checks_by_entity.keys())
+    selected_set = set(selected_iris)
+
+    if len(selected_iris) < max_entities:
+        for subj, _, cls in twin_graph.triples((None, RDF.type, None)):
+            if not isinstance(subj, URIRef):
+                continue
+            cls_short = _short_iri(str(cls)).lower()
+            if any(
+                skip in cls_short
+                for skip in ("sensor", "observation", "observable", "property", "ontology", "mullion", "panel")
+            ):
+                continue
+            s_iri = str(subj)
+            if s_iri not in selected_set:
+                selected_set.add(s_iri)
+                selected_iris.append(s_iri)
+                if len(selected_iris) >= max_entities:
+                    break
+
+    entities: list[dict[str, Any]] = []
+    class_counts: dict[str, int] = {}
+
+    for iri in selected_iris[:max_entities]:
+        node = URIRef(iri)
+        types = [_compact_pred(twin_graph, o) for _, _, o in twin_graph.triples((node, RDF.type, None))]
+        # Prefer the most specific non-Element class
+        primary_class = next(
+            (t for t in types if not t.endswith(":Element") and t != "Element" and "NamedIndividual" not in t),
+            types[0] if types else "Entity",
+        )
+        class_counts[primary_class] = class_counts.get(primary_class, 0) + 1
+
+        props_list: list[dict[str, str]] = []
+        label: str | None = None
+        for _, p, o in twin_graph.triples((node, None, None)):
+            if p == RDF.type:
+                continue
+            pkey = _compact_pred(twin_graph, p)
+            pval = _format_obj(twin_graph, o)
+            if p == RDFS.label or pkey.endswith(":name") or pkey.endswith(":longName") or pkey.endswith(":reference"):
+                if label is None and pval:
+                    label = pval
+            props_list.append({"key": pkey, "value": pval})
+
+        props_list.sort(key=lambda x: x["key"])
+        checks = checks_by_entity.get(iri, [])
+        has_fail = any(c["status"] == "fail" for c in checks)
+        has_pass = any(c["status"] == "pass" for c in checks)
+        overall_status = "fail" if has_fail else ("pass" if has_pass else "unchecked")
+
+        entities.append(
+            {
+                "iri": iri,
+                "shortId": _short_iri(iri),
+                "label": label or _short_iri(iri),
+                "classLabel": primary_class,
+                "status": overall_status,
+                "properties": props_list[:80],
+                "ruleChecks": checks,
+            }
+        )
+
+    # Sort: failed entities first, then passed, then unchecked
+    status_order = {"fail": 0, "pass": 1, "unchecked": 2}
+    entities.sort(key=lambda e: (status_order.get(e["status"], 9), e["classLabel"], e["label"]))
+
+    checked_rules = [
+        m for m in rule_meta.values() if m["passCount"] > 0 or m["failCount"] > 0
+    ]
+
+    return {
+        "twinName": report_dict.get("twinName", ""),
+        "ruleSourceName": report_dict.get("ruleSourceName", ""),
+        "totalEntities": len(entities),
+        "classes": [
+            {"classLabel": k, "count": v}
+            for k, v in sorted(class_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ],
+        "checkedRules": checked_rules,
+        "entities": entities,
+    }
