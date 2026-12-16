@@ -151,7 +151,7 @@ describe("workflow navigation", () => {
     expect(text()).toContain("school.json");
     expect(text()).toContain("other.rules.json");
 
-    await click("Preview Validation Results");
+    await click("Check Result");
     expect(current()).toBe("Compliance Validation");
     expect(host.querySelector("h1")?.textContent).toContain("Compliance Validation Results");
     expect(host.querySelector(".vr-twin-tag")?.textContent).toBe("with Digital Twin");
@@ -171,12 +171,12 @@ describe("workflow navigation", () => {
     await go(5); // left on the upload: back to the upload, files still chosen
     expect(host.querySelector("h1")?.textContent).toBe("Compliance Validation");
     expect(text()).toContain("school.json");
-    await click("Preview Validation Results"); // same files: the same results
+    await click("Check Result"); // same files: the same results
     expect(text()).toContain("Demo decision: accepted");
 
     await click("← Back to Validation Upload");
     await pick("Digital twin JSON file", new File(["{}"], "other-school.json"));
-    await click("Preview Validation Results");
+    await click("Check Result");
     expect(text()).toContain("other-school.json");
     expect(text()).not.toContain("Demo decision");
     expect(writes()).toEqual([]);

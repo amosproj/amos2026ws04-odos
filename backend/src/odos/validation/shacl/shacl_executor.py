@@ -24,6 +24,36 @@ from odos.validation.shared.report import extract_rule_provenance
 SH = Namespace("http://www.w3.org/ns/shacl#")
 
 
+def _format_v3_arg(arg: Any) -> str:
+    if isinstance(arg, dict):
+        if "fact" in arg:
+            return str(arg["fact"])
+        if "value" in arg:
+            unit = arg.get("unit") or ""
+            return f"{arg['value']} {unit}".strip()
+        if "op" in arg:
+            return _format_v3_expr(arg) or str(arg["op"])
+    return str(arg)
+
+
+def _format_v3_expr(expr: Any) -> str | None:
+    if not isinstance(expr, dict):
+        return None
+    op = expr.get("op")
+    args = expr.get("args")
+    if isinstance(op, str) and isinstance(args, list):
+        if op in ("==", "!=", "<", "<=", ">", ">=") and len(args) == 2:
+            return f"{_format_v3_arg(args[0])} {op} {_format_v3_arg(args[1])}"
+        if op == "between" and len(args) == 3:
+            return f"{_format_v3_arg(args[0])} <= {_format_v3_arg(args[1])} <= {_format_v3_arg(args[2])}"
+        if op in ("all", "any", "none") and "over" in expr and args:
+            inner = _format_v3_expr(args[0])
+            return f"{op}({expr['over']}): {inner}" if inner else f"{op}({expr['over']})"
+    if "fact" in expr:
+        return str(expr["fact"])
+    return None
+
+
 def _expected_summary(rule: dict[str, Any]) -> str | None:
     reqs = rule.get("requirements")
     if isinstance(reqs, list) and reqs:
@@ -37,28 +67,34 @@ def _expected_summary(rule: dict[str, Any]) -> str | None:
                 return f"{fact} {op} {val} {unit}".strip()
             if val is not None:
                 return f"{fact} = {val} {unit}".strip()
+    require = rule.get("require")
+    if isinstance(require, dict):
+        formatted = _format_v3_expr(require)
+        if formatted:
+            modality = rule.get("modality")
+            return f"NOT ({formatted})" if modality == "must_not" else formatted
     return None
 
 
-def count_shape_targets(data_graph: Graph, shape_graph: Graph) -> int:
-    """Count distinct focus nodes matched by a SHACL shape graph (anti-vacuous-pass guard)."""
-    matched: set[Any] = set()
+def find_shape_targets(data_graph: Graph, shape_graph: Graph) -> list[str]:
+    """Return sorted distinct focus-node IRIs matched by a SHACL shape graph."""
+    matched: set[str] = set()
 
     for _, _, target_cls in shape_graph.triples((None, SH.targetClass, None)):
         for node in data_graph.subjects(RDF.type, target_cls):
-            matched.add(node)
+            matched.add(str(node))
 
     for _, _, target_node in shape_graph.triples((None, SH.targetNode, None)):
         if (target_node, None, None) in data_graph or (None, None, target_node) in data_graph:
-            matched.add(target_node)
+            matched.add(str(target_node))
 
     for _, _, pred in shape_graph.triples((None, SH.targetSubjectsOf, None)):
         for subj in data_graph.subjects(pred, None):
-            matched.add(subj)
+            matched.add(str(subj))
 
     for _, _, pred in shape_graph.triples((None, SH.targetObjectsOf, None)):
         for obj in data_graph.objects(None, pred):
-            matched.add(obj)
+            matched.add(str(obj))
 
     # Support SHACL-AF SPARQLTarget (`sh:target [ a sh:SPARQLTarget ; sh:select "..." ]`).
     for _, _, target_bnode in shape_graph.triples((None, SH.target, None)):
@@ -66,11 +102,16 @@ def count_shape_targets(data_graph: Graph, shape_graph: Graph) -> int:
             try:
                 for row in data_graph.query(str(select_q)):
                     if isinstance(row, (tuple, ResultRow)) and len(row) > 0:
-                        matched.add(row[0])
+                        matched.add(str(row[0]))
             except Exception:
                 continue
 
-    return len(matched)
+    return sorted(matched)
+
+
+def count_shape_targets(data_graph: Graph, shape_graph: Graph) -> int:
+    """Count distinct focus nodes matched by a SHACL shape graph (anti-vacuous-pass guard)."""
+    return len(find_shape_targets(data_graph, shape_graph))
 
 
 def execute_shacl_for_rule(
@@ -83,7 +124,7 @@ def execute_shacl_for_rule(
 ) -> list[ValidationFinding]:
     """Run `pyshacl.validate` on the full Twin graph for one rule and return dual-provenance findings."""
     rule_id = str(rule.get("id") or "unknown-rule")
-    title = str((rule.get("classification") or {}).get("summary") or rule_id)
+    title = str((rule.get("classification") or {}).get("summary") or rule.get("text") or rule.get("title") or rule_id)
     citation, pdf_pages, element_ids = extract_rule_provenance(rule)
     expected = _expected_summary(rule)
 
@@ -110,7 +151,8 @@ def execute_shacl_for_rule(
             )
         ]
 
-    target_count = count_shape_targets(data_graph, shape_graph)
+    target_iris = find_shape_targets(data_graph, shape_graph)
+    target_count = len(target_iris)
     if target_count == 0:
         return [
             ValidationFinding(
@@ -137,6 +179,7 @@ def execute_shacl_for_rule(
         inference="none",
         abort_on_first=False,
         meta_shacl=False,
+        advanced=True,
     )
 
     if conforms:
@@ -155,6 +198,7 @@ def execute_shacl_for_rule(
                     shapeId=shape_id,
                     cacheStatus=cache_status,
                     targetCount=target_count,
+                    matchedEntityIris=target_iris[:500],
                 ),
             )
         ]
@@ -194,6 +238,7 @@ def execute_shacl_for_rule(
                     shapeId=shape_id,
                     cacheStatus=cache_status,
                     targetCount=target_count,
+                    matchedEntityIris=target_iris[:500] if idx == 1 else [],
                 ),
             )
         )

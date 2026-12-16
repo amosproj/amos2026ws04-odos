@@ -31,6 +31,7 @@ from odos.validation.shared.models import (
     ValidationFinding,
 )
 from odos.validation.shared.report import extract_rule_provenance
+from odos.validation.shared.triage_scout import is_rule_v3
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL | re.IGNORECASE)
 
@@ -171,7 +172,7 @@ class BedrockRuleEvaluator:
         self,
         client: ConverseClient,
         *,
-        max_tokens: int = 1024,
+        max_tokens: int = 2048,
         temperature: float = 0.0,
     ) -> None:
         self._client = client
@@ -199,10 +200,23 @@ class BedrockRuleEvaluator:
             )
 
         rule = bundle.triagedRule.rawRule
-        user_payload = {
-            "route": route,
-            "fallbackReason": fallback_reason,
-            "rule": {
+        if is_rule_v3(rule):
+            rule_block: dict[str, Any] = {
+                "id": rule.get("id"),
+                "schemaVersion": "3.0",
+                "title": rule.get("title"),
+                "text": rule.get("text"),
+                "type": rule.get("type"),
+                "modality": rule.get("modality"),
+                "subject": rule.get("subject"),
+                "when": rule.get("when"),
+                "require": rule.get("require"),
+                "exceptions": rule.get("exceptions"),
+                "src": rule.get("src"),
+                "v3Context": rule.get("_v3Context"),
+            }
+        else:
+            rule_block = {
                 "id": rule.get("id"),
                 "citation": (rule.get("source") or {}).get("citation"),
                 "classification": rule.get("classification"),
@@ -210,7 +224,11 @@ class BedrockRuleEvaluator:
                 "requirements": rule.get("requirements"),
                 "requirementExpression": rule.get("requirementExpression"),
                 "exceptions": rule.get("exceptions"),
-            },
+            }
+        user_payload = {
+            "route": route,
+            "fallbackReason": fallback_reason,
+            "rule": rule_block,
             "attachedDefinitions": [d.model_dump() for d in bundle.triagedRule.attachedDefinitions],
             "twinEvidence": evidence,
         }

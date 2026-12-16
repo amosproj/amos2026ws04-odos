@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from typing import Any, Protocol
 
 import pyshacl
@@ -25,6 +27,7 @@ from rdflib import Graph, Namespace
 from odos.validation.shacl.models import GeneratedShapeResult, TechnicalGateResult
 from odos.validation.shacl.shacl_executor import count_shape_targets
 from odos.validation.shared.models import RuleScoutBundle
+from odos.validation.shared.triage_scout import is_rule_v3
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
 _FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL | re.IGNORECASE)
@@ -33,7 +36,7 @@ _SPARQL_FILTER_RE = re.compile(r"FILTER\s*\((?:[^()]*|\([^()]*\))*\)\s*\.?", re.
 SHACL_SYSTEM_PROMPT = """\
 You are an expert W3C SHACL and SHACL-SPARQL compliance engineer for BIM / Digital Twin RDF graphs.
 
-Given ONE legal rule (ODOS Rule JSON 2.0) and the Top-k structural Pattern Cards + real sample triples
+Given ONE legal rule (ODOS Rule JSON 2.0 or 3.0) and the Top-k structural Pattern Cards + real sample triples
 extracted from a customer's Digital Twin, synthesize ONE executable W3C SHACL (or SHACL-SPARQL) shape
 in Turtle syntax that checks the rule against the exact classes, predicates, and datatypes present in the Twin.
 
@@ -55,6 +58,8 @@ STRICT RULES:
    with `sh:select` returning `$this` and `?value` ONLY for violating nodes, and include `sh:prefixes` or full IRIs inside SPARQL.
 6. Every shape MUST include a clear human-readable `sh:message` citing the rule ID/citation.
 7. Ensure all numeric literal datatypes match the Twin's XSD datatype (e.g. `xsd:double` vs `xsd:decimal`) or cast cleanly with `xsd:double(...)` in SPARQL.
+8. For Rule JSON 3.0 inputs: `require` is an expression AST (using shared `v3Context.entities` and `v3Context.facts` with units). If `modality` is `"must_not"`, `require` describes the FORBIDDEN state (so flag nodes matching it as violations). Respect `when`, `v3Context.scopes`, `exceptions`, and `v3Context.derogations` when relevant predicates exist in the Twin.
+9. PRAGMATIC BIM MAPPING (CRITICAL): Real-world BIM/LBD models rarely encode statutory legal boolean flags (such as `ist_aufenthaltsraum`, `ist_notwendige_treppe`, `ist_wohnungseingangstuer`, or building-class exceptions like `gebaeudeklasse_1_2`). When the Twin DOES contain the core physical class AND the core physical measurement/attribute (e.g., `bot:Space` with `props:height` / `props:unboundedHeight` / `props:area`, `Door` with `props:width` / `overallWidth`, `Window` with `overallWidth` / `overallHeight`, `Wall` with `fireRating` / `isExternal`), DO set `"checkable": true` and synthesize the executable SHACL check across the physical class instances (note any unchecked legal-scope or exception assumption briefly in `reasoning` and `sh:message`). Set `"checkable": false` ONLY when the core physical measurement/property or target class itself is genuinely absent from the Twin.
 """
 
 
@@ -81,13 +86,15 @@ def _check_sparql_body_bindings(data_graph: Graph, shape_graph: Graph) -> list[s
 
         probe_body = str(select_lit).replace("$this", "?this")
         probe_body = _SPARQL_FILTER_RE.sub("", probe_body)
+        if not re.search(r"\bLIMIT\s+\d+\b", probe_body, re.IGNORECASE):
+            probe_body = probe_body.rstrip() + "\nLIMIT 1"
         probe_query = "\n".join(prefixes) + "\n" + probe_body
         try:
-            rows = list(data_graph.query(probe_query))
+            has_row = next(iter(data_graph.query(probe_query)), None) is not None
         except Exception:
             # Let Gate 4's real pySHACL execution report any syntax errors.
             continue
-        if len(rows) == 0:
+        if not has_row:
             issues.append(
                 "Gate 4b (Anti-empty-SPARQL-body): sh:sparql WHERE clause bound 0 rows on the Twin graph "
                 "even after removing FILTER. Check the exact multi-hop predicate path in sampleTurtle."
@@ -95,7 +102,59 @@ def _check_sparql_body_bindings(data_graph: Graph, shape_graph: Graph) -> list[s
     return issues
 
 
-def run_technical_gate(data_graph: Graph, shacl_turtle: str) -> TechnicalGateResult:
+_GATE4_SUBPROCESS_SCRIPT = """
+import json, sys, pyshacl
+from rdflib import Graph
+from odos.validation.shacl.shacl_generator import _check_sparql_body_bindings
+
+payload = json.loads(sys.stdin.read())
+dg = Graph()
+dg.parse(data=payload["data_nt"], format="nt")
+sg = Graph()
+sg.parse(data=payload["shacl_ttl"], format="turtle")
+
+pyshacl.validate(
+    data_graph=dg,
+    shacl_graph=sg,
+    inference="none",
+    abort_on_first=False,
+    meta_shacl=False,
+    advanced=True,
+)
+issues = _check_sparql_body_bindings(dg, sg)
+print(json.dumps({"issues": issues}))
+"""
+
+
+def _run_gate4_isolated(data_graph: Graph, shacl_turtle: str, timeout_s: float) -> list[str]:
+    """Run Gate 4 + 4b in an isolated subprocess with a hard kill timeout to prevent SPARQL hangs/OOM."""
+    payload = json.dumps(
+        {
+            "data_nt": data_graph.serialize(format="nt"),
+            "shacl_ttl": shacl_turtle,
+        }
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", _GATE4_SUBPROCESS_SCRIPT],
+        input=payload,
+        text=True,
+        capture_output=True,
+        timeout=timeout_s,
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "Unknown pySHACL subprocess error").strip()
+        raise RuntimeError(err.splitlines()[-1] if err else "Unknown pySHACL subprocess error")
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    return [str(x) for x in out.get("issues", [])]
+
+
+def run_technical_gate(
+    data_graph: Graph,
+    shacl_turtle: str,
+    *,
+    dry_run_timeout_s: float = 15.0,
+) -> TechnicalGateResult:
     """4-step automated verification before any shape may enter the Shape Cache."""
     errors: list[str] = []
     shape_graph = Graph()
@@ -121,6 +180,7 @@ def run_technical_gate(data_graph: Graph, shacl_turtle: str) -> TechnicalGateRes
             shacl_graph=shape_graph,
             inference="none",
             meta_shacl=True,
+            advanced=True,
         )
     except Exception as exc:
         meta_ok = False
@@ -138,18 +198,27 @@ def run_technical_gate(data_graph: Graph, shacl_turtle: str) -> TechnicalGateRes
     dry_run_ok = False
     if meta_ok and target_count > 0:
         try:
-            pyshacl.validate(
-                data_graph=data_graph,
-                shacl_graph=shape_graph,
-                inference="none",
-                abort_on_first=False,
-                meta_shacl=False,
-            )
-            sparql_issues = _check_sparql_body_bindings(data_graph, shape_graph)
+            if dry_run_timeout_s > 0 and len(data_graph) >= 100:
+                sparql_issues = _run_gate4_isolated(data_graph, shacl_turtle, dry_run_timeout_s)
+            else:
+                pyshacl.validate(
+                    data_graph=data_graph,
+                    shacl_graph=shape_graph,
+                    inference="none",
+                    abort_on_first=False,
+                    meta_shacl=False,
+                    advanced=True,
+                )
+                sparql_issues = _check_sparql_body_bindings(data_graph, shape_graph)
             if sparql_issues:
                 errors.extend(sparql_issues)
             else:
                 dry_run_ok = True
+        except subprocess.TimeoutExpired:
+            errors.append(
+                f"Gate 4 (Timeout): pySHACL / SPARQL dry-run exceeded {dry_run_timeout_s:.0f}s "
+                "(likely unbounded SPARQL Cartesian product). Simplify the SPARQL query or use sh:property."
+            )
         except Exception as exc:
             errors.append(f"Gate 4 (pySHACL runtime dry-run failed): {exc}")
 
@@ -194,17 +263,33 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
 
 
 def build_shacl_user_prompt(bundle: RuleScoutBundle) -> str:
-    """Build a compact ~1.5k-token prompt containing 1 rule + attached § 2 defs + Top-k Pattern Cards."""
+    """Build a compact ~1.5k-token prompt containing 1 rule (2.0 or 3.0) + defs + Top-k Pattern Cards."""
     rule = bundle.triagedRule.rawRule
-    compact_rule = {
-        "id": rule.get("id"),
-        "citation": (rule.get("source") or {}).get("citation"),
-        "classification": rule.get("classification"),
-        "applicability": rule.get("applicability"),
-        "requirements": rule.get("requirements"),
-        "requirementExpression": rule.get("requirementExpression"),
-        "exceptions": rule.get("exceptions"),
-    }
+    if is_rule_v3(rule):
+        compact_rule: dict[str, Any] = {
+            "id": rule.get("id"),
+            "schemaVersion": "3.0",
+            "title": rule.get("title"),
+            "text": rule.get("text"),
+            "type": rule.get("type"),
+            "modality": rule.get("modality"),
+            "subject": rule.get("subject"),
+            "when": rule.get("when"),
+            "require": rule.get("require"),
+            "exceptions": rule.get("exceptions"),
+            "src": rule.get("src"),
+            "v3Context": rule.get("_v3Context"),
+        }
+    else:
+        compact_rule = {
+            "id": rule.get("id"),
+            "citation": (rule.get("source") or {}).get("citation"),
+            "classification": rule.get("classification"),
+            "applicability": rule.get("applicability"),
+            "requirements": rule.get("requirements"),
+            "requirementExpression": rule.get("requirementExpression"),
+            "exceptions": rule.get("exceptions"),
+        }
 
     defs_block = [
         {"term": d.term, "citation": d.citation, "text": d.text}
@@ -214,6 +299,9 @@ def build_shacl_user_prompt(bundle: RuleScoutBundle) -> str:
     cards_block = []
     for m in bundle.matches:
         c = m.patternCard
+        one_hop = [p for p in c.paths if p.hopCount == 1][:60]
+        multi_hop = [p for p in c.paths if p.hopCount > 1][:20]
+        selected_paths = one_hop + multi_hop
         cards_block.append(
             {
                 "classIri": c.classIri,
@@ -221,7 +309,7 @@ def build_shacl_user_prompt(bundle: RuleScoutBundle) -> str:
                 "instanceCount": c.instanceCount,
                 "paths": [
                     {"path": p.path, "hops": p.hopCount, "datatypes": p.datatypes, "samples": p.sampleValues}
-                    for p in c.paths[:25]
+                    for p in selected_paths
                 ],
                 "sampleEntityIri": c.sampleEntityIri,
                 "sampleTurtle": c.sampleTurtle,

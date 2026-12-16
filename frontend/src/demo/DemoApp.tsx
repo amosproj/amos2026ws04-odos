@@ -10,7 +10,7 @@ import { StructureTree } from "../components/StructureTree";
 import { TYPE_LABELS, firstPage, fullText, highlightsOf, legalReference, referencesOf, tableLayout } from "../structure";
 import type { CrossReference, DocElement } from "../types";
 import type { DemoResult } from "./fixtures";
-import { entryOf, fileUrl, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, type StoredDocument } from "./live";
+import { entryOf, fileUrl, getSavedValidationReport, listSavedValidationReports, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, runDigitalTwinValidation, type SavedValidationReportSummary, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
@@ -103,6 +103,8 @@ function DemoWorkspace() {
   const input = useRef<HTMLInputElement>(null);
   const rulesNav = useRef<RulesNav | null>(null); // the reviewer's place on the Rule Extraction page while it is left for Document Review
   const [definitionSession, setDefinitionSession] = useState<DefinitionSession>(newDefinitionSession);
+  const [savedReports, setSavedReports] = useState<SavedValidationReportSummary[]>([]);
+  const [activeReportId, setActiveReportId] = useState<string | null>(null);
   const twinSession = useRef<TwinSession>(newTwinSession()); // the validation step's files and example results, kept across steps
   const running = useRef(false); // processing or opening; set synchronously: the disabled state only follows after the next render
   const processAbort = useRef<AbortController | null>(null);
@@ -264,6 +266,14 @@ if (
         report={report}
         header={validationHeader(result, pdfUrl)}
         initialPlace={kept.results?.place}
+        savedReports={savedReports}
+        activeReportId={activeReportId}
+        onSelectReport={async (validationId) => {
+          const env = await getSavedValidationReport(validationId);
+          setActiveReportId(env.validationId);
+          kept.results = { report: env.report, place: null, open: true };
+          setPhase({ kind: "validation-results", result, pdfUrl, report: env.report });
+        }}
         onPlaceChange={(place) => { if (kept.results) kept.results.place = place; }}
         onBack={() => {
           if (kept.results) kept.results.open = false;
@@ -283,6 +293,53 @@ if (
         header={validationHeader(result, pdfUrl)}
         session={twinSession}
         onBack={() => setPhase({ kind: "rules", result, pdfUrl })}
+        onRunValidation={async (twinFile, ruleFile, onStatus, onStarted) => {
+          const report = await runDigitalTwinValidation(twinFile, {
+            ruleFile,
+            jobId: ruleFile ? null : (result.live?.jobId ?? null),
+            onStatus,
+            onStarted,
+          });
+          try {
+            const list = await listSavedValidationReports();
+            setSavedReports(list);
+            setActiveReportId(list[0]?.validationId ?? null);
+          } catch {
+            // ignore if history endpoint unavailable in tests
+          }
+          twinSession.current.results = { report, place: null, open: true };
+          setPhase({ kind: "validation-results", result, pdfUrl, report });
+        }}
+        onCheckResult={async () => {
+          const kept = twinSession.current;
+          try {
+            const [list, latest] = await Promise.all([
+              listSavedValidationReports(),
+              getSavedValidationReport("latest"),
+            ]);
+            setSavedReports(list);
+            setActiveReportId(latest.validationId);
+            kept.results = { report: latest.report, place: kept.results?.place ?? null, open: true };
+            setPhase({ kind: "validation-results", result, pdfUrl, report: latest.report });
+            return;
+          } catch {
+            if (kept.results?.report) {
+              kept.results.open = true;
+              setPhase({ kind: "validation-results", result, pdfUrl, report: kept.results.report });
+              return;
+            }
+            if (kept.file) {
+              const report = exampleValidationReport(
+                kept.file.name,
+                kept.ruleFile?.name ?? result.live?.ruleDownload.name ?? result.filename ?? result.title,
+              );
+              kept.results = { report, place: null, open: true };
+              setPhase({ kind: "validation-results", result, pdfUrl, report });
+              return;
+            }
+            throw new Error("No saved validation report found yet. Upload a Digital Twin and click Run Validation first.");
+          }
+        }}
         onShowExampleResults={(twinName, ruleName) => {
           const kept = twinSession.current;
           // the same files again: their results, with the demo decisions made on them

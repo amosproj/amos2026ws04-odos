@@ -12,19 +12,50 @@ from odos.validation.shared.models import ValidationFinding, ValidationReport, V
 
 
 def extract_rule_provenance(rule: dict[str, Any]) -> tuple[str | None, list[int], list[str]]:
+    """Extract `(citation, pdfPages, elementIds)` from either a Rule JSON 2.0 or 3.0 record."""
     source = rule.get("source") or {}
-    citation = source.get("citation")
+    citation: str | None = source.get("citation") if isinstance(source, dict) else None
     pages: set[int] = set()
     element_ids: list[str] = []
-    for elem in source.get("elements") or []:
-        if not isinstance(elem, dict):
-            continue
-        eid = elem.get("elementId")
-        if isinstance(eid, str):
-            element_ids.append(eid)
-        for pg in elem.get("pdfPages") or []:
-            if isinstance(pg, int):
-                pages.add(pg)
+    seen_elements: set[str] = set()
+
+    if isinstance(source, dict):
+        for elem in source.get("elements") or []:
+            if not isinstance(elem, dict):
+                continue
+            eid = elem.get("elementId")
+            if isinstance(eid, str) and eid not in seen_elements:
+                seen_elements.add(eid)
+                element_ids.append(eid)
+            for pg in elem.get("pdfPages") or []:
+                if isinstance(pg, int):
+                    pages.add(pg)
+
+    # Rule JSON 3.0 provenance (`src`: list of element IDs or `{element, sentence, pdfPages}` dicts).
+    raw_src = rule.get("src")
+    if isinstance(raw_src, list):
+        for item in raw_src:
+            if isinstance(item, str) and item.strip():
+                eid = item.strip()
+                if eid not in seen_elements:
+                    seen_elements.add(eid)
+                    element_ids.append(eid)
+            elif isinstance(item, dict):
+                eid = item.get("element") or item.get("elementId")
+                if isinstance(eid, str) and eid.strip() and eid.strip() not in seen_elements:
+                    seen_elements.add(eid.strip())
+                    element_ids.append(eid.strip())
+                for pg in item.get("pdfPages") or []:
+                    if isinstance(pg, int):
+                        pages.add(pg)
+
+    if citation is None:
+        title = rule.get("title")
+        if isinstance(title, str) and title.strip():
+            citation = title.strip()
+        elif element_ids:
+            citation = element_ids[0]
+
     return citation, sorted(pages), element_ids
 
 

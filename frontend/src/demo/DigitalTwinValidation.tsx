@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } fr
 import { Icon } from "../components/Icon";
 import type { ResultsPlace, ValidationReport } from "./RuleValidationResults";
 import "./digital-twin-validation.css";
-import { readJsonFile } from "./jsonFiles";
+import { readJsonFile, readTwinFile } from "./jsonFiles";
+import { cancelValidationRun } from "./live";
 
 /** What the reviewer chose and saw on the validation step of one document, kept by the app (in memory only) while other
  *  workflow steps are open. */
@@ -15,9 +16,12 @@ export interface TwinSession {
 
 export const newTwinSession = (): TwinSession => ({ file: null, ruleFile: null, results: null });
 
-/** UI preview with local JSON syntax checks. No model or compliance validation calls. */
-export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onShowExampleResults }: 
-  { documentName: string; ruleSourceName?: string; header?: ReactNode; session?: MutableRefObject<TwinSession>; onBack: () => void; onShowExampleResults?: (
+/** Digital Twin upload and validation runner (supports .json, .jsonld, and .ttl). */
+export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onRunValidation, onCheckResult, onShowExampleResults }: 
+  { documentName: string; ruleSourceName?: string; header?: ReactNode; session?: MutableRefObject<TwinSession>; onBack: () => void;
+    onRunValidation?: (twinFile: File, ruleFile: File | null, onStatus?: (status: string) => void, onStarted?: (validationId: string) => void) => Promise<void>;
+    onCheckResult?: () => Promise<void>;
+    onShowExampleResults?: (
     twinName: string,
     ruleName: string
   ) => void; }) {
@@ -31,6 +35,10 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
   const ruleRead = useRef(0);
   const [readingTwin, setReadingTwin] = useState(false);
   const [readingRule, setReadingRule] = useState(false);
+  const [validating, setValidating] = useState(false);
+  const [valStatus, setValStatus] = useState<string | null>(null);
+  const [activeValId, setActiveValId] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
   const [demonstrated, setDemonstrated] = useState(false);
 
   useEffect(() => {
@@ -44,7 +52,7 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
     const read = ++twinRead.current;
     setDemonstrated(false); setError(null); setFile(null); setReadingTwin(true);
     try {
-      await readJsonFile(next);
+      await readTwinFile(next);
       if (read === twinRead.current) setFile(next);
     } catch (e) {
       if (read === twinRead.current) { setError(e instanceof Error ? e.message : String(e)); if (input.current) input.current.value = ""; }
@@ -106,33 +114,103 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
             <strong>Drop a JSON file here or click to choose</strong>
             <span>JSON</span>
           </div>
-          <input ref={input} id="digital-twin-file" type="file" accept=".json,application/json" hidden
+          <input ref={input} id="digital-twin-file" type="file" accept=".json,.jsonld,.ttl,application/json,text/turtle" hidden
                  aria-label="Digital twin JSON file" onChange={event => choose(event.target.files?.[0])} />
           {file && <div className="twin-file" role="status">
             <Icon name="file" size={18} />
             <span><strong>{file.name}</strong><small>{Math.max(1, Math.round(file.size / 1024)).toLocaleString()} KB · selected locally</small></span>
-            <button className="btn small" type="button" onClick={clear}>Remove file</button>
+            <button className="btn small" type="button" onClick={clear} disabled={validating}>Remove file</button>
           </div>}
           {(readingTwin || readingRule) && <p role="status">Checking JSON syntax…</p>}
+          {validating && <p role="status">Running 08C Digital Twin validation ({valStatus ?? "starting"})…</p>}
           {error && <p className="alert error" role="alert">{error}</p>}
           <div className="twin-actions">
-            {/* <button className="btn primary" type="button" disabled={!file || !!ruleError || readingTwin || readingRule} onClick={() => setDemonstrated(true)}>Validate</button> */}
-
-        <button className="btn primary" type="button" disabled={!file || !!ruleError || readingTwin || readingRule} onClick={() => { if (!file) return; if (onShowExampleResults) {
-          onShowExampleResults(
-            file.name,
-            ruleFile?.name ?? ruleSourceName ?? documentName
-          );
-        } else {
-          setDemonstrated(true);
-        }
-      }}
-    >
-      Preview Validation Results
-    </button>
-            <button className="btn" type="button" onClick={onBack}><Icon name="back" size={16} />Back to Rule Review</button>
+            {onRunValidation && (
+              <button
+                className="btn primary"
+                type="button"
+                disabled={!file || !!ruleError || readingTwin || readingRule || validating}
+                onClick={async () => {
+                  if (!file) return;
+                  setError(null);
+                  setValidating(true);
+                  setStopping(false);
+                  setActiveValId(null);
+                  setValStatus("queued");
+                  try {
+                    await onRunValidation(file, ruleFile, setValStatus, setActiveValId);
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : String(e));
+                  } finally {
+                    setValidating(false);
+                    setStopping(false);
+                    setActiveValId(null);
+                    setValStatus(null);
+                  }
+                }}
+              >
+                {validating ? "Validating…" : "Run Validation"}
+              </button>
+            )}
+            {validating && activeValId && (
+              <button
+                className="btn"
+                type="button"
+                disabled={stopping}
+                onClick={async () => {
+                  setStopping(true);
+                  setValStatus("Stopping after current rule…");
+                  try {
+                    await cancelValidationRun(activeValId);
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : String(e));
+                  }
+                }}
+              >
+                {stopping ? "Stopping…" : "Stop Validation"}
+              </button>
+            )}
+            <button
+              className={onRunValidation ? "btn" : "btn primary"}
+              type="button"
+              disabled={onCheckResult ? validating : (!file || !!ruleError || readingTwin || readingRule || validating)}
+              onClick={async () => {
+                if (onCheckResult) {
+                  setError(null);
+                  try {
+                    await onCheckResult();
+                  } catch (e) {
+                    if (file && onShowExampleResults) {
+                      onShowExampleResults(file.name, ruleFile?.name ?? ruleSourceName ?? documentName);
+                    } else {
+                      setError(e instanceof Error ? e.message : String(e));
+                    }
+                  }
+                  return;
+                }
+                if (!file) return;
+                if (onShowExampleResults) {
+                  onShowExampleResults(
+                    file.name,
+                    ruleFile?.name ?? ruleSourceName ?? documentName
+                  );
+                } else {
+                  setDemonstrated(true);
+                }
+              }}
+            >
+              Check Result
+            </button>
+            <button className="btn" type="button" onClick={onBack} disabled={validating}><Icon name="back" size={16} />Back to Rule Review</button>
           </div>
-          <p className="twin-note"><Icon name="info" size={16} /><span>Validation is not connected yet.</span></p>
+          <p className="twin-note">
+            <Icon name="info" size={16} />
+            <span>
+              {onRunValidation
+                ? "Completed validation reports are saved automatically. Click Check Result to open the latest report."
+                : "Validation is not connected yet."}
+            </span>
+          </p>
           {demonstrated && <div className="twin-demo-result" role="status">
             <strong>Validation preview</strong>
             <p>This is where the results for {file?.name} using {ruleFile ? ruleFile.name : "the extracted rules"} will appear once validation is implemented. No rules or file contents have been checked.</p>

@@ -51,8 +51,28 @@ def _sanitize_key(key: str) -> str:
     return cleaned or "field"
 
 
-def _lift_plain_json_node(graph: Graph, data: Any, node: URIRef | BNode, path_prefix: str = "root") -> None:
+def _collect_known_json_ids(data: Any, out: set[str]) -> None:
+    """Pre-scan plain JSON to collect all `@id` / `id` strings so string references lift into RDF edges."""
+    if isinstance(data, dict):
+        raw_id = data.get("@id") or data.get("id")
+        if isinstance(raw_id, str) and raw_id.strip():
+            out.add(raw_id.strip())
+        for v in data.values():
+            _collect_known_json_ids(v, out)
+    elif isinstance(data, list):
+        for item in data:
+            _collect_known_json_ids(item, out)
+
+
+def _lift_plain_json_node(
+    graph: Graph,
+    data: Any,
+    node: URIRef | BNode,
+    path_prefix: str = "root",
+    known_ids: set[str] | None = None,
+) -> None:
     """Deterministically lift plain JSON objects/arrays into RDF triples under `urn:odos:twin:`."""
+    ids = known_ids or set()
     if isinstance(data, dict):
         raw_type = data.get("@type") or data.get("type") or data.get("class")
         if isinstance(raw_type, str) and raw_type.strip():
@@ -60,12 +80,29 @@ def _lift_plain_json_node(graph: Graph, data: Any, node: URIRef | BNode, path_pr
         elif (node, RDF.type, None) not in graph:
             graph.add((node, RDF.type, ODOS_TWIN_NS[_sanitize_key(path_prefix)]))
 
+        # Support `{nodes: [...], edges: [{source, target, type}]}` graph-JSON exports directly.
+        if isinstance(data.get("nodes"), list) and isinstance(data.get("edges"), list):
+            for edge in data["edges"]:
+                if not isinstance(edge, dict):
+                    continue
+                src = edge.get("source")
+                tgt = edge.get("target")
+                etype = edge.get("type") or edge.get("label") or "relatedTo"
+                if isinstance(src, str) and isinstance(tgt, str) and isinstance(etype, str):
+                    graph.add(
+                        (
+                            ODOS_TWIN_NS[_sanitize_key(src)],
+                            ODOS_TWIN_NS[_sanitize_key(etype)],
+                            ODOS_TWIN_NS[_sanitize_key(tgt)],
+                        )
+                    )
+
         for k, v in data.items():
             if k in ("@id", "@type", "@context"):
                 continue
             pred = ODOS_TWIN_NS[_sanitize_key(k)]
             if isinstance(v, list):
-                for idx, item in enumerate(v):
+                for item in v:
                     if isinstance(item, dict):
                         child_id = item.get("@id") or item.get("id")
                         child = (
@@ -74,7 +111,9 @@ def _lift_plain_json_node(graph: Graph, data: Any, node: URIRef | BNode, path_pr
                             else BNode()
                         )
                         graph.add((node, pred, child))
-                        _lift_plain_json_node(graph, item, child, path_prefix=k)
+                        _lift_plain_json_node(graph, item, child, path_prefix=k, known_ids=ids)
+                    elif isinstance(item, str) and item.strip() in ids:
+                        graph.add((node, pred, ODOS_TWIN_NS[_sanitize_key(item.strip())]))
                     elif item is not None:
                         graph.add((node, pred, RdfLiteral(item)))
             elif isinstance(v, dict):
@@ -85,7 +124,9 @@ def _lift_plain_json_node(graph: Graph, data: Any, node: URIRef | BNode, path_pr
                     else BNode()
                 )
                 graph.add((node, pred, child))
-                _lift_plain_json_node(graph, v, child, path_prefix=k)
+                _lift_plain_json_node(graph, v, child, path_prefix=k, known_ids=ids)
+            elif isinstance(v, str) and v.strip() in ids and k not in ("id", "identifier"):
+                graph.add((node, pred, ODOS_TWIN_NS[_sanitize_key(v.strip())]))
             elif v is not None:
                 graph.add((node, pred, RdfLiteral(v)))
     elif isinstance(data, list):
@@ -93,7 +134,7 @@ def _lift_plain_json_node(graph: Graph, data: Any, node: URIRef | BNode, path_pr
             if isinstance(item, dict):
                 item_id = item.get("@id") or item.get("id") or f"{path_prefix}_{idx}"
                 child = ODOS_TWIN_NS[_sanitize_key(str(item_id))]
-                _lift_plain_json_node(graph, item, child, path_prefix=path_prefix)
+                _lift_plain_json_node(graph, item, child, path_prefix=path_prefix, known_ids=ids)
 
 
 def _prepare_offline_jsonld(payload: Any) -> Any:
@@ -160,11 +201,25 @@ def load_twin_graph(
             graph = Graph()
             graph.bind("odos", ODOS_TWIN_NS)
 
+    known_ids: set[str] = set()
+    _collect_known_json_ids(payload, known_ids)
     if isinstance(payload, dict):
         root_id = payload.get("@id") or payload.get("id") or "root"
-        _lift_plain_json_node(graph, payload, ODOS_TWIN_NS[_sanitize_key(str(root_id))], path_prefix="Document")
+        _lift_plain_json_node(
+            graph,
+            payload,
+            ODOS_TWIN_NS[_sanitize_key(str(root_id))],
+            path_prefix="Document",
+            known_ids=known_ids,
+        )
     elif isinstance(payload, list):
-        _lift_plain_json_node(graph, payload, ODOS_TWIN_NS["root"], path_prefix="Item")
+        _lift_plain_json_node(
+            graph,
+            payload,
+            ODOS_TWIN_NS["root"],
+            path_prefix="Item",
+            known_ids=known_ids,
+        )
     return graph, "json-ld" if has_context else "json"
 
 
