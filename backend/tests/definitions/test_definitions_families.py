@@ -433,3 +433,85 @@ def test_a_designation_right_after_a_quoted_term_and_an_english_includes_are_not
     en = paragraph("For the purposes of this Article, ‘chime’ includes a chime at dusk.", language="en")
     chime = one(run(en), "chime")
     assert (chime["category"], definiens(chime)) == ("supplementary", "a chime at dusk")
+
+
+# ── classifications, graded designations and the sentence a definition is written for ─────────────────────────────────
+def test_a_classification_defines_the_class_it_names_and_its_complement_not_the_kind_it_sorts():
+    doc = legal(node("par-2", "section", None,
+                     node("par-2/abs-1", "subsection", "Kammern sind helle Kammern, wenn sie ein Fenster zum Hof haben; im Übrigen sind sie "
+                                                       "Dunkelkammern. Nischen ohne Tür sind keine Kammern.", marker="(1)"),
+                     germanType="Paragraph", marker="§ 2", title="Begriffsbestimmungen"))
+    out = run(doc)
+    assert sorted(terms(out)) == ["Dunkelkammern", "helle Kammern"]  # "Kammern" is sorted here, not defined
+    bright, dark = one(out, "helle Kammern"), one(out, "Dunkelkammern")
+    assert (bright["category"], bright["method"], definiens(bright)) == ("definition", ["classified-if"], "wenn sie ein Fenster zum Hof haben")
+    assert [(q["kind"], q["text"]) for q in bright["qualifications"]] == [("complementary", "im Übrigen sind sie Dunkelkammern"),
+                                                                         ("exclusion", "Nischen ohne Tür sind keine Kammern")]
+    # the complement: all of the kind that the condition does not sort; its statement keeps the condition it is read with
+    assert (dark["category"], dark["method"], definiens(dark)) == ("definition", ["classified-otherwise"], "Kammern im Übrigen")
+    assert dark["text"] == "Kammern sind helle Kammern, wenn sie ein Fenster zum Hof haben; im Übrigen sind sie Dunkelkammern."
+    assert [(q["kind"], q["text"]) for q in dark["qualifications"]] == [("complementary", "im Übrigen sind sie Dunkelkammern")]
+    verbatim(doc, out)
+
+
+def test_a_classification_outside_a_definitions_unit_with_its_complement_in_the_next_sentence():
+    doc = paragraph("Ein Turm ist ein hoher Turm, sofern seine Spitze mehr als 30 m über dem Platz liegt. Andernfalls ist er ein Kleinturm.")
+    out = run(doc)
+    assert terms(out) == ["hoher Turm", "Kleinturm"]
+    assert definiens(one(out, "hoher Turm")) == "sofern seine Spitze mehr als 30 m über dem Platz liegt"
+    assert definiens(one(out, "Kleinturm")) == "Turm Andernfalls"  # verbatim: the kind and the words for the rest of it
+    verbatim(doc, out)
+
+
+def test_the_complement_of_a_classification_after_a_comma_is_a_statement_of_its_own():
+    doc = paragraph("Glocken sind schwere Glocken, wenn sie mehr als 500 kg wiegen, im Übrigen sind sie Leichtglocken.")
+    out = run(doc)
+    assert definiens(one(out, "schwere Glocken")) == "wenn sie mehr als 500 kg wiegen"
+    light = one(out, "Leichtglocken")
+    assert (definiens(light), light["text"]) == ("Glocken im Übrigen", "Glocken sind schwere Glocken, wenn sie mehr als 500 kg wiegen, im Übrigen sind sie "
+                                                            "Leichtglocken.")
+    verbatim(doc, out)
+
+
+def test_a_copula_with_another_genus_or_without_a_condition_is_no_classification():
+    out = run(paragraph("Kammern sind helle Räume, wenn sie ein Fenster zum Hof haben; im Übrigen sind sie Dunkelkammern.",
+                        "Im Übrigen sind sie Nebenräume.",
+                        "Glocken sind schwere Glocken und leichte Glocken."))
+    assert "Kammern" in terms(out)  # the subject is defined by another genus: the usual copula reading
+    assert not {"helle Räume", "Dunkelkammern", "Nebenräume", "schwere Glocken"} & set(terms(out))
+
+
+def test_an_adverb_before_the_adjective_belongs_to_a_parenthetical_designation():
+    doc = paragraph("Wird eine Glocke in drei Lagern zugleich gehalten (dreifach gelagerte Glocke), so ist jedes Lager einzeln zu prüfen.",
+                    "Ein Turm, der Tag und Nacht besetzt ist (ständig bewachter Turm), braucht kein Schloss.",
+                    "Glocken aus Bronze (beispielsweise gegossene Glocken) sind zu stimmen.",
+                    "Der Turm ist mit seinen Glocken (einschließlich montierter Klöppel) zu wiegen.")
+    out = run(doc)
+    # "beispielsweise …" lists examples and "einschließlich …" adds things: neither names what precedes it
+    assert terms(out) == ["dreifach gelagerte Glocke", "ständig bewachter Turm"]
+    triple = one(out, "dreifach gelagerte Glocke")
+    assert (triple["category"], triple["kind"]) == ("designation", "parenthetical")
+    assert definiens(one(out, "ständig bewachter Turm")) == "Turm, der Tag und Nacht besetzt ist"
+    verbatim(doc, out)
+
+
+def sentence_scoped(index: bool) -> dict:
+    first = "1 Glockentürme mit einer Läuthöhe von mehr als 20 m sind jährlich zu prüfen."
+    second = "2 Läuthöhe im Sinne des Satzes 1 ist das Maß von der Schwelle bis zur Achse der obersten Glocke."
+    sentences = [{"id": "par-3/abs-2/satz-1", "unitId": "par-3/abs-2", "number": "1", "marker": {"elementId": "par-3/abs-2", "start": 0, "end": 1},
+                  "ranges": [{"elementId": "par-3/abs-2", "start": 0, "end": len(first)}]},
+                 {"id": "par-3/abs-2/satz-2", "unitId": "par-3/abs-2", "number": "2", "marker": {"elementId": "par-3/abs-2/txt-1", "start": 0, "end": 1},
+                  "ranges": [{"elementId": "par-3/abs-2/txt-1", "start": 0, "end": len(second)}]}]
+    return legal(node("par-3", "section", None,
+                      node("par-3/abs-2", "subsection", first, node("par-3/abs-2/txt-1", "text", second), marker="(2)"),
+                      germanType="Paragraph", marker="§ 3"), **({"sentences": sentences} if index else {}))
+
+
+def test_a_definition_for_a_numbered_sentence_governs_the_element_of_that_sentence():
+    height = one(run(sentence_scoped(index=True)), "Läuthöhe")
+    assert definiens(height) == "das Maß von der Schwelle bis zur Achse der obersten Glocke"
+    assert (height["scope"]["kind"], height["scope"]["phrase"], height["scope"]["status"]) == ("sentence", "im Sinne des Satzes 1", "explicit")
+    assert height["provenance"]["anchorElementId"] == "par-3/abs-2/txt-1"
+    assert height["scope"]["governsElementId"] == "par-3/abs-2"  # where Satz 1 stands, not the element of the defining Satz 2
+    # without a sentence index the sentence cannot be located: the defining element, as before
+    assert one(run(sentence_scoped(index=False)), "Läuthöhe")["scope"]["governsElementId"] == "par-3/abs-2/txt-1"

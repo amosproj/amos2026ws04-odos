@@ -299,9 +299,9 @@ def build_shacl_user_prompt(bundle: RuleScoutBundle) -> str:
     cards_block = []
     for m in bundle.matches:
         c = m.patternCard
-        one_hop = [p for p in c.paths if p.hopCount == 1][:60]
-        multi_hop = [p for p in c.paths if p.hopCount > 1][:20]
-        selected_paths = one_hop + multi_hop
+        one_hop = sorted((p for p in c.paths if p.hopCount == 1), key=lambda p: p.path)[:60]
+        multi_hop = sorted((p for p in c.paths if p.hopCount > 1), key=lambda p: (p.hopCount, p.path))
+        selected_paths = one_hop + multi_hop[: max(0, 25 - len(one_hop))]
         cards_block.append(
             {
                 "classIri": c.classIri,

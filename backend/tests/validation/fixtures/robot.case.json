@@ -1,0 +1,652 @@
+{
+  "rules": {
+    "schemaVersion": "3.0",
+    "document": {
+      "id": "odos-test-robot-synthetic-2026-12",
+      "title": "Synthetic RUML test rules for the fictional industrial robot twin (hand-written, not extracted from any legal text)",
+      "version": "phase 3 test fixture",
+      "language": "en"
+    },
+    "entities": {
+      "cell": {
+        "label": "robot cell (synthetic)"
+      },
+      "estop": {
+        "label": "emergency stop device (synthetic)"
+      },
+      "manipulator": {
+        "label": "manipulator (synthetic)"
+      },
+      "file": {
+        "label": "technical file (synthetic)"
+      }
+    },
+    "facts": {
+      "cell.placed_on_market": {
+        "label": "date placed on the market",
+        "type": "date"
+      },
+      "cell.completed_on": {
+        "label": "date of completion",
+        "type": "date"
+      },
+      "cell.file_retention_end": {
+        "label": "end of technical file retention",
+        "type": "date"
+      },
+      "cell.hand_guided": {
+        "label": "hand-held or hand-guided",
+        "type": "boolean"
+      },
+      "cell.estop_devices": {
+        "label": "emergency stop devices of the cell",
+        "type": "collection",
+        "items": "estop"
+      },
+      "estop.recognisable": {
+        "label": "marked, visible and reachable",
+        "type": "boolean"
+      },
+      "manipulator.incorporated": {
+        "label": "incorporated into a robot cell",
+        "type": "boolean"
+      },
+      "manipulator.instructions_enclosed": {
+        "label": "assembly instructions enclosed",
+        "type": "boolean"
+      },
+      "manipulator.placed_on_market": {
+        "label": "date placed on the market",
+        "type": "date"
+      },
+      "file.kept_for": {
+        "label": "period the file is kept after completion",
+        "type": "quantity",
+        "unit": "a"
+      }
+    },
+    "rules": [
+      {
+        "id": "t-estop-count",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "cell",
+        "text": "A cell has at least one emergency stop device, unless it is hand-guided (synthetic).",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "op": "count",
+              "over": "cell.estop_devices",
+              "as": "$d",
+              "args": [
+                true
+              ]
+            },
+            1
+          ]
+        },
+        "exceptions": [
+          {
+            "when": {
+              "fact": "cell.hand_guided"
+            },
+            "effect": "not_applicable",
+            "text": "hand-guided cells (synthetic)"
+          }
+        ],
+        "src": [
+          "synthetic/t-1"
+        ]
+      },
+      {
+        "id": "t-estop-recognisable",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "estop",
+        "text": "Every emergency stop device is marked, visible and reachable (synthetic).",
+        "require": {
+          "fact": "estop.recognisable"
+        },
+        "src": [
+          "synthetic/t-2"
+        ]
+      },
+      {
+        "id": "t-instructions",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "manipulator",
+        "text": "Assembly instructions are enclosed unless the manipulator is incorporated into a cell (synthetic).",
+        "require": {
+          "fact": "manipulator.instructions_enclosed"
+        },
+        "exceptions": [
+          {
+            "when": {
+              "fact": "manipulator.incorporated"
+            },
+            "effect": "not_applicable",
+            "text": "incorporated (synthetic)"
+          }
+        ],
+        "src": [
+          "synthetic/t-3"
+        ]
+      },
+      {
+        "id": "t-completed-before-market",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "cell",
+        "text": "From 2027-01-20, a cell is completed before it is placed on the market (synthetic date regime).",
+        "when": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "cell.placed_on_market"
+            },
+            {
+              "date": "2027-01-20"
+            }
+          ]
+        },
+        "require": {
+          "op": "<",
+          "args": [
+            {
+              "fact": "cell.completed_on"
+            },
+            {
+              "fact": "cell.placed_on_market"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/t-4"
+        ]
+      },
+      {
+        "id": "t-retention",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "cell",
+        "text": "The technical file is kept at least 520 weeks after placing on the market (synthetic duration).",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "op": "-",
+              "args": [
+                {
+                  "fact": "cell.file_retention_end"
+                },
+                {
+                  "fact": "cell.placed_on_market"
+                }
+              ]
+            },
+            {
+              "duration": "P520W"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/t-5"
+        ]
+      },
+      {
+        "id": "t-manipulator-before-cell",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "manipulator",
+        "text": "A manipulator is placed on the market within 14 days after 2025-01-01 or later (synthetic date arithmetic).",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "manipulator.placed_on_market"
+            },
+            {
+              "op": "+",
+              "args": [
+                {
+                  "date": "2025-01-01"
+                },
+                {
+                  "duration": "P14D"
+                }
+              ]
+            }
+          ]
+        },
+        "src": [
+          "synthetic/t-6"
+        ]
+      },
+      {
+        "id": "t-file-kept",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "file",
+        "text": "The technical file is kept for at least 10 years after completion (synthetic, calendar years).",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "file.kept_for"
+            },
+            {
+              "value": 10,
+              "unit": "a"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/t-7"
+        ]
+      },
+      {
+        "id": "t-file-kept-exactly",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "file",
+        "text": "The technical file is kept for exactly 10 years (synthetic, boundary test).",
+        "require": {
+          "op": "==",
+          "args": [
+            {
+              "fact": "file.kept_for"
+            },
+            {
+              "value": 10,
+              "unit": "a"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/t-8"
+        ]
+      },
+      {
+        "id": "t-file-month",
+        "type": "requirement",
+        "modality": "must",
+        "subject": "file",
+        "text": "The technical file is kept for at least one month (synthetic, month-end test).",
+        "require": {
+          "op": ">=",
+          "args": [
+            {
+              "fact": "file.kept_for"
+            },
+            {
+              "value": 1,
+              "unit": "month"
+            }
+          ]
+        },
+        "src": [
+          "synthetic/t-9"
+        ]
+      }
+    ]
+  },
+  "mapping": {
+    "mappingFormat": "odos-twin-mapping",
+    "mappingVersion": "0.1",
+    "id": "robot-synthetic",
+    "note": "Test fixture: maps the synthetic robot test rules (robot-synthetic.rules-3.0.json, hand-written, not extracted) to the fictional industrial robot twin (validation-test-suite 02). Exercises dates, durations, list flattening (components[] -> emergency stop devices), inverse references a conjunction of recorded values, an inverse path (^dossier) and a span in calendar years.",
+    "ruleSet": {
+      "document": "odos-test-robot-synthetic-2026-12",
+      "file": "backend/tests/validation/ruml/fixtures/robot-synthetic.rules-3.0.json"
+    },
+    "ontology": {
+      "schema": "https://example.invalid/odos/fixtures/industrial-robot/schema#",
+      "format": "terminusdb-schema",
+      "file": "dev-fixtures/validation-test-suite/02-industrial-robot/ontology.json"
+    },
+    "twin": {
+      "format": "terminusdb-documents",
+      "references": "string-id"
+    },
+    "provenance": {
+      "method": "manual",
+      "authors": [
+        "ODOS RUML prototype (Issue #145)"
+      ],
+      "created": "2026-12-10"
+    },
+    "reviews": {
+      "synthetic-fixture-2026-12-10": {
+        "reviewer": "ODOS RUML prototype tests",
+        "date": "2026-12-10",
+        "scope": "Synthetic test rules only; no statement about any regulation."
+      }
+    },
+    "assumptions": {
+      "R-1": {
+        "text": "An omitted Set (components, emergency_stop_devices) is empty, as in TerminusDB.",
+        "risk": "wrong_fail",
+        "status": "accepted",
+        "review": "synthetic-fixture-2026-12-10"
+      },
+      "R-2": {
+        "text": "A manipulator is incorporated when a robot cell lists it in `manipulators`; one that no cell lists is not incorporated (the twin is the whole installation).",
+        "risk": "wrong_fail",
+        "status": "accepted",
+        "review": "synthetic-fixture-2026-12-10"
+      },
+      "R-3": {
+        "text": "The file is kept from the completion date of the cell whose dossier it is until technical_file_retention_end; years are calendar years (month-end clamping).",
+        "risk": "either",
+        "status": "accepted",
+        "review": "synthetic-fixture-2026-12-10"
+      }
+    },
+    "entities": {
+      "cell": {
+        "classes": [
+          "RobotCell",
+          "PalletisingCell",
+          "MachineTendingCell",
+          "DeburringCell",
+          "LoadAssistStation"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "RobotCell",
+            "PalletisingCell",
+            "MachineTendingCell",
+            "DeburringCell",
+            "LoadAssistStation"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        }
+      },
+      "estop": {
+        "classes": [
+          "EmergencyStopButton"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "EmergencyStopButton"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        }
+      },
+      "manipulator": {
+        "classes": [
+          "RobotManipulator"
+        ],
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "RobotManipulator"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        }
+      },
+      "file": {
+        "classes": [
+          "ConformityDossier"
+        ],
+        "mapping": {
+          "predicate_id": "skos:closeMatch",
+          "object_id": [
+            "ConformityDossier"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10",
+          "comment": "the technical file is recorded as part of the conformity dossier"
+        }
+      }
+    },
+    "facts": {
+      "cell.placed_on_market": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "RobotCell.placed_on_market"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        },
+        "value": {
+          "path": [
+            "placed_on_market"
+          ]
+        }
+      },
+      "cell.completed_on": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "RobotCell.completed_on"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        },
+        "value": {
+          "path": [
+            "completed_on"
+          ]
+        }
+      },
+      "cell.file_retention_end": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "RobotCell.dossier",
+            "ConformityDossier.technical_file_retention_end"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        },
+        "value": {
+          "path": [
+            "dossier",
+            "technical_file_retention_end"
+          ]
+        }
+      },
+      "cell.hand_guided": {
+        "mapping": {
+          "predicate_id": "skos:closeMatch",
+          "object_id": [
+            "RobotCell.guidance"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        },
+        "value": {
+          "path": [
+            "guidance"
+          ],
+          "values": {
+            "fixed": false,
+            "hand_held": true,
+            "hand_guided": true
+          }
+        }
+      },
+      "cell.estop_devices": {
+        "mapping": {
+          "predicate_id": "skos:closeMatch",
+          "object_id": [
+            "RobotCell.components",
+            "CellComponent.emergency_stop_devices"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10",
+          "comment": "every emergency stop device of every component"
+        },
+        "value": {
+          "path": [
+            "components[]",
+            "emergency_stop_devices"
+          ],
+          "missing": "none"
+        },
+        "assumptions": [
+          "R-1"
+        ]
+      },
+      "estop.recognisable": {
+        "mapping": {
+          "predicate_id": "skos:closeMatch",
+          "object_id": [
+            "EmergencyStopButton.button_marking",
+            "EmergencyStopButton.visibility",
+            "EmergencyStopButton.reachability"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        },
+        "value": {
+          "derive": "allOf",
+          "operands": [
+            {
+              "path": [
+                "button_marking"
+              ],
+              "values": {
+                "red_on_yellow": true,
+                "red_only": false,
+                "unmarked": false
+              }
+            },
+            {
+              "path": [
+                "visibility"
+              ],
+              "values": {
+                "unobstructed": true,
+                "partly_obstructed": false
+              }
+            },
+            {
+              "path": [
+                "reachability"
+              ],
+              "values": {
+                "free": true,
+                "obstructed": false
+              }
+            }
+          ]
+        }
+      },
+      "manipulator.incorporated": {
+        "mapping": {
+          "predicate_id": "skos:closeMatch",
+          "object_id": [
+            "RobotCell.manipulators"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        },
+        "value": {
+          "derive": "referencedBy",
+          "referencedBy": {
+            "classes": [
+              "RobotCell",
+              "PalletisingCell",
+              "MachineTendingCell",
+              "DeburringCell",
+              "LoadAssistStation"
+            ],
+            "property": "manipulators"
+          },
+          "missing": "none"
+        },
+        "assumptions": [
+          "R-2"
+        ]
+      },
+      "manipulator.instructions_enclosed": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "RobotManipulator.assembly_instructions",
+            "AssemblyInstructions.enclosed_with_product"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        },
+        "value": {
+          "path": [
+            "assembly_instructions",
+            "enclosed_with_product"
+          ]
+        }
+      },
+      "manipulator.placed_on_market": {
+        "mapping": {
+          "predicate_id": "skos:exactMatch",
+          "object_id": [
+            "RobotManipulator.placed_on_market"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        },
+        "value": {
+          "path": [
+            "placed_on_market"
+          ]
+        }
+      },
+      "file.kept_for": {
+        "mapping": {
+          "predicate_id": "skos:closeMatch",
+          "object_id": [
+            "RobotCell.dossier",
+            "RobotCell.completed_on",
+            "ConformityDossier.technical_file_retention_end"
+          ],
+          "mapping_justification": "semapv:ManualMappingCuration",
+          "status": "confirmed",
+          "review": "synthetic-fixture-2026-12-10"
+        },
+        "value": {
+          "derive": "calendarSpan",
+          "operands": [
+            {
+              "path": [
+                "^dossier",
+                "completed_on"
+              ]
+            },
+            {
+              "path": [
+                "technical_file_retention_end"
+              ]
+            }
+          ]
+        },
+        "assumptions": [
+          "R-3"
+        ]
+      }
+    },
+    "unmapped": {}
+  }
+}

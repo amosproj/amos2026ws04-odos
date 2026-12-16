@@ -185,7 +185,7 @@ class SaveAndAcceptTests(unittest.TestCase):
             events = []
             def append(*args):
                 events.append(args)
-                return {"id": 1, "decision": args[6], "edited_rule": args[-1], "reviewer": args[7], "reason": args[8], "rule_sha256": args[3], "created_at": __import__('datetime').datetime.now(__import__('datetime').timezone.utc)}
+                return {"id": 1, "decision": args[6], "edited_rule": args[9], "reviewer": args[7], "reason": args[8], "rule_sha256": args[3], "created_at": __import__('datetime').datetime.now(__import__('datetime').timezone.utc)}
             with patch.object(review, "effective_events", return_value={}), patch.object(review.repo, "append_event", side_effect=append):
                 entry = review.record_review("job", path, request)
             self.assertEqual(len(events), 1)

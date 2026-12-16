@@ -59,6 +59,7 @@ from odos.llm.chunking.scope import estimate_tokens
 from odos.rule_json import classification
 from odos.llm.extraction import correction, answer_names, prompt, verification
 from odos.rule_json import fidelity, model, schemas
+from odos.rule_json.completeness import exclusive_class_as_condition
 from odos.rule_json.validate import coverage, validate
 from odos.llm.extraction.vocabulary import Merged, Part, Vocabulary, consolidate, merge
 
@@ -100,7 +101,12 @@ def write_forms(record: dict) -> list[str]:
 
     * `forbid` of a prohibition becomes `require` (which, for `must_not` / `should_not`, is the forbidden state); a
       `must` / `should` written with `forbid` becomes the prohibition it states;
-    * {"op": "exists", "over": relation} (or `args`: [{"fact": relation}]) becomes a `count` over it `>= 1`;
+    * {"op": "exists", "over": relation} (or `args`: [{"fact": relation}]) becomes a `count` over it `>= 1`; written with
+      `as` and one condition ("there is a left handrail that is continuous"), the condition is kept: the count is over
+      the items it holds for;
+    * {"op": "count", "over": collection} without a condition, written by analogy with `exists`, counts every item: it
+      becomes the count over it of `true`, under the item name it has or `$item` (the schema of the answer shows `as`,
+      so the model writes it, but not `args`; a rule or a correction must not be lost for it);
     * a number written as a quantity without a unit, {"value": 0.15}, becomes the plain number 0.15 (a factor such as
       the 0,15 of "max(360 mm; 0,15 × H_P)": the schema's Quantity requires a unit, and a rule must not be lost for it).
 
@@ -122,6 +128,9 @@ def write_forms(record: dict) -> list[str]:
         if set(node) == {"value"} and isinstance(node["value"], (int, float)) and not isinstance(node["value"], bool):
             changed.append("unitless_value")
             return node["value"]
+        if node.get("op") == "count" and isinstance(node.get("over"), str) and "args" not in node:
+            changed.append("count_all")
+            return {**node, "as": node.get("as", "$item"), "args": [True]}
         if node.get("op") == "exists":
             over = node.get("over")
             if not isinstance(over, str) and isinstance(node.get("args"), list) and len(node["args"]) == 1 \
@@ -129,7 +138,11 @@ def write_forms(record: dict) -> list[str]:
                 over = node["args"][0]["fact"]
             if isinstance(over, str):
                 changed.append("exists")
-                return {"op": ">=", "args": [{"op": "count", "over": over, "as": "$item", "args": [True]}, 1],
+                args = node.get("args")
+                # one condition on the items stays (with its item name); the relation written as `args` (above) or `true` is none
+                kept = isinstance(node.get("over"), str) and isinstance(args, list) and len(args) == 1 and args[0] is not True
+                item, condition = (node.get("as", "$item"), args[0]) if kept else ("$item", True)
+                return {"op": ">=", "args": [{"op": "count", "over": over, "as": item, "args": [condition]}, 1],
                         **{k: node[k] for k in ("id", "src") if k in node}}
         return node
 
@@ -203,6 +216,9 @@ def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: s
         validator_of, name_validator = _definition_validator(schema_name), _definition_validator(name_schema)
         declarations[kind] = {}
         for name, decl in (data.get(kind) or {}).items() if isinstance(data.get(kind), dict) else []:
+            if isinstance(decl, dict) and "concept" in decl:  # only a reviewed ontology mapping sets it, never the model
+                decl = {k: v for k, v in decl.items() if k != "concept"}
+                notes.setdefault("conceptsRemoved", []).append({"kind": kind, "name": name})
             if isinstance(decl, dict) and name_validator.is_valid(name) and not list(validator_of.iter_errors(decl)):
                 declarations[kind][name] = decl
             else:
@@ -233,9 +249,14 @@ def primary_like(rule: dict, source) -> bool:
     return source.role == "primary" or (rule.get("type") == "definition" and source.role == "definition")
 
 
+_CITABLE = {"op", "lookup", "cases", "evidence", "action"}  # expression forms the schema lets carry `src`
+
+
 def _single_operand_groups(rule: dict) -> int:
     """An `and` / `or` with one operand means that operand; it is read so (the schema requires two) and the rule gets a
-    review ambiguity, because the text may name a further alternative or condition the model left out."""
+    review ambiguity, because the text may name a further alternative or condition the model left out. A group that
+    only adds a citation (`src`) is read the same way: rejecting the rule for it would lose a whole provision (a list
+    of twenty alternatives with one such group) over a form that changes nothing of what the rule states."""
     found = 0
 
     def visit(node):
@@ -245,9 +266,14 @@ def _single_operand_groups(rule: dict) -> int:
         if not isinstance(node, dict):
             return node
         if node.get("op") in ("and", "or") and isinstance(node.get("args"), list) and len(node["args"]) == 1 \
-                and set(node) <= {"op", "args"}:
+                and set(node) <= {"op", "args", "src"}:
             found += 1
-            return visit(node["args"][0])
+            only = visit(node["args"][0])
+            # the group's citation stays on what it is read as, where that form may carry one (a bare fact may not:
+            # the rule's own `src` still cites the element)
+            if "src" in node and isinstance(only, dict) and "src" not in only and _CITABLE & set(only):
+                only = {**only, "src": node["src"]}
+            return only
         return {k: visit(v) if k not in ("src", "text", "review") else v for k, v in node.items()}
 
     for key in ("when", "require", "means", "exceptions"):
@@ -283,17 +309,18 @@ def _usable(parsed_rules: list, data) -> bool:
 
 
 def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: int = 0, max_model_calls: int = 1,
-                 accept_partial: bool = False, should_stop=None, on_stage=None, on_request=None) -> tuple[Part, list, dict]:
+                 accept_partial: bool = False, should_stop=None, on_stage=None, on_request=None,
+                 ontology=None) -> tuple[Part, list, dict]:
     """Extract one part. Returns the part, its rejected candidates and its report (with every raw answer).
 
     `max_model_calls` 1: the extraction and the deterministic checks. 3: also the source check and one correction
     request (see the module docstring); fewer requests are sent when there is nothing to check or to correct."""
     if max_model_calls not in (1, 3):
         raise ValueError("max_model_calls must be 1 or 3")
-    request, findings = prepare_chunk(legal, chunk, client.config)  # target and context; the size check follows below
+    request, findings = prepare_chunk(legal, chunk, client.config, ontology=ontology)  # target and context; size check below
     request = replace(request, user=prompt.user_message(request.user))  # the 3.0 header line: the answer format
     vocabulary_text = vocabulary.prompt_text()
-    system = prompt.system_prompt(legal, vocabulary_text)
+    system = prompt.system_prompt(legal, vocabulary_text, ontology_note=bool(ontology))
     estimated = estimate_tokens(system) + estimate_tokens(request.user)
     if estimated + request.max_output_tokens > request.context_tokens:
         raise DocumentTooLargeError(f"Target {chunk.id} plus its context exceeds the configured context window.")
@@ -668,7 +695,7 @@ def link_citations(rules: list, legal: dict) -> list[dict]:
 def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabulary: Vocabulary | None = None,
                      runs_dir: Path | None = None, accept_partial: bool = False, max_workers: int | None = None,
                      max_model_calls: int = 1, planned_chunks=None, should_stop=None, on_stage=None,
-                     on_request=None, budget: Budget | None = None, recover: bool = True) -> ExtractionResult:
+                     on_request=None, budget: Budget | None = None, recover: bool = True, ontology=None) -> ExtractionResult:
     """Extract the document's parts concurrently and merge them into one Rule JSON 3.0 rule set. `budget`: the planning
     budget (default: from the client's answer limit); `recover`: divide and extract again a part cut off at a token limit."""
     if type(max_model_calls) is not int or max_model_calls not in (1, 3):
@@ -713,7 +740,8 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
             try:
                 part, rejected, report = extract_part(legal_json, chunk, client=client, vocabulary=vocabulary, order=position,
                                                       max_model_calls=max_model_calls, accept_partial=accept_partial,
-                                                      should_stop=should_stop, on_stage=on_stage, on_request=on_request)
+                                                      should_stop=should_stop, on_stage=on_stage, on_request=on_request,
+                                                      ontology=ontology)
             except NotApplicableError:
                 entry.update({"status": "not_applicable", "ruleCount": None,
                               "reason": "Removed by LLM input reduction and applicability filtering; nothing was sent."})
@@ -822,6 +850,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     header = {"schemaVersion": "3.0", "document": document_header(legal_json), "entities": merged.entities,
               "facts": merged.facts, **({"scopes": merged.scopes} if merged.scopes else {})}
     ruleset = {**header, "rules": merged.rules}
+    scopes_as_condition = exclusive_class_as_condition(ruleset, legal_json)  # "gilt nur für X" written as `for` X
     report_v = validate(ruleset, legal_json, rejected=rejected, scope=covered)
     cov = {**coverage(ruleset, legal_json, covered, rejected=rejected), "scope": covered}
     by_rule: dict[str, set[str]] = {}
@@ -891,6 +920,8 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                    "scopesOfOtherParts": [{"part": e["targetId"], "scope": s.get("id")} for e in entries
                                           for s in e.get("report", {}).get("notes", {}).get("contextOnlyScopes", [])],
                    "declarationsFromVocabulary": merged.from_vocabulary, "entitiesDeclaredBySystem": merged.implied,
+                   "relationsDeclaredBySystem": merged.implied_relations, "enumValuesShared": merged.shared_values,
+                   "relationsReadAsSets": merged.relations_as_sets, "scopeClassesAsConditions": scopes_as_condition,
                    "ruleReferencesResolved": merged.resolved,
                    "consolidatedRestatements": consolidated,
                    "contextOnlyRules": [{"chunkIndex": e["index"], "ruleIds": e["rulesWithoutTargetPrimarySource"]}

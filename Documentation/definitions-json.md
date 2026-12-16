@@ -1,6 +1,6 @@
 # Definitions JSON 1.3 and definition extraction
 
-Status: implemented on `feature/definition-extraction` (December 2026). **Definitions JSON 1.3 is the only published and supported version**, produced by extractor 1.3.1. Versions 1.0 to 1.2 and the extractor versions before 1.3.1 were development stages that were never released; where sections 12 to 15 or the benchmark name them, they say which stage a measurement or change belongs to. The Phase 1 benchmark and design record are in [definition-extraction-benchmark.md](definition-extraction-benchmark.md) and [definitions-json-proposal.md](definitions-json-proposal.md); section 9 lists where the implementation differs from the proposal. The frontend view is described in section 10, the context of each definition and the status of its scope in section 11, the defining expression, category and validation in section 12, and the audit rounds in sections 13 to 15.
+Status: implemented on `feature/definition-extraction` (December 2026). **Definitions JSON 1.3 is the only published and supported version**, produced by extractor 1.3.2 (section 16). Versions 1.0 to 1.2 and the extractor versions before 1.3.1 were development stages that were never released; where sections 12 to 15 or the benchmark name them, they say which stage a measurement or change belongs to. The Phase 1 benchmark and design record are in [definition-extraction-benchmark.md](definition-extraction-benchmark.md) and [definitions-json-proposal.md](definitions-json-proposal.md); section 9 lists where the implementation differs from the proposal. The frontend view is described in section 10, the context of each definition and the status of its scope in section 11, the defining expression, category and validation in section 12, and the audit rounds in sections 13 to 15.
 
 ODOS writes a `definitions.json` for every processed document: the terms the document defines, each with its verbatim definition text, scope, references and provenance. Extraction reads only the Legal JSON. It uses the document structure and regular expressions (Approach A of the benchmark). It never calls Docling again, an LLM or any other external service, and it has no new dependencies. Rule JSON 3.0 and its prompts are unchanged.
 
@@ -49,7 +49,7 @@ Every rule is generic. No document title, term, section number or document id ap
   "language": "de",
   "legalJsonSha256": "b13893c8b199ebf5…",
   "legalJsonSource": "original",
-  "extractor": { "name": "odos.definitions", "version": "1.3.1", "approach": "legal-json-structure+regex" },
+  "extractor": { "name": "odos.definitions", "version": "1.3.2", "approach": "legal-json-structure+regex" },
   "definitions": [
     {
       "id": "def-2d78041f5ff2c379",
@@ -798,4 +798,30 @@ The same four PDFs processed in the Docker image (Linux Docling, isolated stack)
 - **Uses of a second name.** A later use of a second name that is recorded as a designation of a definition ("Leuchtamt") is not linked as `uses_definition`.
 - **Distinction and non-application sentences** inside a technical-standard entry, and diagram designations, remain as in section 14.6.
 - **No live LLM check**, as in section 14.5.
+
+## 16. Printed sentence numbers (extractor 1.3.2)
+
+Found in a benchmark of German building regulations (Bavarian and Saxon acts print Satz numbers, "1 Bauliche Anlagen
+sind …"). A definition part that starts at a printed Satz number (the `marker` of a Legal JSON sentence) now starts
+after it, so `parts[].text` and `text` hold the sentence without its number ("Bauliche Anlagen sind …"). The number
+stays in the Legal JSON text; offsets still point into it. No field changed; `extractor.version` is `1.3.2`, so stored
+1.3.1 results count as stale and are extracted again.
+
+## 17. Classifications, graded designations and sentence scope (12 December 2026)
+
+Found by comparing three documents with expectations written from their text. No field and no version changed, so
+stored results stay as they are until a document is processed again or `EXTRACTOR_VERSION` is raised.
+
+- **Classification.** "Kammern sind helle Kammern, wenn …; im Übrigen sind sie Dunkelkammern" sorts its subject. The
+  record is the class the predicate names (the same noun with an attributive adjective; method `classified-if`), its
+  defining expression the condition, as for an adjective definition. The subject is no longer recorded as defined by
+  "helle Kammern, wenn …". The other branch (after a semicolon, a comma or in the next sentence; method
+  `classified-otherwise`) is a record of its own: its statement is the classification with that clause, its defining
+  expression the kind and the words for the rest of it ("Kammern im Übrigen"). German only.
+- **Graded designation.** A parenthesis whose adjective follows an uninflected adverb of degree or manner is a
+  designation: "(dreifach gelagerte Glocke)", "(ständig bewachter Turm)". The word after it must be a participle;
+  "(einschließlich …)" and "(beispielsweise …)" add or list things and stay excluded.
+- **Sentence scope.** "im Sinne des Satzes N": `scope.governsElementId` is the element in which sentence N of the unit
+  starts (Legal JSON sentence index), not the element of the defining sentence; without the index it is the anchor
+  element as before.
 

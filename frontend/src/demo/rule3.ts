@@ -47,6 +47,14 @@ export function isRule3(value: unknown): value is Obj {
 export const srcElement = (s: unknown): string | undefined => str(s) ?? str(obj(s)?.element);
 const srcRole = (s: unknown): string => str(obj(s)?.role) ?? "primary";
 
+/** Whether `element` is `ancestor` or lies inside it, by the path form of Legal JSON IDs (doc/par-1/abs-2): the backend's
+ *  default parent function, so the card names the same requirements as the export plan for a parent or child passage. */
+export const within = (element: string, ancestor: string): boolean => element === ancestor || element.startsWith(`${ancestor}/`);
+
+/** The requirements (and other non-derogation rules) whose primary wording lies in the element a derogation targets. */
+export const targetedRules = (element: string, ctx: RuleSet3Context): RuleRef3[] =>
+  Object.values(ctx.rules).filter((r) => r.type !== "derogation" && r.primary.some((p) => within(p, element)));
+
 export function primaryElements(rule: Obj): string[] {
   return (Array.isArray(rule.src) ? rule.src : []).filter((s) => srcRole(s) === "primary").map(srcElement).filter((e): e is string => !!e);
 }
@@ -265,7 +273,7 @@ export function incomingDerogations(ruleId: string, ctx: RuleSet3Context | null)
   const me = ctx?.rules[ruleId];
   if (!ctx || !me) return [];
   return Object.values(ctx.rules).filter((r) => r.type === "derogation" && r.id !== ruleId
-    && (r.target?.rule === ruleId || (!!r.target?.element && me.primary.includes(r.target.element))));
+    && (r.target?.rule === ruleId || (!!r.target?.element && me.primary.some((p) => within(p, r.target!.element!)))));
 }
 
 /** Rules whose element target, or rule target, is ambiguous or missing in the set. */
@@ -275,8 +283,7 @@ export function targetProblem(rule: Obj, ctx: RuleSet3Context | null): string | 
   if (!t) return "This derogation names no target.";
   if (str(t.rule) && ctx && !ctx.rules[t.rule as string]) return `The rule it changes (${t.rule as string}) is not in this rule set.`;
   if (str(t.element) && ctx) {
-    const hits = Object.values(ctx.rules).filter((r) => r.type !== "derogation" && r.primary.includes(t.element as string));
-    if (hits.length === 0) return "No rule of this set states the passage it changes.";
+    if (targetedRules(t.element as string, ctx).length === 0) return "No rule of this set states the passage it changes.";
   }
   return null;
 }

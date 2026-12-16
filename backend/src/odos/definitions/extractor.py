@@ -76,6 +76,9 @@ def extract_definitions(legal: dict, *, source: model.Source = "original", legal
     shared = Counter((c.anchor, c.key) for c in candidates)
     ids = [definition_id(c, cased=shared[c.anchor, c.key] > 1) for c in candidates]
     words = vocabulary(d.text(e) for e in d.order)
+    markers = _satz_markers(d)
+    for c in candidates:  # a part starts at its sentence, not at the printed Satz number before it ("1 Gebäude sind …")
+        c.parts = [_after_marker(d, p, markers) for p in c.parts]
     definitions = [_definition(d, c, ids[k], [ids[j] for j, other in enumerate(candidates) if other.same == c.same and j != k], words)
                    for k, c in enumerate(candidates)]
     roles = {ids[k]: (c.equation, c.role) for k, c in enumerate(candidates) if c.role}
@@ -98,6 +101,33 @@ def _unique(candidates: list[Candidate]) -> list[Candidate]:
             seen.add((c.same, c.anchor))
             out.append(c)
     return out
+
+
+def _satz_markers(d: Document) -> dict[tuple[str, int], int]:
+    """(element, start) -> end of each printed Satz number in the Legal JSON sentence index."""
+    return {(s["marker"]["elementId"], s["marker"]["start"]): s["marker"]["end"]
+            for s in d.legal.get("sentences") or [] if s.get("marker")}
+
+
+NUMBERED_UNIT = re.compile(r"1 (?=[A-ZÄÖÜ„(\[])")
+SATZ_NUMBER = re.compile(r"\d{1,2} (?=[A-ZÄÖÜ„(\[])")
+
+
+def _after_marker(d: Document, p: Part, markers: dict[tuple[str, int], int]) -> Part:
+    """The part without the printed Satz number it starts with: the marker of a Legal JSON sentence, or (in a unit the
+    index could not segment) a number at a sentence start of a text that itself starts with "1 " and a capital."""
+    if p.row is not None:
+        return p
+    text = d.text(p.element_id)
+    end = markers.get((p.element_id, p.start))
+    if end is None and NUMBERED_UNIT.match(text) and (m := SATZ_NUMBER.match(text, p.start)) \
+            and (p.start == 0 or text[:p.start].rstrip()[-1:] in ".;:!?"):  # fmt: skip
+        end = m.end() - 1
+    if end is None:
+        return p
+    while end < p.end and text[end].isspace():
+        end += 1
+    return p._replace(start=end) if end < p.end else p
 
 
 def _diagnostic(d: Document, x: validation.Diagnostic) -> model.Diagnostic:
@@ -193,6 +223,20 @@ def _equation_number(d: Document, eid: str, marker: str) -> bool:
 
 
 # ── scope ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _sentence_element(d: Document, part: Part, number: str) -> str | None:
+    """"im Sinne des Satzes N": the element in which sentence N of the unit of the part starts, read from the Legal JSON
+    sentence index. The defining sentence usually stands in a later element than the sentence it is written for; None
+    when the index does not know the part's sentence or the unit has no sentence N."""
+    index = d.legal.get("sentences") or []
+    here = next((s for s in index for r in s.get("ranges") or []
+                 if r.get("elementId") == part.element_id and r.get("start", 0) <= part.start < r.get("end", 0)), None)
+    if here is None or part.row is not None:
+        return None
+    target = next((s for s in index if s.get("unitId") == here.get("unitId") and str(s.get("number")) == number and s.get("ranges")), None)
+    governed = target["ranges"][0].get("elementId") if target else None
+    return governed if governed in d.nodes else None
+
+
 def _scope(d: Document, c: Candidate, parts: list[Part]) -> model.Scope:
     """An explicit scope phrase in the definition or in a sentence introducing it within its unit ("Im Sinne dieses
     Gesetzes ist"); else the structure."""
@@ -207,7 +251,8 @@ def _scope(d: Document, c: Candidate, parts: list[Part]) -> model.Scope:
             sources += [d.text(x), *(d.text(y) for y in first_child if d.type(y) == "text")]
     for source in map(without_soft_hyphens, filter(None, sources)):
         if m := SENTENCE_SCOPE.search(source):
-            return model.Scope(kind="sentence", governsElementId=c.anchor, basis="text", phrase=m.group(0))
+            governed = _sentence_element(d, parts[0], m.group(0).split()[-1]) if parts else None
+            return model.Scope(kind="sentence", governsElementId=governed or c.anchor, basis="text", phrase=m.group(0))
         for m in [*SCOPE_PHRASE.finditer(source), *FRAMING_SCOPE.finditer(source)]:
             if scope := _scope_unit(d, c.anchor, m.group("unit"), m.group(0).strip()):
                 return scope

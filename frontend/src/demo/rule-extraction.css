@@ -604,6 +604,8 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 @media (max-width: 1280px) {
   .rv-layout { grid-template-columns: minmax(210px, 250px) minmax(0, 1fr); }
   .rv-context { grid-column: 1 / -1; position: static; height: 78vh; }
+  /* the navigation scrolls away with the page: sticky, it would slide over the context panel below it and hide its buttons */
+  .rex-side.rv-side { position: static; max-height: none; }
 }
 /* tablets and phones: one column; the navigation becomes a compact block above the rule */
 @media (max-width: 900px) {
@@ -779,6 +781,17 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 .rv-exportnote.ok { color: var(--st-accepted); }
 .rv-exportnote.blocked { color: var(--st-invalid); }
 .rv-exportnote .link { background: none; border: 0; padding: 0; color: var(--accent-hover); font: inherit; text-decoration: underline; cursor: pointer; }
+/* the backend's export plan (complete / partial / blocked) with the accepted rules it leaves out */
+div.rv-exportnote { flex-direction: column; gap: 4px; }
+div.rv-exportnote > p { display: flex; gap: 8px; align-items: flex-start; margin: 0; }
+.rv-exportnote.partial { color: var(--warn); }
+.rv-exportnote .rex-muted { color: var(--text-muted, inherit); font-size: 12px; }
+.rv-excluded { color: var(--text, inherit); font-size: 12px; }
+.rv-excluded summary { cursor: pointer; }
+.rv-excluded ul { margin: 4px 0; padding-left: 16px; max-height: 180px; overflow: auto; }
+.rv-excluded .link { margin-right: 8px; }
+.rv-depnote { display: flex; gap: 6px; align-items: flex-start; }
+.rv-confirm-list { margin: 8px 0; padding-left: 18px; max-height: 240px; overflow: auto; font-size: 13px; }
 
 /* the state of the extraction itself (lost, repaired or uncited parts), apart from the advisory flags of single rules */
 .rex-xstatus { display: grid; gap: 6px; margin: 8px 0; }
@@ -793,3 +806,66 @@ button.rex-side-row.warn:hover { box-shadow: 0 0 0 1px var(--warn-line) inset; }
 /* a semantic correction kept for the reviewer (not in force) */
 .rv-suggestion { margin: 10px 0; }
 .rv-suggestion-json { max-height: 260px; overflow: auto; font-size: 12px; margin: 6px 0; white-space: pre-wrap; }
+
+/* rejecting a derogation: is the record wrong, or does the exception not apply? */
+fieldset.rv-rejectkind { border: 1px solid var(--line, #d8dde3); border-radius: 6px; padding: 8px 10px; margin: 0 0 8px; display: grid; gap: 6px; }
+fieldset.rv-rejectkind legend { font-weight: 600; padding: 0 4px; }
+fieldset.rv-rejectkind label { align-items: flex-start; }
+
+/* ── Extraction diagnostics: one compact card instead of a stack of banners ─────────────────────────────────────────────
+   Four kinds, apart by colour and icon: blocking (danger, always open), review warning (warn), information (teal-grey) and
+   successful technical repair (teal). Only blocking errors keep a coloured card border. */
+.rex-xstatus { gap: 0; margin: 6px 0; padding: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
+.rex-xstatus.has-block { border-color: var(--danger-line); }
+.xd-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
+.xd-h { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--text); }
+.xd-h .icon { color: var(--muted); }
+.has-block .xd-h .icon { color: var(--danger); }
+.xd-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.xd-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; border: 0; background: rgba(148, 163, 184, .1); color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.xd-chip.block { color: var(--danger); background: var(--danger-bg); }
+.xd-chip.review { color: #C3D0D9; }
+.xd-chip.info { color: var(--muted); }
+.xd-chip.ok { color: var(--accent-hover); background: var(--info-bg); }
+.rex-xstatus .xd-block { margin: 0; padding: 8px 12px; border-top: 1px solid var(--danger-line); background: var(--danger-bg); color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
+.rex-xstatus .xd-block > .icon { margin-right: 4px; vertical-align: -2px; }
+.rex-xstatus .xd-block ul { color: var(--text); }
+.rex-xstatus .xd-more { border-top: 1px solid var(--border); }
+.rex-xstatus .xd-more > summary { display: flex; align-items: center; gap: 6px; padding: 6px 12px; color: var(--accent-hover); font-size: 12.5px; font-weight: 600; list-style: none; }
+.xd-more > summary::-webkit-details-marker, .xd-item > summary::-webkit-details-marker { display: none; }
+.xd-more-closed, .xd-more-open { white-space: nowrap; }
+.xd-more > summary small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.xd-more > summary:hover { background: var(--hover); }
+.xd-chev { display: inline-grid; transition: transform .15s; }
+.xd-more[open] .xd-chev { transform: rotate(90deg); }
+.xd-more-open, .xd-more[open] .xd-more-closed { display: none; }
+.xd-more[open] .xd-more-open { display: inline; }
+.xd-groups { display: grid; gap: 4px; padding: 2px 12px 10px; max-height: 46vh; overflow: auto; }
+.xd-gh { margin: 8px 0 0; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.xd-gh.ok { color: var(--accent-hover); }
+.xd-item { border-radius: var(--r-sm); border: 1px solid var(--border); border-left-width: 3px; background: var(--bg); font-size: 13px; overflow-wrap: anywhere; }
+.xd-item.block { border-color: var(--danger-line); border-left-color: var(--danger); background: var(--danger-bg); margin: 0; border-radius: 0; border-width: 1px 0 0; }
+.xd-item.review { border-left-color: #6B8394; }
+.xd-item.info { border-left-color: var(--border); }
+.xd-item.ok { border-left-color: var(--accent); }
+.xd-item > summary { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; }
+.xd-item > summary:hover { background: var(--hover); }
+.xd-item.review > summary > .icon { color: #9DB2BD; } .xd-item.block > summary > .icon { color: var(--danger); }
+.xd-item.info > summary > .icon { color: var(--muted); } .xd-item.ok > summary > .icon { color: var(--accent); }
+.xd-title { flex: 1; min-width: 0; }
+.xd-count { padding: 0 8px; border-radius: 999px; background: rgba(148, 163, 184, .12); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.xd-body { padding: 2px 12px 8px 30px; color: var(--muted); }
+.xd-body strong { color: var(--text); }
+.xd-body p { margin: 4px 0; } .xd-body ul { margin: 4px 0; padding-left: 18px; } .xd-body ul:not(:last-child) { max-height: 40vh; overflow: auto; }
+.xd-note { display: flex; gap: 6px; align-items: center; margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+.rex-xstatus .xd-item.block > summary { color: var(--danger); }
+
+/* accepted rules and export readiness: the first thing the page says about the result */
+.rv-readiness { flex: 1 0 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 7px 12px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--bg); font-size: 13px; font-weight: 600; }
+.rv-readiness-n { color: var(--text); } .rv-readiness-n strong { font-size: 20px; font-variant-numeric: tabular-nums; margin-right: 4px; }
+.rv-readiness-text { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.rv-readiness.ok { border-color: var(--info-line); background: var(--info-bg); } .rv-readiness.ok .rv-readiness-text { color: var(--accent-hover); }
+.rv-readiness.partial { border-color: var(--warn-line); background: var(--warn-bg); } .rv-readiness.partial .rv-readiness-text { color: var(--warn); }
+.rv-readiness.blocked { border-color: var(--danger-line); background: var(--danger-bg); } .rv-readiness.blocked .rv-readiness-text { color: var(--danger); }
+.rv-lead { font-size: 12.5px; }
+.rv-pagehead { margin-bottom: 2px; }

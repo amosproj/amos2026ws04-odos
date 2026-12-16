@@ -84,10 +84,12 @@ def _chunk_status(response: str, rule_count: int) -> str:
 
 CONTEXT_TOKEN_BUDGET = 12_000
 REFERENCE = re.compile(r"(?<!§)§(?!§)\s*(\d+[a-z]?)(?:\s*Abs(?:atz|\.)?\s*(\d+[a-z]?))?", re.I)  # "Abs. 2", "Absatz 2"
+# a German act numbered in articles cites them like §§: "Art. 6 Abs. 2", "Artikel 6 Absatz 2"
+ARTICLE_REFERENCE = re.compile(r"\b(?:Art\.|Artikels?)\s*(\d+[a-z]?)\b(?:\s*Abs(?:atz|\.)?\s*(\d+[a-z]?))?")
 # another statute: an abbreviation ("BauGB", "VwVfG") or a named act ("der Strafprozessordnung", "des Bundesministergesetzes",
-# "des Gesetzes über überwachungsbedürftige Anlagen")
+# "des Bayerischen Denkmalschutzgesetzes", "des Gesetzes über überwachungsbedürftige Anlagen")
 EXTERNAL = re.compile(r"\s*(?:(?:Satz|Nr\.)\s*\d+\s*)*(?:BauGB|BGB|GG|VwVfG|[A-ZÄÖÜ][A-Za-zÄÖÜäöü]*G(?:B|O)?\b|"
-                      r"(?:der|des)\s+(?!Verordnung\b)(?:[A-ZÄÖÜ][a-zäöüß]+(?:gesetz(?:es|buch(?:es)?)?|ordnung)|Gesetz(?:es|buch(?:es)?)?)\b)")
+                      r"(?:der|des)\s+(?!Verordnung\b)(?:[A-ZÄÖÜ][a-zäöüß]+e[nrs]\s+)*(?:[A-ZÄÖÜ][a-zäöüß]+(?:gesetz(?:es|buch(?:es)?)?|ordnung)|Gesetz(?:es|buch(?:es)?)?)\b)")
 # an EU act cites its own articles and annexes; a citation of another act ("Artikel 5 der Verordnung (EU) 2019/1020",
 # "Article 290 TFEU") is external and stays unresolved
 EU_REFERENCE = re.compile(r"\b(Artikel|Article|Anhang|Annex)\s+(\d+[a-z]?|[IVXLC]+)\b(?:\s*Absatz\s+(\d+)|\((\d+)\)|\s+(?:Teil|Part)\s+([A-Z])\b)?")
@@ -167,7 +169,7 @@ def _resolve_section(match: re.Match, text: str, provisions: dict[str, list[dict
         return None, "External or compound citation is not resolved automatically"
     options = provisions.get(number.lower(), [])
     if len(options) != 1:
-        return None, "Referenced § is missing or ambiguous"
+        return None, "Referenced provision is missing or ambiguous"
     if not subsection:
         return options[0], None
     options = [n for n in walk([options[0]]) if n.get("type") == "subsection"
@@ -254,7 +256,8 @@ def _annex_item(annexes: list[dict], number: str | None, item: str | None, parag
 
 def _citation_formats(legal: dict) -> list[tuple[re.Pattern, object]]:
     """The citation formats of the document's own provisions, each with the function that resolves a match: "§ 6
-    Abs. 2" in any document, "Artikel 10 Absatz 3" and "Anhang IV Teil A" in an EU act. Each format keeps its own
+    Abs. 2" in any document, "Artikel 10 Absatz 3" and "Anhang IV Teil A" in an EU act, "Art. 6 Abs. 2" in a German act
+    numbered in articles. Each format keeps its own
     recognition; the parser's `crossReferences` are already resolved and are used as they are."""
     provisions: dict[str, list[dict]] = {}
     units: dict[tuple[str, str], dict] = {}
@@ -266,8 +269,14 @@ def _citation_formats(legal: dict) -> list[tuple[re.Pattern, object]]:
     formats = [(REFERENCE, lambda match, text: _resolve_section(match, text, provisions))]
     if legal.get("legalSystem") == "eu" or str(legal.get("documentType", "")).startswith("eu_"):
         formats.append((EU_REFERENCE, lambda match, text: _resolve_eu(match, text, units)))
-    elif ((legal.get("legalSystem") == "de" or str(legal.get("documentType", "")).startswith("de_"))  # a standard's parser resolves its own
-          and (annexes := [n for n in walk(legal["structure"]) if n.get("type") == "annex"])):
+    elif ((legal.get("legalSystem") == "de" or str(legal.get("documentType", "")).startswith("de_"))
+          and (articles := [n for n in walk(legal["structure"]) if n.get("type") == "article" and n.get("number")])):
+        by_number: dict[str, list[dict]] = {}
+        for node in articles:
+            by_number.setdefault(str(node["number"]).lower(), []).append(node)
+        formats.append((ARTICLE_REFERENCE, lambda match, text: _resolve_section(match, text, by_number)))
+    if ((legal.get("legalSystem") == "de" or str(legal.get("documentType", "")).startswith("de_"))  # a standard's parser resolves its own
+            and (annexes := [n for n in walk(legal["structure"]) if n.get("type") == "annex"])):
         formats.append((NATIONAL_ANNEX, lambda match, text: _resolve_national_annex(match, text, annexes)))
         formats.append((NATIONAL_ANNEX_ITEM, lambda match, text: _resolve_national_annex_item(match, text, annexes)))
         if any(n.get("type") == "heading" for a in annexes for n in walk(a.get("children") or [])):
@@ -490,10 +499,12 @@ def _attach_element(legal: dict, element_id: str, kind: str, items: list, findin
     return used_tokens + size
 
 
-def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[PreparedRequest, list[dict]]:
+def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "", ontology=None) -> tuple[PreparedRequest, list[dict]]:
     """The request of one target with its context (see the module docstring) and the context findings for the report.
     Nothing is followed recursively, and all context shares `CONTEXT_TOKEN_BUDGET`. `system` is the system prompt the
-    request will be sent with: the request must fit the context window together with it (`DocumentTooLargeError`)."""
+    request will be sent with: the request must fit the context window together with it (`DocumentTooLargeError`).
+    `ontology` (`odos.ontology_mapping.llm_context.OntologyContext`): the reviewer-approved mappings of the terms the
+    target uses, under their own budget (`ontologyMappings`); without it the request is unchanged."""
     # Build against the already pruned target, preserving a selected Absatz boundary.
     target, scope = target_input(chunk.target, chunk.selected_ids or [chunk.id])
     # The request target is authoritative: never put the original unfiltered chunk back.
@@ -585,16 +596,27 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
                 used_tokens = _attach(legal, selected, finding, target_ids, context, findings, used_tokens)
     if legal.get("crossReferences"):
         used_tokens = _attach_cross_references(legal, chunk.target, context, findings, used_tokens)
-    envelope = {"target": chunk.target, "context": {"chapterPath": chunk.path,
-                                                    **({"governingText": governing} if governing else {}),
-                                                    "referencedProvisions": context,
-                                                    **({"incomingExceptions": exceptions} if exceptions else {}),
-                                                    **({"applicability": applicability} if applicability else {}),
-                                                    **({"definitions": definitions} if definitions else {})},
-                # the report keeps every finding; the model needs neither those that repeat a supplied item nor the
-                # uncertain relations it was not given
-                "contextFindings": [f for f in findings if not ("context" in f and f["status"] in ("included", "uncertain"))]}
-    user = "Extract only the target provision from this input:\n" + json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
+    supplied_ids = set(target_ids)
+    for item in [*governing, *context, *exceptions, *applicability, *definitions]:
+        supplied_ids |= {n["id"] for n in walk(item["document"]["structure"])}
+    from odos.ontology_mapping.llm_context import select as select_mappings
+    mappings, mapping_findings = select_mappings(ontology, wording, framing, target_ids, supplied_ids, estimate_tokens)
+    findings += mapping_findings
+
+    def message(with_mappings: bool) -> str:
+        envelope = {"target": chunk.target, "context": {"chapterPath": chunk.path,
+                                                        **({"governingText": governing} if governing else {}),
+                                                        "referencedProvisions": context,
+                                                        **({"incomingExceptions": exceptions} if exceptions else {}),
+                                                        **({"applicability": applicability} if applicability else {}),
+                                                        **({"definitions": definitions} if definitions else {}),
+                                                        **({"ontologyMappings": mappings} if mappings and with_mappings else {})},
+                    # the report keeps every finding; the model needs neither those that repeat a supplied item nor the
+                    # uncertain relations it was not given, nor how the ontology mappings were selected
+                    "contextFindings": [f for f in findings if not ("context" in f and (f["status"] in ("included", "uncertain")
+                                                                                         or f["context"] == "ontology"))]}
+        return "Extract only the target provision from this input:\n" + json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
+    user = message(True)
     # Citation normalization may see context; coverage must continue to use target only.
     supplied = copy.deepcopy(chunk.target)
     sentence_ids = {s["id"] for s in supplied.get("sentences", [])}
@@ -608,6 +630,12 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "") -> tuple[
                               estimated_input_tokens=estimate_tokens(system) + estimate_tokens(user),
                               max_output_tokens=config.max_tokens, context_tokens=config.context_tokens,
                               target_document=chunk.target)
+    if not request.fits and mappings:  # the mappings never make a request too large: it is sent without them
+        user = message(False)
+        request = replace(request, user=user, estimated_input_tokens=estimate_tokens(system) + estimate_tokens(user))
+        for f in mapping_findings:
+            if f["status"] == "included":
+                f["status"], f["reason"] = "omitted", "The request is too large for the context window with the mappings"
     if not request.fits:
         raise DocumentTooLargeError(f"Target {chunk.id} plus direct-reference context exceeds the configured context window.")
     return request, findings

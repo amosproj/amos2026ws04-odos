@@ -125,6 +125,9 @@ class Merged:
     origin: dict = field(default_factory=dict)  # rule ID -> key of the part that proposed it
     implied: list = field(default_factory=list)  # entities the rules use but no part declared: declared by the system
     resolved: list = field(default_factory=list)  # rule references written as the element of a rule of another part
+    implied_relations: list = field(default_factory=list)  # relations a rule reads as a path but no part declared
+    shared_values: list = field(default_factory=list)  # enums of one term whose value lists were made one list
+    relations_as_sets: list = field(default_factory=list)  # relations the rules only count or quantify: collections
 
 
 def _agrees(a: dict, b: dict, above=None) -> bool:
@@ -480,6 +483,11 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
             entities[name] = {"label": name.replace("_", " ")}
             implied.append(name)
 
+    from_vocabulary += _vocabulary_for_paths(rules_out, scopes_out, entities, facts, vocabulary)
+    implied_relations = _declare_read_relations(rules_out, scopes_out, entities, facts)
+    sets = _relations_read_as_sets(rules_out, scopes_out, entities, facts, set(vocabulary.facts))
+    shared_values = _share_enum_values(facts)
+
     # a rule of a part whose declaration lost a conflict needs review
     for rule in rules_out:
         part = rule_part[id(rule)]
@@ -503,7 +511,168 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
                   rules=rules_out, conflicts=conflicts, synonyms=synonyms({"entities": entities, "facts": facts}, vocabulary),
                   renamed=renamed, duplicates=sorted(duplicates), from_vocabulary=sorted(set(from_vocabulary)),
                   unified=unified, origin={r.get("id"): rule_part[id(r)] for r in rules_out if isinstance(r.get("id"), str)},
-                  implied=implied, resolved=resolved)
+                  implied=implied, resolved=resolved, implied_relations=implied_relations, shared_values=shared_values, relations_as_sets=sets)
+
+
+def _vocabulary_for_paths(rules: list, scopes: list, entities: dict, facts: dict, vocabulary: Vocabulary) -> list[str]:
+    """A path `a.b.c` whose step `b` is an entity of the vocabulary with the fact `c` (declared by another part): the
+    entity and the fact are taken from the vocabulary, so that the relation `a.b`, the one thing nobody declared, can
+    be declared (`_declare_read_relations`). Without this a part alone could not read another part's object through a
+    relation, and a correction that does so was refused as using an undeclared fact."""
+    added: list[str] = []
+    all_entities = {**vocabulary.entities, **entities}
+
+    def fact_of(entity: str, prop: str) -> str | None:
+        return next((f"{e}.{prop}" for e in model.lineage(all_entities, entity)
+                     if f"{e}.{prop}" in facts or f"{e}.{prop}" in vocabulary.facts), None)
+
+    def take(name: str, target: dict, source: dict) -> None:
+        if name not in target and name in source:
+            target[name] = copy.deepcopy(source[name])
+            added.append(name)
+
+    for record in [*rules, *scopes]:
+        if not isinstance(record, dict):
+            continue
+        body = {k: v for k, v in record.items() if k not in ("review", "text", "title", "src", "reading")}
+        for node, _ in model.walk(body):
+            name = node.get("fact")
+            if not isinstance(name, str) or name.startswith("$") or name.count(".") < 2:
+                continue
+            entity, *steps = name.split(".")
+            for i, step in enumerate(steps[:-1]):
+                if entity not in all_entities:
+                    break
+                found = fact_of(entity, step)
+                if found is not None:
+                    take(found, facts, vocabulary.facts)
+                    decl = facts.get(found) or {}
+                    if decl.get("type") != "relation" or not isinstance(decl.get("items"), str):
+                        break
+                    entity = decl["items"]
+                    continue
+                target = fact_of(step, steps[i + 1]) if step in all_entities else None
+                if target is None:
+                    break
+                for e in model.lineage(all_entities, step):
+                    take(e, entities, vocabulary.entities)
+                take(target, facts, vocabulary.facts)
+                entity = step
+    return added
+
+
+def _declare_read_relations(rules: list, scopes: list, entities: dict, facts: dict) -> list[dict]:
+    """A rule that reads `a.b.c` says there is one `b` for each `a` and reads its fact `c`. When no part declared
+    `a.b`, `b` is a declared entity and `c` a fact of it, the relation is all that is missing: the system declares it
+    (label of the entity, one object) and says so on the rule, as it does for an entity that was only named. Nothing is
+    declared for a bare `b.c` in a rule about `a`: whether one `b` or several are meant is not written there."""
+    declared = []
+
+    def owner_of(entity: str, prop: str) -> str | None:
+        return next((f"{e}.{prop}" for e in model.lineage(entities, entity) if f"{e}.{prop}" in facts), None)
+
+    for record in [*rules, *scopes]:
+        if not isinstance(record, dict):
+            continue
+        added = []
+        body = {k: v for k, v in record.items() if k not in ("review", "text", "title", "src", "reading")}
+        for node, _ in model.walk(body):
+            name = node.get("fact")
+            if not isinstance(name, str) or name.startswith("$") or name.count(".") < 2:
+                continue
+            entity, *steps = name.split(".")
+            for i, step in enumerate(steps[:-1]):
+                found = owner_of(entity, step) if entity in entities else None
+                if found is not None:
+                    decl = facts[found]
+                    if decl.get("type") != "relation" or not isinstance(decl.get("items"), str):
+                        break
+                    entity = decl["items"]
+                    continue
+                if entity not in entities or step not in entities or owner_of(step, steps[i + 1]) is None \
+                        and not (i + 2 < len(steps) and steps[i + 1] in entities):
+                    break
+                relation = f"{entity}.{step}"
+                facts[relation] = {"label": str((entities[step] or {}).get("label") or step.replace("_", " ")),
+                                   "type": "relation", "items": step}
+                declared.append({"relation": relation, "items": step, "rule": record.get("id")})
+                added.append(relation)
+                entity = step
+        if added:
+            record.setdefault("review", {}).setdefault("ambiguities", []).append({
+                "about": "term", "text": "The rule reads a fact through " + ", ".join(sorted(set(added))) + ", which the extraction "
+                                         "used without declaring it. The system declared it as a relation to one object. Check "
+                                         "that the text means one such object."})
+    facts_sorted = dict(sorted(facts.items()))
+    facts.clear()
+    facts.update(facts_sorted)
+    return declared
+
+
+def _relations_read_as_sets(rules: list, scopes: list, entities: dict, facts: dict, keep: set[str]) -> list[dict]:
+    """A relation says "at most one object". When the rules only ever count or quantify such a fact (`over`), or read
+    another rule for the object that owns it (`for` from the other end), nothing they state depends on there being one:
+    the fact is declared as a collection, which says the same without the limit, and a twin that records several
+    objects can be read. A relation some rule reads as one object (a path through it, a fact of its object, a `for`
+    towards it, the fact itself) stays a relation, and so does one of the reviewed vocabulary (`keep`)."""
+    ruleset = {"entities": entities, "facts": facts, "rules": rules, "scopes": scopes}
+    as_set: dict[str, list] = defaultdict(list)
+    single: set[str] = set()
+    for record in [*rules, *scopes]:
+        if not isinstance(record, dict):
+            continue
+        subject = record.get("subject")
+        if record in rules:
+            single |= model.implied_links(ruleset, record)
+        body = {k: v for k, v in record.items() if k not in ("review", "text", "title", "src", "reading", "references")}
+        for node, _ in model.walk(body):
+            for key in ("fact", "over", "for"):
+                name = node.get(key)
+                if not isinstance(name, str) or name.startswith("$"):
+                    continue
+                steps = name.split(".")
+                for i in range(2, len(steps)):  # every relation a longer path passes through is read as one object
+                    single.add(".".join(steps[:i]))
+                decl = facts.get(name)
+                if not isinstance(decl, dict) or decl.get("type") != "relation":
+                    continue
+                inverse = key == "for" and not model.related(entities, subject, steps[0]) \
+                    and model.is_a(entities, subject, decl.get("items"))
+                if key == "over" or inverse:
+                    as_set[name].append(record)
+                else:
+                    single.add(name)
+    changed = []
+    for name in sorted(set(as_set) - single - keep):
+        facts[name] = {**facts[name], "type": "collection"}
+        readers = sorted({r.get("id") for r in as_set[name] if isinstance(r.get("id"), str)})
+        changed.append({"fact": name, "rules": readers})
+        for record in {id(r): r for r in as_set[name]}.values():
+            record.setdefault("review", {}).setdefault("notes", []).append(
+                f"{name} was declared as a relation (one object) and is only counted or quantified by the rules: the system "
+                "declared it as a collection, so that several such objects can be recorded.")
+    return changed
+
+
+def _share_enum_values(facts: dict) -> list[dict]:
+    """Enums of one term share their values. Parts declare an enum with the values their own text compares ("T3" where
+    another part lists "T1", "T2", "T3"); a twin value the list lacks could then never be read. Facts with the same
+    property name and the same label (the document's term) get the union of the lists, longest first. Which values are
+    admissible changes, no rule does."""
+    groups: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for name, decl in facts.items():
+        if isinstance(decl, dict) and decl.get("type") == "enum" and isinstance(decl.get("values"), list) and normalise_label(decl.get("label")):
+            groups[(name.rsplit(".", 1)[1], normalise_label(decl.get("label")))].append(name)
+    shared = []
+    for (_, _), names in sorted(groups.items()):
+        lists = sorted((facts[n]["values"] for n in names), key=lambda v: (-len(v), [str(x) for x in v]))
+        union = list(dict.fromkeys(v for values in lists for v in values))
+        widened = sorted(n for n in names if set(facts[n]["values"]) != set(union))
+        if len(names) > 1 and widened:
+            for n in widened:
+                facts[n] = {**facts[n], "values": [*facts[n]["values"], *(v for v in union if v not in facts[n]["values"])]}
+            shared.append({"facts": sorted(names), "values": union, "widened": widened})
+    return shared
 
 
 def consolidate(rules: list[dict], entities: dict, facts: dict) -> tuple[list[dict], list[dict]]:

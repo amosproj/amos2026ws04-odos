@@ -13,6 +13,8 @@ import type { DemoResult } from "./fixtures";
 import { entryOf, fileUrl, getSavedValidationReport, listSavedValidationReports, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, runDigitalTwinValidation, type SavedValidationReportSummary, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
+import { RumlFindingDetails, RumlRunSummary, rumlCardExtras, rumlDescribe } from "./ruml/RumlResultDetails";
+import { rumlReport } from "./ruml/rumlApi";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
 import { WorkflowProgressProvider } from "./WorkflowProgress";
@@ -265,6 +267,10 @@ if (
       <RuleValidationResults
         report={report}
         header={validationHeader(result, pdfUrl)}
+        banner={kept.results?.ruml && <RumlRunSummary result={kept.results.ruml} />}
+        renderDetails={kept.results?.ruml ? (finding) => <RumlFindingDetails result={kept.results!.ruml!} finding={finding} /> : undefined}
+        describe={kept.results?.ruml ? rumlDescribe(kept.results.ruml) : undefined}
+        cardExtras={kept.results?.ruml ? (finding) => rumlCardExtras(kept.results!.ruml!, finding) : undefined}
         initialPlace={kept.results?.place}
         savedReports={savedReports}
         activeReportId={activeReportId}
@@ -292,6 +298,8 @@ if (
         ruleSourceName={result.live?.ruleDownload.name}
         header={validationHeader(result, pdfUrl)}
         session={twinSession}
+        jobId={result.live?.jobId}
+        hasExtractedRules={toRuleResults(result.live?.ruleJson ?? null) !== null}
         onBack={() => setPhase({ kind: "rules", result, pdfUrl })}
         onRunValidation={async (twinFile, ruleFile, onStatus, onStarted) => {
           const report = await runDigitalTwinValidation(twinFile, {
@@ -340,10 +348,16 @@ if (
             throw new Error("No saved validation report found yet. Upload a Digital Twin and click Run Validation first.");
           }
         }}
+        onRumlResult={(ruml) => {
+          // only what the RUML engine reported for these files; never the example results
+          const report = rumlReport(ruml);
+          twinSession.current.results = { report, place: null, open: true, ruml };
+          setPhase({ kind: "validation-results", result, pdfUrl, report });
+        }}
         onShowExampleResults={(twinName, ruleName) => {
           const kept = twinSession.current;
           // the same files again: their results, with the demo decisions made on them
-          const report = kept.results?.report ?? exampleValidationReport(twinName, ruleName);
+          const report = (kept.results?.report.source === "demo" ? kept.results.report : null) ?? exampleValidationReport(twinName, ruleName);
           kept.results = { report, place: kept.results?.place ?? null, open: true };
           setPhase({ kind: "validation-results", result, pdfUrl, report });
         }}
@@ -486,7 +500,7 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
         <span className="demo-status ok">Completed</span>{/* a result is only ever shown for a completed document */}
         <span className="spacer" />
         <button className="btn" onClick={onReset}><Icon name="back" size={16} />Back to documents</button>
-        {onContinueToRules && <button className="btn primary" onClick={onContinueToRules}>Continue to Definition Extraction<Icon name="chevron-right" size={16} /></button>}
+        {onContinueToRules && <button className="btn primary" onClick={onContinueToRules}>Continue to Ontology Mapping<Icon name="chevron-right" size={16} /></button>}
       </div>
       <div className="split" ref={splitRef} style={splitVars(split)}>
         <section className="pane left" aria-label="Original PDF">

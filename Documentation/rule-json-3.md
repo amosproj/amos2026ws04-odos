@@ -10,7 +10,7 @@ The design and the decisions behind it are in [rule-json-3-proposal.md](rule-jso
 | Schema loading, detection of a stored 2.0 file | `backend/src/odos/rule_json/schemas.py` |
 | Model helpers (sources, parents, scopes, targets) | `backend/src/odos/rule_json/model.py`, `units.py`; the source text and its quantities as the checks read them: `source_text.py`, `source_units.py`; document-type profiles: `document_profiles.py` |
 | Deterministic validator and coverage | `backend/src/odos/rule_json/validate.py`, semantic review checks in `semantics.py` |
-| Extraction (prompt 15, names, vocabulary, merge, revision, correction) | `backend/src/odos/llm/extraction/runner.py`, `prompt.py`, `answer_names.py`, `vocabulary.py`, `incremental.py`, `correction.py`, `verification.py` |
+| Extraction (prompt 19, names, vocabulary, merge, revision, correction) | `backend/src/odos/llm/extraction/runner.py`, `prompt.py`, `answer_names.py`, `vocabulary.py`, `incremental.py`, `correction.py`, `verification.py` |
 | Source fidelity, completeness and review classification | `backend/src/odos/rule_json/fidelity.py`, `completeness.py`, `classification.py` |
 | Shared pipeline (Bedrock client, input views, planning, context, results, reprocessing) | `backend/src/odos/llm/` (`bedrock.py`, `model_output.py`, `errors.py`, `inputs/`, `chunking/chunk_planner.py`, `chunking/scope.py`, `chunking/selection.py`, `extraction/request_context.py`, `extraction/results.py`, `extraction/replay.py`) |
 | Review hashing and export | `backend/src/odos/rule_json/review.py`, used by `backend/src/odos/rule_reviews.py` |
@@ -166,8 +166,9 @@ The semantic checks (`semantics.py`) look for structure the logic does not carry
 | `condition_as_requirement` | a duty whose required value the wording states only after a conditional conjunction ("bleibt außer Betracht, wenn … nicht mehr als 1,50 m"), also in a list whose introduction ends with one: the condition of a permission written as a `must` |
 | `condition_not_in_logic` | a sentence (the cited one or the rule's own) that opens with a conditional conjunction ("Wenn …, muss …"), while the rule has no `when`, exception, case, `unresolved` part or `condition` ambiguity |
 | `applicable_as_requirement` | a requirement that another rule "is applicable" (`{"rule": …, "is": "applicable"}` inside `require`): the other rule's own condition decides that and no conduct can fulfil it. Where the wording demands that the other rule is complied with ("eines der Verfahren nach den Absätzen 2 bis 4 durchführen"), it is `is: met`. As a condition (`when`) it is not reported |
-| `fact_of_whole`, `rule_of_whole` | a fact, or another rule's outcome, of the object the subject is a part of, read without a declared relation from the part to the whole. Readable, so not invalid; a person confirms which whole is meant |
+| `fact_of_whole`, `rule_of_whole` | a fact, or another rule's outcome, of the object the subject is a part of, read without a declared relation from the part to the whole. Readable, so not invalid; a person confirms which whole is meant. The RUML validation reads it from the one object whose collection holds the part (ruml-validation.md 4.2) |
 | `overlapping_scope`, `scope_without_rules` | two scopes for the same part and subject; a scope whose subject no requirement is about; a restricting scope (a condition, an exclusion or a class) while requirements of its part are about objects it cannot reach (another kind of object without a declared relation): those rules would apply to objects the text excludes. The same requirements out of reach of several restricting scopes are one gap: reported once, on the scope that leaves the most out of reach, naming the others (since 2026-12-05) |
+| `scope_class_without_condition` (since 2026-12-12) | a scope names a class of objects (`for`) without a condition or exclusion: every object outside the class stays in scope. Where the cited wording restricts the document to the class ("ausschließlich für", "only to"), the class is moved to `when` after the merge (`exclusive_class_as_condition`, listed under `scopeClassesAsConditions` in the integration report); otherwise the finding is sent to the correction step |
 | `scope_relation_ambiguous` | a scope reaches a rule through more than one declared relation; the first by name is used |
 | `negated_prohibition` | a `must_not` / `should_not` whose forbidden state (its `require`, or that of a `replace` / `alternative` exception) is a `not`: the rule requires what the text forbids ("dürfen nicht angerechnet werden" as `must_not` of "not angerechnet"). Silent when the rule's sentence forbids an absence ("ohne", "without") |
 | `inverted_limit` | a prohibition that forbids the side of a limit its wording permits: a comparison with a literal that the cited wording states, in the same clause, as a maximum ("höchstens", "nicht überschreiten", "at most") or minimum ("mindestens", "at least"), e.g. "darf 15 m nicht überschreiten" as `must_not` of `<= 15 m` |
@@ -186,6 +187,7 @@ The semantic checks (`semantics.py`) look for structure the logic does not carry
 | `convention_as_duty` | the wording says what is disregarded or not counted when something is measured ("bleibt außer Betracht", "is not counted"): a definition of what is measured, written as a duty. Wording governed by a verb of permission ("dürfen nicht angerechnet werden") is a prohibition and is not flagged |
 | `exclusion_unresolved` | an exclusion of a scope is kept as text, so every rule the scope governs is "applicability unknown" for every object |
 | `boolean_for_object` | a duty reduced to one yes/no fact that names an object the rule set declares: a summarising fact in place of a requirement on that object. Silent when the wording only demands that there is such an object ("muss … besitzen", "shall have") |
+| `qualifier_not_in_logic` (since 2026-12-12) | the wording limits the demanded object by a qualifying word before a noun the logic names ("objektspezifischer Nachweis", "a written record") and no fact of the logic carries that word: the logic then accepts every such object. Words that say nothing about the kind ("solche", "zusätzliche", "erforderliche") and words of the subject's own name are not counted. The qualifier is also found at the start of a sentence ("Jede zugängliche …"). Sent for correction only when the source check confirms it |
 
 A reading that quotes a sentence denying that something satisfies the requirement ("… genügt nicht", "erfüllt diese Anforderung nicht", "is not sufficient", "does not satisfy") as an exception is not counted: such a sentence confirms the requirement (since 2026-12-04).
 
@@ -204,6 +206,8 @@ A reading that quotes a sentence denying that something satisfies the requiremen
 | `exception_negates_requirement` | invalid | a `not_applicable` or `replace` exception whose condition is that the requirement is not met (for a prohibition: that the forbidden state holds): it releases exactly the violations |
 | `exception_never_applies`, `derogation_never_applies` | invalid / potential | the exception's (the derogation's) condition contradicts the condition of the rule it changes: invalid when the logic contradicts (`x` and `not x`, `> 20` and `<= 20`), potential when yes/no facts state opposite sides of one value in their labels ("über 110 °C", "bis 110 °C") |
 | `list_item_not_in_logic` | potential | a requirement cites the items of a list, its logic cites some of them by `src`, and a cited item is in none of its logic |
+| `alternative_as_rule` (since 2026-12-12) | potential | a requirement whose condition is that another requirement of the same subject is not met, or two requirements whose conditions are one fact and its negation, where the wording offers the second as a permitted alternative ("sofern … nicht", "otherwise"): the first requirement then fails for every object that takes the alternative. The alternative belongs into the first rule as an exception with effect `replace` |
+| `cases_without_default` (since 2026-12-12) | potential | a requirement that is only `cases` without `else` and without `when`: an object that meets no case has no requirement and no statement that the rule does not apply to it. Either a `when` that covers the cases or an `else` |
 | `convention_not_applied` | potential | a measuring convention ("bleibt außer Betracht") is defined, but no requirement reads what it defines |
 
 Two existing findings reach further since 2026-12-04: `source_value_missing` also checks a **definition** (a convention kept as text, or with part of its values, in `means`; a number that names a class or section, "Unterklassen 1.1 und 1.2", is no value), and coverage counts an uncited sentence as possibly normative when it states a rule without a modal verb (a fused zu-infinitive, "ist eine Aufbauanleitung beizufügen"; a consequence clause, "…, so wird der Behälter … eingestuft"; a classification stated as fact). The 2.0 checks are unchanged.
@@ -257,7 +261,13 @@ Stated values. A number in the cited wording must be in the logic as that number
 
 These are counts, not a quality measure. The validator never claims that a rule states its source correctly, and the CLI prints this.
 
-## 4. Extraction (prompt version 15, workflow 4)
+## 4. Extraction (prompt version 17, workflow 4)
+
+Prompt 16 differs from prompt 15 in one sentence of rule 9 (PROVENANCE): a sentence is cited with `{"element", "sentence"}` only when `sentences` lists it, and an element no sentence spans is cited by its ID alone. A live run had cited `…/abs-1/s1` for an Absatz without sentence entries (the unit could not be segmented), which the validator reports as `unknown_sentence`.
+
+Prompt 17 (2026-12-12) says what the two object-valued fact types are: a `collection` is what an object has several of, a `relation` exactly one other object. Prompts up to 16 named both types without their difference and showed only relations in the examples; two live runs with ontology mappings then declared lists ("Rauchabschnitte", "Handläufe") as relations (12 of 18 relation facts were the `over` of an aggregate, 2 collections in all), which reads as at most one object (Aggregates, above) and is refused for a twin with several. Measured in a fresh run: see the campaign report of 2026-12-12.
+
+Prompt 18 (2026-12-12) adds five instructions, each with a check that names the defect when the answer still has it: a permitted alternative ("sofern … nicht", "otherwise") is a `replace` exception of the requirement it replaces, never a second rule (`alternative_as_rule`); a word that says which kind of the demanded object is meant stays in the logic (`qualifier_not_in_logic`); an enum lists every value the document names for the term; `cases` without `else` needs a `when` that covers them (`cases_without_default`); a fact of another object is read through a declared relation, never bare (`fact_of_other_entity`).
 
 `backend/src/odos/llm/extraction/runner.py` uses the shared document pipeline of `backend/src/odos/llm/` (also used by the Legal JSON and LLM-input tooling):
 
@@ -274,7 +284,8 @@ Specific to Rule JSON 3.0:
 - **Read, then formalise.** Every rule and scope first quotes the words that carry the modality, each condition, each exception and each exclusion (`reading`), then writes the logic, each quote in exactly one place. The model separates subject, actor, modality, conditions, requirement, exceptions, alternatives and evidence inside the record it writes; no intermediate artifact and no extra request is needed, and the quotes are what the deterministic source-fidelity checks compare (§3).
 - **Write forms** (`extraction.write_forms`). These forms exist only in the model's answer, because the model got their plain form wrong. The system rewrites them before validation; none is part of the schema on disk:
   - `forbid` in place of `require` states the forbidden state of a prohibition. A `must` / `should` with `forbid` becomes `must_not` / `should_not`.
-  - `{"op":"exists","over":X}` says "there is a …" and becomes `count` over `X` `>= 1`.
+  - `{"op":"exists","over":X}` says "there is a …" and becomes `count` over `X` `>= 1`; written with `as` and one condition on the item, the condition is kept (`args`: [condition]).
+  - `{"op":"count","over":X,"as":"$i"}` without `args` counts every item: it becomes `args`: [true]. The schema of the answer shows `as` for every aggregate and now also `args`; the validation schema requires `args` (benchmark of 2026-12-14: 41 of 54 rejected rules were this form).
   - `{"value": 0.15}`, a number written as a quantity without a unit (the factor in "max(360 mm; 0,15 × H)"), becomes the plain number `0.15`. The schema's Quantity requires a unit, and the whole rule used to be rejected for it (benchmark of 2026-12-09, issue #151).
 - **Declarations.** Every entity and fact the answer declares is checked against the schema, its name included (a fact is `entity.property`). One that fails is left out and listed in the part's `declarationsRejected` (a rule using such a name already fails the rule schema and is rejected with its reasons). A saved rule set therefore always validates against the set schema (benchmark of 2026-12-09: a fact `abschrift_verlangt` without its entity had made the whole EMC rule set invalid).
 - **Calls per part** (`maxModelCalls`, 1 or 3):
@@ -295,6 +306,8 @@ Specific to Rule JSON 3.0:
 
   Since 2026-12-04, a finding of a word pattern (`condition_not_grounded`, `exclusion_not_stated`, `modality_wording`, `convention_as_duty`, `condition_not_in_logic`, `condition_only_as_question`, `exception_not_in_logic`, `boolean_for_object`, `list_item_not_in_logic`, `exclusions_incomplete`) counts as confirmed only when a grounded source-check finding on the same record names a matching defect. An unconfirmed finding that would remove or reinterpret something is not sent; it stays on the rule for the reviewer. An unconfirmed finding that asks for something to be added is sent marked "unconfirmed" and permits no removal. A correction that drops quotes from its `reading` instead of stating them is refused (a quantifier the logic states as an aggregate, "bei jeder Stufe", may go). A `scope_missing` is answered by a new scope that cites the provision; it is taken when it resolves the finding and adds no invalid logic.
 
+  Since 2026-12-12 a correction that passes these guards is **applied** in two cases and stays a **suggestion** for the reviewer otherwise: it repairs a record whose logic was invalid and is valid afterwards (`repairs`), or it only adds what a confirmed problem asked for (`completes`: a condition, an exception, a list item, a qualifier or a default case; every expression of the original is still in the correction, `adds_only`). A correction that reinterprets a valid rule is never applied on its own. A correction that makes an invalid rule valid may bring along findings that only ask a question about the wording (`condition_not_grounded`, `condition_not_in_logic`, `condition_only_as_question`, `exception_not_in_logic`, `qualifier_not_in_logic`); they stay on the rule. Relations a correction declares for a path are kept with it, also when the path's last step is declared by another part.
+
   Otherwise the original stays, with its findings, and the report says why (`workflow.corrections`: `requested`, `applied`, `suggested`, `rejected`, `declined`). Every other rule of the part stays byte for byte what it was. A candidate the schema rejected is taken when its correction is valid. The guards cannot tell whether an accepted correction is right, only that it is not one of the known ways of making a finding disappear.
 - **System-owned fields.** The system sets `review.status = draft` and `review.origin = llm`. A candidate that fails the schema is kept in `_generation.rulesRejected`, with its reasons, its part and the candidate as the model wrote it. A reason names the schema branch the candidate was written for, not the last alternative of a union.
 - **Names** (`answer_names.py`). Entity and fact names are ASCII snake_case written from the document's term, not translated (`treppe.lichte_breite`). A name the model wrote with umlauts or accents is transliterated (ä → ae, ö → oe, ü → ue, ß → ss), and every reference in the part's answer follows: subjects, facts, `items`, `is`, `defines`, `$var` bindings. Labels and texts are never changed. When two names would become one, nothing is renamed; the rule that uses the invalid name is rejected with the plain reason. `integration.identifiersNormalised` lists the renamings.
@@ -314,6 +327,7 @@ Specific to Rule JSON 3.0:
   - Other synonyms (same label, symbol or concept code, but a different meaning) are reported, never merged. A `concept` that is a description rather than an IRI or code is ignored in conflicts and synonyms.
   - ID collisions get `-2`, `-3`, … in canonical content order. References follow the new IDs.
   - Identical scopes are deduplicated.
+  - Since 2026-12-12 three declarations are completed after the merge, each reported and noted on the rules concerned: a relation a rule reads as a path (`a.b.c` with `b` a declared entity that has the fact `c`) and no part declared is declared as a relation to one object (`integration.relationsDeclaredBySystem`); a relation that the rules only count, quantify or read from the other end of a rule reference, and never read as one object, is declared as a collection, which says the same without the limit of one object (`integration.relationsReadAsSets`; the reviewed vocabulary is never changed); enums of one term (same property name and label on related entities) share one value list (`integration.enumValuesShared`).
 - **Restatements** (`vocabulary.consolidate`). A requirement that only restates one it cites (an annex or table repeating a clause) is folded into that requirement: same modality, same shape of `require` and `when`, a related subject, no exceptions or ambiguities of its own, not referenced by another rule, and primary sources that are disjoint from or a subset of the original's. The original gains the restatement's sources and a `review.notes` entry. The folded candidate is kept in `integration.consolidatedRestatements` and `_generation.consolidated` (`counts.consolidated`). A restatement that differs in any of these points stays a rule and is flagged `restates_rule`.
 - **References across parts** (`vocabulary.resolve_element_references`). A part cannot know the IDs of the rules another part extracts. When it names a provision by its element ID where a rule ID belongs (`{"rule": "doc/c-7/…", "is": …}`, also in `references`), the reference is resolved to the one requirement whose primary source is that element. When its `for` stops one relation short of that rule's subject, the path is extended if exactly one declared relation leads on to it. Anything else (no rule, several rules, several relations) stays as written and is reported (`unknown_rule`, `rule_ref_subject`). A reference with only a `citation` (the cited provision was not in the part's request, so the model could not know its element ID) gets the element when the whole citation names one provision of the document itself, by the citation formats of the request context (`Artikel 14`, `Anhang III`, `§ 1 Abs. 1 Satz 2`: the sentence is part of its Absatz; `extraction.link_citations`). A citation of another act, a list, a range or an annex section of an EU act (`Nummer 2.1`) stays as written. Each resolution is listed in `integration.ruleReferencesResolved`.
 - **Entities no part declared.** An entity that rules use but no answer declares is declared by the system with a label made from its name, and listed in `_generation.entitiesDeclaredBySystem`.
@@ -361,13 +375,68 @@ Effects of the hash:
 
 **Export** (`GET …/rule-reviews/approved-export`) is a self-contained 3.0 rule set:
 
-- Every rule in an exported rule's closure must be accepted. The exception is an incoming derogation that a reviewer rejected.
-- A derogation with an ambiguous or unresolved target blocks the export.
+- Every rule an exported rule *needs* must be exported with it (`review.Needs`):
+  - the definitions of the derived facts it reads (also through `$item.property`, a relation, or a scope that governs it)
+    and the rules it refers to (`{rule, is}`);
+  - for a requirement, every derogation that changes it, ambiguous ones included. The only exception is a derogation a
+    reviewer rejected as **not applicable** (the exception does not apply, with a justification): the requirement is
+    exported without it, and `_generation.review.omittedDerogations` names each case with the reviewer, the
+    justification and the time. A derogation rejected as **incorrectly extracted** (the default) states an exception that
+    still applies: the requirements it changes are not exported (`derogation_rejected`) until it is corrected or a reviewer
+    decides that it does not apply. A requirement is never exported without an exception the law makes, which would make it
+    stricter than the law;
+  - for a derogation, **one** of the requirements it changes. A derogation of several requirements does not make them
+    depend on each other. When some of its targets are not exported, it is exported for the others and named in
+    `projectedDerogations`. Its target must resolve inside the export exactly as in the rule set, restricted to the
+    exported rules: an ambiguous derogation never becomes precise because a target was left out.
+- This is not the hash closure (`closure`, which binds decisions and stays conservative: a derogation's hash still covers
+  all of its targets).
+- A derogation with an ambiguous or unresolved target is not exported, nor are the requirements it changes.
 - A reference to a rule outside the export loses its `rule` key (it is listed in `droppedReferences`).
 - The export is validated once more, and any invalid_logic finding rejects it.
 - A scope that decides where an accepted rule applies must itself be accepted (`export.blockedByScopes`); a stale decision is no acceptance.
 - An applicability provision whose scopes exist but govern none of the accepted rules refuses the export with `scope_unreached`, naming those scopes and what they restrict. It is not reported as a missing scope.
 - Accepted requirements in the part of a restricting scope that cannot reach them are exported without that restriction and named in `_generation.review.scopeUnreached` (scope ID → rule IDs). `_generation.review.applicabilityNotSelected` names applicability provisions a partial selection left out.
+
+**Export plan** (`odos.rule_json.export_plan`, since 2026-12-11). One computation says what the approved export contains.
+The review state shows it (`export`), and the export makes it, so the page never announces an export the server then
+refuses.
+
+- **Candidates:** the accepted rules (a stale decision is no acceptance) that are valid in their rule set, whose
+  governing scopes are accepted and valid, and, for a derogation, whose target resolves.
+- **Plan:** the largest subset of the candidates in which every rule has what it needs and which passes the export's
+  final check. A rule the final check names is left out, and the subset is computed again. The constraints are monotone,
+  so this subset is unique.
+- **`excluded`:** every accepted rule the export leaves out, with its reasons and its `rootCauses` (the rules or
+  `scope:<id>` it is ultimately waiting for). Reason codes: `invalid`, `scope_not_accepted`, `derogation_target`,
+  `dependency_not_accepted`, `dependency_stale`, `dependency_rejected`, `derogation_rejected`, `dependency_missing`,
+  `dependency_excluded`, `no_exported_target`, `export_check`, `rule_set`.
+- **`status`:**
+  - `none`: nothing is accepted;
+  - `complete`: every accepted rule is exported (`ready: true`). This is the export ODOS made before the plan.
+  - `partial`: some accepted rules are left out. Nothing is exported unless the request carries
+    `acknowledgeExclusions=<planSha256>` of the current plan (422 without it, 409 when the plan has changed since);
+  - `blocked`: nothing can be exported, or the rule set itself has a problem (`setIssues`).
+- **Coverage:** the export states `_generation.review.coverage` (`status` `complete` or `partial`, accepted and exported
+  counts, `excludedRules`, `planSha256`, `acknowledged`). A consumer, such as a validation engine, reads it with
+  `export_plan.coverage()`: a partial export checks only the exported rules, and an export without the field (made before
+  the plan) is `unknown`. A partial download is named `<stem>.approved.partial.rules.json`.
+- **Review entries:**
+  - `blockedByDependency` lists the invalid rules a valid rule's meaning depends on. It is a review state, not a finding
+    of the rule.
+  - `requiredBy` lists the exported rules the export would lose if this rule were rejected as incorrectly extracted (for
+    a derogation: the requirements it changes).
+  - `exportedWithoutIt` (a derogation) lists the requirements that would be exported without it if a reviewer decided
+    that the exception does not apply.
+  - `rejection` (a rejected entry): `extraction_error` or `not_applicable` (stored in `rule_reviews.rejection`,
+    `backend/db/005_rule_review_rejection.sql`; a rejection recorded before reads as `extraction_error`).
+- **Identity:** the approved export is deterministic. The same rules and review state give the same document, so its
+  SHA-256 as canonical JSON (sorted keys, no spaces, UTF-8; the `ruleSet.sha256` convention of the rule alignment) is its
+  identity: `X-ODOS-Rules-SHA256` of the response and `export.exportSha256` of the review state. It carries no download
+  time: `_generation.review.reviewedAt` is the time of the latest review decision of the extraction. Another decision,
+  another plan, other rules or other provenance give another identity. `_generation.ontologyMapping` (with `mappingSetId`)
+  and `document.id` are carried over from the rule set. Contract for consumers:
+  [approved-export-contract.md](approved-export-contract.md).
 
 **Review classification** (`odos.rule_json.classification`, since 2026-12-04). Every rule and scope of the review state, and the analytics of an extraction, carry one of four classes. The class is decided only by the deterministic checks of the effective rule set (after correction and merge). It is never decided by the model's confidence or by the review decision. Human review stays mandatory in every class.
 
@@ -511,6 +580,16 @@ Run `backend/tests/rule_json_v3/` (590 tests). The cases cover:
   - F: units;
   - G: evidence and actions.
 - **Review:** invalidation sets per change kind, stale decisions, edit validation, reset, export closure and blocking.
+- **Export plan** (`test_v3_export_plan.py`, invented rule sets of four domains: a building ordinance, a machine-guard
+  standard, a records-retention act, a food-hygiene code): rejected, pending, stale and invalid definitions and their
+  readers; transitive dependencies and root causes; reference cycles; a derogation shared by several requirements; an
+  ambiguous replacement that must not become precise; a derogation without exported targets; a derogation rejected as
+  incorrectly extracted (its requirements are left out) or as not applicable (they are exported without it, the decision
+  is named), only for the targets it reaches, and a lapsed not-applicable decision; the acknowledgement and its refusal
+  when the plan changed; carried decisions without their hash; the identity of repeated, partial and changed exports;
+  the cache of derived data (content keys, copies per caller). A seeded property test
+  over every fixture checks that only current acceptances are exported, nothing is left out unnamed, the subset is the
+  largest, and an export that succeeded before the plan carries the same declarations.
 - **Extraction:** order independence, failed or unreadable parts, feedback, vocabulary conflicts.
 - **Jobs and CLI:** a stored 2.0 file refused with the re-extraction message (409, nothing migrated or deleted), replaced by a new run with a snapshot, offline reprocessing.
 - **Audit of the first real run** (`test_v3_run_audit.py`): names with umlauts and collisions, schema messages, derogation exceptions, single-operand groups, context-only scopes, definitions first, name unification, each semantic check (also where it must stay silent), coverage reasons, per-part status, reprocessing in another order, findings without an element in the review state.
@@ -531,6 +610,10 @@ Frontend tests:
 - `rule3Card.test.tsx`: the sentence written once, compact groups, rejected candidates and rule-set problems, folded restatements, entities declared by the system, extraction notes, the source-check and correction summary.
 - `ruleExtraction.test.tsx`: the call options of a 3.0 preview ("1 call - checks without a model", "Up to 3 calls - source check and one correction").
 - `rule3Review.test.tsx` also covers the export note: a problem of the rule set blocks the approved export, as the server does.
+- `ruleReview.test.tsx` covers the export plan: the page shows the backend's summary and excluded rules and computes no
+  readiness itself, a partial export asks for confirmation and sends the plan's hash, a changed plan is refused and
+  reloaded, a complete export needs no confirmation, a blocked plan disables the download, the plan is marked outdated
+  after a decision until the new one is in, and the dependency notes on a rule.
 
 ## 10. Limitations and decisions
 
@@ -624,7 +707,7 @@ Four selections (one held out), three repetitions of 3.0 with up to three calls,
 
 1. Run `docker compose up -d --build backend frontend`.
 2. For a single part, open Rule Extraction → Preview Rule Extraction → "Choose articles / § provisions" and tick one entry. A document without articles or § sections, such as the technical standard, offers its top-level clauses and annexes.
-3. Check that the preview shows prompt version 15. The preview is free; only "Start paid extraction" calls Bedrock.
+3. Check that the preview shows prompt version 17. The preview is free; only "Start paid extraction" calls Bedrock.
 4. A job extracted as Rule JSON 2.0 shows that its rules must be extracted again (§6).
 
 ### Stabilization of 2026-12-04 (offline, no paid call)

@@ -114,8 +114,8 @@ test("the definitions of a processed document are shown with their sources and f
   await expect(panel).toContainText("Text corrections from the structure review are applied");
 
   // the workflow goes on from here
-  await page.getByRole("button", { name: "Continue to Definition Extraction", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Definition Extraction", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Continue to Ontology Mapping", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ontology Mapping", exact: true })).toBeVisible();
   await page.getByRole("radio", { name: /No ontology available/ }).check();
   await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
   await expect(page.getByRole("button", { name: "Preview Rule Extraction" })).toBeVisible();
