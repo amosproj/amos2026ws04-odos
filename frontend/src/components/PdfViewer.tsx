@@ -1,6 +1,6 @@
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { rectsOnPage, type Rect } from "../structure";
 import { Icon } from "./Icon";
 import type { Provenance } from "../types";
@@ -17,8 +17,15 @@ export interface HighlightGroup {
   approximate?: boolean;
   /** The passage the reviewer just navigated to (a part of the rule): drawn with a focus ring. */
   focus?: boolean;
+  /** A parser warning: drawn as a dotted, hatched box so that it is never mistaken for a rule or the selected passage. */
+  warning?: boolean;
+  /** Part of a highlight layer rather than of what the reader navigated to: drawn, but never scrolled to. */
+  ambient?: boolean;
   title?: string;
 }
+
+/** What the page sidebar is given: the opened document, its page count and the page on screen. */
+export interface SidebarContext { pdf: pdfjs.PDFDocumentProxy | null; pages: number; page: number }
 
 interface Props {
   url: string;
@@ -28,9 +35,16 @@ interface Props {
   approximate?: boolean; // the box covers a whole Docling item that holds more than this element
   /** Several differently styled highlights; when given, `highlights` is not drawn. */
   groups?: HighlightGroup[];
+  /** Optional page sidebar (the minimap) beside the page; it shares this viewer's opened document. Return null to leave it closed. */
+  sidebar?: (ctx: SidebarContext) => ReactNode;
+  /** Optional controls in the toolbar: after the page controls (`toolbarStart`) and at its end, after the zoom (`toolbarEnd`). */
+  toolbarStart?: ReactNode;
+  toolbarEnd?: ReactNode;
+  /** Optional strip below the page (the document's coverage). */
+  footer?: ReactNode;
 }
 
-export function PdfViewer({ url, page, onPageChange, highlights, approximate = false, groups }: Props) {
+export function PdfViewer({ url, page, onPageChange, highlights, approximate = false, groups, sidebar, toolbarStart, toolbarEnd, footer }: Props) {
   const [pdf, setPdf] = useState<pdfjs.PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -101,8 +115,11 @@ export function PdfViewer({ url, page, onPageChange, highlights, approximate = f
     const all: HighlightGroup[] = groups ?? [{ boxes: highlights, approximate }];
     return all.flatMap((group) => rectsOnPage(group.boxes, pageNo, pageHeight.current, size.scale).map((rect) => ({ rect, group })));
   }, [groups, highlights, approximate, pageNo, size, rendered]);
-  const highlightTop = drawn.length ? Math.min(...drawn.map((d) => d.rect.top)) : null;
+  const focused = drawn.filter((d) => !d.group.ambient); // layers never move the page; only what was navigated to does
+  const highlightTop = focused.length ? Math.min(...focused.map((d) => d.rect.top)) : null;
 
+  // another page starts at its top (a highlight on it then scrolls into view, below)
+  useEffect(() => { wrap.current?.scrollTo?.({ top: 0 }); }, [pageNo]);
   useEffect(() => {
     if (highlightTop !== null && wrap.current) {
       wrap.current.scrollTo({ top: Math.max(0, highlightTop - 120), behavior: "smooth" });
@@ -122,23 +139,29 @@ export function PdfViewer({ url, page, onPageChange, highlights, approximate = f
           <span>/ {pages || "…"}</span>
         </label>
         <button onClick={() => onPageChange(pageNo + 1)} disabled={pageNo >= pages} aria-label="Next page"><Icon name="chevron-right" size={20} /></button>
+        {toolbarStart}
         <span className="spacer" />
         <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))} aria-label="Zoom out"><Icon name="minus" size={20} /></button>
-        <span className="muted">{Math.round(zoom * 100)}%</span>
+        <span className="muted pdf-zoom">{Math.round(zoom * 100)}%</span>
         <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))} aria-label="Zoom in"><Icon name="plus" size={20} /></button>
         <button onClick={() => setZoom(1)} disabled={zoom === 1} aria-label="Reset zoom to 100%" title="Fit the page to the panel width"><Icon name="fit" size={18} /></button>
+        {toolbarEnd}
       </div>
-      <div className="pdf-scroll" ref={wrap}>
-        {!pdf && <p className="muted pad">Loading PDF…</p>}
-        <div className="pdf-page" style={size ? { width: size.w, height: size.h } : undefined}>
-          <canvas ref={canvas} />
-          {drawn.map(({ rect: r, group: g }, i) => (
-            <div key={i} className={`hl${g.approximate ? " approx" : ""}${g.tone ? ` tone-${g.tone}` : ""}${g.status ? ` st-${g.status}` : ""}${g.edited ? " edited" : ""}${g.focus ? " focus" : ""}`}
-                 title={g.title ?? (g.approximate ? "Box of the whole source item; this element is only part of its text" : undefined)}
-                 style={{ left: r.left - 2, top: r.top - 2, width: r.width + 4, height: r.height + 4 }} />
-          ))}
+      <div className="pdf-body">
+        {sidebar?.({ pdf, pages, page: pageNo })}
+        <div className="pdf-scroll" ref={wrap}>
+          {!pdf && <p className="muted pad">Loading PDF…</p>}
+          <div className="pdf-page" style={size ? { width: size.w, height: size.h } : undefined}>
+            <canvas ref={canvas} />
+            {drawn.map(({ rect: r, group: g }, i) => (
+              <div key={i} className={`hl${g.approximate ? " approx" : ""}${g.tone ? ` tone-${g.tone}` : ""}${g.status ? ` st-${g.status}` : ""}${g.edited ? " edited" : ""}${g.focus ? " focus" : ""}${g.warning ? " lay-warning" : ""}`}
+                   title={g.title ?? (g.approximate ? "Box of the whole source item; this element is only part of its text" : undefined)}
+                   style={{ left: r.left - 2, top: r.top - 2, width: r.width + 4, height: r.height + 4 }} />
+            ))}
+          </div>
         </div>
       </div>
+      {footer}
     </div>
   );
 }

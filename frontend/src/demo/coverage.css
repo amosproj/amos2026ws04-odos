@@ -1,0 +1,133 @@
+/* Figures, page thumbnails, highlight layers and rule coverage of the Document View. Only existing tokens (styles.css): palette, review colours, tones. */
+.pdf-body { flex: 1; min-height: 0; display: flex; }
+
+/* ---- figures above the workspace: the same vocabulary as the Ontology Mapping metrics, in one compact row ------------------ */
+.insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; padding: clamp(12px, 1.4vw, 20px) clamp(16px, 2vw, 32px) 0; }
+.insight { position: relative; display: flex; align-items: center; min-width: 0; border: 1px solid transparent; border-radius: var(--r); background: var(--panel); transition: border-color .15s; }
+.insight:hover:not(.empty), .insight.active { border-color: var(--info-line); }
+.insight-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 10px 18px; border: 0; background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; border-radius: var(--r); }
+.insight-main:disabled { cursor: default; }
+.insight-main:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -2px; }
+.insight-main strong { font-size: clamp(22px, 2vw, 28px); font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.insight.tone-warn .insight-main strong { color: var(--warn); }
+.insight.empty .insight-main strong { color: var(--muted); }
+.insight-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.insight-text > span { color: var(--text); font-size: 14px; }
+.insight-go { margin-left: auto; display: inline-grid; place-items: center; color: var(--muted); opacity: .55; transition: opacity .15s, color .15s, transform .15s; }
+.insight-main:hover .insight-go, .insight-main:focus-visible .insight-go { opacity: 1; color: var(--accent-hover); transform: translateX(2px); }
+.insight-text small { overflow: hidden; color: var(--muted); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
+.insight-nav { flex: none; display: flex; align-items: center; gap: 2px; padding-right: 10px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.insight-nav span { min-width: 54px; text-align: center; }
+.insight-nav button { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer; }
+.insight-nav button:hover { border-color: var(--accent); color: var(--accent-hover); }
+
+/* ---- the PDF toolbar's two additions: page thumbnails and highlight layers ------------------------------------------------ */
+.pdf-tools-sep { align-self: stretch; width: 1px; margin: 8px 2px; background: var(--border); }
+.pdf-toolbar button[aria-pressed="true"], .pdf-toolbar .pdf-layers > button.on { border-color: var(--info-line); color: var(--accent-hover); background: var(--sel); }
+.pdf-toolbar .pdf-layers > button { position: relative; }
+.tb-badge { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--btn); color: var(--on-accent); font-size: 10.5px; font-weight: 700; line-height: 1; }
+/* shown only while the page on screen does not hold the selected passage */
+.pdf-toolbar .pdf-back { display: inline-flex; align-items: center; width: auto; height: 32px; padding: 0 12px; gap: 6px; border-radius: 999px; border-color: var(--info-line); color: var(--accent-hover); font-size: 13px; white-space: nowrap; }
+.cov-layers { min-width: 290px; max-width: 330px; padding: 6px 4px 4px; font-size: 14px; text-align: left; }
+.cov-layers-title { margin: 0 10px; font-weight: 600; }
+.cov-layers-lead { margin: 2px 10px 6px; color: var(--muted); font-size: 12.5px; }
+.cov-layers ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.cov-layers label { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: var(--r-sm); cursor: pointer; }
+.cov-layers label:hover:not(.off) { background: var(--hover); }
+.cov-layers label.off { opacity: .55; cursor: not-allowed; }
+.cov-layers input { margin-top: 3px; accent-color: var(--accent); }
+.cov-layers strong { display: block; font-weight: 500; }
+.cov-layers small { display: block; color: var(--muted); font-size: 12.5px; }
+/* a narrow PDF panel: smaller toolbar buttons, the zoom figure steps aside */
+@container pdfpane (max-width: 720px) {
+  .pane.left .pdf-toolbar { gap: 6px; padding: 10px 12px; font-size: 14px; }
+  .pane.left .pdf-toolbar button { width: 36px; height: 36px; border-radius: 10px; }
+  .pane.left .pdf-toolbar .pdf-back { width: auto; height: 30px; }
+  .pane.left .pdf-toolbar .pageinput { gap: 6px; }
+  .pane.left .pdf-toolbar .pageinput input { width: 52px; height: 36px; border-radius: 10px; }
+}
+@container pdfpane (max-width: 520px) {
+  .pane.left .pdf-toolbar .pdf-zoom, .pane.left .pdf-toolbar .pdf-tools-sep { display: none; }
+}
+@media (max-width: 640px) {
+  .insights { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .insight-main { gap: 10px; padding: 8px 12px; }
+  .insight-text small { display: none; }
+  .insight-nav span { min-width: 40px; }
+}
+
+/* ---- rule coverage: a slim bar under the page ------------------------------------------------------------------------------ */
+.covbar { flex: none; display: flex; flex-direction: column; gap: 7px; padding: 9px 18px 12px; border-top: 1px solid var(--border); background: var(--bar); font-size: 12.5px; }
+.covbar-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.covbar-label { flex: none; color: var(--text); font-weight: 500; }
+.covbar-line { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.covbar-line.pointed { color: var(--text); }
+.covbar-link { padding: 0; border: 0; background: none; color: var(--accent-hover); font: inherit; cursor: pointer; }
+.covbar-link:hover { text-decoration: underline; }
+.covbar .om-pop-panel { top: auto; bottom: calc(100% + 8px); }
+.cov-legend { min-width: 290px; max-width: 340px; padding: 8px 10px; }
+.cov-legend .cov-summary { margin: 0 0 8px; font-weight: 500; }
+.cov-legend ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.cov-legend li { display: flex; align-items: center; gap: 8px; }
+.cov-legend .cov-note { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; }
+.hm-bar { position: relative; }
+.hm-row { display: flex; height: 8px; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--muted) 12%, transparent); transition: height .15s; }
+.hm-bar:hover .hm-row, .hm-row:focus-within { height: 12px; }
+.hm-cell { position: relative; flex: 1 1 0; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; cursor: pointer; }
+.hm-cell:hover .hm-fill { filter: brightness(1.3); }
+.hm-cell:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -2px; z-index: 2; }
+.hm-fill { position: absolute; inset: 0; display: flex; flex-direction: column-reverse; background: color-mix(in srgb, var(--muted) 20%, transparent); } /* processed, no rule on the page */
+.hm-fill.ex-unknown { background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.hm-fill.ex-outside { background: none; }                                                                                /* not processed: the bar's own ground shows */
+.hm-fill.incomplete::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--danger); }         /* an actual problem: the extraction lost a part here */
+.seg { display: block; flex-basis: 0; min-height: 2px; opacity: .85; }
+.seg.accepted { background: var(--st-accepted); } .seg.pending { background: var(--st-pending); } .seg.rejected { background: var(--st-rejected); } .seg.unreviewed { background: var(--accent); }
+/* the page on screen: a thin marker through the bar */
+.hm-now { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); pointer-events: none; box-shadow: 0 0 0 1px var(--bar); }
+.sw { display: inline-block; flex: none; width: 14px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--muted) 20%, transparent); }
+.sw.seg { min-height: 0; opacity: .85; } .sw.unreviewed { background: var(--accent); }
+.sw.ex-processed { background: color-mix(in srgb, var(--muted) 20%, transparent); }
+.sw.ex-unknown { background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.sw.ex-outside { background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.sw.incomplete { background: linear-gradient(var(--danger) 0 35%, color-mix(in srgb, var(--muted) 20%, transparent) 35%); }
+
+/* ---- page strip -------------------------------------------------------------------------------------------------------- */
+.mm { flex: none; display: flex; width: 132px; min-height: 0; border-right: 1px solid var(--border); background: var(--bar); }
+.mm-scroll { flex: 1; min-width: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.mm-list { position: relative; margin: 0; padding: 0; list-style: none; }
+.mm-row { position: absolute; left: 10px; right: 10px; }
+.mm-item { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 100%; padding: 3px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
+.mm-item:hover { background: var(--hover); }
+.mm-item.current { border-color: var(--accent); background: var(--sel); color: var(--text); }
+.mm-item.outside .mm-thumb { opacity: .55; }
+.mm-thumb { display: block; flex: none; overflow: hidden; background: var(--viewer); border: 1px solid var(--border); }
+.mm-thumb canvas { display: block; }
+.mm-thumb:not(.drawn) canvas { visibility: hidden; }
+.mm-foot { display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; min-width: 0; height: 20px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.mm-item.current .mm-no { color: var(--accent-hover); font-weight: 700; }
+.mm-chips { display: inline-flex; flex-wrap: nowrap; justify-content: flex-end; gap: 3px; min-width: 0; overflow: hidden; }
+.mm-chip { --c: var(--muted); display: inline-flex; align-items: center; gap: 2px; height: 16px; padding: 0 4px 0 3px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--c) 38%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font-size: 10.5px; font-weight: 700; line-height: 1; }
+.mm-chip.rules.accepted { --c: var(--st-accepted); } .mm-chip.rules.pending { --c: var(--st-pending); } .mm-chip.rules.rejected { --c: var(--st-rejected); } .mm-chip.rules.unreviewed { --c: var(--accent); }
+.mm-chip.warn { --c: var(--warn); } .mm-chip.incomplete { --c: var(--danger); }
+.mm-chip.def { --c: rgb(187, 164, 247); } /* the definition tone of .hl.tone-definition (styles.css) */
+/* a narrow panel keeps the PDF: the strip steps aside (it stays opened in the settings and returns when the panel is wide again) */
+.pane.left { container-type: inline-size; container-name: pdfpane; }
+@container pdfpane (max-width: 540px) { .mm { display: none; } }
+
+/* ---- highlight layer: parser warnings. A dotted, hatched box: never the solid amber of the plain highlight, never a rule's tone ---- */
+.pdf-page .hl.lay-warning { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 22%, transparent) 0 4px, transparent 4px 8px); border: 1.5px dotted var(--warn); }
+@media (max-width: 1000px) { .mm { width: 116px; } }
+
+/* ---- a narrow structure panel in the Document View: tabs, review button and tree tools stay on few, tidy lines -------------- */
+.demo-result .pane.right { container-type: inline-size; container-name: structpane; }
+@container structpane (max-width: 600px) {
+  .lsr-document-toolbar { flex-wrap: nowrap; gap: 4px; padding-right: 10px; }
+  .lsr-document-toolbar .tabs { flex: 1 1 auto; flex-wrap: nowrap; gap: 0; padding: 0 6px; }
+  .lsr-document-toolbar .tabs button { padding: 14px 8px 12px; font-size: 15px; }
+  .lsr-document-toolbar .lsr-open-review { padding: 6px 12px; white-space: nowrap; }
+  .lsr-document-toolbar .lsr-open-review .wide-only { display: none; }
+  .demo-result .tree-tools { gap: 8px 6px; padding: 10px 12px; }
+  .demo-result .tree-search { flex: 1 1 120px; min-width: 120px; height: 40px; }
+  .demo-result .tree-tools button { height: 40px; padding: 0 10px; font-size: 13.5px; white-space: nowrap; }
+  .demo-result .marks-legend { gap: 2px 10px; font-size: 12px; }
+}

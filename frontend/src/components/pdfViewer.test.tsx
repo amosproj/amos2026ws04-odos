@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PdfViewer } from "./PdfViewer";
+import { PdfViewer, type HighlightGroup } from "./PdfViewer";
 import { box } from "../testing";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -92,5 +92,30 @@ describe("PDF viewport stability", () => {
     expect(host.textContent).toContain("125%");
     await show([], 2);
     expect(fake.getPage).toHaveBeenLastCalledWith(2);
+  });
+  it("draws layer highlights without scrolling to them, and a warning in its own style", async () => {
+    const layer = (over = {}) => ({ boxes: [box(1, 10, 500, 60, 450)], ambient: true, ...over });
+    const render = async (groups: Array<{ boxes: HighlightGroup["boxes"]; ambient?: boolean; warning?: boolean }>) => { await act(async () => { root.render(<PdfViewer url="test.pdf" page={1} onPageChange={onPageChange} highlights={[]} groups={groups} />); }); };
+    await render([layer({ warning: true })]); await measure(600);
+    expect(host.querySelectorAll(".hl.lay-warning")).toHaveLength(1);
+    expect(scroll).not.toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
+    await render([layer({ warning: true }), { boxes: [box(1, 10, 300, 60, 250)] }]); // a navigated-to passage is still scrolled to
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
+  });
+  it("starts another page at its top", async () => {
+    await show([], 1); await measure(600);
+    scroll.mockClear();
+    await show([], 2);
+    expect(scroll).toHaveBeenCalledWith({ top: 0 });
+  });
+  it("renders the sidebar, toolbar and footer slots around the page, sharing its document", async () => {
+    const sidebar = vi.fn(({ pages, page }: { pages: number; page: number }) => <aside className="side">{page}/{pages}</aside>);
+    await act(async () => { root.render(<PdfViewer url="test.pdf" page={2} onPageChange={onPageChange} highlights={[]} sidebar={sidebar}
+      toolbarStart={<i className="start" />} toolbarEnd={<i className="end" />} footer={<div className="foot" />} />); });
+    expect(host.querySelector('[aria-label="Next page"] + .start')).not.toBeNull();       // right after the page controls
+    expect(host.querySelector(".pdf-toolbar > .end:last-child")).not.toBeNull();          // after the zoom
+    expect(host.querySelector(".pdf > .foot:last-child")).not.toBeNull();                 // below the page
+    expect(host.querySelector(".pdf-body > .side")!.textContent).toBe("2/2");
+    expect(sidebar).toHaveBeenLastCalledWith(expect.objectContaining({ pdf: expect.objectContaining({ numPages: 2 }) }));
   });
 });
