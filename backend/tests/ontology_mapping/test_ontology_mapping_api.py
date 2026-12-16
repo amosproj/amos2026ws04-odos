@@ -427,3 +427,23 @@ def test_auto_acceptable_needs_a_clear_name_match_without_warnings():
     assert auto_acceptable({"candidates": [cand(0.93, evidence=doc)], "warnings": []}, "property") is None  # a quantity of the term
     assert auto_acceptable({"candidates": [cand(0.93, evidence=doc)], "warnings": []}, "property", symbol=True)["objectId"] == "a"
     assert auto_acceptable({"candidates": [cand(1.0)], "warnings": []}, "property")["objectId"] == "a"  # the property's own label
+
+
+def test_the_whole_ontology_is_readable_for_the_graph_explorer(api):
+    client, job_id, _ = api
+    assert client.get(f"/api/jobs/{job_id}/ontology-mapping/ontology").json() == {"ontology": None, "terms": []}
+    view = put_ontology(client, job_id).json()
+    body = client.get(f"/api/jobs/{job_id}/ontology-mapping/ontology").json()
+    assert body["ontology"] == view["ontology"]
+    terms = {t["id"]: t for t in body["terms"]}
+    assert len(terms) == view["ontology"]["termCount"]  # every term, not only the ones the mapping refers to
+    # the same summaries as the review rows, so the graph never needs a second shape
+    for r in view["rows"]:
+        for term_id, summary in r["terms"].items():
+            assert terms[term_id] == summary
+    # parents, owners and ranges are the ontology's own statements: each names a term of the ontology or an outside IRI
+    assert any(t["parents"] for t in terms.values()) and any(t["owner"] for t in terms.values())
+    for t in terms.values():
+        assert {"id", "label"} <= set(t["owner"] or {"id": 0, "label": 0})
+    # reading it changes nothing
+    assert client.get(f"/api/jobs/{job_id}/ontology-mapping").json()["rows"] == view["rows"]

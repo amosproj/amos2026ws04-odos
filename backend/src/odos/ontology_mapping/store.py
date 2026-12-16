@@ -474,6 +474,16 @@ def _short_iri(iri: str) -> str:
     return re.split(r"[#/]", iri.rstrip("#/"))[-1] or iri
 
 
+def ontology_terms(directory: Path) -> dict:
+    """Every term of the current ontology version, in the form the review rows use (read-only; for the graph explorer,
+    which shows the ontology's own hierarchy, domains and ranges). Without an ontology: `{"ontology": null, "terms": []}`."""
+    state, ontology = read(directory)
+    if state is None or ontology is None:
+        return {"ontology": None, "terms": []}
+    terms = ontology.by_id()
+    return {"ontology": state["ontology"], "terms": [_term_summary(t, terms) for t in ontology.terms]}
+
+
 def search_terms(directory: Path, query: str, limit: int = 25) -> list[dict]:
     """Ontology terms for a manual choice: label, local name, synonym or description contains the query."""
     _, ontology = _require(directory)

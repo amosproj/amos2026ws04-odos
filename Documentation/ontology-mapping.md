@@ -114,7 +114,7 @@ domains and gave no gain (section 12), so they stay off.
 ## 5. API
 
 Under `/api/jobs/{job_id}/ontology-mapping`; none calls a model: `POST /ontology` (multipart `file`, `source`), `GET`
-(review view), `POST /regenerate`, `POST /decisions`, `DELETE`, `GET /terms?q=`, `GET /history`, `GET /export.json`,
+(review view), `GET /ontology` (every term of the stored ontology, read-only, for the graph view), `POST /regenerate`, `POST /decisions`, `DELETE`, `GET /terms?q=`, `GET /history`, `GET /export.json`,
 `GET /export.sssom.tsv?candidates=`, `GET /llm-context`.
 
 Review rules: a reviewer name is required; accepting needs a relation, and a comment for `skos:exactMatch`, an uncertain

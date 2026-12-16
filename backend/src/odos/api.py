@@ -652,6 +652,14 @@ def delete_ontology_mapping(job_id: str) -> Response:
     return Response(status_code=204)
 
 
+@app.get("/api/jobs/{job_id}/ontology-mapping/ontology")
+def get_ontology_terms(job_id: str) -> dict:
+    """Every term of the uploaded ontology with its parents, owner and range, as stated by the ontology (read-only)."""
+    with _lock:
+        directory = _definitions_directory(job_id)
+        return _mapping(lambda: om.ontology_terms(directory))
+
+
 @app.get("/api/jobs/{job_id}/ontology-mapping/terms")
 def search_ontology_terms(job_id: str, q: str = "", limit: int = 25) -> list[dict]:
     with _lock:
