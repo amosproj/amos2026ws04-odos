@@ -306,7 +306,9 @@ def test_an_issue_several_datapoints_share_is_shown_once_in_the_finding(spec_rul
 
 
 def test_unsupported_rules_are_needs_review_and_never_evaluated(spec_rules, binding, twin03):
-    next(r for r in spec_rules["rules"] if r["id"] == RULE)["require"]["args"][0]["op"] = "in"
+    rule = next(r for r in spec_rules["rules"] if r["id"] == RULE)
+    rule["require"]["args"][0]["op"] = "in"
+    rule["when"] = {"op": "in", "args": [{"value": 1}, {"value": 1}]}  # unsupported applicability too: no screen
     result = run(spec_rules, twin03, binding, NoEngine())
     assert {r.status for r in result.records} == {"NEEDS_REVIEW"}
     assert {f.status for f in result.report.findings} == {"needs_data"}

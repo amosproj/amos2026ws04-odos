@@ -60,7 +60,7 @@ from fractions import Fraction
 
 from odos.rule_json import units
 from odos.rule_json.model import (
-    derived_facts,
+    computed_facts,
     governing_scopes,
     implied_link,
     is_a,
@@ -353,7 +353,7 @@ class _Converter:
         self.series_leaves: dict[str, tuple[str, object, str]] = {}  # leaf key -> (series collection, `any` form, pointer)
         self.entities = ruleset.get("entities") or {}
         self.facts = ruleset.get("facts") or {}
-        self.derived = derived_facts(ruleset)
+        self.derived = computed_facts(ruleset)  # a definition that only says how a value is measured: read like a fact
         self.rules = rules_by_id(ruleset)
         self.rule_index = {r.get("id"): i for i, r in enumerate(ruleset.get("rules") or []) if isinstance(r, dict)}
         self.datapoints: dict[str, DatapointSpec] = {}
@@ -1547,8 +1547,8 @@ class _Converter:
         text = (rule.get("text") or rid)[:200]
         replaces = [c for c in changes if c.effect == "replace"]
         alternatives = [c for c in changes if c.effect == "alternative"]
-        if len(replaces) > 1:
-            raise _Unsupported(pointer, "replace", f"{rid} has {len(replaces)} replace exceptions (competing replacements)")
+        if len(replaces) > 1:  # pointed at the second replacement: the one that competes
+            raise _Unsupported(replaces[1].pointer, "replace", f"{rid} has {len(replaces)} replace exceptions (competing replacements)")
 
         negative = modality in NEGATIVE_MODALITIES
         plain = top and not negative and not replaces and not alternatives

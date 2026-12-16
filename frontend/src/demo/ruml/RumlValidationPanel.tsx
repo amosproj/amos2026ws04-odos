@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { MappingProposals } from "./MappingProposals";
 import { Icon } from "../../components/Icon";
 import { readJsonFile } from "../jsonFiles";
+import { getOntologyMapping } from "../live";
+import type { OntologyInfo } from "../ontologyMapping";
 import {
   checkRumlInputs, getRumlResult, getRumlRun, rumlProblem, rumlStatus, startRumlValidation, watchRumlRun,
-  type ExportPlan, type MappingIssue, type RuleSetChoice, type RumlApiStatus, type RumlInputs, type RumlRun, type RumlRunResult, type RunInputs,
+  type ExportPlan, type MappingIssue, type RuleSetChoice, type RumlApiStatus, type RumlInputs, type RumlRun, type RumlRunResult, type RunInputs, type SavedProposal,
 } from "./rumlApi";
 import "./ruml.css";
 
@@ -141,11 +143,13 @@ export function MappingSummaryView({ inputs }: { inputs: RunInputs }) {
   );
 }
 
-export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
+export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = [], onResult }: {
   /** the rule source: a document's rules (the panel adds which: approved or draft), an uploaded Rule JSON file, or none */
   rules: { jobId: string } | { file: File } | null;
   twinFile: File | null;
   choice: RumlChoice;
+  /** the mapping proposals saved with the document */
+  savedProposals?: SavedProposal[];
   onResult: (result: RumlRunResult) => void;
 }) {
   const mappingInput = useRef<HTMLInputElement>(null);
@@ -164,6 +168,7 @@ export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
   const [acknowledged, setAcknowledged] = useState<string | null>(choice.acknowledged);
   // a partial approved export waiting for the user's decision (from the input check or the mapping proposals)
   const [plan, setPlan] = useState<{ plan: ExportPlan; changed: boolean } | null>(null);
+  const [jobOntology, setJobOntology] = useState<OntologyInfo | null>(null);
   const changedPlan = useRef<string | null>(null); // the new plan of a 409, still to be confirmed
   const watching = useRef<AbortController | null>(null);
 
@@ -174,6 +179,17 @@ export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
   }, []);
 
   useEffect(() => { Object.assign(choice, { mappingFile, schemaFile, ruleSet, acknowledged }); }, [choice, mappingFile, schemaFile, ruleSet, acknowledged]);
+
+  // the document's own ontology, when it has one: its reviewed mappings preselect classes, and a TerminusDB schema can
+  // be the twin schema without uploading it again
+  const jobId = rules && "jobId" in rules ? rules.jobId : null;
+  useEffect(() => {
+    setJobOntology(null);
+    if (!jobId) return;
+    let live = true;
+    getOntologyMapping(jobId).then((v) => { if (live) setJobOntology(v.ontology); }, () => undefined);
+    return () => { live = false; };
+  }, [jobId]);
 
   // a document's rules are validated as approved unless the draft option was chosen; there is no silent fallback. A
   // partial approved export is read only with the plan the user confirmed
@@ -287,14 +303,18 @@ export function RumlValidationPanel({ rules, twinFile, choice, onResult }: {
         </div>
       </div>
       {fileProblem && <p className="alert error" role="alert">{fileProblem}</p>}
-      {!mappingFile && (
-        <MappingProposals rules={source} twinFile={twinFile} schemaFile={schemaFile}
-                          onExportRefused={exportRefused}
-                          onUse={(mapping, inferred) => {
-                            setMappingFile(mapping); if (inferred && !schemaFile) setSchemaFile(inferred);
-                            choice.runId = null; setRun(null); setRunProblem(null);
-                          }} />
-      )}
+      {(() => {
+        const proposals = (
+          <MappingProposals rules={source} twinFile={twinFile} schemaFile={schemaFile} jobOntology={jobOntology} saved={savedProposals}
+                            onExportRefused={exportRefused}
+                            onUse={(mapping, inferred) => {
+                              setMappingFile(mapping); if (inferred && !schemaFile) setSchemaFile(inferred);
+                              choice.runId = null; setRun(null); setRunProblem(null);
+                            }} />
+        );
+        // with a mapping chosen, the proposals and their saved reviews stay one click away
+        return mappingFile ? <details className="ruml-proposals-again"><summary>Mapping proposals and saved reviews</summary>{proposals}</details> : proposals;
+      })()}
 
       {checking && <p role="status">Checking rules, twin and mapping…</p>}
       {checkProblem && <div className="alert error" role="alert"><p>{checkProblem.message}</p><Issues issues={checkProblem.issues} /></div>}

@@ -3,7 +3,8 @@ the reviewed mapping comes out; nothing is stored on the server).
 
 Decisions (`kind`, `name`, `decision`):
 * entity: `confirm` | `reject` | `reset` | `correct` (with `classes`: the twin classes the entity really is; optional
-  `sharedWith`: entities whose classes these objects realise too, declared on both by this decision);
+  `sharedWith`: entities whose classes these objects realise too, declared on both by this decision; optional `exact`:
+  the chosen classes whose objects are exactly this entity and none of its subtypes, see the mapping contract);
 * fact: `confirm` | `reject` | `reset` | `choose` (with `candidate`: the id of one of the proposal's candidates, shown
   first or found among the further candidates) |
   `correct` (with `value`: a value spec the person wrote) | `missing` (the person confirms the data is not in the twin).
@@ -113,7 +114,11 @@ def apply_review(mapping: dict, proposal: dict, decisions: list[dict], *, review
                 shared = d.get("sharedWith") or []
                 if not isinstance(shared, list) or not all(isinstance(x, str) and x and x != name for x in shared):
                     raise ReviewError(f"entity {name}: sharedWith must list other entities")
-                entities[name] = {"classes": list(classes), **({"sharedWith": list(shared)} if shared else {}), "mapping": {
+                exact = d.get("exact") or []  # the person's statement: objects of these classes are this entity, no subtype
+                if not isinstance(exact, list) or not set(exact) <= set(classes) or not all(isinstance(x, str) for x in exact):
+                    raise ReviewError(f"entity {name}: exact must list some of the chosen classes")
+                entities[name] = {"classes": list(classes), **({"exact": list(exact)} if exact else {}),
+                                  **({"sharedWith": list(shared)} if shared else {}), "mapping": {
                     "predicate_id": "skos:exactMatch", "object_id": list(classes), "status": "proposed",
                     "mapping_justification": "semapv:ManualMappingCuration", **({"comment": d["comment"]} if d.get("comment") else {})}}
                 _confirm(entities[name]["mapping"], rid, curated=True)

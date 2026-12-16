@@ -27,10 +27,9 @@ Contradictions are reported, and the reuse is then withheld:
 
 Two entities reusing one term are reported too, because a twin binding has to share the term between them explicitly.
 
-The result names ontology terms. `twin_entity_classes` turns the reusable ones into the class lists of a twin
-binding: for TerminusDB, local class names, with subclasses included because an object has exactly one type. Paths,
-units, filters and aggregations are not decided here. The contract with the consumer, the twin-mapping generator, is
-Documentation/ontology-mapping.md, section 9.
+The result names ontology terms. The consumer (`validation/shared/anchors.py`, used by the twin-mapping generator) turns
+the reusable ones into twin classes (the term's class and its subclasses); paths, units, filters and aggregations are not
+decided here. The contract with the consumer is Documentation/ontology-mapping.md, section 9.
 
 Identity (version 0.2). The document names the rule set it was computed for, so that the consumer can confirm the
 reviewed anchors instead of only proposing them (conventions fixed by the consumer, `validation/shared/anchors.py` of the
@@ -44,6 +43,9 @@ RUML work):
   extracted with.
 A rule set without a document id has no identity and is refused; a mapping set that does not belong to the ontology is
 refused too (`RuleSetIdentityError`).
+
+`alignment_for` computes the alignment of a job's reviewed mappings for a rule set the caller gives, from one read of
+the mapping state: the twin-mapping step calls it with exactly the rule set it uses, so the identity always matches.
 """
 
 from __future__ import annotations
@@ -52,7 +54,10 @@ import hashlib
 import json
 from collections import defaultdict
 
-from odos.ontology_mapping.llm_context import MEANING_UNCERTAINTY, _defined_by, _same_name
+from pathlib import Path
+
+from odos.ontology_mapping import store
+from odos.ontology_mapping.llm_context import MEANING_UNCERTAINTY, _defined_by, _definitions, _same_name, applicable_entries
 from odos.ontology_mapping.model import Decision, Ontology
 
 FORMAT, VERSION = "odos-rule-alignment", "0.2"  # 0.2 adds `ruleSet` and `mappingSetId` to 0.1; the contract is in Documentation/ontology-mapping.md, section 9
@@ -246,27 +251,19 @@ def align(rules: dict, entries: list[dict], ontology: Ontology, decisions: list[
     return result
 
 
-def twin_entity_classes(alignment: dict, ontology: Ontology, instantiated: set[str] | None = None) -> dict[str, list[str]]:
-    """The twin classes of each entity with a reusable term: the term's class and its subclasses (an object has one
-    type), without the subtrees another entity reuses more specifically, kept to the classes the twin instantiates when
-    `instantiated` is given. Names are the terms' local names (TerminusDB class names)."""
-    below: dict[str, set[str]] = defaultdict(set)
-    for term_id, ups in _ancestors(ontology).items():
-        for up in ups:
-            below[up].add(term_id)
-    terms = ontology.by_id()
-    claimed = {r["reuse"]["termId"] for r in alignment["entities"].values() if r["reuse"]}
-    out = {}
-    for name, record in alignment["entities"].items():
-        if not record["reuse"]:
-            continue
-        root = record["reuse"]["termId"]
-        mine = {root} | below[root]
-        for other in claimed - {root}:
-            if other in below[root]:
-                mine -= {other} | below[other]
-        local = {terms[t].localName for t in mine if t in terms}
-        if instantiated is not None:
-            local = (local & instantiated) or {terms[root].localName}
-        out[name] = sorted(local)
-    return out
+def alignment_for(directory: Path, rules: dict) -> dict | None:
+    """The alignment of a job's reviewed ontology mappings for exactly `rules` (pass the rule set the consumer receives),
+    from one read of the mapping state, with its mapping set. None when the job has no ontology. Only accepted decisions
+    that still apply are reused (none while the definitions are not current; `summary.definitionsState` says why).
+    Raises store.MappingError when the stored mapping cannot be read and RuleSetIdentityError for rules without a
+    document id. Reads only: no extraction, no write, no model."""
+    state, ontology = store.read(Path(directory))
+    if state is None or ontology is None:
+        return None
+    decisions = [Decision.model_validate(d) for d in state.get("decisions", [])]
+    definitions, definitions_state = _definitions(Path(directory))
+    accepted = [d for d in decisions if d.status == "accepted"]
+    entries = applicable_entries(accepted, ontology, definitions) if definitions is not None else []
+    result = align(rules, entries, ontology, decisions, mapping_set_id=state["mappingSetId"])
+    result["summary"]["definitionsState"] = definitions_state
+    return result

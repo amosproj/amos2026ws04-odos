@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RuleValidationResults, type ValidationReport } from "../RuleValidationResults";
-import { decisiveChecks, legalPlace, summarize, whyTree } from "./explanation";
+import { decisiveChecks, factNames, factValues, legalPlace, rowsOf, summarize, whyTree } from "./explanation";
 import { exactDifference, formula, readableTerm } from "./formula";
 import { RumlFindingDetails, rumlCardExtras, rumlDescribe } from "./RumlResultDetails";
 import type { RumlRecord, RumlRunResult, TermValue } from "./rumlApi";
@@ -262,6 +262,19 @@ describe("explanation helpers", () => {
     expect(c.calc.map((t) => t.value)).toEqual(["1.5", "4.2", "4.2"]);
   });
 
+  it("shows the value read for a boolean requirement titled with the legal sentence", () => {
+    // the converter titles the requirement with the sentence; only its expression names the fact it tests
+    const handrail: RumlRecord = { ...distanceRecord("StairFlight/f1", "0", "NON_COMPLIANT"), ruleId: "r-34-6", leaves: [], terms: {},
+      nodes: [node("1", "root", "root", "false", "AND"), node("1.1", "applicability", "A", "true"),
+        { ...node("1.2", "requirement", "Treppen müssen einen festen und griffsicheren Handlauf haben.", "false"),
+          expression: "(($exists(treppe__hat_handlauf)) ? (treppe__hat_handlauf = true) : null)" }],
+      inputValues: { treppe__hat_handlauf: { name: "Handlauf vorhanden", fact: "treppe.hat_handlauf", kind: "boolean", value: false } },
+      inputEvidence: {} };
+    const [c] = decisiveChecks(handrail);
+    const [row] = rowsOf(c, factNames(handrail), factValues(handrail));
+    expect([row.required, row.actual]).toEqual(["yes", "no"]);
+  });
+
   it("puts the one comparison a result rests on into the cards, with the shortfall, and marks a missing value as blocking", () => {
     const s = summarize(records[1]);
     expect(s.single).toMatchObject({ required: "≥ 4.2 m", actual: "4.19 m", tone: "bad", result: "Fails" });
@@ -291,6 +304,10 @@ describe("formulas", () => {
     expect(readableTerm("sum $item in gebaeude.nutzungseinheiten: $item.brutto_grundflaeche", new Map([["gebaeude.nutzungseinheiten", "Nutzungseinheiten"]])))
       .toBe("Sum of Brutto grundflaeche over Nutzungseinheiten");
     expect(readableTerm("gebaeude.wandhoehe", names)).toBe("Wandhöhe");
+    // the rule names the item variable; a count's expression filters the items
+    const ways = new Map([["nutzungseinheit.rettungswege", "Rettungswege"]]);
+    expect(readableTerm("count $rw in nutzungseinheit.rettungswege: wahr", ways)).toBe("Count of Rettungswege");
+    expect(readableTerm("count $rw in nutzungseinheit.rettungswege: $rw.ist_zweiter", ways)).toBe("Count of Rettungswege with Ist zweiter");
   });
 
   it("subtracts two reported values exactly, as text", () => {
@@ -452,6 +469,16 @@ describe("results page", () => {
     expect(review()).not.toContain("applicability (1.1)");
   });
 
+  it("shows a not-applicable finding as a neutral decided result, not as one waiting for review", () => {
+    const na = { ...RESULT.report.findings[0], status: "not_applicable" as const };
+    act(() => root.render(<RuleValidationResults report={{ ...report, findings: [na] }} onBack={() => {}} />));
+    act(() => [...host.querySelectorAll<HTMLButtonElement>(".vr-filter")].find((b) => b.textContent!.includes("Not applicable"))!.click());
+    const box = host.querySelector(".vr-assessment")!;
+    expect(box.classList.contains("vr-not_applicable")).toBe(true);
+    expect(box.querySelector(".vr-assessment-symbol")!.textContent).toBe("–");
+    expect(box.textContent).toContain("Not applicable");
+  });
+
   it("finds findings by paragraph, object and rule, and every panel follows the selection", () => {
     render();
     act(() => [...host.querySelectorAll<HTMLButtonElement>(".vr-filter")].find((b) => b.textContent!.includes("All"))!.click());
@@ -542,5 +569,36 @@ it("separates multiple unrelated missing facts from decision blockers", () => {
     "no twin binding for gebaeude.klasse",
     "no twin binding for raum.flaeche",
   ]);
+});
+
+it("keeps a requirement's missing data blocking when the applicability is unknown too (engine record shape)", () => {
+  // as the engine reports r-33.2.1 for a usage unit: applicability and requirement both unknown, the requirement a leaf
+  // whose facts only its expression names (datapoints), and the deciding path the applicability
+  const record = missingRecord();
+  const requirement = { ...node("1.2", "requirement", "Für Nutzungseinheiten nach Absatz 1 muss der erste Rettungsweg …", "undefined"),
+    expression: "(($exists(nutzungseinheit__rettungswege__recorded) and nutzungseinheit__rettungswege__recorded = true) ? true : null)" };
+  const applies = { ...node("1.1.1", "condition", "nutzungseinheit.liegt_zu_ebener_erde", "undefined"),
+    expression: "(($exists(nutzungseinheit__liegt_zu_ebener_erde)) ? (nutzungseinheit__liegt_zu_ebener_erde = true) : null)" };
+  Object.assign(record, { status: "UNKNOWN_APPLICABILITY", decidingNodePath: "1.1",
+    nodes: [node("1", "root", "root", "undefined", "AND"), node("1.1", "applicability", "Anwendbarkeit", "undefined", "AND"), applies, requirement],
+    inputIssues: [
+      { source: "binding", datapoint: "nutzungseinheit__liegt_zu_ebener_erde", fact: "nutzungseinheit.liegt_zu_ebener_erde", code: "unbound", message: "no twin binding for nutzungseinheit.liegt_zu_ebener_erde" },
+      { source: "binding", datapoint: "nutzungseinheit__rettungswege", fact: "nutzungseinheit.rettungswege", code: "unbound", message: "no twin binding for nutzungseinheit.rettungswege" },
+      { source: "binding", datapoint: "gebaeude__klasse", fact: "gebaeude.klasse", code: "unbound", message: "no twin binding for gebaeude.klasse" },
+    ] });
+  const result = summarize(record);
+  expect(result.blocking).toEqual(["no twin binding for nutzungseinheit.liegt_zu_ebener_erde", "no twin binding for nutzungseinheit.rettungswege"]);
+  expect(result.nonDecisive).toEqual(["no twin binding for gebaeude.klasse"]);
+});
+
+it("does not count data read only below a decided condition as blocking", () => {
+  const record = missingRecord();
+  record.nodes = [node("1", "root", "root", "undefined", "AND"), node("1.1", "applicability", "A", "true", "OR"),
+    node("1.1.1", "part", "gebaeude.ist_schule", "true"), node("1.1.2", "part", "gebaeude.klasse", "undefined"),
+    node("1.2", "requirement", "treppe.rettungsweg", "undefined")];
+  record.inputIssues.push({ source: "binding", datapoint: "gebaeude__klasse", fact: "gebaeude.klasse", code: "unbound", message: "no twin binding for gebaeude.klasse" });
+  const result = summarize(record);
+  expect(result.blocking).toEqual(["no twin binding for treppe.rettungsweg"]);
+  expect(result.nonDecisive).toEqual(["no twin binding for gebaeude.klasse"]);
 });
 });

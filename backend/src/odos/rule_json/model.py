@@ -154,6 +154,23 @@ def derived_facts(ruleset: dict) -> dict[str, str]:
     return out
 
 
+def computed_facts(ruleset: dict) -> dict[str, str]:
+    """The derived facts whose value the rule set computes: `derived_facts` without the declared facts whose definition
+    gives no computable meaning (`means` is only `unresolved`). Such a definition states how a quantity is measured
+    ("Wandhöhe ist das Maß von der Geländeoberfläche bis ..."), not how to compute it from other facts; its value is a
+    measured value like any declared fact, read from the twin where a person confirmed the reading, and unknown where
+    no reading is confirmed. The definition itself is unchanged and stays part of the rule set and its review."""
+    facts = ruleset.get("facts") or {}
+    by_id = {r.get("id"): r for r in ruleset.get("rules", []) if isinstance(r, dict)}
+    out: dict[str, str] = {}
+    for name, rid in derived_facts(ruleset).items():
+        means = (by_id.get(rid) or {}).get("means")
+        measured = isinstance(means, dict) and "unresolved" in means and isinstance(facts.get(name), dict)
+        if not measured:
+            out[name] = rid
+    return out
+
+
 # ── scopes ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def scope_parts(scope: dict) -> list[str]:

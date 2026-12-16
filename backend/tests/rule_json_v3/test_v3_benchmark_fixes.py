@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from odos.rule_json import units
+import pytest
 from odos.rule_json.validate import validate
 
 ENTITIES = {"product": {"label": "Product"}}
@@ -48,4 +49,16 @@ def test_the_degree_celsius_as_documents_write_it_is_a_registered_unit():
     assert units.parse("°C") == units.parse("Cel") == units.parse("℃")
     hot = rule("r-1", require={"op": "<=", "args": [{"fact": "product.max_temperature"}, {"value": 110, "unit": "°C"}]})
     report = validate(ruleset(hot))
+    assert not any(f["code"] == "unknown_unit" for f in report.findings) and report.valid
+
+
+def test_the_newton_metre_as_documents_write_it_is_a_registered_unit_and_nm_stays_the_nanometre():
+    nm_upper, newton_metre = units.parse("Nm"), units.parse("N.m")
+    assert (nm_upper.dim, nm_upper.factor) == (newton_metre.dim, newton_metre.factor)
+    assert nm_upper.dim == units.parse("J").dim  # a moment, not a length
+    with pytest.raises(units.UnknownUnit):  # lowercase "nm" is the nanometre, which the registry does not have (no
+        units.parse("nm")                   # nano prefix): it is never read as the newton metre
+    facts = {**FACTS, "product.tilting_moment": {"label": "tilting moment", "type": "quantity", "unit": "Nm"}}
+    tilt = rule("r-1", require={"op": "<", "args": [{"fact": "product.tilting_moment"}, {"value": 40000, "unit": "Nm"}]})
+    report = validate({**ruleset(tilt), "facts": facts})
     assert not any(f["code"] == "unknown_unit" for f in report.findings) and report.valid
