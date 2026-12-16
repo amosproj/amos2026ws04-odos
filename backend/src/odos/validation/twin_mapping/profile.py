@@ -19,7 +19,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from odos.validation.shared.twin_schema import OPTIONAL, Schema, cardinality
+from odos.validation.shared.twin_schema import inverse_step, OPTIONAL, Schema, cardinality
 from odos.validation.twin_mapping.text import dimension, unit_from_doc, unit_from_name
 
 NUMERIC = {"xsd:decimal", "xsd:double", "xsd:float", "xsd:integer", "xsd:int", "xsd:long", "xsd:short",
@@ -272,7 +272,9 @@ class TwinProfile:
                 if not isinstance(item, dict):
                     continue
                 if step.startswith("^"):
-                    nxt += [self.by_id[r] for r in self.referrers(item["@id"], step[1:])]
+                    prop, classes = inverse_step(step)
+                    nxt += [self.by_id[r] for r in self.referrers(item["@id"], prop)
+                            if classes is None or self.by_id[r].get("@type") in classes]
                     continue
                 if step not in item or item[step] is None:
                     continue

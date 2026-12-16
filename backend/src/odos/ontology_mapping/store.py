@@ -121,6 +121,18 @@ def read(directory: Path) -> tuple[dict, Ontology] | tuple[None, None]:
     return state, ontology
 
 
+def current_file(directory: Path) -> tuple[bytes, Ontology] | None:
+    """The current ontology file exactly as it was uploaded (its SHA-256 is `ontology.sha256`) and its parsed form, or
+    None without an uploaded ontology. Raises MappingError when the stored state cannot be read."""
+    state, ontology = read(directory)
+    if state is None or ontology is None:
+        return None
+    try:
+        return (Path(directory) / DIRECTORY / VERSIONS / f"{ontology.sha256}.source").read_bytes(), ontology
+    except OSError:
+        raise MappingError(500, "state_unreadable", "The stored ontology file cannot be read.") from None
+
+
 def _require(directory: Path) -> tuple[dict, Ontology]:
     state, ontology = read(directory)
     if state is None or ontology is None:

@@ -143,6 +143,12 @@
   margin-bottom: 24px;
 }
 
+.vr-shares { margin: -14px 0 22px; padding: 8px 22px; display: grid; gap: 2px; font-size: 13px; color: var(--vr-muted, #6b7280); }
+.vr-shares p { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.vr-shares-base { font-weight: 600; color: var(--vr-text, inherit); min-width: 19em; }
+.vr-shares small { opacity: .8; }
+.vr-compact .vr-shares { margin: -6px 0 12px; padding: 4px 16px; }
+
 .vr-total {
   display: flex;
   align-items: center;
@@ -315,8 +321,9 @@
   font-size: 17px;
 }
 
+/* colour scheme: teal = satisfied, red = violated, neutral = open (data missing or a judgement needed) */
 .vr-needs_data {
-  color: #ffd16b;
+  color: #b8c7d1;
 }
 
 .vr-fail {
@@ -324,7 +331,7 @@
 }
 
 .vr-pass {
-  color: #44e6ad;
+  color: #2fd8c6;
 }
 
 .vr-all {
@@ -490,6 +497,17 @@
 .vr-assessment.vr-fail .vr-assessment-symbol {
   background: #642633;
   color: #ff8995;
+}
+
+/* not applicable: neutral, like its filter; it is a decided result, not one that waits for a person */
+.vr-assessment.vr-not_applicable {
+  border-color: #3d4550;
+  background: #1f252c;
+}
+
+.vr-assessment.vr-not_applicable .vr-assessment-symbol {
+  background: #2c333b;
+  color: #9aa3ad;
 }
 
 .vr-assessment strong {

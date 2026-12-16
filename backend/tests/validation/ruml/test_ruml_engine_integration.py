@@ -175,9 +175,19 @@ def test_invalid_inputs_become_needs_data_with_reasons(engine, spec_rules, bindi
 
 
 def test_unsupported_semantics_are_needs_review(engine, spec_rules, binding, twin03):
+    """An unsupported requirement is never evaluated: every object stays NEEDS_REVIEW, except where the rule's own
+    applicability (the applicability screen) says it does not apply, which the independent oracle confirms on the
+    unchanged rule."""
+    original = copy.deepcopy(spec_rules)
     next(r for r in spec_rules["rules"] if r["id"] == RULE)["require"]["args"][0]["op"] = "in"
     result = run(spec_rules, twin03, binding, engine)
-    assert {r.status for r in result.records} == {"NEEDS_REVIEW"} and result.responses == []
+    assert {r.status for r in result.records} <= {"NEEDS_REVIEW", "NOT_APPLICABLE"}
+    for r in result.records:
+        assert (r.status == "NOT_APPLICABLE") == (oracle_status(original, twin03, r.objectId) == "NOT_APPLICABLE"), r.objectId
+        if r.status == "NEEDS_REVIEW":
+            assert r.unsupported[0]["construct"] == "in"
+    # the documents the engine saw leave the requirement open: nothing about it was decided
+    assert all("unresolved" in json.dumps(q.document) for q in result.requests)
 
 
 def test_a_changed_rule_changes_the_evaluation(engine, spec_rules, binding, make_stair):

@@ -36,7 +36,7 @@ Definitions JSON ──► matcher (offline) ──► reviewer decisions ──
 | `store.py` | Persistence, decisions, ontology versions, fingerprints, review view, term search |
 | `sssom.py` | SSSOM TSV export and a structural validator |
 | `llm_context.py` | What rule extraction receives; `concept` annotation |
-| `rule_alignment.py` | `align`: reviewed mappings reused for an extracted rule set; `twin_entity_classes` (kept until the RUML merge shows it is redundant, section 10) |
+| `rule_alignment.py` | `align`: reviewed mappings reused for an extracted rule set; `alignment_for` (the alignment of a job's reviewed mappings for an exact rule set, section 10) |
 
 Changed elsewhere: `api.py` (the endpoints below); `rule_extraction_jobs.py`, `llm/extraction/{request_context,prompt,runner}.py`
 (mappings in requests, `_generation.ontologyMapping`, removal of a `concept` the model wrote); the Ontology Mapping
@@ -216,42 +216,32 @@ export):
   (`ontology.sha256`), the alignment names this rule set, and the review is complete and made on this ontology.
   Otherwise the classes are preselected and stay proposed; a different ontology file blocks them.
 
-## 10. Integration requirements
+## 10. Integration (built on `integration/semantic-validation`, 12 December 2026)
 
-Decided: the integration target is `feature/semantic-ontology-mapping`; the approved-export fix
-(`fix/rule-review-export-plan`, `Documentation/approved-export-contract.md` on that branch, **not yet in
-`origin/develop`**) must be available before final integration; the cleaned RUML branch is merged first; the alignment
-endpoint and consumer wiring come after that merge.
-
-1. **Approved export.** Align exactly the document received (stable identity, `reviewedAt`, `document.id` and
-   `_generation.ontologyMapping.mappingSetId` preserved). **Never acknowledge a partial export automatically:**
-   `acknowledgeExclusions` is passed on only when a person gave it. Carry the export's coverage into every result.
-2. **Alignment in process, from the exact snapshot.** A function `alignment_for(directory, rules_bytes)` parses the same
-   bytes the consumer parses, loads the context (`llm_context.load`), reads the state and calls `align` with
-   `mapping_set_id=context.mappingSetId`. It returns nothing without an ontology, so every workflow without one is
-   unchanged. The twin-mapping router gets it as an optional callback for `rulesJobId`; an uploaded `alignment` still
-   wins. No second request that could race with a review change.
-3. **Endpoint** `GET …/ontology-mapping/rule-alignment?ruleSet=approved|draft` (inspection): the alignment plus
-   `X-ODOS-Rules-SHA256`; 404 without an ontology, the export plan's 409/422, 422 without `document.id`.
-4. **`useJobOntology`**: an explicit opt-in that uses the job's stored ontology file as the twin schema, only when it is a
-   compatible TerminusDB schema, so that anchors can be verified. Never implicit.
-5. **Anchors are not twin mappings (decided 12 December 2026, not yet implemented).** An anchor settles what a term
-   means; it does not confirm a binding. Required behaviour of the consumer:
-   - a confirmed semantic anchor may **preselect** compatible twin-mapping candidates (entity class sets);
-   - the anchor's provenance (definition, citation, relation, reviewer, fingerprints) is kept on the candidate, and the
-     candidate says why it was selected;
-   - a twin mapping is **never** marked `confirmed` only because its anchor is; every entry (classes, facts, paths, units,
-     values) needs an explicit twin-mapping confirmation, and nothing is validated before that.
-   The RUML consumer as built still writes verified entity anchors as `confirmed` entries; this is changed after the RUML
-   merge.
-6. **After the RUML merge:** replace the cross-worktree consumer tests (`test_rule_alignment_identity.py`) with in-process
-   tests; check whether `twin_entity_classes` duplicates the consumer's class carving and remove it if so; resolve
-   `api.py` (imports) and regenerate `sbom.spdx.json`; run the extraction suites, since develop changed the prompt
-   (version 16) and `request_context.py` too.
-7. **SHACL** (not built): consumes the same confirmed mapping through a deterministic compiler; the RUML work documents
-   what compiles to Core, what needs SPARQL, and what must be reported as unsupported.
-8. **Merge order and conflicts** (dry runs 11 December 2026): with `develop` clean; with the export fix one import-line
-   conflict in `api.py`; with the RUML worktree `api.py` and `sbom.spdx.json` overlap.
+1. **Approved export.** RUML and the twin mapping read a document's approved rules through `rule_reviews.approved_export`.
+   A partial export is used only with `acknowledgeExclusions`, the `planSha256` a person confirmed on the RUML panel
+   (422 `approved_export_partial` with the `exportPlan` without it; 409 `export_plan_changed` for an outdated plan). It
+   is never acknowledged automatically. The export's identity (`exportSha256`) and its `coverage` go into the proposal's
+   `inputs.ruleSource` and into a run's `inputs.ruleSource`. A run of a partial export carries `coverageNote`, which
+   names the accepted rules that were left out and not validated.
+2. **Alignment in process, from the exact snapshot.** `rule_alignment.alignment_for(directory, rules)` aligns the
+   parsed rule set the twin mapping reads, with the state's `mappingSetId`. It returns None without an ontology, so the
+   workflow without one is unchanged. The twin-mapping router calls it for `rulesJobId`, and an uploaded `alignment`
+   wins. `configuration.anchors.source` is `document` or `upload`.
+3. **Endpoint** `GET …/ontology-mapping/rule-alignment?ruleSet=approved|draft[&acknowledgeExclusions=]` (inspection).
+   It returns the alignment and `X-ODOS-Rules-SHA256`. Errors: 404 without an ontology, the export plan's 422/409, and
+   422 when the rules have no `document.id`.
+4. **`useJobOntology=true`** (proposals) uses the job's stored ontology file as the twin schema, only for a TerminusDB
+   schema (otherwise 422 `job_ontology_incompatible`, 404 `no_ontology`). It cannot be combined with a `twinSchema`
+   file. The same bytes verify the anchors, so the ontology is uploaded once.
+5. **Anchors preselect, never confirm.** A verified anchor sets the entity's classes, `predicate_id` and
+   `mapping_justification`. The entry stays `proposed`, the ontology review is kept in `reviews` and
+   `provenance.anchors`, and the UI shows its source and "your confirmation is required". `parse_mapping` refuses an
+   entry confirmed by an `odos-rule-alignment` review. A run lists an entity in `anchoredEntities` only after a person
+   confirmed it (`confirmedBy`, `confirmedOn`).
+6. **Tests** are in process (`test_rule_alignment_identity.py`, `tests/validation/test_semantic_validation_integration.py`).
+   `twin_entity_classes` was removed: it duplicated the consumer's class carving.
+7. **SHACL** is unchanged; it does not read alignments or twin mappings.
 
 ## 11. Limitations
 

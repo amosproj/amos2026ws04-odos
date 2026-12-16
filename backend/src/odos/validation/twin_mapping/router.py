@@ -34,6 +34,7 @@ import copy
 import json
 import hashlib
 import logging
+from collections import Counter
 from collections.abc import Callable
 from functools import partial
 from datetime import date as Date
@@ -48,7 +49,7 @@ from odos.rule_json.schemas import describe_schema_error, file_version, rule_set
 from odos.validation.ruml.binding import MAX_TWIN_BYTES, MAX_TWIN_OBJECTS, TwinTooLarge, check_twin
 from odos.validation.ruml.errors import InvalidBinding
 from odos.validation.ruml.service import RuleSet, RumlInputError, acknowledgement, export_identity
-from odos.validation.shared.anchors import AnchorContractError, parse_alignment
+from odos.validation.shared.anchors import AnchorContractError, canonical_sha256, parse_alignment
 from odos.validation.twin_mapping import assist, semantic
 from odos.validation.twin_mapping.generate import GENERATOR, ClassConflict, generate
 from odos.validation.twin_mapping.review import ReviewError, apply_review
@@ -145,7 +146,18 @@ def _schema(data: bytes) -> list[dict]:
     return docs
 
 
-def create_router(job_rules: JobRules, job_alignment: JobAlignment | None = None, job_ontology: JobOntology | None = None) -> APIRouter:
+SaveProposal = Callable[[str, dict[str, tuple[bytes, str] | None], dict, dict, dict], str]
+"""job id, input files ({"twin" | "schema": (bytes, name)}; a schema that is the document's own ontology is not given),
+{"mapping", "proposal"} as generated, its fingerprint, a summary -> the saved proposal's id"""
+SaveReview = Callable[[str, str, dict, dict], str]
+"""job id, proposal id, the review record (decisions, reviewer, date, the reviewed mapping), a summary -> the review's id"""
+
+
+def create_router(job_rules: JobRules, job_alignment: JobAlignment | None = None, job_ontology: JobOntology | None = None,
+                  save_proposal: SaveProposal | None = None, save_review: SaveReview | None = None) -> APIRouter:
+    """`save_proposal` / `save_review`: when given, proposals for a document's rules (`rulesJobId`) and reviews that name
+    that document and proposal (`jobId`, `proposalId`) are saved with the document, exactly as generated or decided
+    (see `odos.validation.workspace`). The generator itself stays stateless."""
     router = APIRouter(prefix="/api/twin-mapping", tags=["twin mapping (experimental)"])
 
     @router.get("/status")
@@ -176,6 +188,7 @@ def create_router(job_rules: JobRules, job_alignment: JobAlignment | None = None
             if use_job_ontology and (twinSchema is not None or not rulesJobId or job_ontology is None):
                 raise MappingInputError("invalid_request", "useJobOntology uses a document's own ontology as the twin schema: it "
                                         "needs the document's rules (rulesJobId) and replaces a twinSchema file.")
+            acknowledged = None
             try:
                 acknowledged = acknowledgement(acknowledgeExclusions, rulesJobId, ruleSet)
                 if rulesJobId:  # e.g. approved_export_partial / _blocked: the rules that block it are the issues
@@ -186,8 +199,9 @@ def create_router(job_rules: JobRules, job_alignment: JobAlignment | None = None
                 assert rules is not None
                 rules_bytes = await _read(rules, "rules", MAX_JSON_BYTES)
             ruleset = _ruleset(rules_bytes)
+            twin_bytes = await _read(twin, "twin", MAX_TWIN_BYTES)
             try:
-                objects = check_twin(_json(await _read(twin, "twin", MAX_TWIN_BYTES), "twin", decimals=True, limit=MAX_TWIN_BYTES))
+                objects = check_twin(_json(twin_bytes, "twin", decimals=True, limit=MAX_TWIN_BYTES))
             except TwinTooLarge as exc:
                 raise MappingInputError("invalid_twin", f"The {exc}.", status=413) from exc
             except ValueError as exc:
@@ -243,8 +257,9 @@ def create_router(job_rules: JobRules, job_alignment: JobAlignment | None = None
                               similarity=sim, semantic_model=model, entity_classes=cast("dict[str, list[str]] | None", classes),
                               shared_classes=sharedClasses == "true", assistant=helper,
                               alignment=cast("dict | None", anchors), schema_sha256=schema_sha256)
-                # model requests wait on the network: off the event loop
-                mapping, proposal = await run_in_threadpool(run) if helper is not None and helper.model.sends else run()
+                # always off the event loop: a large rule set keeps the generator busy for minutes (CPU), and model
+                # requests wait on the network; on the loop either would stall every other request of the backend
+                mapping, proposal = await run_in_threadpool(run)
             except ClassConflict as exc:
                 raise _conflict(exc) from exc
             except InvalidBinding as exc:  # the generator's own output broke the mapping contract: a defect, explained
@@ -262,7 +277,21 @@ def create_router(job_rules: JobRules, job_alignment: JobAlignment | None = None
             chosen: RuleSet = "upload" if rules is not None else ("draft" if ruleSet == "draft" else "approved")
             proposal["inputs"]["ruleSource"] = {"jobId": rulesJobId, "ruleSet": chosen, **export_identity(ruleset, chosen)}
             proposal["inputs"]["schemaSource"] = schema_source
-            return {"mapping": mapping, "proposal": proposal}
+            answer: dict = {"mapping": mapping, "proposal": proposal}
+            if rulesJobId and save_proposal is not None:
+                files: dict[str, tuple[bytes, str] | None] = {"twin": (twin_bytes, twin.filename or "twin.json")}
+                if schema_source == "upload" and twinSchema is not None:
+                    files["schema"] = (schema_bytes, twinSchema.filename or "schema.json")
+                fingerprint = {"ruleSet": chosen, "acknowledged": acknowledged, "ruleIds": ids, "rules": canonical_sha256(ruleset),
+                               "twin": hashlib.sha256(twin_bytes).hexdigest(), "schema": schema_sha256, "schemaSource": schema_source,
+                               "anchorSource": anchor_source, "anchors": canonical_sha256(anchors) if anchors is not None else None,
+                               "generator": GENERATOR, "entityClasses": classes, "sharedClasses": sharedClasses == "true",
+                               "semantic": (model or {}).get("key"), "assistant": assistant or "off"}
+                summary = {"coverage": proposal.get("coverage"), "entities": len(proposal.get("entities") or {}),
+                           "facts": len(proposal.get("facts") or {}), "step": "facts" if classes else "entities",
+                           "twinName": twin.filename, "assistantUsd": ((proposal.get("assistant") or {}).get("usage") or {}).get("usd")}
+                answer["saved"] = {"proposalId": save_proposal(rulesJobId, files, answer, fingerprint, summary)}
+            return answer
         except MappingInputError as exc:
             return _error(exc)
 
@@ -274,6 +303,9 @@ def create_router(job_rules: JobRules, job_alignment: JobAlignment | None = None
                     or not isinstance(body.get("decisions"), list):
                 raise MappingInputError("invalid_request", "Send {\"mapping\", \"proposal\", \"decisions\", \"reviewer\"}.")
             day = body.get("date") or Date.today().isoformat()
+            job_id, proposal_id = body.get("jobId"), body.get("proposalId")
+            if (job_id is None) != (proposal_id is None) or not all(isinstance(x, str) for x in (job_id, proposal_id) if x is not None):
+                raise MappingInputError("invalid_request", "To save a review with a document, give both jobId and proposalId.")
             try:
                 result = apply_review(body["mapping"], body["proposal"], body["decisions"], reviewer=str(body.get("reviewer") or ""),
                                       date=day, scope=body.get("scope"))
@@ -281,7 +313,15 @@ def create_router(job_rules: JobRules, job_alignment: JobAlignment | None = None
                 raise MappingInputError("invalid_review", str(exc)) from exc
             except (InvalidBinding, ValueError, KeyError, TypeError) as exc:
                 raise MappingInputError("invalid_mapping", f"The reviewed mapping is not valid: {exc}") from exc
-            return result.as_json()
+            answer = result.as_json()
+            if job_id and proposal_id and save_review is not None:
+                record = {"decisions": body["decisions"], "reviewer": str(body.get("reviewer") or ""), "date": day,
+                          "scope": body.get("scope"), "reviewed": answer}
+                kinds = Counter(f"{d.get('kind')}:{d.get('decision')}" for d in body["decisions"] if isinstance(d, dict))
+                summary = {"reviewer": record["reviewer"], "date": day, "decisions": len(body["decisions"]), "byDecision": dict(kinds),
+                           "coverage": answer.get("coverage"), "errors": sum(1 for i in answer.get("issues") or [] if i.get("severity") == "error")}
+                answer["saved"] = {"reviewId": save_review(job_id, proposal_id, record, summary)}
+            return answer
         except MappingInputError as exc:
             return _error(exc)
 

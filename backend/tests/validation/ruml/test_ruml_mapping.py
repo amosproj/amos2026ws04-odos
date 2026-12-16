@@ -224,6 +224,15 @@ def test_a_proposed_entity_never_decides_applicability(fts_mapping, spec_rules, 
     assert objects and all(not classified for _, _, classified in objects)
 
 
+def test_a_rejected_entity_mapping_says_its_classes_are_not_the_entity(fts_mapping, spec_rules, twin03):
+    """A person rejected the reading 'SelfClosingLeaf is a gate': its objects are not gates (as for a class no mapping
+    names), not gates of unknown standing. A merely proposed reading stays withheld (the test above)."""
+    fts_mapping["entities"]["gate"]["mapping"]["status"] = "rejected"
+    binding = compile_mapping(fts_mapping)
+    assert "gate" not in binding.entities and binding.unconfirmed_types == {}
+    assert subject_objects(binding, twin03, spec_rules["entities"], "gate") == []
+
+
 def test_unmapped_names_are_reported_as_such(fts_mapping, spec_rules, twin03):
     binding = compile_mapping(fts_mapping)
     conv = convert_rule(spec_rules, "r-7.3.1", realisations=binding.realisations())

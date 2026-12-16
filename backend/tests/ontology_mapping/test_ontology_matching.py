@@ -13,7 +13,7 @@ from synthetic_domains import (EQUIPMENT_EXPECTED, EQUIPMENT_LEGAL, EQUIPMENT_ON
 
 from odos.definitions import extract_definitions
 from odos.ontology_mapping import text as tx
-from odos.ontology_mapping.matching import Matcher, lead_terms, suggest_all
+from odos.ontology_mapping.matching import Matcher, auto_acceptable, documented_names, lead_terms, suggest_all
 from odos.ontology_mapping.parsers import parse_ontology
 
 DOMAINS = {
@@ -315,3 +315,27 @@ def test_a_symbol_written_with_a_space_is_the_symbol_the_description_introduces(
     from odos.ontology_mapping.matching import _introduces, _symbol
     definition = {"category": "symbol", "term": {"original": "R e/t"}}
     assert _symbol(definition) == "Re/t" and _introduces("Upper yield strength Re/t at temperature t", "Re/t")
+
+
+def test_a_parenthesis_in_the_explanation_glosses_a_word_and_is_never_accepted_on_its_own():
+    """`Garage or other building without habitable rooms (Aufenthaltsräume) and fireplaces (Feuerstätten)`: the
+    parentheses gloss words of the explanation, not the class. They stay candidates for the reviewer, but a definition
+    of 'Feuerstätten' is not accepted automatically as the ancillary building (nor 'Kellergeschoss' as a whole enum)."""
+    assert documented_names("Ancillary building (Nebengebäude) standing in a distance area.") == [
+        ("Nebengebäude", True)]
+    assert documented_names("Garage or other building without habitable rooms (Aufenthaltsräume) and fireplaces "
+                            "(Feuerstätten).") == [("Aufenthaltsräume", False), ("Feuerstätten", False)]
+    assert documented_names("Storey kind: basement (Kellergeschoss) or attic (Dachgeschoss).") == [
+        ("Storey kind", True), ("Kellergeschoss", False), ("Dachgeschoss", False)]
+    assert documented_names("Geschoss (Storey): a floor of the building.") == [("Geschoss", True), ("Storey", True)]
+    ontology = parse_ontology(json.dumps(terminus(
+        {"@type": "Class", "@id": "AncillaryBuilding", "@documentation": {"@comment": "Garage or other building without "
+         "habitable rooms (Aufenthaltsräume) and fireplaces (Feuerstätten) standing in a distance area."}},
+        {"@type": "Class", "@id": "Hearth", "@documentation": {"@comment": "Feuerstätte (fireplace): a fire place."}})).encode(), "o.json")
+    gloss = Matcher(ontology).suggest(bare_definition("Feuerstätten", "Feuerstätten sind in oder an Gebäuden ortsfest benutzte Anlagen."))
+    ancillary = next(c for c in gloss.candidates if c.objectId.endswith("#AncillaryBuilding"))
+    assert {e.objectField for e in ancillary.evidence if e.stage == "synonym"} == {"description_gloss"}
+    assert auto_acceptable({"candidates": [ancillary.model_dump()], "warnings": []}, "class") is None
+    named = Matcher(ontology).suggest(bare_definition("Feuerstätte", "Feuerstätten sind ortsfest benutzte Anlagen."))
+    hearth = next(c for c in named.candidates if c.objectId.endswith("#Hearth"))
+    assert auto_acceptable({"candidates": [hearth.model_dump()], "warnings": []}, "class")["objectId"].endswith("#Hearth")

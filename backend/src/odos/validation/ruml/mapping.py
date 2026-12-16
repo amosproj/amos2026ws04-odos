@@ -29,9 +29,10 @@ term), `status` (confirmed | proposed | rejected), `review` (a key of `reviews`;
 
 A value (`value`, `present`, a state, an operand, a `byClass` entry) is read with:
 * `path` (property names; references followed on intermediate steps; a step `name[]` follows every item of a list),
-  `unit` (of the twin value), `values` (twin value -> Rule JSON value), `missing` (`unknown`: an omitted value is not
-  known, the default; `none`: an omitted reference means there is none), `requires` / `requiresFor` / `sameAs`
-  (an incomplete or mismatching record), and
+  `unit` (of the twin value), `values` (twin value -> Rule JSON value; for an enum fact a declared value or the marker
+  `{"notNamed": true}`, the reviewer's statement that this twin value is none of the values the document names, see
+  `binding`), `missing` (`unknown`: an omitted value is not known, the default; `none`: an omitted reference means there
+  is none), `requires` / `requiresFor` / `sameAs` (an incomplete or mismatching record), and
 * `derive`, one of
   - `present` (closed world: omitted means false), `exists` (open world: omitted stays unknown),
     `referencedBy` (`{"classes": [...], "property": "..."}`: some object of those classes refers to this one),
@@ -50,7 +51,13 @@ A value (`value`, `present`, a state, an operand, a `byClass` entry) is read wit
     `nonEmpty` (the list at `path` has an item), `allOf` (all boolean `operands` hold), `calendarSpan` (two date
     `operands`, start and end: a duration in calendar years / months, compared with month-end clamping, see
     `convert.Realisation`) -- computed by the RUML document.
-* A path step `^name` goes back to the one object that refers to the current object through its property `name`.
+* A path step `^name` goes back to the one object that refers to the current object through its property `name`;
+  `^Class.name` (`^Building|SchoolBuilding.storeys`) counts only objects of the listed classes (exact types; with a
+  schema, `check_mapping` refuses the step if a concrete subclass is not listed): a room listed by its storey and by its
+  usage unit reaches its storey with `^Storey.rooms`.
+* `{"derive": "self"}` (no path) realises a `relation` fact by the object itself: the related entity is realised by
+  the same object (a wall that records its own distance area and roof). Only for relations between entities that
+  share their classes (`sharedWith`, declared by a person); `check_mapping` refuses it anywhere else.
 * An entity's `sharedWith` (a list of entities) lets the same twin classes realise several entities (a lift object that
   also records its car). It must be declared on every entity of the share (mutually) and is a person's statement: a
   class mapped to two entities without it is refused, because an object of it would silently drop out of every rule.
@@ -64,10 +71,11 @@ list steps, unit suffixes) and the rule set (declared entities and facts)."""
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 
-from odos.validation.ruml.binding import EvidenceBinding, FactBinding, TwinBinding
+from odos.validation.ruml.binding import NOT_NAMED, EvidenceBinding, FactBinding, TwinBinding, is_not_named
 from odos.validation.ruml.convert import Realisation, canonical_sha256
 from odos.validation.ruml.errors import InvalidBinding
 from odos.validation.shared.anchors import FORMAT as ANCHOR_FORMAT
@@ -76,10 +84,12 @@ from odos.validation.shared.twin_schema import Schema
 MAPPING_FORMAT = "odos-twin-mapping"
 MAPPING_VERSIONS = ("0.1",)
 STATUSES = ("confirmed", "proposed", "rejected")
+_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+STEP = rf"(?:\^(?:{_NAME}(?:\|{_NAME})*\.)?)?{_NAME}(?:\[\])?"  # name, name[], ^name, ^Class.name, ^A|B.name
 PREDICATES = ("skos:exactMatch", "skos:closeMatch", "skos:broadMatch", "skos:narrowMatch", "skos:relatedMatch")
 JUSTIFICATIONS = ("semapv:ManualMappingCuration", "semapv:LexicalMatching", "semapv:SemanticSimilarityThresholdMatching",
                   "semapv:LogicalReasoning", "semapv:MappingReview", "semapv:UnspecifiedMatching", "semapv:CompositeMatching")
-READ_DERIVATIONS = ("present", "exists", "referencedBy", "positive", "count", "sum", "min", "max", "any", "every")
+READ_DERIVATIONS = ("present", "exists", "referencedBy", "positive", "count", "sum", "min", "max", "any", "every", "self")
 AGGREGATES = ("count", "sum", "min", "max", "any", "every")  # over the items of the list at `path` (read by the binding)
 REALISED = ("series", "difference", "nonEmpty", "allOf", "calendarSpan")
 RISKS = ("wrong_pass", "wrong_fail", "wrong_not_applicable", "either", "none")
@@ -137,7 +147,7 @@ def _paths(where: str, value: object, what: str) -> list[list[str]]:
 
 
 def _is_path(p: object) -> bool:
-    return isinstance(p, list) and bool(p) and all(isinstance(s, str) and re.fullmatch(r"\^?[A-Za-z_][A-Za-z0-9_]*(\[\])?", s) for s in p)
+    return isinstance(p, list) and bool(p) and all(isinstance(s, str) and re.fullmatch(STEP, s) for s in p)
 
 
 def _value(where: str, spec: object, *, operand: bool = False) -> dict:
@@ -164,6 +174,10 @@ def _value(where: str, spec: object, *, operand: bool = False) -> dict:
         if (not isinstance(ref, dict) or set(ref) != {"classes", "property"} or not isinstance(ref["classes"], list)
                 or not ref["classes"] or not isinstance(ref["property"], str) or "path" in spec):
             raise InvalidBinding(f"{where}: referencedBy needs {{classes: [...], property: ...}} and no `path`")
+    elif derive == "self":
+        if set(spec) != {"derive"} or operand:
+            raise InvalidBinding(f"{where}: derive self stands alone (no path, unit, values or other keys)")
+        return spec
     elif not _is_path(spec.get("path")):
         raise InvalidBinding(f"{where}: `path` must be a non-empty list of property names")
     nested = derive in ("sum", "min", "max") and isinstance(spec.get("item"), dict)
@@ -371,7 +385,9 @@ def compile_mapping(data: dict) -> TwinBinding:
         if e["mapping"]["status"] == "confirmed":
             entities[name] = tuple(e["classes"])
             exact |= set(e.get("exact") or [])
-        else:
+        elif e["mapping"]["status"] != "rejected":
+            # proposed: the classes may realise the entity; withheld and reported. Rejected: a person stated that these
+            # classes do not realise it, so their objects are not the entity's (like a class no mapping names)
             unconfirmed_types.update({c: name for c in e["classes"]})
     unconfirmed: dict[str, str] = {}
     unconfirmed_realised: dict[str, Realisation] = {}
@@ -478,6 +494,10 @@ def check_mapping(data: dict, schema_documents: list[dict], ruleset: dict | None
                 check_value(f"{where} operand {i + 1}", cls, {**({"unit": spec["unit"]} if "unit" in spec else {}), **op},
                             {"allOf": "boolean", "calendarSpan": "date"}.get(derive, fact_type))
             return
+        if derive == "self":
+            if fact_type is not None and fact_type != "relation":
+                err(where, f"derive self realises a relation, not a {fact_type} fact")
+            return
         if derive == "referencedBy":
             for c in spec["referencedBy"]["classes"]:
                 decl = schema.prop(c, spec["referencedBy"]["property"]) if c in schema.classes else None
@@ -571,6 +591,14 @@ def check_mapping(data: dict, schema_documents: list[dict], ruleset: dict | None
                 elif classes and cls not in classes:
                     warn(where, f"byClass {cls!r} is not a class mapped to {owner!r} or a subtype")
             default = f["value"]
+            if section == "facts" and isinstance(default, dict) and default.get("derive") == "self":
+                target = (decl or {}).get("items")
+                if ruleset is not None and not (target and owner and target in (entities.get(owner, {}).get("sharedWith") or [])
+                                                and owner in (entities.get(target, {}).get("sharedWith") or [])):
+                    err(where, f"derive self: the object realises {target or 'the related entity'!s} too only if {owner!r} and "
+                               f"{target!r} share their classes (sharedWith on both)")
+            if decl is not None and decl.get("type") == "enum" and isinstance(decl.get("values"), list):
+                _check_enum_values(where, decl["values"], [default, *by_class.values()], err, warn)
             # An open-world value read by a plain path that some classes of the entity carry and others do not (a supertype
             # mapped to several classes): objects of the others do not record the fact, which stays missing (unknown) for
             # them. No class carries it: the path is wrong (an error, below).
@@ -585,6 +613,25 @@ def check_mapping(data: dict, schema_documents: list[dict], ruleset: dict | None
                     continue
                 check_value(f"{where} ({cls})", cls, spec, (decl or {}).get("type"))
     return issues  # evidence paths are not checked here: evidence keys are ids inside rules, not schema terms
+
+
+def _check_enum_values(where: str, named: list, specs: list, err, warn) -> None:
+    """The Rule JSON values an enum fact's `values` tables map to: a named value, or the explicit marker `NOT_NAMED`
+    (a known twin value that is none of them: a warning, the reviewer said so); anything else can never be read."""
+    seen: list[tuple[str, object]] = []  # byClass entries read through a relation repeat the default's table: once each
+    for spec in specs:
+        if not isinstance(spec, dict) or not isinstance(spec.get("values"), dict):
+            continue
+        for twin_value, value in spec["values"].items():
+            if (twin_value, value) in seen:
+                continue
+            seen.append((twin_value, value))
+            if is_not_named(value):
+                warn(where, f"declared values are the values the document names; {twin_value!r} is mapped as none of "
+                            f"them ({json.dumps(NOT_NAMED)}): unequal to every named value")
+            elif not isinstance(value, (str, int, float)) or isinstance(value, bool) or value not in named:
+                err(where, f"values maps {twin_value!r} to {value!r}, which is not a declared value {named}: mark it "
+                           f"{json.dumps(NOT_NAMED)} if it is none of them")
 
 
 def _check_unit(where: str, prop: str, unit: str | None, warn) -> None:
