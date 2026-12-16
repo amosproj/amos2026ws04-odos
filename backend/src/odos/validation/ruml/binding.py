@@ -52,6 +52,11 @@ Compiled from a mapping only (phase 3):
 * a path step `name[]` follows every item of a list and concatenates what the rest of the path finds (a list of lists
   is read as one list); with `missing: none` an omitted list along the way is empty (TerminusDB omits an empty `Set`);
 * `date` facts: an `xsd:date` text `YYYY-MM-DD` becomes days since 1970-01-01 (exact);
+* enum facts: the declared `values` are the values the document names, read as a closed list. A twin value that means
+  none of them is refused (`unmapped_value`) unless the reviewer maps it explicitly with the marker `NOT_NAMED`
+  (`{"notNamed": true}` in the `values` table): it is then a known value unequal to every named value (`==` a named
+  value is false, `!=` true, `in` a list of named values false). No rule can compare with it (the document has no word
+  for it); the input carries `not_named_input(twin value)`, which is never a named value;
 * unconfirmed mapping entries: their facts, evidence, actions and entity classes are withheld and reported
   (`unconfirmed_mapping`); a value they would provide stays unknown, so a suggestion never decides compliance.
 
@@ -79,11 +84,30 @@ from odos.rule_json.model import is_a
 from odos.validation.ruml.convert import WHOLE, Conversion, DatapointSpec, Realisation
 from odos.validation.ruml.errors import InvalidBinding, InvalidInputs
 from odos.validation.ruml.numeric import SAFE_INTEGER, RefusedValue, to_steps
+from odos.validation.shared.twin_schema import inverse_step
 
 BINDING_VERSIONS = ("1.0", "1.1")
 DERIVATIONS = ("present", "exists", "nonEmpty", "difference", "max", "min", "uniform")
 REALISED = ("series", "difference", "nonEmpty", "allOf", "calendarSpan")  # computed in the RUML document, never here
 ITEM_DERIVATIONS = ("max", "min", "uniform")
+
+
+NOT_NAMED = {"notNamed": True}  # mapping marker: this twin value means none of the values the document names
+NOT_NAMED_PREFIX = "\u2205 "  # an input value that stands for such a twin value (never a named value, see below)
+
+
+def is_not_named(value: object) -> bool:
+    """Whether a `values` entry of a mapping is the explicit marker for "none of the values the document names"."""
+    return isinstance(value, dict) and value == NOT_NAMED
+
+
+def not_named_input(raw: object, named: tuple | None) -> str:
+    """The RUML input for a twin value the reviewer marked as none of the named values: a text that no named value
+    equals (`∅ <twin value>`, readable in the explanation)."""
+    value = NOT_NAMED_PREFIX + (raw if isinstance(raw, str) else json.dumps(_jsonable(raw)))
+    if named is not None and value in named:  # pragma: no cover - a document value starting with "∅ " and equal to it
+        raise _Refused("unmapped_value", f"{value!r} is a named value; it cannot stand for a value the document does not name")
+    return value
 
 
 @dataclass(frozen=True)
@@ -386,9 +410,9 @@ def _walk(index: TwinIndex, obj: dict, path: tuple[str, ...], empty: bool = Fals
     current: object = obj
     for i, step in enumerate(path):
         if step.startswith("^") and isinstance(current, dict):  # inverse: the one object that refers here through `step`
-            prop, oid = step[1:], current.get("@id")
-            referring = [o for o in index.objects.values()
-                         if o.get(prop) == oid or (isinstance(o.get(prop), list) and oid in o[prop])]
+            (prop, classes), oid = inverse_step(step), current.get("@id")
+            referring = [o for o in index.objects.values() if (classes is None or o.get("@type") in classes)
+                         and (o.get(prop) == oid or (isinstance(o.get(prop), list) and oid in o[prop]))]
             if len(referring) > 1:
                 raise _Refused("not_unique", f"{len(referring)} objects refer to {oid!r} through {prop!r}: "
                                              f"{', '.join(sorted(o.get('@id', '?') for o in referring))}")
@@ -423,6 +447,11 @@ def _convert(dp: DatapointSpec, raw: object, fb: FactBinding) -> object:
         if key not in fb.values:
             raise _Refused("unmapped_value", f"twin value {raw!r} has no mapping for {fb.fact}")
         value = fb.values[key]
+        if is_not_named(value):  # the reviewer: this twin value is none of the values the document names
+            if dp.kind != "text" or dp.values is None:
+                raise _Refused("wrong_type", f"{fb.fact}: the marker {json.dumps(NOT_NAMED)} applies to enum facts only "
+                                             "(a fact with declared values)")
+            return not_named_input(raw, dp.values)
     if dp.kind in ("quantity", "number"):
         unit = fb.unit or ("1" if dp.kind == "number" else None)
         if unit is None:
@@ -492,6 +521,8 @@ def _read(index: TwinIndex, obj: dict, binding: FactBinding) -> tuple[object, li
         if by:
             return True, [oid or "?"] + by, fb
         return (False if fb.missing == "none" else _ABSENT), [oid or "?"], fb
+    if fb.derive == "self":
+        return obj.get("@id"), [obj.get("@id", "?")], fb
     raw, sources = _walk(index, obj, fb.path, fb.missing == "none" and any(p.endswith("[]") for p in fb.path))
     if raw is not _ABSENT and fb.requires_for:
         key = raw if isinstance(raw, str) else json.dumps(_jsonable(raw))
@@ -640,24 +671,28 @@ def _follow(conv: Conversion, binding: TwinBinding, index: TwinIndex, obj: dict,
             bound.issue(_missing(binding, dp_id, rel, rel))
             return _ABSENT
         fbt = fb.for_type(current.get("@type"))
-        try:
-            raw, _ = _walk(index, current, fbt.path)
-        except _Refused as exc:
-            bound.issue(BindingIssue(dp_id, rel, exc.code, exc.message))
-            return _ABSENT
-        if raw is _ABSENT:
-            return _NONE if fbt.missing == "none" else _ABSENT
-        if isinstance(raw, list):
-            if not raw:
-                return _NONE
-            if len(raw) > 1:
-                bound.issue(BindingIssue(dp_id, rel, "not_unique", f"{rel} has {len(raw)} objects; a relation needs one"))
+        if fbt.derive == "self":  # the object realises the related entity too (sharedWith): it relates to itself
+            target = current
+        else:
+            try:
+                raw, _ = _walk(index, current, fbt.path)
+            except _Refused as exc:
+                bound.issue(BindingIssue(dp_id, rel, exc.code, exc.message))
                 return _ABSENT
-            raw = raw[0]
-        target = index.resolve(raw)
-        if target is None:
-            bound.issue(BindingIssue(dp_id, rel, "missing_reference", f"{rel} refers to {raw!r}, which is not in the twin"))
-            return _ABSENT
+            if raw is _ABSENT:
+                return _NONE if fbt.missing == "none" else _ABSENT
+            if isinstance(raw, list):
+                if not raw:
+                    return _NONE
+                if len(raw) > 1:
+                    bound.issue(BindingIssue(dp_id, rel, "not_unique", f"{rel} has {len(raw)} objects; a relation needs one"))
+                    return _ABSENT
+                raw = raw[0]
+            found = index.resolve(raw)
+            if found is None:
+                bound.issue(BindingIssue(dp_id, rel, "missing_reference", f"{rel} refers to {raw!r}, which is not in the twin"))
+                return _ABSENT
+            target = found
         expected = conv.relation_targets.get(rel)
         if expected and not binding.is_of(entities, target.get("@type"), expected):
             bound.issue(BindingIssue(dp_id, rel, "wrong_item_type",
@@ -1031,7 +1066,7 @@ def _check_scalar(dp: DatapointSpec, value: object, where: str) -> None:
     elif dp.kind == "text":
         if not isinstance(value, str):
             raise InvalidInputs(f"{where} must be a text, got {value!r}")
-        if dp.values is not None and value not in dp.values:
+        if dp.values is not None and value not in dp.values and not value.startswith(NOT_NAMED_PREFIX):
             raise InvalidInputs(f"{where} is not an admissible value")
     else:
         raise InvalidInputs(f"{where}: unexpected datapoint kind {dp.kind}")

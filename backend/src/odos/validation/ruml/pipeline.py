@@ -117,6 +117,9 @@ def run_ruml_validation(ruleset: dict, rule_id: str, twin: list[dict], binding: 
     records: list[RumlEvaluationRecord] = []
 
     if not conv.supported:
+        screened = _applicability_screen(ruleset, rule_id, conv, twin, binding, engine, twin_name, rule_source_name)
+        if screened is not None:
+            return screened
         unsupported = [{"pointer": u.pointer, "construct": u.construct, "reason": u.reason} for u in conv.unsupported]
         explanation = "Needs review: the rule uses constructs the RUML converter does not support yet (" + \
             "; ".join(f"{u['construct']} at {u['pointer']}" for u in unsupported) + "). It was not evaluated."
@@ -187,6 +190,57 @@ def run_ruml_validation(ruleset: dict, rule_id: str, twin: list[dict], binding: 
             inputs=req.inputs, inputEvidence=bound.evidence, inputIssues=issues, engineResponseSha256=resp.raw_sha256,
             engine=engine_build))
     return _result(conv, records, rule_text, twin_name, rule_source_name, requests, responses)
+
+
+SCREEN_PREFIX = "Not supported by the RUML converter: "
+
+
+def _applicability_screen(ruleset: dict, rule_id: str, conv: Conversion, twin: list[dict], binding: TwinBinding, engine: RumlEngine,
+                          twin_name: str, rule_source_name: str) -> RumlValidationResult | None:
+    """A rule whose requirement (or an exception that changes the requirement) the converter cannot convert still says
+    which objects it applies to. The same rule with its requirement left open (`unresolved`) and only its applicability
+    exceptions kept is evaluated: an object the rule does not apply to is NOT_APPLICABLE, decided by the rule's own
+    conditions; every other object stays NEEDS_REVIEW with the unsupported construct, exactly as without the screen.
+    Nothing is decided about the requirement. None (no screen) when the unsupported construct is in the applicability,
+    in an exception that decides it, or anywhere the screen cannot reach."""
+    rules = ruleset.get("rules") or []
+    index = next((i for i, r in enumerate(rules) if isinstance(r, dict) and r.get("id") == rule_id), None)
+    if index is None or not isinstance(rules[index].get("require"), dict):
+        return None
+    base = f"/rules/{index}"
+    exceptions = rules[index].get("exceptions") or []
+    applicability = [i for i, e in enumerate(exceptions) if isinstance(e, dict) and e.get("effect", "not_applicable") == "not_applicable"]
+    outside = {f"{base}/require", f"{base}/exceptions"}
+    if not conv.unsupported or not all(
+            any(u.pointer == p or u.pointer.startswith(p + "/") for p in outside)
+            and not any(u.pointer == f"{base}/exceptions/{i}" or u.pointer.startswith(f"{base}/exceptions/{i}/") for i in applicability)
+            for u in conv.unsupported):
+        return None
+    reasons = "; ".join(dict.fromkeys(f"{u.construct} ({u.reason})" for u in conv.unsupported))
+    rule = {**rules[index], "require": {"unresolved": SCREEN_PREFIX + reasons, "reason": "requirement not converted"},
+            "exceptions": [exceptions[i] for i in applicability]}
+    if not rule["exceptions"]:
+        del rule["exceptions"]
+    screen_set = {**ruleset, "rules": [rule if i == index else r for i, r in enumerate(rules)]}
+    if not convert_rule(screen_set, rule_id, realisations=binding.realisations()).supported:
+        return None
+    screen = run_ruml_validation(screen_set, rule_id, twin, binding, engine, twin_name=twin_name, rule_source_name=rule_source_name)
+    unsupported = [{"pointer": u.pointer, "construct": u.construct, "reason": u.reason} for u in conv.unsupported]
+    explanation = ("Needs review: the rule uses constructs the RUML converter does not support yet (" +
+                   "; ".join(f"{u['construct']} at {u['pointer']}" for u in unsupported) + "). It was not evaluated.")
+    records = []
+    for r in screen.records:
+        if r.status == "NOT_APPLICABLE":
+            records.append(r.model_copy(update={
+                "ruleSha256": conv.rule_sha256,
+                "explanation": r.explanation + " Decided by the rule's applicability alone: its requirement is not supported "
+                                               f"by the RUML converter ({reasons}) and was not evaluated."}))
+        else:
+            records.append(r.model_copy(update={
+                "ruleSha256": conv.rule_sha256, "status": "NEEDS_REVIEW", "validationStatus": "needs_data", "decidingNodePath": None,
+                "explanation": explanation + (" Whether the rule applies is not decided either." if r.status == "UNKNOWN_APPLICABILITY"
+                                              else ""), "unsupported": unsupported}))
+    return _result(conv, records, conv.text, twin_name, rule_source_name, screen.requests, screen.responses)
 
 
 def _result(conv, records, rule_text, twin_name, rule_source_name, requests, responses) -> RumlValidationResult:
