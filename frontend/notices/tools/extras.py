@@ -6,6 +6,8 @@ from common import http, leading_comment, log, sha, write
 import images
 
 UPSTREAM_NPM = [("@napi-rs/canvas-", "Brooooooklyn/canvas"), ("@rolldown/binding-", "rolldown/rolldown"), ("saxes", "lddubeau/saxes")]
+# a package of a monorepo, whose tarball ships no license file: the repository's root LICENSE at the commit the registry records as gitHead for exactly this version
+UPSTREAM_NPM_COMMIT = {("@napi-rs/wasm-runtime", "1.2.6"): ("napi-rs/napi-rs", "4fff029f67693d08be0ff16818eb9ead2637a99e")}
 UPSTREAM_PY = {("docling", "2.143.0"): ("docling-project/docling", "v2.143.0"), ("latex2mathml", "3.81.1"): ("roniemartinez/latex2mathml", "3.81.1")}
 PY_HEADERS = {"psycopg": "psycopg/__init__.py", "psycopg-binary": "psycopg_binary/__init__.py", "defusedxml": "defusedxml/__init__.py"}
 STANDARD = [  # (SPDX ids, file in the image's /usr/share/common-licenses)
@@ -49,6 +51,23 @@ def run(ctx):
     dists = {(n, v): d for d, n, name, v in images.python_dists(ctx)}
     # ---- upstream release tags for npm packages whose tarball ships no license file
     for name, version in ctx.npm_without_license:
+        pinned = UPSTREAM_NPM_COMMIT.get((name, version))
+        if pinned:
+            slug, commit = pinned
+            meta = json.loads(http("https://registry.npmjs.org/%s/%s" % (urllib.parse.quote(name, safe="@"), version), ctx.cache))
+            repo = meta.get("repository"); repo = repo.get("url", "") if isinstance(repo, dict) else (repo or "")
+            if slug.lower() not in repo.lower() or meta.get("version") != version or meta.get("gitHead") != commit:
+                log("extras: registry repository or gitHead of", name, "does not match", slug, commit); continue
+            url = "https://raw.githubusercontent.com/%s/%s/LICENSE" % (slug, commit)
+            try:
+                b = http(url, ctx.cache)
+            except Exception:  # noqa: BLE001
+                log("extras: no LICENSE at", url); continue
+            ctx.lock.download(url, b, "upstream license of npm %s %s" % (name, version))
+            ctx.extras.append({"kind": "npm", "name": name, "version": version, "evidence":
+                "upstream repository %s, commit %s (the registry's gitHead of this version): %s (sha256 %s...). The npm package ships no license file; the npm registry's repository field names this repository" % (slug, commit, url, sha(b)[:16]),
+                "files": [{"name": "LICENSE", "path": put(ctx, "upstream-%s-%s-LICENSE" % (name.replace("/", "_"), version), b)}]})
+            continue
         rule = next((s for p, s in UPSTREAM_NPM if name.startswith(p)), None)
         if not rule:
             log("extras: no upstream recipe for npm", name, version); continue
