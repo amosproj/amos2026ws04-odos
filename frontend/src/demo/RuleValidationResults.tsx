@@ -17,6 +17,8 @@ import {
 } from "./compliance/model";
 import { GroupBars, ResultTiles, StatusDonut, type Facet, type Tile } from "./compliance/Overview";
 import { ResultDetail, StatusPill } from "./compliance/ResultDetail";
+import { shaclWhy } from "./compliance/shaclWhy";
+import { WhyThisResult } from "./ruml/ResultEvidence";
 
 export type ValidationStatus =
   | "pass"
@@ -322,6 +324,7 @@ export function RuleValidationResults({
     const twinCount = selected.findings?.[0]?.provenance?.targetCount ?? 0;
     const decision = decisions[selected.id];
     const comment = comments[selected.id];
+    const shaclSteps = isShacl ? shaclWhy(selected) : null;
     return (
       <ResultDetail
         item={selected} info={info.get(selected.id)} position={found >= 0 ? index + 1 : visible.length ? index + 1 : 0} count={visible.length}
@@ -333,10 +336,13 @@ export function RuleValidationResults({
         evidence={f && renderDetails?.(f)}
         technical={isShacl ? (
           <>
+            {shaclSteps && <WhyThisResult steps={shaclSteps} />}
             {(selected.findings?.length ?? 0) > 0 && <ShaclEvidence findings={selected.findings!} />}
-            <details className="vr-code">
-              <summary>Provenance &amp; rule details</summary>
-              <pre>{JSON.stringify({ ruleId: selected.id, source: selected.sourceLabel, engine: selected.provenanceLabel, findingsCount: selected.findings?.length ?? 1 }, null, 2)}</pre>
+            <details className="vr-code cv-advanced">
+              <summary>Advanced details <small>rule, shapes, focus nodes, result paths, cache</small></summary>
+              <pre>{JSON.stringify({ ruleId: selected.id, source: selected.sourceLabel, engine: selected.provenanceLabel, findingsCount: selected.findings?.length ?? 1,
+                findings: (selected.findings ?? []).map((x) => ({ id: x.id, status: x.status, focusNode: x.provenance?.focusNodeIri ?? null, resultPath: x.provenance?.resultPath ?? null,
+                  shape: x.provenance?.shapeId ?? null, cache: x.provenance?.cacheStatus ?? null, targets: x.provenance?.targetCount ?? null, elements: x.provenance?.elementIds ?? [] })) }, null, 2)}</pre>
             </details>
           </>
         ) : !f ? (

@@ -33,6 +33,19 @@ are kept for as long as the document is open in the session.
 Counts are written in English ("1,515"), like the shares beside them ("2.3 %"), whatever the browser
 locale is.
 
+## Explaining a result
+
+The details of a RUML result open with **Why this result?**, four steps derived from the record (no LLM, nothing recomputed):
+
+1. **Applies?** Did the applicability node hold, or did an exception or a missing value decide it?
+2. **Data:** the values the rule used, how they were derived (sum, count …), whether the twin mapping converted them, and what is missing.
+3. **Checked:** the requirement or forbidden condition with the twin's value. A forbidden condition that holds is shown as *present* in red. It is never shown as "Met" or with a green check (`evidence.ts`, `presentRow`). The conditions table and the cards follow the same rule.
+4. **Result:** the outcome, worded from the engine status code (`REVIEW`, `UNKNOWN`, `NOT_APPLICABLE` …).
+
+SHACL results get the same "Why this result?" box, built from the grouped findings: entities checked, the most severe observation, the expected value and how the findings add up. Their "Provenance & rule details" became **Advanced details**, which also lists the focus node, result path, shape and cache of every finding.
+
+Checked on the Campus V2 run (1,515 results): the outcome step matches the engine result for every record. No compliant record shows a failing requirement row or card comparison; no non-compliant record lacks a failing row or shows a green one. No forbidden condition is shown as "Met".
+
 ## Known limitation: saved SHACL reports in the local development stack
 
 The saved-report picker and "Explore Digital Twin" read `GET /api/validation/reports`,
@@ -58,6 +71,15 @@ hidden and "Check Result" falls back to the clearly labelled sample results. SHA
 therefore covered by unit tests with fictional reports (rule-level counts, the evidence table with
 each finding's explanation, filters, links) and by the end-to-end sample flow. No real SHACL report
 was available to check it in the browser.
+
+**What this means for the SHACL explanation.** The SHACL "Why this result?" box and its
+Advanced details were also checked only with fictional findings (unit tests), not with a real
+report. Their scope is narrower than RUML's, because a SHACL finding records less:
+
+- no node trace, so there is no evaluation flow;
+- no binding path and no twin hash, so there is no digital twin evidence and no original JSON;
+- the steps only restate the fields the 08C pipeline reported (focus node, result path, expected,
+  observed, explanation) and count the findings of the rule.
 
 **To check it with real data:** rebuild the backend image from `develop`, so that it contains
 c15b6bc, run one SHACL validation (this uses the LLM unless every shape is cached), and then open
