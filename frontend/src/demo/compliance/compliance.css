@@ -281,7 +281,7 @@
 .cv-config-foot { margin-top: 18px; }
 .cv-forbidden { color: var(--muted); font-size: 12.5px; }
 
-/* ---- "Why this result?" (ruml/ResultEvidence.tsx) ------------------------------------------------ --------------------------------- */
+/* ---- RUML explanation: "Why this result?", twin evidence, evaluation flow (ruml/ResultEvidence.tsx) --------------------------------- */
 .cv-tone-ok { --t: var(--cv-pass); } .cv-tone-bad { --t: var(--cv-fail); } .cv-tone-unknown { --t: var(--cv-needs); }
 .cv-tone-skip, .cv-tone-neutral { --t: var(--muted); }
 .cv-mark { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: color-mix(in srgb, var(--t) 16%, transparent); color: var(--t); font-size: 12px; font-weight: 700; line-height: 1; }
@@ -297,3 +297,68 @@
 .cv-why-step.cv-tone-ok strong, .cv-why-step.cv-tone-bad strong { color: var(--t); }
 .cv-why-step ul { margin: 4px 0 0; padding-left: 16px; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .cv-calc-kicker { display: block; color: var(--muted); font-size: 11px; }
+
+.cv-copy { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 11px; line-height: 18px; cursor: pointer; }
+.cv-copy:hover { color: var(--accent-hover); border-color: var(--accent); }
+.cv-copy:focus-visible, .cv-link-btn:focus-visible, .cv-flow-toggle:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 1px; }
+.cv-copy-row { display: flex; justify-content: flex-end; margin: 4px 0 -2px; }
+.cv-id { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; }
+.cv-id code { overflow-wrap: anywhere; }
+.cv-link-btn { padding: 0; border: 0; background: none; color: var(--accent-hover); font: inherit; font-size: 13px; cursor: pointer; }
+.cv-link-btn:hover { text-decoration: underline; }
+
+.ruml-fold > summary small { margin-left: 6px; color: var(--muted); font-weight: 400; }
+.cv-evidence { display: grid; gap: 10px; }
+.cv-ev-legend { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.cv-ev-legend strong { color: var(--text); font-weight: 600; }
+.cv-ev-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cv-ev { padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg); border-left: 3px solid transparent; }
+.cv-ev-decisive { border-left-color: var(--accent); }
+.cv-ev-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.cv-ev-head strong { font-size: 14px; overflow-wrap: anywhere; }
+.cv-ev-tag { padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-hover); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.cv-ev-facts { display: grid; gap: 6px; margin: 8px 0 0; }
+.cv-ev-facts > div { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 2px 12px; }
+.cv-ev-facts dt { color: var(--muted); font-size: 12.5px; }
+.cv-ev-facts dd { margin: 0; font-size: 13.5px; font-weight: 550; overflow-wrap: anywhere; }
+.cv-ev-facts dd small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.cv-ev-missing { color: var(--cv-needs); }
+.cv-ev-path { font-weight: 400 !important; }
+.cv-ev-path > span { white-space: normal; }
+.cv-ev-arrow { margin: 0 5px; color: var(--muted); }
+.cv-ev-path small { display: block; margin-top: 3px; }
+.cv-ev-path small code, .cv-ev-kv code { margin-right: 4px; }
+.cv-ev-kv { display: inline-block; margin-right: 10px; }
+.cv-ev-items { margin-top: 8px; font-size: 13px; }
+.cv-ev-items summary { cursor: pointer; color: var(--accent-hover); }
+.cv-ev-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; }
+.cv-ev-id { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.cv-ev-id small { color: var(--muted); }
+.cv-ev-id code { font-size: 11.5px; overflow-wrap: anywhere; }
+.cv-ev-tools .cv-link-btn { margin-left: auto; }
+.cv-raw { margin-top: 10px; display: grid; gap: 8px; }
+.cv-raw-note { margin: 0; color: var(--muted); font-size: 12px; }
+.cv-raw-object { border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
+.cv-raw-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; background: var(--panel); font-size: 12px; }
+.cv-raw-json { margin: 0; max-height: 260px; overflow: auto; padding: 8px 10px; font-size: 11.5px; line-height: 1.55; white-space: pre; }
+.cv-raw-used { display: inline-block; min-width: 100%; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); font-weight: 600; }
+
+.cv-flow-wrap { display: grid; gap: 10px; }
+.cv-flow-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.cv-flow-bar .muted { font-size: 12px; }
+.cv-flow { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 1px solid var(--border); }
+.cv-flow-root { padding-left: 0; border-left: 0; }
+.cv-flow-node { margin: 2px 0; }
+.cv-flow-toggle { display: flex; align-items: flex-start; gap: 4px; width: 100%; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cv-flow-caret { flex: none; width: 12px; color: var(--muted); transition: transform .12s; }
+.cv-flow-caret.open { transform: rotate(90deg); }
+.cv-flow-node > .cv-flow-line { padding-left: 16px; }
+.cv-flow-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; padding: 2px 0; font-size: 12.5px; line-height: 1.5; }
+.cv-flow-state { display: inline-flex; align-items: center; gap: 4px; color: var(--t); font-weight: 600; white-space: nowrap; }
+.cv-flow-state .cv-mark { width: 16px; height: 16px; font-size: 10px; }
+.cv-flow-role { color: var(--text); font-weight: 600; }
+.cv-flow-role small { color: var(--muted); font-weight: 400; }
+.cv-flow-label { flex: 1 1 18em; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.cv-flow-path { color: var(--muted); font-size: 10.5px; }
+@media (prefers-reduced-motion: reduce) { .cv-flow-caret { transition: none; } }
+@media (max-width: 560px) { .cv-ev-facts > div { grid-template-columns: minmax(0, 1fr); } }

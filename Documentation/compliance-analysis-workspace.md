@@ -39,12 +39,23 @@ The details of a RUML result open with **Why this result?**, four steps derived 
 
 1. **Applies?** Did the applicability node hold, or did an exception or a missing value decide it?
 2. **Data:** the values the rule used, how they were derived (sum, count …), whether the twin mapping converted them, and what is missing.
-3. **Checked:** the requirement or forbidden condition with the twin's value. A forbidden condition that holds is shown as *present* in red. It is never shown as "Met" or with a green check (`evidence.ts`, `presentRow`). The conditions table and the cards follow the same rule.
+3. **Checked:** the requirement or forbidden condition with the twin's value. A forbidden condition that holds is shown as *present* in red. It is never shown as "Met" or with a green check (`evidence.ts`, `presentRow` / `nodeState`).
 4. **Result:** the outcome, worded from the engine status code (`REVIEW`, `UNKNOWN`, `NOT_APPLICABLE` …).
+
+Below that are three folds:
+
+- **Digital twin evidence:** one card per value. The deciding values come first; the others are behind a toggle. Each card keeps three things apart:
+  - *Value used by the rule* (after the mapping);
+  - *Read from / derived from the twin* (what the binding read);
+  - *Original JSON*: the twin's own objects along the recorded path (inverse steps `^key` included), with the properties used highlighted, and a copy button.
+
+  The original JSON is shown only from the run's own twin file: the file chosen in this session or the document's stored copy. It is used only if its SHA-256 equals `run.inputs.twin.sha256` (`twinSource.ts`). Otherwise the card says why it is unavailable. Nothing is reconstructed. Collection items show their raw values per object.
+- **Evaluation flow:** the engine's node trace as a tree. By default it shows only the deciding conditions (the `whyTree` of `explanation.ts`, unchanged). "All N nodes" opens the full trace one level at a time. Each node shows its role, operator (all of / any of / not all of), state, label, the compared values (`.ruml-why-values`) and its path. Only the result and the requirement nodes that justify it are coloured. An unselected case, an unused alternative or an exception that did not apply shows its status in words, without colour, so it can never read as the verdict.
+- **Advanced details** (collapsed): RUML status and deciding node; object, rule and source identifiers; the complete node-trace table; raw engine inputs and input evidence as JSON; provenance with full hashes, engine build, binary SHA-256, crate, CLI and toolchain, each with a copy button.
 
 SHACL results get the same "Why this result?" box, built from the grouped findings: entities checked, the most severe observation, the expected value and how the findings add up. Their "Provenance & rule details" became **Advanced details**, which also lists the focus node, result path, shape and cache of every finding.
 
-Checked on the Campus V2 run (1,515 results): the outcome step matches the engine result for every record. No compliant record shows a failing requirement row or card comparison; no non-compliant record lacks a failing row or shows a green one. No forbidden condition is shown as "Met".
+Checked on the Campus V2 run (1,515 results, 80,492 trace nodes): the outcome step matches the engine result for every record. No compliant record shows a failing requirement row, a failing card comparison or a red node; no non-compliant record lacks a failing row or shows a green one. No forbidden condition is shown as "Met". The original-JSON path resolves completely for 3,938 of 4,320 values; for the rest the twin does not contain the property, and the card says so.
 
 ## Known limitation: saved SHACL reports in the local development stack
 

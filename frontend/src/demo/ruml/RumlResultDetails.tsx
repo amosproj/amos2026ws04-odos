@@ -4,12 +4,13 @@
 import type { FindingInfo, ValidationFinding } from "../RuleValidationResults";
 import { MappingSummaryView, RuleSetLabel } from "./RumlValidationPanel";
 import { SavedResultNote } from "./SavedValidation";
-import { recordOf, type EngineProvenance, type GapCategory, type GapItem, type GapReport, type RumlRecord, type RumlRunResult } from "./rumlApi";
-import { check, inputText, legalPlace, opText, summarize, termText, whyTree, type Aggregate, type Row, type WhyNode } from "./explanation";
+import { recordOf, type EngineProvenance, type GapCategory, type GapItem, type GapReport, type RumlRunResult } from "./rumlApi";
+import { legalPlace, summarize, type Aggregate, type Row } from "./explanation";
+import { allowedSide, explainWhy, negatedAt, presentRow, twinValues, type ShownRow } from "./evidence";
+import { CopyButton, EvaluationFlow, TwinEvidence, WhyThisResult } from "./ResultEvidence";
+import type { TwinLoad } from "./twinSource";
 import type { ReactNode } from "react";
 import type { Comparison } from "../compliance/model";
-import { allowedSide, explainWhy, negatedAt, presentRow, twinValues, type ShownRow } from "./evidence";
-import { WhyThisResult } from "./ResultEvidence";
 import "./ruml.css";
 
 // The Data Gap Report (below): why rules could or could not be evaluated, grouped by what is actually recorded as the cause.
@@ -78,8 +79,6 @@ function EngineBuild({ engine }: { engine: EngineProvenance | null }) {
   );
 }
 
-const STATUS_WORD: Record<string, string> = { true: "holds", false: "does not hold", undefined: "unknown", ignored: "not used" };
-const STATUS_ICON: Record<string, string> = { true: "✓", false: "×", undefined: "?", ignored: "–" };
 const KIND_TAG: Partial<Record<Row["kind"], string>> = { applicability: "applies if", case: "case", exception: "exception", review: "person decides" };
 
 /** Contributing objects of an aggregate, collapsed. */
@@ -122,86 +121,34 @@ function RowsTable({ rows }: { rows: ShownRow[] }) {
   );
 }
 
-function WhyList({ tree, record, red }: { tree: WhyNode; record: RumlRecord; red: boolean }) {
-  return (
-    <ul className="ruml-why">
-      {tree.children.map((child) => {
-        const status = child.node.status === "false" && !red ? "neutral" : child.node.status;
-        return (
-          <li key={child.node.path} className={`ruml-node-${status}`}>
-            <span className="ruml-check-icon" aria-hidden="true">{STATUS_ICON[child.node.status] ?? "?"}</span>{" "}
-            <span>{child.node.label}</span> <small className="ruml-why-status">{STATUS_WORD[child.node.status] ?? child.node.status}</small>
-            {!child.children.length && child.leaf && (() => {
-              // const c = check(record, child);
-              // return c.op && (c.left || c.right) ? <small className="ruml-why-values"> · {termText(c.left)} {opText(c.op)} {termText(c.right)}</small> : null;
-
-              const c = check(record, child);
-              const membership = c.op === "in" || c.op === "not_in";
-              let rightText = termText(c.right);
-
-              if (membership && rightText === "unknown" && c.rightLabel
-              ) {
-                try {
-                  const allowed = JSON.parse(c.rightLabel);
-
-                  if (Array.isArray(allowed)) {
-                    rightText = c.rightLabel;
-                  }
-                } catch {
-                  // No explicit list available; preserve unknown.
-                }
-              }
-
-              return c.op && (c.left || c.right || (membership && rightText !== "unknown")) ? (
-                <small className="ruml-why-values">
-                  {" · "}
-                  {termText(c.left)} {opText(c.op)} {rightText}
-                </small>
-              ) : null;
-
-            })()}
-            {child.children.length > 0 && <WhyList tree={child} record={record} red={red} />}
-          </li>);
-      })}
-    </ul>
-  );
-}
-
-function Section({ title, tree, record, red }: { title: string; tree: WhyNode | null; record: RumlRecord; red: boolean }) {
-  if (!tree) return null;
-  return (
-    <div className="ruml-why-section">
-      <h5>{title} <small>{STATUS_WORD[tree.node.status] ?? tree.node.status}</small></h5>
-      {tree.children.length > 0 ? <WhyList tree={tree} record={record} red={red} /> : <p className="muted">{tree.node.label}</p>}
-    </div>
-  );
-}
-
-interface Evidence { fact?: string; derive?: string | null; sources?: string[]; path?: string[] }
-
-const Fold = ({ title, children, open = false }: { title: string; children: ReactNode; open?: boolean }) =>
-  <details className="ruml-fold" open={open}><summary>{title}</summary><div className="ruml-fold-body">{children}</div></details>;
+const Fold = ({ title, children, open = false, className }: { title: ReactNode; children: ReactNode; open?: boolean; className?: string }) =>
+  <details className={`ruml-fold${className ? ` ${className}` : ""}`} open={open}><summary>{title}</summary><div className="ruml-fold-body">{children}</div></details>;
 
 const MAX_ISSUES = 4;
 
-export function RumlFindingDetails({ result, finding }: { result: RumlRunResult; finding: ValidationFinding }) {
+/** A hash or identifier in full, with a copy button (Advanced details: for audits and debugging). */
+const Id = ({ value, label }: { value: string | null | undefined; label: string }) => value
+  ? <span className="cv-id"><code>{value}</code><CopyButton text={value} label={label} /></span> : <span>—</span>;
+
+export function RumlFindingDetails({ result, finding, loadTwin }: { result: RumlRunResult; finding: ValidationFinding; loadTwin?: (() => Promise<TwinLoad>) | null }) {
   const record = recordOf(result, finding);
   if (!record) return null;
   const sum = summarize(record);
-  const steps = explainWhy(record, sum, twinValues(record));
+  const values = twinValues(record);
+  const steps = explainWhy(record, sum, values);
   const shownRows = sum.rows.map((r) => presentRow(record, r));
   const contextRows = sum.context.map((r) => presentRow(record, r));
   const withheld = record.inputIssues.filter((i) => i.code === "unconfirmed_mapping");
   const otherIssues = record.inputIssues.filter((i) => i.code !== "unconfirmed_mapping");
   const rule = result.rules.find((r) => r.ruleId === record.ruleId);
   const unapproved = rule && rule.reviewStatus !== "approved";
-  const inputs = Object.entries(record.inputValues ?? {});
   const sources = [...new Set(record.src)];
   const hasTrace = record.nodes.length > 0;
   const calcSteps = sum.rows.find((r) => r.steps.length > 0)?.steps ?? [];
   const calc = sum.single?.calc;
   const table = shownRows.length > 0 && !(sum.single && !sum.single.aggregates.length);
   const ruleNote = rule && (unapproved || rule.reviewDecision === "rejected");
+  const engine = record.engine;
   return (
     <div className="ruml-details" aria-label="RUML evaluation evidence">
       <WhyThisResult steps={steps} />
@@ -237,36 +184,19 @@ export function RumlFindingDetails({ result, finding }: { result: RumlRunResult;
       {record.explainNote && <p className="muted">{record.explainNote}</p>}
       {!record.terms && <p className="muted">This result was produced before values were recorded; run the validation again to see them.</p>}
       <div className="ruml-folds">
+        {values.length > 0 && (
+          <Fold className="cv-fold-evidence" title={<>Digital twin evidence <small>{values.filter((v) => v.decisive).length || values.length} of {values.length} value{values.length === 1 ? "" : "s"}{values.some((v) => v.decisive) ? " decided the result" : ""}</small></>}>
+            <TwinEvidence values={values} loadTwin={loadTwin} />
+          </Fold>
+        )}
         {contextRows.length > 0 && (
           <Fold title={`Applicability, case selection and exceptions (${contextRows.length})`}>
             <RowsTable rows={contextRows} />
           </Fold>
         )}
         {hasTrace && (
-          <Fold title="Full reasoning">
-            <Section title="Applies to this object" tree={whyTree(record, "1.1")} record={record} red={false} />
-            <Section title="Requirement" tree={whyTree(record, "1.2")} record={record} red />
-            {record.nodes.some((n) => n.path === "1.3") && <Section title="Needs no person" tree={whyTree(record, "1.3")} record={record} red={false} />}
-            <small>Only the conditions that justify each status are listed (an unmet condition of an "all of", the met one of an "any of").</small>
-          </Fold>
-        )}
-        {inputs.length > 0 && (
-          <Fold title={`Values read from the digital twin (${inputs.length})`}>
-            <table className="ruml-inputs">
-              <thead><tr><th>Value</th><th>As read</th><th>From</th></tr></thead>
-              <tbody>{inputs.map(([dp, v]) => {
-                const ev = (record.inputEvidence[dp] ?? {}) as Evidence;
-                const from = ev.sources ?? [];
-                return (
-                  <tr key={dp}>
-                    <td><strong>{v.name}</strong>{v.fact && <small><code>{v.fact}</code></small>}</td>
-                    <td>{inputText(v)}</td>
-                    <td>{from.slice(0, 3).map((s) => <code key={s}>{s}</code>)}{from.length > 3 && <small>+{from.length - 3} more</small>}
-                      {ev.derive && <small>{ev.derive} of {from.length} object{from.length === 1 ? "" : "s"}</small>}
-                      {ev.path?.length ? <small>property {ev.path.join(" → ")}</small> : null}</td>
-                  </tr>);
-              })}</tbody>
-            </table>
+          <Fold title="Evaluation flow">
+            <EvaluationFlow record={record} />
           </Fold>
         )}
         {sum.nonDecisive.length > 0 && (
@@ -274,12 +204,13 @@ export function RumlFindingDetails({ result, finding }: { result: RumlRunResult;
             <ul className="ruml-issues">{sum.nonDecisive.map((m) => <li key={m}>{m}</li>)}</ul>
           </Fold>
         )}
-        <Fold title="Technical details: RUML status, node trace, provenance">
+        <Fold className="cv-fold-advanced" title={<>Advanced details <small>engine status, node trace, inputs, provenance, hashes</small></>}>
           <dl className="ruml-facts">
             <dt>RUML status</dt><dd><code>{record.status}</code>{record.decidingNodePath && <> · decided by node <code>{record.decidingNodePath}</code></>}</dd>
-            <dt>Twin object</dt><dd><code>{record.objectId}</code>{record.twinType && <> ({record.twinType}{record.entity ? ` as ${record.entity}` : ""})</>}</dd>
+            <dt>Twin object</dt><dd><Id value={record.objectId} label="the twin object id" />{record.twinType && <> ({record.twinType}{record.entity ? ` as ${record.entity}` : ""})</>}</dd>
+            <dt>Rule</dt><dd><Id value={record.ruleId} label="the rule id" /></dd>
             <dt>Source</dt><dd>{sources.length ? sources.map((s) => <code key={s}>{s}</code>) : "—"}</dd>
-            <dt>Engine</dt><dd>{record.engineResponseSha256 ? <EngineBuild engine={record.engine} /> : "not evaluated by the engine"}</dd>
+            <dt>Engine</dt><dd>{record.engineResponseSha256 ? <EngineBuild engine={engine} /> : "not evaluated by the engine"}</dd>
             {rule && <><dt>Rule review</dt><dd>{rule.reviewDecision
               ? { accepted: "accepted in Rule Review", rejected: "rejected in Rule Review", pending: "not yet decided in Rule Review" }[rule.reviewDecision]
               : rule.reviewStatus === "approved" ? "approved" : rule.reviewStatus ? `${rule.reviewStatus} (not approved)` : "no review state recorded"}</dd></>}
@@ -295,32 +226,44 @@ export function RumlFindingDetails({ result, finding }: { result: RumlRunResult;
           {rule?.notes?.length ? <><small>Extraction diagnostics of the rule:</small><ul className="ruml-issues">{rule.notes.map((n, i) => <li key={i} className="ruml-issue-warning">{n}</li>)}</ul></> : null}
           {hasTrace && (
             <details className="ruml-fold ruml-fold-inner">
-              <summary>Node trace ({record.nodes.length} nodes)</summary>
+              <summary>Node trace ({record.nodes.length} nodes, complete)</summary>
               <table className="ruml-nodes">
-                <thead><tr><th>Node</th><th>Role</th><th>Status</th><th>Label</th></tr></thead>
+                <thead><tr><th>Node</th><th>Role</th><th>Status</th><th>Label</th><th>Engine reason</th></tr></thead>
                 <tbody>{record.nodes.map((n) => (
                   <tr key={n.path} className={n.path === record.decidingNodePath ? "ruml-deciding" : undefined}>
-                    <td><code>{n.path}</code></td><td>{n.role}</td><td><code>{n.status}</code></td><td>{n.label}</td>
+                    <td><code>{n.path}</code></td><td>{n.role}{n.operator && <small> {n.operator}</small>}</td><td><code>{n.status}</code></td><td>{n.label}</td>
+                    <td>{n.reason && <small>{n.reason}</small>}</td>
                   </tr>))}
                 </tbody>
               </table>
             </details>
           )}
           {Object.keys(record.inputs).length > 0 && (
-            <details className="ruml-fold ruml-fold-inner"><summary>Engine inputs (raw, in resolution steps)</summary><pre>{json(record.inputs)}</pre>
-              <small>Where each value was read (twin objects and properties):</small><pre>{json(record.inputEvidence)}</pre></details>
+            <details className="ruml-fold ruml-fold-inner"><summary>Engine inputs (raw, in resolution steps)</summary>
+              <div className="cv-copy-row"><CopyButton text={json(record.inputs)} label="the engine inputs" /></div><pre>{json(record.inputs)}</pre>
+              <small>Where each value was read (twin objects and properties):</small>
+              <div className="cv-copy-row"><CopyButton text={json(record.inputEvidence)} label="the input evidence" /></div><pre>{json(record.inputEvidence)}</pre></details>
           )}
           <details className="ruml-fold ruml-fold-inner">
-            <summary>Provenance</summary>
+            <summary>Provenance and hashes</summary>
             <dl className="ruml-facts">
-              <dt>Rule</dt><dd><code title={record.ruleSha256}>{short(record.ruleSha256)}</code></dd>
-              <dt>RUML document</dt><dd>{record.rumlDocumentId ?? "—"} <code title={record.rumlDocumentSha256 ?? ""}>{short(record.rumlDocumentSha256)}</code></dd>
+              <dt>Rule</dt><dd><Id value={record.ruleSha256} label="the rule SHA-256" /></dd>
+              <dt>RUML document</dt><dd>{record.rumlDocumentId ?? "—"} <Id value={record.rumlDocumentSha256} label="the RUML document SHA-256" /></dd>
               <dt>Converter</dt><dd>{record.converterVersion}</dd>
-              <dt>Mapping</dt><dd>{record.mappingId ?? "—"} <code title={record.mappingSha256 ?? ""}>{short(record.mappingSha256)}</code></dd>
-              <dt>Evaluation</dt><dd><code title={record.evaluationId ?? ""}>{short(record.evaluationId)}</code> · response <code title={record.engineResponseSha256 ?? ""}>{short(record.engineResponseSha256)}</code></dd>
+              <dt>Mapping</dt><dd>{record.mappingId ?? "—"} <Id value={record.mappingSha256} label="the mapping SHA-256" /></dd>
+              <dt>Evaluation</dt><dd><Id value={record.evaluationId} label="the evaluation id" /></dd>
+              <dt>Engine response</dt><dd><Id value={record.engineResponseSha256} label="the engine response SHA-256" /></dd>
               <dt>Values</dt><dd>{record.explainResponseSha256
-                ? <>explain request (same engine and inputs, not used for the status) · response <code title={record.explainResponseSha256}>{short(record.explainResponseSha256)}</code></>
+                ? <>explain request (same engine and inputs, not used for the status) · <Id value={record.explainResponseSha256} label="the explain response SHA-256" /></>
                 : "no explain request"}</dd>
+              {engine && <>
+                <dt>Engine build</dt><dd>{engine.status}{engine.reason ? ` (${engine.reason})` : ""}{engine.engineCrate && ` · ${engine.engineCrate} ${engine.engineVersion ?? ""}`}{engine.cliVersion && ` · ruml-cli ${engine.cliVersion}`}{engine.rustc && ` · ${engine.rustc}`}{engine.target && ` · ${engine.target}`}</dd>
+                <dt>Engine binary</dt><dd><Id value={engine.binarySha256} label="the engine binary SHA-256" /></dd>
+                {engine.engineChecksum && <><dt>Engine crate</dt><dd><Id value={engine.engineChecksum} label="the engine crate checksum" /></dd></>}
+                {engine.cliSourceSha256 && <><dt>CLI source</dt><dd><Id value={engine.cliSourceSha256} label="the CLI source SHA-256" /></dd></>}
+                {engine.cargoLockSha256 && <><dt>Cargo.lock</dt><dd><Id value={engine.cargoLockSha256} label="the Cargo.lock SHA-256" /></dd></>}
+                {engine.toolchainImageDigest && <><dt>Toolchain image</dt><dd>{engine.toolchainImage} <Id value={engine.toolchainImageDigest} label="the toolchain image digest" /></dd></>}
+              </>}
             </dl>
           </details>
         </Fold>

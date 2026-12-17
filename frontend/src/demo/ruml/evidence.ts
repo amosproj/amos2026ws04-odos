@@ -2,7 +2,7 @@
 // twin values were read (and how they became the values the rule used), which requirement or forbidden condition was
 // checked, and why the status is what it is. Pure selection and wording: no value is computed here, no status is decided,
 // and the node statuses are read with the operators the converter wrote (a forbidden state under NOT_AND / NOT_OR is
-// shown as forbidden, never as "met").
+// shown as forbidden, never as "met"). The original twin JSON is only walked along the paths the binding recorded.
 import type { Comparison } from "../compliance/model";
 import { flattenLeaves, inputText, whyTree, type Row, type Summary } from "./explanation";
 import { exactDifference } from "./formula";
@@ -162,6 +162,59 @@ export function twinValues(record: RumlRecord): TwinValue[] {
   return out.sort((a, b) => Number(b.decisive) - Number(a.decisive));
 }
 
+// ── the original twin JSON along a recorded path ───────────────────────────────────────────────────────────────────
+
+export type TwinObject = Record<string, unknown>;
+export interface Visit { id: string; object: TwinObject; keys: string[] }
+/** The objects visited, and the objects at the end of the path when the twin continues all the way (a collection's
+ *  members, which a derived value such as a sum is taken over); null when the path stops early. */
+export interface Walk { visits: Visit[]; end: string[] | null }
+
+const refsOf = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/** Walks a binding path over the twin's own objects from `start`: a step `name` is a property of the current objects (a
+ *  reference continues to the objects it names), `^name` finds the objects whose `name` lists a current object. Returns
+ *  the objects visited with the properties the path used on each; it stops where the twin does not continue. */
+export function walkTwin(objects: ReadonlyMap<string, TwinObject>, start: string, path: string[]): Walk {
+  const visits = new Map<string, Visit>();
+  const visit = (id: string) => {
+    const object = objects.get(id);
+    if (object && !visits.has(id)) visits.set(id, { id, object, keys: [] });
+    return visits.get(id);
+  };
+  if (!visit(start)) return { visits: [], end: null };
+  let current = [start];
+  for (const [i, step] of path.entries()) {
+    const last = i === path.length - 1;
+    const next: string[] = [];
+    let held = false; // some current object has the property
+    let collection = false; // ... and its value is a list (a collection, possibly empty)
+    if (step.startsWith("^")) {
+      const key = step.slice(1);
+      for (const [id, object] of objects) if (refsOf(object[key]).some((r) => current.includes(r))) {
+        const v = visit(id)!; if (!v.keys.includes(key)) v.keys.push(key); next.push(id);
+      }
+      held = next.length > 0;
+    } else {
+      for (const id of current) {
+        const v = visits.get(id);
+        if (!v || !(step in v.object)) continue;
+        held = true;
+        if (Array.isArray(v.object[step])) collection = true;
+        if (!v.keys.includes(step)) v.keys.push(step);
+        for (const ref of refsOf(v.object[step])) if (objects.has(ref)) { visit(ref); next.push(ref); }
+      }
+    }
+    if (!next.length) {
+      // the path ends here: at a plain property of the current objects, or at an empty collection; anywhere else it stopped early
+      const end = last && held ? (collection ? [] : current) : null;
+      return { visits: [...visits.values()], end };
+    }
+    current = [...new Set(next)];
+  }
+  return { visits: [...visits.values()], end: path.length ? current : null };
+}
+
 // ── "Why this result?" ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export type StepTone = "ok" | "bad" | "unknown" | "neutral" | "skip";
@@ -254,3 +307,63 @@ export function explainWhy(record: RumlRecord, sum: Summary, values: TwinValue[]
 
   return [applies, data, check, outcome];
 }
+
+// ── the evaluation flow: node roles and operators in words ─────────────────────────────────────────────────────────
+
+const ROLE: Record<string, string> = {
+  root: "Result", applicability: "Does the rule apply?", requirement: "Requirement", "forbidden-state": "Forbidden condition", unconditional: "No condition",
+  condition: "Condition", "no-exemption": "No exemption applies", "change-applies": "Exception applies", "change-when": "Exception condition",
+  "change-cancels": "Exception cancelled", "change-cancel": "Cancelling condition", "cases-branch": "Case", "cases-when": "Case condition",
+  "cases-then": "Then required", "cases-next": "Otherwise", "cases-next-case": "Next case", "cases-undecided": "Undecided case", "cases-none": "No case applies",
+  "cases-else": "Otherwise required", part: "Part", require: "Requirement", replacement: "Replacement", replaced: "Replaced", kept: "Kept",
+  alternative: "Alternative", "alternative-option": "Option", "with-alternatives": "With alternatives", "in-force": "In force", consensus: "Agreed reading",
+};
+export const roleText = (role: string) => ROLE[role] ?? role;
+
+const OPERATOR: Record<string, string> = { AND: "all of", OR: "any of", NOT_AND: "not all of", NOT_OR: "none of" };
+export const operatorText = (n: NodeTrace) => { const op = operatorOf(n); return op ? OPERATOR[op] ?? op : null; };
+
+const ROOT_STATE: Record<NonNullable<RumlRecord["validationStatus"]>, { text: string; tone: StepTone }> = {
+  pass: { text: "compliant", tone: "ok" }, fail: { text: "non-compliant", tone: "bad" }, needs_data: { text: "needs review", tone: "unknown" }, not_applicable: { text: "not applicable", tone: "skip" },
+};
+const CONDITION_ROLES = /^(cases-when|change-|condition$|no-exemption$|unconditional$)/;
+
+const justifying = new WeakMap<RumlRecord, Set<string>>();
+/** The nodes that justify the result (the `whyTree` of the root): only these are coloured. An unselected case, an unused
+ *  alternative or an exception that did not apply keeps its status in words but no colour, so it never reads as the verdict. */
+function justifies(record: RumlRecord, path: string): boolean {
+  let set = justifying.get(record);
+  if (!set) {
+    set = new Set<string>();
+    const add = (w: ReturnType<typeof whyTree>) => { if (!w) return; set!.add(w.node.path); w.children.forEach(add); };
+    add(whyTree(record, "1"));
+    justifying.set(record, set);
+  }
+  return set.has(path);
+}
+
+/** A node's status in words, read in its own context. Only the result and the requirement nodes that justify it get a
+ *  good / bad colour: a forbidden state that holds is "present" (bad), one that does not hold "not present" (good).
+ *  Conditions of application, case selections, exceptions and anything read under a NOT without being a forbidden state
+ *  stay neutral, so that a check mark never stands for something that counts against compliance. */
+export function nodeState(record: RumlRecord, n: NodeTrace): { text: string; tone: StepTone } {
+  // the root is "applies, is met and needs no person": it shows the engine's result, so a rule that does not apply is not a red cross
+  if (n.path === "1" && record.validationStatus) return ROOT_STATE[record.validationStatus];
+  const lineage = record.nodes.filter((a) => n.path === a.path || n.path.startsWith(`${a.path}.`));
+  // inside a forbidden state (and not under a further NOT within it): it holds = that part of the forbidden state is present
+  const state = lineage.find((a) => a.role === "forbidden-state");
+  const forbiddenScope = !!state && negatedAt(record, state.path) === negatedAt(record, n.path);
+  const graded = (n.path === "1.2" || n.path.startsWith("1.2.")) && justifies(record, n.path) && !lineage.some((a) => CONDITION_ROLES.test(a.role));
+  if (n.status === "ignored") return { text: "not used", tone: "skip" };
+  if (n.status !== "true" && n.status !== "false") return { text: "unknown", tone: "unknown" };
+  const holds = n.status === "true";
+  if (forbiddenScope) return { text: holds ? "present" : "not present", tone: graded ? (holds ? "bad" : "ok") : "neutral" };
+  const negated = negatedAt(record, n.path);
+  return { text: holds ? "holds" : "does not hold", tone: graded && !negated ? (holds ? "ok" : "bad") : "neutral" };
+}
+
+export const childrenOf = (record: RumlRecord): Map<string, NodeTrace[]> => {
+  const kids = new Map<string, NodeTrace[]>();
+  for (const n of record.nodes) { const p = parentPath(n.path); if (p) kids.set(p, [...(kids.get(p) ?? []), n]); }
+  return kids;
+};

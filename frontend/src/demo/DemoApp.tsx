@@ -15,7 +15,8 @@ import { entryOf, fileUrl, getDefinitionsStatus, getSavedValidationReport, listS
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
 import { RumlFindingDetails, RumlRunSummary, rumlComparison, rumlDescribe } from "./ruml/RumlResultDetails";
-import { rumlReport, type RumlRunResult } from "./ruml/rumlApi";
+import { rumlReport, savedFile, type RumlRunResult } from "./ruml/rumlApi";
+import { loadRunTwin, type TwinLoad } from "./ruml/twinSource";
 import { legalPlace } from "./ruml/explanation";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
@@ -272,7 +273,8 @@ if (
         report={report}
         header={validationHeader(result, pdfUrl)}
         banner={kept.results?.ruml && <RumlRunSummary result={kept.results.ruml} />}
-        renderDetails={kept.results?.ruml ? (finding) => <RumlFindingDetails result={kept.results!.ruml!} finding={finding} /> : undefined}
+        renderDetails={kept.results?.ruml ? (finding) => <RumlFindingDetails result={kept.results!.ruml!} finding={finding}
+          loadTwin={() => runTwin(kept.results!.ruml!, kept.file, result.live?.jobId ?? null)} /> : undefined}
         describe={kept.results?.ruml ? rumlDescribe(kept.results.ruml) : undefined}
         comparison={kept.results?.ruml ? rumlComparison(kept.results.ruml) : undefined}
         uncounted={kept.results?.ruml ? uncountedOf(kept.results.ruml) : null}
@@ -1031,3 +1033,12 @@ function uncountedOf(result: RumlRunResult): { count: number; what: string } {
   return { count: result.records.filter((r) => r.validationStatus === null).length, what: "recommendation and permission results" };
 }
 
+/** The run's own twin file for the evidence view: the file chosen in this session or the document's stored copy, used only
+ *  when its SHA-256 is the one the run recorded (twinSource.ts). */
+function runTwin(ruml: RumlRunResult, local: File | null, liveJobId: string | null): Promise<TwinLoad> {
+  const jobId = ruml.run.inputs?.ruleSource?.jobId ?? liveJobId;
+  return loadRunTwin(ruml, {
+    localFile: local,
+    fetchStored: jobId ? (sha256) => savedFile(jobId, { sha256, name: ruml.run.inputs?.twin?.name ?? "twin.json", bytes: 0, savedAt: "", origin: "run" }) : null,
+  });
+}
