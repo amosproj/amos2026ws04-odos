@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RuleValidationResults, type ValidationReport } from "../RuleValidationResults";
 import { decisiveChecks, factNames, factValues, legalPlace, rowsOf, summarize, whyTree } from "./explanation";
 import { exactDifference, formula, readableTerm } from "./formula";
-import { RumlFindingDetails, rumlCardExtras, rumlDescribe } from "./RumlResultDetails";
+import { RumlFindingDetails, rumlComparison, rumlDescribe } from "./RumlResultDetails";
 import type { RumlRecord, RumlRunResult, TermValue } from "./rumlApi";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -329,15 +329,16 @@ describe("results page", () => {
     findings: RESULT.report.findings };
   const render = () => act(() => root.render(
     <RuleValidationResults report={report} onBack={() => {}} describe={rumlDescribe(RESULT)}
-      cardExtras={(f) => rumlCardExtras(RESULT, f)}
+      comparison={rumlComparison(RESULT)}
       renderDetails={(f) => <RumlFindingDetails result={RESULT} finding={f} />} />));
   const type = (el: HTMLInputElement | HTMLSelectElement, value: string) => act(() => {
     const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLSelectElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
     el.dispatchEvent(new Event(el instanceof HTMLInputElement ? "input" : "change", { bubbles: true }));
   });
-  const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".vr-finding-row")];
-  const review = () => host.querySelector(".vr-review")!.textContent!;
+  const rows = () => [...host.querySelectorAll<HTMLElement>(".cv-row")];
+  const review = () => host.querySelector(".cv-detail")!.textContent!;
+  const tile = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".cv-tile .insight-main")].find((b) => b.textContent!.includes(label))!;
 
   it.each([
     ["in", "2", '["1","2"]', "true", '2 is one of ["1","2"]'],
@@ -458,12 +459,16 @@ describe("results page", () => {
 
   it("explains a failed calculation with actual and required values, and never shows the internal node summary", () => {
     render();
-    act(() => [...host.querySelectorAll<HTMLButtonElement>(".vr-filter")].find((b) => b.textContent!.includes("Non-compliant"))!.click());
-    expect(review()).toContain("§ 6 Abs. 5 · r-6-5");
+    act(() => tile("Non-compliant").click());
+    expect(review()).toContain("§ 6 Abs. 5 · rule r-6-5");
     expect(review()).toContain("Wall south");
-    expect(host.querySelector(".ruml-actual")!.textContent).toContain("4.19 m");
-    expect(host.querySelector(".ruml-need")!.textContent).toContain("≥ 4.2 m");
-    expect(host.querySelector(".ruml-actual")!.textContent).toContain("0.01 m below the requirement");
+    expect(host.querySelector(".cv-actual")!.textContent).toContain("4.19 m");
+    expect(host.querySelector(".cv-required")!.textContent).toContain("≥ 4.2 m");
+    expect(host.querySelector(".cv-actual")!.classList.contains("tone-bad")).toBe(true); // the engine's outcome, not recomputed
+    // the threshold bar: limit and actual value as the engine reported them, with the exact shortfall
+    const bar = host.querySelector(".cv-threshold")!;
+    expect(bar.getAttribute("aria-label")).toBe("Threshold comparison: required at least 4.2 m, actual 4.19 m");
+    expect(bar.textContent).toContain("0.01 m below the requirement");
     expect(host.querySelector(".ruml-calc-line")!.textContent).toContain("= 4.2 m");
     expect(host.querySelector(".ruml-details > .ruml-table")).toBeNull(); // one comparison: no second copy of it below the cards
     expect(review()).not.toContain("applicability (1.1)");
@@ -472,33 +477,36 @@ describe("results page", () => {
   it("shows a not-applicable finding as a neutral decided result, not as one waiting for review", () => {
     const na = { ...RESULT.report.findings[0], status: "not_applicable" as const };
     act(() => root.render(<RuleValidationResults report={{ ...report, findings: [na] }} onBack={() => {}} />));
-    act(() => [...host.querySelectorAll<HTMLButtonElement>(".vr-filter")].find((b) => b.textContent!.includes("Not applicable"))!.click());
-    const box = host.querySelector(".vr-assessment")!;
-    expect(box.classList.contains("vr-not_applicable")).toBe(true);
-    expect(box.querySelector(".vr-assessment-symbol")!.textContent).toBe("–");
+    act(() => tile("Not applicable").click());
+    const box = host.querySelector(".cv-assessment")!;
+    expect(box.classList.contains("cv-not_applicable")).toBe(true);
+    expect(box.querySelector(".cv-assessment-sym")!.textContent).toBe("–");
     expect(box.textContent).toContain("Not applicable");
+    expect(host.querySelector(".cv-threshold")).toBeNull(); // no comparison given: no bar
   });
 
   it("finds findings by paragraph, object and rule, and every panel follows the selection", () => {
     render();
-    act(() => [...host.querySelectorAll<HTMLButtonElement>(".vr-filter")].find((b) => b.textContent!.includes("All"))!.click());
+    act(() => tile("All results").click());
     expect(rows()).toHaveLength(3);
-    type(host.querySelector<HTMLInputElement>(".vr-search input")!, "§ 6");
-    expect(rows().map((r) => r.textContent)).toEqual(["§ 6 Abs. 5 r-6-5Wall north", "§ 6 Abs. 5 r-6-5Wall south"]);
-    act(() => rows()[1].click());
+    type(host.querySelector<HTMLInputElement>(".cv-search input")!, "§ 6");
+    expect(rows().map((r) => r.querySelector(".cv-row-meta")!.textContent)).toEqual(["§ 6 Abs. 5 · Wall southr-6-5", "§ 6 Abs. 5 · Wall northr-6-5"]);
+    act(() => rows()[0].click());
     expect(review()).toContain("Wall south");
-    expect(host.querySelector(".ruml-actual")!.textContent).toContain("4.19 m");
-    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Previous rule"]')!.click());
+    expect(host.querySelector(".cv-actual")!.textContent).toContain("4.19 m");
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Next result"]')!.click());
     expect(review()).toContain("Wall north");
-    expect(host.querySelector(".ruml-actual")!.textContent).toContain("5 m");
-    expect(rows()[0].getAttribute("aria-selected")).toBe("true");
+    expect(host.querySelector(".cv-actual")!.textContent).toContain("5 m");
+    expect(rows()[1].getAttribute("aria-selected")).toBe("true");
 
-    type(host.querySelector<HTMLInputElement>(".vr-search input")!, "");
-    type(host.querySelector<HTMLSelectElement>(".vr-search select")!, "§ 33");
+    type(host.querySelector<HTMLInputElement>(".cv-search input")!, "");
+    // the overview's paragraph bar narrows the list to that paragraph
+    act(() => [...host.querySelectorAll<HTMLButtonElement>(".cv-bar-label")].find((b) => b.textContent === "§ 33")!.click());
     expect(rows()).toHaveLength(1);
+    expect(host.querySelector(".om-filter-chip")!.textContent).toContain("§ 33");
     expect(review()).toContain("Main stair"); // the selection moved to the only visible finding
     expect(host.querySelector(".ruml-blocking")!.textContent).toContain("no twin binding for treppe.rettungsweg");
-    expect(host.querySelector(".ruml-actual")).toBeNull(); // nothing was compared
+    expect(host.querySelector(".cv-actual")).toBeNull(); // nothing was compared
   });
 
   it("does not treat unrelated missing data as a decision blocker", () => {
@@ -601,4 +609,45 @@ it("does not count data read only below a decided condition as blocking", () => 
   expect(result.blocking).toEqual(["no twin binding for treppe.rettungsweg"]);
   expect(result.nonDecisive).toEqual(["no twin binding for gebaeude.klasse"]);
 });
+});
+
+/** A prohibition (fictional): the rule forbids a total length above 15 m, so the comparison sits in a negated forbidden state. */
+function prohibitionRecord(length: string, status: "COMPLIANT" | "NON_COMPLIANT"): RumlRecord {
+  const forbiddenHolds = status === "NON_COMPLIANT" ? "true" : "false", holds = status === "COMPLIANT" ? "true" : "false";
+  return { ...distanceRecord(`Site/${length}`, "0", status), ruleId: "r-6-8", objectName: "Site", twinType: "Site", src: ["doc/par-6/abs-8"],
+    nodes: [node("1", "root", "root", holds, "AND"), node("1.1", "applicability", "A", "true"),
+      node("1.2", "requirement", "Gesamtlänge", holds, "NOT_AND"), node("1.2.1", "forbidden-state", "(grundstueck.laenge > 15 m)", forbiddenHolds)],
+    leaves: [{ path: "1.2.1", terms: ["t1", "t2"], comparisons: [{ op: ">", left: "grundstueck.laenge", right: "15 m" }] }],
+    terms: { t1: term("t1", "grundstueck.laenge", length), t2: term("t2", "15 m", "15") },
+    inputValues: { l: { name: "Gesamtlänge", fact: "grundstueck.laenge", kind: "quantity", value: length, unit: "m" } }, inputEvidence: {} };
+}
+
+describe("prohibitions: the forbidden state is shown as forbidden, never as the requirement", () => {
+  const forbidden = [prohibitionRecord("16", "NON_COMPLIANT"), prohibitionRecord("12", "COMPLIANT")];
+  const result = { records: forbidden, rules: [], run: {} as RumlRunResult["run"],
+    report: { twinName: "t", ruleSourceName: "r", summary: {}, findings: forbidden.map(findingOf) } } as unknown as RumlRunResult;
+
+  it("states the allowed side and the forbidden state, in the tone the engine status implies", () => {
+    const cmp = rumlComparison(result);
+    expect(cmp(result.report.findings[0])).toMatchObject({ required: "≤ 15 m", forbidden: "> 15 m", actual: "16 m", tone: "bad",
+      shortfall: { text: "exceeds the limit by 1 m", fails: true } });
+    expect(cmp(result.report.findings[1])).toMatchObject({ required: "≤ 15 m", forbidden: "> 15 m", actual: "12 m", tone: "ok" });
+  });
+
+  it("renders a violated prohibition as Allowed / forbids / exceeded, not as a met requirement", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const report: ValidationReport = { schemaVersion: "1.0", source: "evaluator", engine: "ruml", twinName: "t", ruleSourceName: "r",
+      findings: result.report.findings };
+    act(() => root.render(<RuleValidationResults report={report} onBack={() => {}}
+      describe={rumlDescribe(result)} comparison={rumlComparison(result)} />));
+    const detail = host.querySelector(".cv-detail")!;
+    expect(detail.querySelector(".cv-required")!.textContent).toBe("Allowed≤ 15 mThe rule forbids > 15 m");
+    expect(detail.querySelector(".cv-actual")!.className).toContain("bad");
+    expect(detail.textContent).toContain("Exceeds the limit by 1 m");
+    expect(detail.textContent).not.toMatch(/above the requirement/);
+    act(() => root.unmount());
+    host.remove();
+  });
 });

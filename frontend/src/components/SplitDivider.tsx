@@ -23,10 +23,12 @@ interface Props {
   /** Called when a drag ends or a key changes the split. While dragging, only the grid's custom properties change. */
   onCommit: (fraction: number) => void;
   minPx?: number;
+  /** What the divider resizes, for assistive technology. */
+  label?: string;
 }
 
 /** A draggable, keyboard-operable divider between two panels (WAI-ARIA window splitter). */
-export function SplitDivider({ containerRef, value, onCommit, minPx = MIN_PANEL_PX }: Props) {
+export function SplitDivider({ containerRef, value, onCommit, minPx = MIN_PANEL_PX, label = "Resize the PDF and structure panels" }: Props) {
   const dragging = useRef(false);
   const live = useRef(value);
   const [active, setActive] = useState(false);
@@ -93,7 +95,7 @@ export function SplitDivider({ containerRef, value, onCommit, minPx = MIN_PANEL_
       className={`splitter${active ? " active" : ""}`}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize the PDF and structure panels"
+      aria-label={label}
       aria-valuenow={Math.round(value * 100)}
       aria-valuemin={Math.round(lo * 100)}
       aria-valuemax={Math.round(hi * 100)}

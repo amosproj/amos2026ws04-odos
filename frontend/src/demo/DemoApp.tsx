@@ -14,8 +14,10 @@ import type { DemoResult } from "./fixtures";
 import { entryOf, fileUrl, getDefinitionsStatus, getSavedValidationReport, listSavedValidationReports, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, runDigitalTwinValidation, type SavedValidationReportSummary, type StoredDocument } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
-import { RumlFindingDetails, RumlRunSummary, rumlCardExtras, rumlDescribe } from "./ruml/RumlResultDetails";
-import { rumlReport } from "./ruml/rumlApi";
+import { RumlFindingDetails, RumlRunSummary, rumlComparison, rumlDescribe } from "./ruml/RumlResultDetails";
+import { rumlReport, savedFile, type RumlRunResult } from "./ruml/rumlApi";
+import { loadRunTwin, type TwinLoad } from "./ruml/twinSource";
+import { legalPlace } from "./ruml/explanation";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
 import { WorkflowProgressProvider } from "./WorkflowProgress";
@@ -271,9 +273,24 @@ if (
         report={report}
         header={validationHeader(result, pdfUrl)}
         banner={kept.results?.ruml && <RumlRunSummary result={kept.results.ruml} />}
-        renderDetails={kept.results?.ruml ? (finding) => <RumlFindingDetails result={kept.results!.ruml!} finding={finding} /> : undefined}
+        renderDetails={kept.results?.ruml ? (finding) => <RumlFindingDetails result={kept.results!.ruml!} finding={finding}
+          loadTwin={() => runTwin(kept.results!.ruml!, kept.file, result.live?.jobId ?? null)} /> : undefined}
         describe={kept.results?.ruml ? rumlDescribe(kept.results.ruml) : undefined}
-        cardExtras={kept.results?.ruml ? (finding) => rumlCardExtras(kept.results!.ruml!, finding) : undefined}
+        comparison={kept.results?.ruml ? rumlComparison(kept.results.ruml) : undefined}
+        uncounted={kept.results?.ruml ? uncountedOf(kept.results.ruml) : null}
+        documentName={result.filename ?? result.title}
+        provisionLabel={(id) => {
+          const el = result.model.elements.find((e) => e.id === id);
+          return el ? legalPlace(id)?.label ?? ([el.marker ?? el.number, el.title].filter(Boolean).join(" ") || id) : null;
+        }}
+        onOpenProvision={(focusId) => { window.scrollTo?.(0, 0); setPhase({ kind: "done", result, pdfUrl, focusId }); }}
+        // only the document's own extracted rules (never an uploaded Rule JSON): Rule Extraction opens with the rule selected
+        canOpenRule={(ruleId) => !kept.ruleFile && extractedRuleIds(result).has(ruleId)}
+        onOpenRule={result.live ? (ruleId) => {
+          rulesNav.current = { jobId: result.live!.jobId, filter: "all", search: "", selectedId: ruleId, category: "all", pageScroll: 0 };
+          window.scrollTo?.(0, 0);
+          setPhase({ kind: "rules", result, pdfUrl });
+        } : null}
         initialPlace={kept.results?.place}
         savedReports={savedReports}
         activeReportId={activeReportId}
@@ -303,6 +320,15 @@ if (
         session={twinSession}
         jobId={result.live?.jobId}
         hasExtractedRules={toRuleResults(result.live?.ruleJson ?? null) !== null}
+        lastResults={twinSession.current.results ? {
+          label: (() => { const r = twinSession.current.results!.report; return `${r.source === "demo" ? "Sample results" : r.engine === "ruml" ? "RUML" : "SHACL"} · ${r.twinName} · ${r.ruleSourceName}`; })(),
+          open: () => {
+            const kept = twinSession.current.results;
+            if (!kept) return;
+            kept.open = true;
+            setPhase({ kind: "validation-results", result, pdfUrl, report: kept.report });
+          },
+        } : null}
         onBack={() => setPhase({ kind: "rules", result, pdfUrl })}
         onRunValidation={async (twinFile, ruleFile, onStatus, onStarted) => {
           const report = await runDigitalTwinValidation(twinFile, {
@@ -987,4 +1013,32 @@ export function LlmInputViews({ result }: { result: DemoResult }) {
         : <pre className="preview demo-code" tabIndex={0}>{JSON.stringify(v.data, null, 2)}</pre>}
     </details>)}
   </>;
+}
+/** The ids of a document's extracted rules (Rule JSON `rules[].id`), for links from validation results back to them. */
+const ruleIdCache = new WeakMap<object, Set<string>>();
+function extractedRuleIds(result: DemoResult): Set<string> {
+  const json = result.live?.ruleJson;
+  if (!json || typeof json !== "object") return new Set();
+  let ids = ruleIdCache.get(json);
+  if (!ids) {
+    const rules = (json as { rules?: unknown }).rules;
+    ids = new Set(Array.isArray(rules) ? rules.flatMap((r) => (r && typeof r === "object" && typeof (r as { id?: unknown }).id === "string" ? [(r as { id: string }).id] : [])) : []);
+    ruleIdCache.set(json, ids);
+  }
+  return ids;
+}
+
+/** RUML: recommendation and permission results have no compliance status; the workspace names them instead of counting them. */
+function uncountedOf(result: RumlRunResult): { count: number; what: string } {
+  return { count: result.records.filter((r) => r.validationStatus === null).length, what: "recommendation and permission results" };
+}
+
+/** The run's own twin file for the evidence view: the file chosen in this session or the document's stored copy, used only
+ *  when its SHA-256 is the one the run recorded (twinSource.ts). */
+function runTwin(ruml: RumlRunResult, local: File | null, liveJobId: string | null): Promise<TwinLoad> {
+  const jobId = ruml.run.inputs?.ruleSource?.jobId ?? liveJobId;
+  return loadRunTwin(ruml, {
+    localFile: local,
+    fetchStored: jobId ? (sha256) => savedFile(jobId, { sha256, name: ruml.run.inputs?.twin?.name ?? "twin.json", bytes: 0, savedAt: "", origin: "run" }) : null,
+  });
 }
