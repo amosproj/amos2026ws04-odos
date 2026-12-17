@@ -4,9 +4,11 @@
 import type { FindingInfo, ValidationFinding } from "../RuleValidationResults";
 import { MappingSummaryView, RuleSetLabel } from "./RumlValidationPanel";
 import { SavedResultNote } from "./SavedValidation";
-import { recordOf, type EngineProvenance, type GapCategory, type GapItem, type GapReport, type RumlRecord, type RumlRunResult } from "./rumlApi";
+import { recordOf, type EngineProvenance, type GapCategory, type GapItem, type GapReport, type NodeTrace, type RumlRecord, type RumlRunResult } from "./rumlApi";
 import { check, inputText, legalPlace, opText, summarize, termText, whyTree, type Aggregate, type Row, type WhyNode } from "./explanation";
 import type { ReactNode } from "react";
+import type { Comparison } from "../compliance/model";
+import { exactDifference } from "./formula";
 import "./ruml.css";
 
 // The Data Gap Report (below): why rules could or could not be evaluated, grouped by what is actually recorded as the cause.
@@ -319,28 +321,64 @@ export function RumlFindingDetails({ result, finding }: { result: RumlRunResult;
   );
 }
 
-/** What the two cards of the results page show for a finding: the required side and the actual side of the one comparison
- *  the result rests on (nothing when it rests on several conditions: the table shows them). */
-export function rumlCardExtras(result: RumlRunResult, finding: ValidationFinding): { requirement?: ReactNode; twin?: ReactNode } {
-  const record = recordOf(result, finding);
-  if (!record) return {};
-  const row = summarize(record).single;
-  if (!row) return {};
-  const need = row.kind === "requirement" ? "Required" : "Applies if";
-  return {
-    requirement: (
-      <div className="ruml-need" aria-label="Required value">
-        <small>{need}</small><strong>{row.required}</strong>
-        {row.calc?.side === "required" && <span className="ruml-formula">{row.calc.symbolic}</span>}
-      </div>),
-    twin: (
-      <div className={`ruml-actual ruml-tone-${row.tone}`} aria-label="Actual value">
-        <small>Actual · {row.label}</small><strong>{row.actual}</strong>
-        {row.shortfall && <span className={row.shortfall.fails ? "ruml-gap-bad" : "ruml-gap"}>{row.shortfall.text}</span>}
-        {row.calc?.side === "actual" && <span className="ruml-formula">{row.calc.symbolic}</span>}
-        {row.aggregates.map((a) => <Contributors key={a.term.id} a={a} />)}
-      </div>),
-  };
+// ── negation: forbidden states (prohibitions) ─────────────────────────────────────────────────────────────────────────
+
+const operatorOf = (n: NodeTrace) => n.operator ?? (/^(AND|OR|NOT_AND|NOT_OR):/.exec(n.reason ?? "")?.[1] ?? null);
+const isNot = (n: NodeTrace) => { const op = operatorOf(n); return op === "NOT_AND" || op === "NOT_OR"; };
+/** Whether a node is read negated: an odd number of NOT_AND / NOT_OR operators above it (a forbidden state is a requirement
+ *  that holds when the state does NOT occur). */
+export function negatedAt(record: RumlRecord, path: string): boolean {
+  let flips = 0;
+  for (const n of record.nodes) if (n.path !== path && path.startsWith(`${n.path}.`) && isNot(n)) flips++;
+  return flips % 2 === 1;
+}
+
+const NEGATED_OP: Record<string, string> = { ">": "≤", "≥": "<", "<": "≥", "≤": ">", "=": "≠", "≠": "=", "is one of": "is none of", "is none of": "is one of" };
+const OP_PREFIX = /^(is one of|is none of|[≥≤><=≠])\s*/;
+
+/** The allowed side of a forbidden comparison ("> 15 m" is forbidden: "≤ 15 m" is allowed), and how far the actual value is
+ *  from it, from the two exact values the engine reported. Logic only: not (a > b) is a ≤ b. */
+export function allowedSide(required: string, actual: string, violated: boolean): { required: string; shortfall?: Comparison["shortfall"] } | null {
+  const m = OP_PREFIX.exec(required);
+  if (!m || !(m[1] in NEGATED_OP)) return null;
+  const op = NEGATED_OP[m[1]];
+  const rest = required.slice(m[0].length);
+  const out: { required: string; shortfall?: Comparison["shortfall"] } = { required: `${op} ${rest}` };
+  const lim = /^(-?\d+(?:\.\d+)?)(?:\s+(\S.*))?$/.exec(rest), act = /^(-?\d+(?:\.\d+)?)(?:\s+(\S.*))?$/.exec(actual);
+  if (lim && act && (lim[2] ?? "") === (act[2] ?? "") && "≤<≥>".includes(op)) {
+    const upper = op === "≤" || op === "<";
+    const diff = (upper ? exactDifference(act[1], lim[1]) : exactDifference(lim[1], act[1]))?.replace(/^-/, "");
+    const unit = lim[2] ? ` ${lim[2]}` : "";
+    if (diff && diff !== "0") out.shortfall = violated
+      ? { text: upper ? `exceeds the limit by ${diff}${unit}` : `${diff}${unit} below the requirement`, fails: true }
+      : { text: upper ? `${diff}${unit} below the limit` : `${diff}${unit} above the requirement`, fails: false };
+  }
+  return out;
+}
+
+const comparers = new WeakMap<RumlRunResult, (finding: ValidationFinding) => Comparison | null>();
+
+/** The one comparison a RUML finding rests on, as the explanation reads it from the engine's values (null when it rests on
+ *  several conditions: the conditions table shows them). A comparison inside a forbidden state is shown from its allowed side,
+ *  with the forbidden condition named, so that "holds" never reads as "met". One stable function per run. */
+export function rumlComparison(result: RumlRunResult): (finding: ValidationFinding) => Comparison | null {
+  let fn = comparers.get(result);
+  if (!fn) {
+    fn = (finding) => {
+      const record = recordOf(result, finding);
+      const row = record ? summarize(record).single : null;
+      if (!record || !row) return null;
+      const base: Comparison = { kind: row.kind === "requirement" ? "requirement" : "applicability", label: row.label, required: row.required, actual: row.actual,
+        tone: row.tone, shortfall: row.shortfall };
+      if (row.kind !== "requirement" || !negatedAt(record, row.path)) return base;
+      const holds = row.status === "true", unknown = row.status !== "true" && row.status !== "false";
+      const allowed = allowedSide(row.required, row.actual, holds);
+      return { ...base, forbidden: row.required, required: allowed?.required ?? `not ${row.required}`,
+        tone: unknown ? "unknown" : holds ? "bad" : "ok", shortfall: allowed?.shortfall };
+    };
+    comparers.set(result, fn);
+  }
+  return fn;
 }
 
 export function RumlRunSummary({ result }: { result: RumlRunResult }) {
@@ -415,7 +453,7 @@ export function rumlDescribe(result: RumlRunResult): (finding: ValidationFinding
     const byId = new Map(result.records.map((r) => [`ruml:${r.ruleId}:${r.objectId}`, r]));
     fn = (finding) => {
       const r = byId.get(finding.id);
-      return { objectName: r?.objectName ?? null, explanation: finding.explanation.split(" Input issues:")[0], place: legalPlace(finding.provenance?.elementIds?.[0] ?? r?.src[0] ?? finding.citation) };
+      return { objectName: r?.objectName ?? null, objectType: r?.twinType ?? r?.entity ?? null, explanation: finding.explanation.split(" Input issues:")[0], place: legalPlace(finding.provenance?.elementIds?.[0] ?? r?.src[0] ?? finding.citation) };
     };
     describers.set(result, fn);
   }

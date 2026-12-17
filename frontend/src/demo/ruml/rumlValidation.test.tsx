@@ -126,6 +126,9 @@ const pick = async (label: string, file: File) => {
   await vi.waitFor(() => expect(text()).not.toContain("Checking JSON syntax"));
 };
 const ruml = () => backend.calls.filter((c) => c.includes("/api/ruml"));
+/** the status tiles of the results: label and figure */
+const tiles = () => [...host.querySelectorAll(".cv-tile")].map((t) => `${t.querySelector(".insight-text > span")!.textContent} ${t.querySelector("strong")!.textContent}`);
+const tile = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".cv-tile .insight-main")].find((b) => b.textContent!.includes(label))!;
 
 async function openValidation() {
   host = document.createElement("div");
@@ -215,7 +218,7 @@ describe("validation engine selector", () => {
     await chooseRumlFiles();
     expect(text()).toContain("RUML engine available · build verified · ruml-parser 0.3.0");
     await click("Run RUML validation");
-    await vi.waitFor(() => expect(text()).toContain("Compliance Validation Results"), { timeout: 4000 });
+    await vi.waitFor(() => expect(text()).toContain("Compliance Analysis"), { timeout: 4000 });
     expect(ruml()).toContain("POST /api/ruml/validations");
     expect(ruml()).toContain("GET /api/ruml/validations/run1/result");
 
@@ -224,27 +227,28 @@ describe("validation engine selector", () => {
     expect(text()).toContain("1 evaluated · 1 not evaluated (unsupported)");
     expect(text()).toContain("approved rules (accepted in Rule Review)");
     expect(text()).not.toContain("Inconclusive");
-    expect(text()).toContain("Rule reviewapproved"); // each finding says whether its rule is approved
     expect(text()).toContain("worst status of each rule's findings: 1 non-compliant · 1 need review · 1 compliant · 0 not applicable (3 rules with findings)");
     expect(text()).toContain("r-13-2 not evaluated, the converter does not support: / at /require");
     expect(text()).toContain("1 recommendation and permission results (not part of the compliance counts)");
-    const metrics = [...host.querySelectorAll(".vr-filter")].map((b) => b.textContent);
-    expect(metrics).toEqual(["?Needs review1", "×Non-compliant1", "✓Compliant1", "▤All rules3"]);
-    // the selected finding: the withheld one (needs review first), with its evidence
+    expect(tiles()).toEqual(["All results 3", "Non-compliant 1", "Needs review 1", "Compliant 1"]);
+    expect(text()).toContain("not a legal compliance rate"); // shares of results are never a compliance rate
+    // the withheld finding, with its evidence
+    await press(tile("Needs review"));
     expect(text()).toContain("Guard where H_P > 500 mm");
+    expect(text()).toContain("Rule reviewapproved"); // each finding says whether its rule is approved
     expect(text()).toContain("Unconfirmed mapping: edge.platform_height: open assumption A-4");
     expect(text()).toContain("UNKNOWN");
     expect(text()).toContain("doc/r-7.2.1");
     expect(text()).toContain("verified build · ruml-parser 0.3.0");
     expect(text()).not.toContain("Rule JSON (demo)");
-    await press([...host.querySelectorAll<HTMLButtonElement>(".vr-filter")][1]); // Non-compliant
+    await press(tile("Non-compliant"));
     expect(text()).toContain("Gap at most 500 mm");
     expect(text()).toContain("NON_COMPLIANT");
-    await press(host.querySelector<HTMLElement>(".vr-accept")!);
+    await press(host.querySelector<HTMLElement>(".cv-accept")!);
     expect(text()).toContain("Review decision: accepted");
 
     // back on the upload, SHACL's preview is still the samples, never the RUML findings
-    await click("← Back to Validation Upload");
+    await click("Validation inputs");
     await engine("shacl");
     await click("Check Result");
     expect(text()).toContain("DEMO / PLACEHOLDER");
@@ -256,7 +260,7 @@ describe("validation engine selector", () => {
     await chooseRumlFiles();
     await click("Run RUML validation");
     await vi.waitFor(() => expect(text()).toContain("The RUML validation failed: RUML engine did not answer within 60 s"));
-    expect(text()).not.toContain("Compliance Validation Results");
+    expect(text()).not.toContain("Compliance Analysis");
     expect(ruml()).not.toContain("GET /api/ruml/validations/run1/result");
   });
 
@@ -294,15 +298,15 @@ describe("validation engine selector", () => {
     await openValidation();
     await chooseRumlFiles();
     await click("Run RUML validation");
-    await vi.waitFor(() => expect(text()).toContain("Compliance Validation Results"), { timeout: 4000 });
+    await vi.waitFor(() => expect(text()).toContain("Compliance Analysis"), { timeout: 4000 });
     const alert = host.querySelector(".ruml-inconclusive")!;
     expect(alert.getAttribute("role")).toBe("alert");
     expect(alert.textContent).toContain("Inconclusive: no rule was evaluated.");
     expect(alert.textContent).toContain("This is not a compliance result.");
     expect(alert.textContent).toContain("The absence of violations says nothing here");
     expect(text()).toContain("0 evaluated · 1 not evaluated (unsupported) · 1 subject not covered by the mapping · 1 subject mapping unconfirmed · 1 no twin object of the subject · 1 errors");
-    const metrics = [...host.querySelectorAll(".vr-filter")].map((b) => b.textContent);
-    expect(metrics).toEqual(["?Needs review1", "×Non-compliant0", "✓Compliant0", "▤All rules1"]); // nothing compliant or non-compliant
+    expect(tiles()).toEqual(["All results 1", "Non-compliant 0", "Needs review 1", "Compliant 0"]); // nothing compliant or non-compliant
+    expect(host.querySelector(".cv-tile-pass .insight-main")!.hasAttribute("disabled")).toBe(true); // an empty tile filters nothing
     // every reason is its own line
     for (const reason of ["the converter does not support", "the mapping does not cover the subject", "mapping of its subject is unconfirmed",
       "the twin has no object of its subject", "execution error (DocumentRejected)"]) expect(text()).toContain(reason);
@@ -337,7 +341,7 @@ describe("partial approved export", () => {
     expect(text()).toContain("Partial rule set: 1 of 3 accepted rules are validated. Not validated: r-2-1, r-2-2.");
     expect(text()).toContain("Partial export confirmed");
     await click("Run RUML validation");
-    await vi.waitFor(() => expect(text()).toContain("Compliance Validation Results"), { timeout: 4000 });
+    await vi.waitFor(() => expect(text()).toContain("Compliance Analysis"), { timeout: 4000 });
     expect(backend.forms.at(-1)!.get("acknowledgeExclusions")).toBe(PLAN.planSha256);
     expect(text()).toContain("Partial rule set. Partial approved export: 2 accepted rule(s) were left out and not validated (r-2-1, r-2-2).");
     answers = [];

@@ -15,8 +15,8 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 describe("ResultShares", () => {
   it("names both denominators and keeps the counts", () => {
     act(() => root.render(<ResultShares total={1515} count={count} />));
-    const rows = host.querySelectorAll("section[aria-label='Result distribution'] p");
-    expect(rows[0].textContent).toBe("Of all 1515 findings33.2 % compliant · 2.3 % non-compliant · 19.8 % needs review · 44.7 % not applicable");
+    const rows = host.querySelectorAll("section[aria-label='Shares of the results'] p");
+    expect(rows[0].textContent).toBe("Of all 1,515 findings33.2 % compliant · 2.3 % non-compliant · 19.8 % needs review · 44.7 % not applicable");
     expect(rows[1].textContent).toBe("Of the 838 findings whose rule applies60.0 % compliant · 4.2 % non-compliant · 35.8 % needs reviewnot applicable (677) left out");
   });
 

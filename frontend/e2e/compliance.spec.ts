@@ -1,0 +1,117 @@
+// The Compliance Validation step in a real browser: the configuration with its numbered inputs, the results in the Compliance
+// Analysis workspace (figures, donut, list and detail, the resizable split, a narrow window), and the way back to the inputs
+// with the results still offered. The offline server has no SHACL model and no RUML engine, so "Check Result" opens the
+// labelled sample results; the engines' own results are covered by the unit tests. The document is an invented law.
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "./offline";
+
+const SERVER = fileURLToPath(new URL("../../backend/tests/e2e_server.py", import.meta.url));
+
+test("the validation inputs lead to the analysis workspace and back, on a wide and a narrow window", async ({ page }, info) => {
+  const pdf = info.outputPath("quirlophongesetz.pdf");
+  execFileSync(process.env.ODOS_E2E_PYTHON || "python", [SERVER, "--write-pdf", pdf]);
+  await page.goto("/");
+  await page.locator('input[type="file"]').setInputFiles(pdf);
+  await page.getByRole("button", { name: "Process document" }).click();
+  await page.getByRole("button", { name: "Continue to Ontology Mapping", exact: true }).click();
+  await page.getByRole("radio", { name: /No ontology available/ }).check();
+  await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
+  await page.getByRole("button", { name: "Preview Rule Extraction" }).click();
+  const preview = page.getByRole("region", { name: "Extraction preview" });
+  await preview.getByLabel("Document scope").selectOption("whole");
+  await preview.getByRole("button", { name: "Start paid extraction" }).click(); // answered by the fake model
+  await expect(page.getByRole("heading", { name: "Rule Review" })).toBeVisible();
+
+  // ── configuration ──
+  await page.getByRole("navigation", { name: "Document workflow" }).getByRole("button", { name: /Compliance Validation/ }).click();
+  await expect(page.getByRole("heading", { name: "Compliance Validation", level: 1 })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Step 1: ready" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Step 2: to do" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run Validation" })).toBeDisabled();
+  const twin = info.outputPath("campus.json");
+  writeFileSync(twin, JSON.stringify({ "@graph": [{ "@id": "Building/1", "@type": "Building" }] }));
+  await page.locator('input[aria-label="Digital twin JSON file"]').setInputFiles(twin);
+  await expect(page.getByRole("img", { name: "Step 2: ready" })).toBeVisible();
+  await expect(page.getByText("campus.json")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run Validation" })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("configuration.png"), fullPage: true });
+
+  // ── analysis ──
+  await page.getByRole("button", { name: "Check Result" }).click();
+  await expect(page.getByRole("heading", { name: "Compliance Analysis", level: 1 })).toBeVisible();
+  await expect(page.getByText("DEMO / PLACEHOLDER")).toBeVisible(); // nothing was evaluated, and it says so
+  const tiles = page.getByRole("region", { name: "Result figures" });
+  await expect(tiles.getByRole("button", { name: /^22 All results/ })).toHaveAttribute("aria-pressed", "true");
+  const list = page.getByRole("listbox", { name: "Results" });
+  await expect(list.getByRole("option")).toHaveCount(22);
+  await tiles.getByRole("button", { name: /^1 Non-compliant/ }).click();
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await expect(page.getByRole("article", { name: /^Non-compliant:/ })).toBeVisible();
+  // the donut segment of the compliant results filters, the same segment again shows all
+  // (a ring segment: the centre of its box is the hole, so it is operated like a keyboard user does)
+  await page.getByRole("button", { name: /^Compliant: 1 result/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await expect(page.getByRole("article", { name: /^Compliant:/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Compliant: 1 result.*Show all/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(list.getByRole("option")).toHaveCount(22);
+  // the selection stayed on the compliant result; the list moves with the keyboard and the detail follows
+  await expect(list.getByRole("option").last()).toHaveAttribute("aria-selected", "true");
+  await list.getByRole("option").first().click();
+  await list.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(list.getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true");
+  // the split between list and detail is resizable with the keyboard
+  const splitter = page.getByRole("separator", { name: "Resize the result list and the details" });
+  const before = Number(await splitter.getAttribute("aria-valuenow"));
+  await splitter.focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect.poll(async () => Number(await splitter.getAttribute("aria-valuenow"))).toBeGreaterThan(before);
+  await page.screenshot({ path: info.outputPath("analysis-wide.png"), fullPage: true });
+
+  // ── the distribution folds to one line; the tiles above keep filtering ──
+  await page.getByRole("button", { name: "Hide chart" }).click();
+  await expect(page.locator(".cv-donut")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show chart" })).toHaveAttribute("aria-expanded", "false");
+  await tiles.getByRole("button", { name: /^1 Non-compliant/ }).click();
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await tiles.getByRole("button", { name: /^1 Non-compliant/ }).click(); // a pressed tile again: still only these
+  await tiles.getByRole("button", { name: /^22 All results/ }).click();
+  await page.getByRole("button", { name: "Show chart" }).click();
+  await expect(page.locator(".cv-donut")).toBeVisible();
+
+  // ── focus mode: only the figures, the list and the result; Escape leaves it with the place kept ──
+  await tiles.getByRole("button", { name: /Needs review/ }).click();
+  await page.getByRole("button", { name: "Focus mode: only the list and the result" }).click();
+  await expect(page.getByRole("region", { name: "Focus mode" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Validation run" })).toHaveCount(0);
+  await expect(list.getByRole("option")).toHaveCount(20);
+  await expect(page.locator(".cv-detail").getByRole("button", { name: "Accept" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("analysis-focus.png"), fullPage: true });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Validation run" })).toBeVisible();
+  await expect(list.getByRole("option")).toHaveCount(20);
+  await tiles.getByRole("button", { name: /^22 All results/ }).click();
+
+  // ── a narrow window: one column, the list above the result, no splitter ──
+  await page.setViewportSize({ width: 720, height: 1000 });
+  await expect(splitter).toBeHidden();
+  const listBox = await list.boundingBox();
+  const detailBox = await page.locator(".cv-detail").boundingBox();
+  expect(detailBox!.y).toBeGreaterThan(listBox!.y + listBox!.height - 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true); // nothing overflows sideways
+  await page.screenshot({ path: info.outputPath("analysis-narrow.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  // ── back to the inputs: the results are offered again, with the reader's place ──
+  await tiles.getByRole("button", { name: /Needs review/ }).click();
+  await page.getByRole("button", { name: "Validation inputs" }).click();
+  await expect(page.getByRole("heading", { name: "Compliance Validation", level: 1 })).toBeVisible();
+  await expect(page.getByText("Results of your last validation are still available.")).toBeVisible();
+  await page.getByRole("button", { name: "Open results" }).click();
+  await expect(tiles.getByRole("button", { name: /Needs review/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(list.getByRole("option")).toHaveCount(20);
+});

@@ -92,7 +92,7 @@ describe("workflow navigation", () => {
   it("opens each of the five steps from the others, with the same header, and starts nothing", async () => {
     install(STORED);
     await openDocument();
-    const marker: Record<string, string> = { Document: "Back to documents", "Ontology Mapping": "Choose an ontology", "Rule Extraction": "Open Rule Review", "Rule Review": "rules reviewed", "Compliance Validation": "Choose your digital twin data" };
+    const marker: Record<string, string> = { Document: "Back to documents", "Ontology Mapping": "Choose an ontology", "Rule Extraction": "Open Rule Review", "Rule Review": "rules reviewed", "Compliance Validation": "Digital twin data" };
     const labels = Object.keys(marker);
     expect(current()).toBe("Document");
     for (const from of [1, 2, 3, 4, 5] as const) {
@@ -166,29 +166,31 @@ describe("workflow navigation", () => {
 
     await click("Check Result");
     expect(current()).toBe("Compliance Validation");
-    expect(host.querySelector("h1")?.textContent).toContain("Compliance Validation Results");
-    expect(host.querySelector(".vr-twin-tag")?.textContent).toBe("with Digital Twin");
+    expect(host.querySelector("h1")?.textContent).toBe("Compliance Analysis");
     expect(text()).toContain("DEMO / PLACEHOLDER");
     expect(text()).not.toContain("LH");
-    await press([...host.querySelectorAll<HTMLButtonElement>(".vr-filter")][1]); // Non-compliant
-    await press(host.querySelector<HTMLElement>(".vr-accept")!);
+    const tile = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".cv-tile .insight-main")].find((b) => b.textContent!.includes(label))!;
+    await press(tile("Non-compliant"));
+    await press(host.querySelector<HTMLElement>(".cv-accept")!);
     for (const step of [1, 2, 3, 4] as const) {
       await go(step);
       await go(5);
       expect(text()).toContain("Demo decision: accepted");
-      expect(host.querySelector(".vr-filter-active")?.textContent).toContain("Non-compliant");
+      expect(host.querySelector(".cv-tile.active")?.textContent).toContain("Non-compliant"); // the filter is kept
     }
 
-    await click("← Back to Validation Upload");
+    await click("Validation inputs");
     await go(1);
     await go(5); // left on the upload: back to the upload, files still chosen
     expect(host.querySelector("h1")?.textContent).toBe("Compliance Validation");
     expect(text()).toContain("school.json");
+    expect(text()).toContain("Results of your last validation are still available."); // offered again, nothing re-run
     await click("Check Result"); // same files: the same results
     expect(text()).toContain("Demo decision: accepted");
 
-    await click("← Back to Validation Upload");
+    await click("Validation inputs");
     await pick("Digital twin JSON file", new File(["{}"], "other-school.json"));
+    expect(text()).not.toContain("Results of your last validation"); // other files: the old results are not offered
     await click("Check Result");
     expect(text()).toContain("other-school.json");
     expect(text()).not.toContain("Demo decision");
