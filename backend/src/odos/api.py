@@ -67,6 +67,7 @@ from odos.ontology_mapping import sssom as om_sssom
 from odos.ontology_mapping import store as om
 from odos.ontology_mapping.model import DecisionRequest as MappingDecisionRequest
 from odos.ontology_mapping.parsers import MAX_BYTES as MAX_ONTOLOGY_BYTES
+from odos.docling_extraction import ExtractionOutOfMemory
 from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
@@ -118,6 +119,8 @@ RESULT_FILES = (DOCUMENT_MODEL, LEGAL_JSON, DOCLING_RAW, RULE_JSON, LLM_INPUT_V1
                 DEFINITIONS_JSON)
 SOURCE_PDF = "source.pdf"  # the uploaded PDF inside a job directory; kept only with database persistence
 FAILED_MESSAGE = "The PDF could not be processed. It may be damaged, encrypted or a scanned image without a text layer."
+OUT_OF_MEMORY_MESSAGE = ("The PDF could not be processed: it needs more memory than this server has available. "
+                         "Other documents are not affected; splitting the PDF into smaller parts may help.")  # fmt: skip
 NOT_STORED_MESSAGE = "The PDF was processed, but its result could not be stored in the database."
 DATABASE_UNAVAILABLE = "The ODOS database is not available. Check that PostgreSQL is running and try again."
 CANCELLED_DOCUMENT = "Processing was cancelled."
@@ -1301,6 +1304,10 @@ def _process(job: Job, pdf: Path) -> None:
 
     except JobCancelled:
         cancelled = True
+    except ExtractionOutOfMemory:
+        # only Docling's child process was killed; this server and the other jobs are not affected
+        log.error("job %s failed: Docling ran out of memory", job.id)
+        status, message = "failed", OUT_OF_MEMORY_MESSAGE
     except Exception:
         log.exception("job %s failed", job.id)  # the details stay in the server log
         status, message = "failed", FAILED_MESSAGE
