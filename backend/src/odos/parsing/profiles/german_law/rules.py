@@ -38,7 +38,10 @@ ORDINAL_KINDS = {"Teil": ElementType.TEIL, "Kapitel": ElementType.KAPITEL, "Absc
 
 @dataclass(frozen=True)
 class LegalStructureRules:
-    toc_titles: tuple[str, ...] = ("inhaltsübersicht", "inhaltsverzeichnis")
+    toc_titles: tuple[str, ...] = ("inhaltsübersicht", "inhaltsverzeichnis", "inhalt")
+    # a contents title at the end of an annex heading ("Anhang Anforderungen Inhaltsübersicht"); not "Inhalt", which
+    # ends many annex titles of their own ("Art und Inhalt der Bauvorlagen" set over two lines)
+    annex_toc_suffixes: tuple[str, ...] = ("inhaltsübersicht", "inhaltsverzeichnis")
     footnote_titles: tuple[str, ...] = ("fußnote",)
     # structural headings: type -> regex with groups (number, title)
     headings: dict[ElementType, re.Pattern] = field(
