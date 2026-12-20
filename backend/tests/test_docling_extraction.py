@@ -25,7 +25,7 @@ from odos.docling_extraction import (
     extract_pdf,
 )
 
-REAL_RUN = subprocess.run
+REAL_POPEN = subprocess.Popen
 
 
 @pytest.fixture
@@ -36,13 +36,14 @@ def pdf(tmp_path) -> Path:
 
 
 def child_runs(code: str):
-    """subprocess.run as extract_pdf calls it, but the child runs `code` (argv: pdf, out_dir, result_file) instead of
+    """subprocess.Popen as extract_pdf calls it, but the child runs `code` (argv: pdf, out_dir, result_file) instead of
     Docling. Records the command extract_pdf built."""
     seen = {}
 
     def run(cmd, **kwargs):
         seen["cmd"], seen["env"] = cmd, kwargs.get("env")
-        return REAL_RUN([sys.executable, "-c", code, *cmd[3:]], **kwargs)
+        seen["proc"] = REAL_POPEN([sys.executable, "-c", code, *cmd[3:]], **kwargs)
+        return seen["proc"]
 
     return run, seen
 
@@ -53,7 +54,7 @@ def test_the_child_process_result_is_returned(monkeypatch, pdf, tmp_path):
                               status="success", pages=3, text_items=10, tables=1, warnings=["w"])  # fmt: skip
     code = f"import sys, pathlib; pathlib.Path(sys.argv[3]).write_text({result.model_dump_json()!r})"
     run, seen = child_runs(code)
-    monkeypatch.setattr(de.subprocess, "run", run)
+    monkeypatch.setattr(de.subprocess, "Popen", run)
     assert extract_pdf(pdf, out) == result
     assert seen["cmd"][:3] == [sys.executable, "-m", "odos.docling_extraction"]
     assert seen["cmd"][3:5] == [str(pdf), str(out)] and "--ocr" not in seen["cmd"]
@@ -65,7 +66,7 @@ def test_the_child_process_result_is_returned(monkeypatch, pdf, tmp_path):
 
 def test_ocr_is_passed_to_the_child(monkeypatch, pdf, tmp_path):
     run, seen = child_runs("import sys; sys.exit(3)")
-    monkeypatch.setattr(de.subprocess, "run", run)
+    monkeypatch.setattr(de.subprocess, "Popen", run)
     with pytest.raises(ExtractionError):
         extract_pdf(pdf, tmp_path, do_ocr=True)
     assert seen["cmd"][-1] == "--ocr"
@@ -73,7 +74,7 @@ def test_ocr_is_passed_to_the_child(monkeypatch, pdf, tmp_path):
 
 def test_a_killed_child_is_reported_as_out_of_memory(monkeypatch, pdf, tmp_path):
     run, seen = child_runs("import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
-    monkeypatch.setattr(de.subprocess, "run", run)
+    monkeypatch.setattr(de.subprocess, "Popen", run)
     with pytest.raises(ExtractionOutOfMemory):
         extract_pdf(pdf, tmp_path)
     assert not Path(seen["cmd"][5]).exists()
@@ -85,7 +86,7 @@ def test_a_killed_child_is_reported_as_out_of_memory(monkeypatch, pdf, tmp_path)
 def test_a_failed_child_is_an_extraction_error_not_out_of_memory(
     monkeypatch, pdf, tmp_path, code
 ):
-    monkeypatch.setattr(de.subprocess, "run", child_runs(code)[0])
+    monkeypatch.setattr(de.subprocess, "Popen", child_runs(code)[0])
     with pytest.raises(ExtractionError) as info:
         extract_pdf(pdf, tmp_path)
     assert not isinstance(info.value, ExtractionOutOfMemory)
@@ -116,7 +117,7 @@ def test_the_child_ends_itself_when_the_server_is_gone(monkeypatch):
 
 def test_a_missing_pdf_fails_before_a_child_starts(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        de.subprocess, "run", lambda *a, **k: pytest.fail("no child for a missing PDF")
+        de.subprocess, "Popen", lambda *a, **k: pytest.fail("no child for a missing PDF")
     )
     with pytest.raises(FileNotFoundError):
         extract_pdf(tmp_path / "missing.pdf", tmp_path)
@@ -185,3 +186,4 @@ def test_other_extraction_errors_keep_the_generic_message(in_memory_api):
         with TestClient(app) as client:
             job = wait_for(client, upload(client).json()["id"])
     assert (job["status"], job["message"]) == ("failed", FAILED_MESSAGE)
+

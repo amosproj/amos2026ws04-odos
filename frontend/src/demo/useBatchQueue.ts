@@ -16,7 +16,7 @@ export interface BatchItem {
   queuePosition: number | null;
   /** The backend keeps the document (database persistence): it is also in the Document Library. */
   persistent: boolean;
-  /** A stop was requested while it was processing; the backend ends the current stage first. */
+  /** A stop was requested while it was processing; the backend stops it shortly. */
   cancelRequested: boolean;
 }
 

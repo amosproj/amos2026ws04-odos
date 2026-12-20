@@ -13,6 +13,10 @@ Docling runs in a short-lived child process (``python -m odos.docling_extraction
 
 The converter bounds how many pages are in flight between Docling's stages (see ``build_converter``). This
 changes only buffering: every page is processed exactly as before and the output is byte-identical.
+
+The child can be stopped: when the caller's stop check (``stop_extraction_when``) says so, or after
+``ODOS_EXTRACTION_TIMEOUT_SECONDS``, it is terminated with SIGTERM (SIGKILL only if it does not exit within
+``TERMINATE_GRACE_SECONDS``), and ``extract_pdf`` returns only once the child has exited.
 """
 
 from __future__ import annotations
@@ -24,6 +28,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -49,6 +57,20 @@ _PR_SET_PDEATHSIG = 1  # linux/prctl.h
 PAGE_QUEUE_SIZE = 24
 PARSER_LOOKAHEAD_PAGES = 8
 
+# How often a running child is checked for a stop request or the time limit, and how long it may take to exit after
+# SIGTERM before it is killed.
+POLL_SECONDS = 0.5
+TERMINATE_GRACE_SECONDS = 10.0
+# The time limit for one Docling run. The largest documents measured took 15-30 minutes alone (Documentation/
+# large-document-processing.md) and up to about twice as long when two documents share the CPUs, so the default is two
+# hours: it only ends runs that are stuck. 0 switches the limit off.
+TIMEOUT_ENV = "ODOS_EXTRACTION_TIMEOUT_SECONDS"
+DEFAULT_TIMEOUT_SECONDS = 7200
+
+_should_stop: ContextVar[Callable[[], bool] | None] = ContextVar(
+    "odos_docling_should_stop", default=None
+)
+
 
 class ExtractionResult(BaseModel):
     source: Path
@@ -68,6 +90,40 @@ class ExtractionError(RuntimeError):
 class ExtractionOutOfMemory(ExtractionError):
     """The Docling process was killed (SIGKILL), which in practice means the operating system ran out of memory
     for it. Code that stops a child on purpose must use SIGTERM, so that it is not reported as out of memory."""
+
+
+class ExtractionCancelled(ExtractionError):
+    """The caller asked to stop (``stop_extraction_when``); the child was terminated and has exited."""
+
+
+class ExtractionTimeout(ExtractionError):
+    """Docling ran longer than ``ODOS_EXTRACTION_TIMEOUT_SECONDS``; the child was terminated and has exited."""
+
+
+def extraction_timeout() -> float | None:
+    """The time limit of one Docling run in seconds (``ODOS_EXTRACTION_TIMEOUT_SECONDS``, default two hours); None
+    when it is switched off (0)."""
+    raw = os.environ.get(TIMEOUT_ENV, "").strip()
+    try:
+        seconds = float(raw) if raw else DEFAULT_TIMEOUT_SECONDS
+    except ValueError:
+        log.warning(
+            "%s=%r is not a number; using %s", TIMEOUT_ENV, raw, DEFAULT_TIMEOUT_SECONDS
+        )
+        seconds = DEFAULT_TIMEOUT_SECONDS
+    return seconds if seconds > 0 else None
+
+
+@contextmanager
+def stop_extraction_when(should_stop: Callable[[], bool]) -> Iterator[None]:
+    """Inside this block, a Docling run started by ``extract_pdf`` in this thread is stopped as soon as
+    ``should_stop()`` returns true (checked every ``POLL_SECONDS``). Callers of the pipeline use this, so that the
+    pipeline itself needs no stop parameter."""
+    token = _should_stop.set(should_stop)
+    try:
+        yield
+    finally:
+        _should_stop.reset(token)
 
 
 def build_converter(do_ocr: bool = False) -> DocumentConverter:
@@ -94,8 +150,9 @@ def extract_pdf(
     pdf_path: Path, output_dir: Path, do_ocr: bool = False
 ) -> ExtractionResult:
     """Run Docling on the PDF in a child process; it writes ``docling_raw.json`` and ``extracted.md`` to
-    ``output_dir``. Raises :class:`ExtractionOutOfMemory` when the child was killed, :class:`ExtractionError`
-    when it failed otherwise."""
+    ``output_dir``. Raises :class:`ExtractionOutOfMemory` when the child was killed, :class:`ExtractionCancelled`
+    when the stop check of ``stop_extraction_when`` stopped it, :class:`ExtractionTimeout` after the time limit, and
+    :class:`ExtractionError` when it failed otherwise. Returns or raises only once the child has exited."""
     pdf_path = Path(pdf_path)
     if not pdf_path.is_file():
         raise FileNotFoundError(f"PDF not found: {pdf_path}")
@@ -117,9 +174,9 @@ def extract_pdf(
         if do_ocr:
             cmd.append("--ocr")
         # the child's log lines and Docling's warnings go to this process's stderr, i.e. the server log
-        # (if this thread is interrupted while waiting, subprocess.run kills the child before re-raising)
         env = os.environ | {PARENT_PID_ENV: str(os.getpid())}
-        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env, check=False)
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, env=env)
+        _wait(proc, pdf_path.name, _should_stop.get(), extraction_timeout())
         if proc.returncode == -signal.SIGKILL:
             log.error(
                 "Docling was killed while extracting %s (out of memory)", pdf_path.name
@@ -136,6 +193,56 @@ def extract_pdf(
         )
     finally:
         result_file.unlink(missing_ok=True)
+
+
+def _wait(
+    proc: subprocess.Popen,
+    name: str,
+    should_stop: Callable[[], bool] | None,
+    timeout: float | None,
+) -> None:
+    """Wait for the child to exit. A stop request or the time limit terminates it first (and the matching exception is
+    raised once it has exited); if this thread is interrupted, the child is killed before the exception goes on."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                proc.wait(timeout=POLL_SECONDS)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+            if should_stop is not None and should_stop():
+                _terminate(proc)
+                log.info("Docling was stopped while extracting %s", name)
+                raise ExtractionCancelled(
+                    f"Docling was stopped while extracting {name}."
+                )
+            if deadline is not None and time.monotonic() >= deadline:
+                _terminate(proc)
+                log.error(
+                    "Docling exceeded the time limit of %.0f s while extracting %s",
+                    timeout,
+                    name,
+                )
+                raise ExtractionTimeout(
+                    f"Docling exceeded the time limit while extracting {name}."
+                )
+    except BaseException:
+        if proc.poll() is None:  # e.g. KeyboardInterrupt: never leave the child running
+            proc.kill()
+            proc.wait()
+        raise
+
+
+def _terminate(proc: subprocess.Popen) -> None:
+    """SIGTERM (not SIGKILL, which would read as out of memory), then SIGKILL if the child does not exit in time.
+    Returns once the child has exited."""
+    proc.terminate()
+    try:
+        proc.wait(timeout=TERMINATE_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
 
 
 def convert_in_process(

@@ -151,6 +151,25 @@ def delete_document(document_id: str):
         )
 
 
+def requeue_document(document_id: str):
+    """Put a failed or cancelled document back into the processing queue (retry): its earlier outcome is cleared."""
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE documents
+            SET status = 'queued',
+                stage = NULL,
+                message = NULL,
+                summary = '{}'::jsonb,
+                legal_json = NULL,
+                document_type = NULL,
+                updated_at = NOW()
+            WHERE id = %s
+            """,
+            (document_id,),
+        )
+
+
 def mark_interrupted_jobs() -> list[str]:
     """After an API restart: the document that was being processed is marked as interrupted (failed, so it can be
     retried; resuming it automatically could crash the server again in a loop, e.g. when it ran out of memory), or as

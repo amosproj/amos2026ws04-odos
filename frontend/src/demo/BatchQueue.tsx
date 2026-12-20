@@ -108,7 +108,7 @@ export function BatchQueue({ items, onOpen, onCancel, onRetry, onRemove, onClear
               </div>
               {confirmKey === item.key && item.status === "processing" && (
                 <div className="demo-confirm" role="group" aria-label={`Stop processing ${name}?`} onKeyDown={(e) => { if (e.key === "Escape") setConfirmKey(null); }}>
-                  <p>Stop processing <strong className="demo-docname-inline">{name}</strong>? The current stage finishes first, then it stops. No result is saved; the other documents are not affected.</p>
+                  <p>Stop processing <strong className="demo-docname-inline">{name}</strong>? It stops shortly. No result is saved; the other documents are not affected.</p>
                   <div className="demo-confirm-actions">
                     <button type="button" className="btn small danger" onClick={() => { setConfirmKey(null); onCancel(item.key); }}>Stop processing</button>
                     <button type="button" className="btn small" onClick={() => setConfirmKey(null)} autoFocus>Keep running</button>

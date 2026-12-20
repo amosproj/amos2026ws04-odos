@@ -116,6 +116,7 @@
 .demo-dup { font-size: clamp(12px, 1vw, 14px); line-height: 1.2; letter-spacing: .02em; color: var(--muted); } /* which of several uploads of one file name */
 .demo-dup.latest { color: #3CC4B2; }
 .demo-docnote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: clamp(12px, 1vw, 14px); line-height: 1.3; } /* the stage, queue position or reason */
+.demo-iconbtn.retry:hover:not(:disabled) { color: var(--accent-hover); background: var(--sel); border-color: var(--info-line); }
 .demo-docname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(16px, 1.45vw, 22px); font-weight: 500; }
 .demo-doclink { padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
 .demo-doclink::after { content: ""; position: absolute; inset: 0; border-radius: inherit; } /* the whole row opens the document */

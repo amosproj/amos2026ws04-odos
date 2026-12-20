@@ -497,7 +497,7 @@ if (
             {confirmStopDoc && (
               <div role="alertdialog" aria-modal="true" aria-labelledby="stop-doc-title" className="cancel-confirm">
                 <strong id="stop-doc-title">Stop document processing?</strong>
-                <p>The pipeline will finish its current stage, then stop. No result will be saved. Any previous result for this document is unaffected.</p>
+                <p>Processing stops shortly. No result will be saved. Any previous result for this document is unaffected.</p>
                 <div className="cancel-confirm-actions">
                   <button type="button" className="btn danger" onClick={confirmCancelDoc}>Stop processing</button>
                   <button type="button" className="btn" onClick={() => setConfirmStopDoc(false)}>Keep running</button>

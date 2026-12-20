@@ -14,8 +14,9 @@ no precomputed result is ever substituted.
 With ODOS_DATABASE_ENABLED=1 (PostgreSQL proof of concept, see Documentation/database-poc.md) every job is also
 recorded in the `documents` table (status, summary and Legal JSON as JSONB), the uploaded PDF and the result files
 stay in ODOS_STORAGE_DIR, and the jobs are restored at startup: queued documents are queued again in their order, the
-one that was being processed is marked as interrupted (failed). Run a single API process only: the job registry
-is per process.
+one that was being processed is marked as interrupted (failed). `POST /api/jobs/{id}/retry` queues a failed or
+cancelled document again from its stored PDF, under the same id. Run a single API process only: the job registry is
+per process.
 
 Rule extraction (optional, Amazon Bedrock, paid): `POST /api/jobs/{id}/rule-extraction` starts it for a completed job
 from the job's Legal JSON artifact (`document.json`) and returns at once; the model call runs in its own single-worker
@@ -73,7 +74,7 @@ from odos.ontology_mapping import sssom as om_sssom
 from odos.ontology_mapping import store as om
 from odos.ontology_mapping.model import DecisionRequest as MappingDecisionRequest
 from odos.ontology_mapping.parsers import MAX_BYTES as MAX_ONTOLOGY_BYTES
-from odos.docling_extraction import ExtractionOutOfMemory
+from odos.docling_extraction import ExtractionCancelled, ExtractionOutOfMemory, ExtractionTimeout, stop_extraction_when
 from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
@@ -98,6 +99,7 @@ from odos.document_repository import (
     list_documents,
     list_recent_documents,
     mark_interrupted_jobs,
+    requeue_document,
     update_document_status,
 )
 from odos.processing_slots import ProcessingSlots
@@ -128,6 +130,8 @@ SOURCE_PDF = "source.pdf"  # the uploaded PDF inside a job directory; kept only 
 FAILED_MESSAGE = "The PDF could not be processed. It may be damaged, encrypted or a scanned image without a text layer."
 OUT_OF_MEMORY_MESSAGE = ("The PDF could not be processed: it needs more memory than this server has available. "
                          "Other documents are not affected; splitting the PDF into smaller parts may help.")  # fmt: skip
+TIMEOUT_MESSAGE = ("The PDF could not be processed: Docling did not finish within the time limit "
+                   "(ODOS_EXTRACTION_TIMEOUT_SECONDS). Other documents are not affected.")  # fmt: skip
 NOT_STORED_MESSAGE = "The PDF was processed, but its result could not be stored in the database."
 DATABASE_UNAVAILABLE = "The ODOS database is not available. Check that PostgreSQL is running and try again."
 CANCELLED_DOCUMENT = "Processing was cancelled."
@@ -357,6 +361,29 @@ def _resume(job_id: str) -> None:
         log.exception("could not mark job %s as failed", job.id)
 
 
+@app.post("/api/jobs/{job_id}/retry", status_code=202)
+def retry_job(job_id: str) -> Job:
+    """Queue a failed or cancelled document again from its stored PDF (database persistence keeps it), under the same id
+    and behind the documents already waiting. Its earlier outcome is cleared; nothing else of the document changes."""
+    with _lock:
+        job = _job(job_id)
+        if job.status not in ("failed", "cancelled"):
+            raise HTTPException(409, "Only a failed or cancelled document can be processed again.")
+        pdf = _storage / job.id / SOURCE_PDF
+        if not pdf.is_file():  # without the database the upload is not kept
+            raise HTTPException(409, NO_STORED_PDF)
+        _check_queue_room()
+        if _persistent():
+            try:
+                requeue_document(job.id)
+            except psycopg.Error as e:
+                log.exception("could not queue job %s again", job.id)
+                raise HTTPException(503, DATABASE_UNAVAILABLE) from e
+        job.status, job.stage, job.message, job.summary, job.cancelRequested = "queued", None, None, {}, False
+        _submit(job, pdf)
+        return _snapshot(job)
+
+
 @app.get("/api/documents")
 def list_stored_documents() -> list[StoredDocument]:
     """The most recently stored documents (newest first); empty without database persistence."""
@@ -508,8 +535,8 @@ def _settle_document_cancel(job: Job, pdf: Path) -> None:
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str) -> Job:
-    """Stop a document that is queued or processing. A stage already inside Docling cannot be interrupted,
-    but its result will be discarded once the current stage finishes."""
+    """Stop a document that is queued or processing. A queued document is cancelled at once; a running Docling
+    extraction is terminated (its child process, within seconds); a later stage stops when it ends. No result is kept."""
     with _lock:
         job = _job(job_id)
         if job.status not in ("queued", "processing"):
@@ -1376,13 +1403,15 @@ def _process(job: Job, pdf: Path) -> None:
             update_document_status(job.id, "processing")
 
         def on_progress(stage: str) -> None:
-            if job.cancelRequested:  # stop before the next stage; a stage already inside Docling cannot be killed
+            if job.cancelRequested:  # stop before the next stage (a running Docling child is stopped below)
                 raise JobCancelled()
             job.stage = stage
             if _persistent():
                 update_document_status(job.id, "processing", stage)
 
-        res = run_pipeline(pdf, pdf.parent, progress=on_progress)
+        # a stop request (or deleting the job) terminates a running Docling child; the slot is freed once it has exited
+        with stop_extraction_when(lambda: job.cancelRequested or job.id not in _jobs):
+            res = run_pipeline(pdf, pdf.parent, progress=on_progress)
         if job.cancelRequested:
             raise JobCancelled()
 
@@ -1399,8 +1428,11 @@ def _process(job: Job, pdf: Path) -> None:
         status = "completed" if res.outcome == Outcome.COMPLETED else "unsupported"
         message = res.message
 
-    except JobCancelled:
+    except (JobCancelled, ExtractionCancelled):
         cancelled = True
+    except ExtractionTimeout:
+        log.error("job %s failed: Docling exceeded the time limit", job.id)
+        status, message = "failed", TIMEOUT_MESSAGE
     except ExtractionOutOfMemory:
         # only Docling's child process was killed; this server and the other jobs are not affected
         log.error("job %s failed: Docling ran out of memory", job.id)

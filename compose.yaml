@@ -50,6 +50,8 @@ services:
       # and documents allowed to wait; see Documentation/batch-document-upload.md
       MAX_CONCURRENT_DOCUMENTS: ${MAX_CONCURRENT_DOCUMENTS:-1}
       MAX_QUEUED_DOCUMENTS: ${MAX_QUEUED_DOCUMENTS:-50}
+      # time limit of one Docling run in seconds (empty: the default of two hours; 0: none)
+      ODOS_EXTRACTION_TIMEOUT_SECONDS: ${ODOS_EXTRACTION_TIMEOUT_SECONDS:-}
     volumes:
       - model-cache:/root/.cache
       - backend_storage:/data/odos-storage
