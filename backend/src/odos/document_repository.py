@@ -83,13 +83,14 @@ def list_documents():
             return cur.fetchall()
 
 
-def list_recent_documents(limit: int = 20):
-    """The newest stored documents, for display only: no storage keys, summaries or Legal JSON."""
+def list_recent_documents(limit: int = 100):
+    """The newest stored documents, for display only: no storage keys, summaries or Legal JSON. The limit leaves room
+    for several batch uploads; the library has a search field."""
     with connect() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
                 """
-                SELECT id, filename, status, created_at
+                SELECT id, filename, status, stage, message, created_at
                 FROM documents
                 ORDER BY created_at DESC, id
                 LIMIT %s
@@ -150,16 +151,22 @@ def delete_document(document_id: str):
         )
 
 
-def mark_interrupted_jobs():
-    """Mark unfinished jobs as interrupted after an API restart."""
+def mark_interrupted_jobs() -> list[str]:
+    """After an API restart: the document that was being processed is marked as interrupted (failed, so it can be
+    retried; resuming it automatically could crash the server again in a loop, e.g. when it ran out of memory), or as
+    cancelled when a cancellation was already requested. Queued documents stay queued: their ids are returned in queue
+    order (when they were queued or retried) to be resumed."""
     with connect() as conn:
         conn.execute(
             """
             UPDATE documents
-            SET status = 'failed',
+            SET status = CASE WHEN stage = 'cancelling' THEN 'cancelled' ELSE 'failed' END,
+                message = CASE WHEN stage = 'cancelling' THEN 'Processing was cancelled.'
+                               ELSE 'Processing was interrupted by a server restart.' END,
                 stage = NULL,
-                message = 'Processing was interrupted by a server restart.',
                 updated_at = NOW()
-            WHERE status IN ('queued', 'processing')
+            WHERE status = 'processing'
             """
         )
+        rows = conn.execute("SELECT id FROM documents WHERE status = 'queued' ORDER BY updated_at, created_at, id").fetchall()
+    return [row[0] for row in rows]
