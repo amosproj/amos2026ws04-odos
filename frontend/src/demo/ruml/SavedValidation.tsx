@@ -2,6 +2,7 @@
 // current (made from the rules, twin, mapping, schema, converter and engine the document uses now) or historical, with
 // the reason. A historical result is never shown as current.
 import { useState } from "react";
+import type { SavedValidationReportSummary } from "../live";
 import { rumlProblem, type RumlRunResult, type SavedChange, type SavedRun, type SavedState } from "./rumlApi";
 
 const when = (iso: string) => {
@@ -63,6 +64,100 @@ export function SavedRuns({ runs, open }: { runs: SavedRun[]; open: (id: string)
               {busy === r.id ? "Opening…" : "Open results"}</button>
           </li>
         ))}
+      </ul>
+      {problem && <p className="alert error" role="alert">{problem}</p>}
+    </section>
+  );
+}
+
+type UnifiedRunEntry =
+  | { kind: "shacl"; id: string; timestamp: string; item: SavedValidationReportSummary }
+  | { kind: "ruml"; id: string; timestamp: string; item: SavedRun };
+
+const shaclCountText = (s: SavedValidationReportSummary["summary"]) => {
+  if (!s) return "saved report";
+  const parts: string[] = [];
+  if (s.pass) parts.push(`${s.pass} compliant`);
+  if (s.fail) parts.push(`${s.fail} non-compliant`);
+  if (s.needs_data) parts.push(`${s.needs_data} needs review`);
+  if (s.not_applicable) parts.push(`${s.not_applicable} not applicable`);
+  return parts.join(" · ") || `${s.totalRules} rules`;
+};
+
+/** Unified validation history combining saved SHACL and RUML runs, newest first. */
+export function UnifiedSavedRuns({
+  shaclRuns,
+  rumlRuns,
+  openShacl,
+  openRuml,
+}: {
+  shaclRuns: SavedValidationReportSummary[];
+  rumlRuns: SavedRun[];
+  openShacl?: (validationId: string) => Promise<void>;
+  openRuml?: (runId: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const combined: UnifiedRunEntry[] = [
+    ...shaclRuns.map((item) => ({ kind: "shacl" as const, id: `shacl:${item.validationId}`, timestamp: item.createdAt, item })),
+    ...rumlRuns.map((item) => ({ kind: "ruml" as const, id: `ruml:${item.id}`, timestamp: item.savedAt, item })),
+  ].sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
+
+  if (!combined.length) return null;
+
+  const handleOpen = async (entry: UnifiedRunEntry) => {
+    setBusy(entry.id);
+    setProblem(null);
+    try {
+      if (entry.kind === "shacl" && openShacl) await openShacl(entry.item.validationId);
+      else if (entry.kind === "ruml" && openRuml) await openRuml(entry.item.id);
+    } catch (e) {
+      setProblem(entry.kind === "ruml" ? rumlProblem(e).message : (e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="saved-runs" aria-labelledby="saved-runs-heading">
+      <h3 id="saved-runs-heading">Saved validation results ({combined.length})</h3>
+      <ul>
+        {combined.map((entry) =>
+          entry.kind === "shacl" ? (
+            <li key={entry.id}>
+              <div>
+                <span className="saved-badge saved-current">SHACL</span>{" "}
+                <strong>{when(entry.item.createdAt)}</strong>
+                <small>
+                  {entry.item.twinName || "twin"} · {entry.item.ruleSourceName || "rules"}
+                  {entry.item.summary ? ` · ${entry.item.summary.totalRules} rules` : ""}
+                </small>
+                <small>{shaclCountText(entry.item.summary)}</small>
+              </div>
+              <button className="btn small" type="button" disabled={busy !== null || !openShacl} onClick={() => void handleOpen(entry)}>
+                {busy === entry.id ? "Opening…" : "Open results"}
+              </button>
+            </li>
+          ) : (
+            <li key={entry.id}>
+              <div>
+                <span className="saved-badge saved-historical">RUML</span>{" "}
+                <SavedBadge state={entry.item} />{" "}
+                <strong>{when(entry.item.savedAt)}</strong>
+                <small>
+                  {entry.item.summary.twinName ?? "twin"} · mapping {entry.item.summary.mappingId ?? entry.item.summary.mappingName ?? "—"}
+                  {entry.item.summary.rules ? ` · ${entry.item.summary.rules.evaluated} of ${entry.item.summary.rules.total} rules evaluated` : ""} · {entry.item.summary.findings} findings
+                </small>
+                <small>{countText(entry.item.summary.counts) || "no findings"}</small>
+                {!entry.item.current && <small className="muted">Historical: {reasons(entry.item.changes)}.</small>}
+              </div>
+              <button className="btn small" type="button" disabled={busy !== null || !openRuml} onClick={() => void handleOpen(entry)}>
+                {busy === entry.id ? "Opening…" : "Open results"}
+              </button>
+            </li>
+          )
+        )}
       </ul>
       {problem && <p className="alert error" role="alert">{problem}</p>}
     </section>

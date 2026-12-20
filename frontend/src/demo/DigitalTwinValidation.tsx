@@ -3,10 +3,10 @@ import { Icon } from "../components/Icon";
 import type { ResultsPlace, ValidationReport } from "./RuleValidationResults";
 import "./digital-twin-validation.css";
 import { readJsonFile, readTwinFile } from "./jsonFiles";
-import { cancelValidationRun } from "./live";
+import { cancelValidationRun, listSavedValidationReports, type SavedValidationReportSummary } from "./live";
 import { RumlValidationPanel, newRumlChoice, type RumlChoice } from "./ruml/RumlValidationPanel";
 import { getSavedRun, getValidationWorkspace, savedFile, type RumlRunResult, type ValidationWorkspace } from "./ruml/rumlApi";
-import { SavedRuns } from "./ruml/SavedValidation";
+import { UnifiedSavedRuns } from "./ruml/SavedValidation";
 import "./ruml/ruml.css";
 import "./compliance/compliance.css";
 
@@ -41,10 +41,11 @@ function StepMark({ n, state }: { n: number; state: StepState }) {
 export const newTwinSession = (): TwinSession => ({ file: null, ruleFile: null, engine: "shacl", ruml: newRumlChoice(), results: null });
 
 /** Digital Twin upload and validation runner: SHACL (08C pipeline supporting .json, .jsonld, and .ttl) or RUML (experimental). */
-export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onRunValidation, onCheckResult, onShowExampleResults, jobId, hasExtractedRules = false, onRumlResult, lastResults }:
+export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onRunValidation, onCheckResult, onOpenShaclReport, onShowExampleResults, jobId, hasExtractedRules = false, onRumlResult, lastResults }:
   { documentName: string; ruleSourceName?: string; header?: ReactNode; session?: MutableRefObject<TwinSession>; onBack: () => void;
     onRunValidation?: (twinFile: File, ruleFile: File | null, onStatus?: (status: string) => void, onStarted?: (validationId: string) => void) => Promise<void>;
     onCheckResult?: () => Promise<void>;
+    onOpenShaclReport?: (validationId: string) => Promise<void>;
     onShowExampleResults?: (
     twinName: string,
     ruleName: string
@@ -74,8 +75,17 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
   const rumlChoice = useRef<RumlChoice>(session?.current.ruml ?? newRumlChoice());
   // what the backend saved with the document: its runs and mapping proposals, and the inputs of the latest one
   const [saved, setSaved] = useState<ValidationWorkspace | null>(null);
+  const [shaclSaved, setShaclSaved] = useState<SavedValidationReportSummary[]>([]);
   const [restored, setRestored] = useState<string | null>(null); // when the inputs were restored: the RUML panel starts afresh
   const touched = useRef(false); // the user chose something here: saved inputs never replace it
+
+  useEffect(() => {
+    let live = true;
+    listSavedValidationReports()
+      .then((list) => { if (live && Array.isArray(list)) setShaclSaved(list); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, []);
 
   useEffect(() => {
     if (!jobId) return;
@@ -270,7 +280,6 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
               rules={ruleFile ? { file: ruleFile } : jobId && hasExtractedRules ? { jobId } : null}
               twinFile={file} choice={rumlChoice.current} savedProposals={ruleFile ? [] : saved?.proposals}
               onResult={(result) => onRumlResult?.(result)} />
-            {jobId && saved && <SavedRuns runs={saved.runs} open={async (id) => onRumlResult?.(await getSavedRun(jobId, id))} />}
           </> : <>
             <h2 className="cv-step-title">Run the SHACL validation</h2>
             {!file && <p className="muted">Choose a digital twin (step 2) to run the validation.</p>}
@@ -304,6 +313,18 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
             </div>}
           </>}
         </section>
+
+        {(shaclSaved.length > 0 || (saved?.runs?.length ?? 0) > 0) && (
+          <section className="twin-card cv-run-card" aria-label="Saved validation history">
+            <UnifiedSavedRuns
+              shaclRuns={shaclSaved}
+              rumlRuns={saved?.runs ?? []}
+              openShacl={onOpenShaclReport}
+              openRuml={jobId ? async (id) => onRumlResult?.(await getSavedRun(jobId, id)) : undefined}
+            />
+          </section>
+        )}
+
         <div className="twin-actions cv-config-foot">
           <button className="btn" type="button" onClick={onBack} disabled={validating}><Icon name="back" size={16} />Back to Rule Review</button>
         </div>
