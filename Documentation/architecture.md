@@ -39,10 +39,12 @@ The files form different views of one processing run. Raw Docling JSON describes
 
 | Method and route | Purpose |
 |---|---|
-| `POST /api/jobs` | Submit a multipart PDF in field `file` |
-| `GET /api/jobs/{id}` | Read status, stage, message and summary |
+| `POST /api/jobs` | Submit a multipart PDF in field `file`; it joins the processing queue (`429` while `MAX_QUEUED_DOCUMENTS` are waiting). A batch upload sends one request per file, one after another |
+| `GET /api/jobs/{id}` | Read status, stage, message, summary and, while queued, `queuePosition` |
+| `POST /api/jobs/{id}/cancel` | Cancel a queued document at once, or stop a processing one: a running Docling extraction is terminated within seconds, a later stage stops when it ends |
+| `POST /api/jobs/{id}/retry` | Queue a failed or cancelled document again from its stored PDF, under the same id (database persistence; `409` when the PDF is not kept) |
+| `GET /api/documents` | Metadata of the newest stored documents (`id`, `filename`, `status`, `stage`, `message`, `queuePosition`, `created_at`); `[]` without database persistence |
 | `GET /api/jobs/{id}/files/{name}` | Read an allowed result file |
-| `GET /api/documents` | Metadata of the newest stored documents (`id`, `filename`, `status`, `created_at`); `[]` without database persistence |
 | `GET /api/jobs/{id}/pdf` | The original PDF of a completed, stored document (database persistence only; looked up through the document's stored key inside `ODOS_STORAGE_DIR`) |
 | `GET /api/jobs/{id}/definitions` | The Definitions JSON of the current (structure-reviewed) Legal JSON, extracted again first when it is not current; `.../definitions/status` and `POST .../definitions/regenerate` ([definitions-json.md](definitions-json.md)) |
 | `GET/POST/DELETE /api/jobs/{id}/ontology-mapping[...]` | Ontology upload, ranked candidates, review decisions, term search, history, JSON and SSSOM TSV exports, and the context rule extraction receives ([ontology-mapping.md](ontology-mapping.md#5-api)) |
@@ -50,7 +52,7 @@ The files form different views of one processing run. Raw Docling JSON describes
 
 Statuses are `queued`, `processing`, `completed`, `unsupported` and `failed`. Result files are served only for completed jobs. The allowed result files are `document_model.json`, `document.json`, `docling_raw.json`, `definitions.json` (always current, see above) and the optional `rules.json`.
 
-The backend uses one processing worker and an in-memory job registry. Without database persistence, default storage is temporary and removed at shutdown, `ODOS_STORAGE_DIR` retains files at another location but does not restore the job registry, old completed jobs are removed as the job limit is reached, and the uploaded PDF is deleted after processing (the browser displays its local copy). With `ODOS_DATABASE_ENABLED=1` (as in Docker Compose), every job is also recorded in PostgreSQL, the jobs are restored at startup, and the uploaded PDF stays in `ODOS_STORAGE_DIR` for `GET /api/jobs/{id}/pdf`; see [database-poc.md](database-poc.md).
+The backend processes documents from a queue, one at a time by default (`MAX_CONCURRENT_DOCUMENTS`, see [batch-document-upload.md](batch-document-upload.md)); each processing document runs Docling in its own child process ([large-document-processing.md](large-document-processing.md)). It keeps an in-memory job registry. Without database persistence, default storage is temporary and removed at shutdown, `ODOS_STORAGE_DIR` retains files at another location but does not restore the job registry, old completed jobs are removed as the job limit is reached, and the uploaded PDF is deleted after processing (the browser displays its local copy). With `ODOS_DATABASE_ENABLED=1` (as in Docker Compose), every job is also recorded in PostgreSQL, the jobs are restored at startup, and the uploaded PDF stays in `ODOS_STORAGE_DIR` for `GET /api/jobs/{id}/pdf`; see [database-poc.md](database-poc.md).
 
 ## Frontend
 

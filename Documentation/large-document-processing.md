@@ -59,11 +59,11 @@ The base working set of a Docling conversion is about 2 GB (models and inference
 - Under memory pressure the kernel kills the largest child. Only that job fails, with the memory message.
 - Each child also uses Docling's own threads (`OMP_NUM_THREADS=4` in the image), so CPU sets a second limit.
 - Code that stops a child on purpose must send SIGTERM, not SIGKILL. A SIGKILL is reported as out of memory.
+- The batch queue bounds the number of children: `MAX_CONCURRENT_DOCUMENTS` (default 1) documents, so children, at a time. Measured concurrency 1 vs 2 and the combined design: [batch-document-upload.md](batch-document-upload.md) §4–5.
 
 ## Not verified (time-boxed)
 
 - Of the seven VV TB documents, only Hamburg (2) and Bremen (2) were rerun at 4.5 GB. Rheinland-Pfalz (2), BayTB (both) and Schleswig-Holstein were not rerun. Neither was **VVTB Hessen (601 pages)**, the only one of the seven that is not `unsupported` on macOS.
 - The full 117-document benchmark was not rerun. The parser code is unchanged, and Docling's output is identical apart from the file name in `origin` (8 sampled documents across all categories). The previous results therefore carry over, but they were not recomputed.
-- A document cancelled while Docling runs still finishes its extraction first, as before. The child process would now allow stopping it, but this change does not do that.
-- Extraction has no timeout, as before (the large VV TB documents take 15–30 minutes). A hung child would block its worker.
+- Since the batch upload work, stopping a document terminates its Docling child (SIGTERM, SIGKILL after 10 s), and every Docling run has a time limit (`ODOS_EXTRACTION_TIMEOUT_SECONDS`, default 2 hours, 0 = none): see [batch-document-upload.md](batch-document-upload.md) §4.
 - The parent-death guard uses Linux `prctl`. On macOS only the start-up check applies.
