@@ -20,6 +20,8 @@ import { loadRunTwin, type TwinLoad } from "./ruml/twinSource";
 import { legalPlace } from "./ruml/explanation";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
+import { BatchQueue, formatSize } from "./BatchQueue";
+import { sameFile, useBatchQueue, type BatchItem } from "./useBatchQueue";
 import { WorkflowProgressProvider } from "./WorkflowProgress";
 import { LegalStructureReview } from "./LegalStructureReview";
 import { DefinitionsPanel, useDefinitionsView } from "./DefinitionsPanel";
@@ -72,8 +74,6 @@ const PROBLEM_TITLES: Record<Problem["kind"], string> = {
   failed: "Processing failed",
 };
 
-const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
-
 /** Keep per-document progress mounted while navigating between workflow pages. */
 export default function DemoApp() {
   return <WorkflowProgressProvider><DemoWorkspace /></WorkflowProgressProvider>;
@@ -99,7 +99,8 @@ function DemoWorkspace() {
   //     />
   //   );
   // }
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]); // chosen, not submitted yet
+  const file = files.length === 1 ? files[0] : null; // one file: processed and opened directly, as before
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [problem, setProblem] = useState<Problem | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -115,6 +116,8 @@ function DemoWorkspace() {
   const twinSession = useRef<TwinSession>(newTwinSession()); // the validation step's files and example results, kept across steps
   const running = useRef(false); // processing or opening; set synchronously: the disabled state only follows after the next render
   const processAbort = useRef<AbortController | null>(null);
+  // several files: uploaded one after another and processed by the backend's queue, each its own document
+  const batch = useBatchQueue(useCallback(() => setRefreshKey((k) => k + 1), []));
 
   const pdfUrl =
   phase.kind === "done" ||
@@ -126,21 +129,27 @@ function DemoWorkspace() {
     : null;
   useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
 
-  const choose = (f: File | undefined) => {
+  /** Adds the chosen or dropped files to the selection; files that cannot be PDFs are left out and named. */
+  const choose = (chosen: File[]) => {
     if (running.current) return;
     setProblem(null);
-    if (!f) {
-      setFile(null);
-      return;
+    if (input.current) input.current.value = ""; // the same file can be chosen again after it was removed
+    if (!chosen.length) return;
+    const refused = chosen.map((f) => ({ f, why: pdfProblem(f) })).filter((x) => x.why);
+    const valid = chosen.filter((f) => !pdfProblem(f));
+    if (refused.length) {
+      setProblem({ kind: "invalid", message: refused.length === 1 && chosen.length === 1 ? refused[0].why!
+        : `${refused.map((x) => x.f.name).join(", ")} ${refused.length === 1 ? "was" : "were"} not added: only non-empty PDF files can be processed.` });
     }
-    const invalid = pdfProblem(f);
-    if (invalid) {
-      setFile(null);
-      setProblem({ kind: "invalid", message: invalid });
-      if (input.current) input.current.value = "";
-      return;
-    }
-    setFile(f);
+    setFiles((current) => [...current, ...valid.filter((f) => !current.some((c) => sameFile(c, f)))]);
+  };
+
+  /** Hands the selection to the batch queue: uploaded one after another, then processed in this order. */
+  const queueFiles = () => {
+    if (!files.length || running.current) return;
+    batch.add(files);
+    setFiles([]);
+    setProblem(null);
   };
 
   const process = async () => {
@@ -194,14 +203,15 @@ function DemoWorkspace() {
     setRefreshKey((k) => k + 1); // best-effort early refresh; a second refresh fires when processPdf settles
   };
 
-  /** Opens a stored document in the result view. Nothing is uploaded or processed: the backend serves what it stored. */
-  const open = async (doc: StoredDocument) => {
+  /** Opens a stored document in the result view. Nothing is uploaded or processed: the backend serves what it stored
+   *  (`localPdf`: the browser's copy of a batch upload, for a backend that does not keep the PDF). */
+  const open = async (doc: Pick<StoredDocument, "id" | "filename">, localPdf?: Blob) => {
     if (running.current) return;
     running.current = true;
     setOpenProblem(null);
     setOpening(doc.id);
     try {
-      const { result, pdf } = await openStoredDocument(doc.id);
+      const { result, pdf } = await openStoredDocument(doc.id, localPdf);
       setPhase({ kind: "done", result, pdfUrl: URL.createObjectURL(pdf) });
     } catch (e) {
       setOpenProblem({ id: doc.id, message: `${doc.filename} could not be opened. ${e instanceof Error ? e.message : String(e)}` });
@@ -210,6 +220,7 @@ function DemoWorkspace() {
       setOpening(null);
     }
   };
+  const openBatchItem = (item: BatchItem) => { if (item.jobId) void open({ id: item.jobId, filename: item.file.name }, item.file); };
 
   const reset = () => {
     rulesNav.current = null;
@@ -221,7 +232,8 @@ if (
   phase.kind === "definitions" ||
     phase.kind === "validation" ||
     phase.kind === "validation-results") &&
-  phase.result.live
+  phase.result.live &&
+  !batch.holds(phase.result.live.jobId) // a batch document stays until it is removed from the queue
 ) {
   releaseJob(
     phase.result.live.jobId,
@@ -229,7 +241,7 @@ if (
   );
 }
     setPhase({ kind: "idle" });
-    setFile(null);
+    setFiles([]);
     setProblem(null);
     setOpenProblem(null);
     if (input.current) input.current.value = "";
@@ -416,6 +428,12 @@ if (
 
   const busy = phase.kind === "busy";
   const locked = busy || opening !== null; // one thing at a time: a run or opening a stored document
+  const single = file !== null && !batch.active; // one file and no batch running: processed and opened directly
+  const many = files.length > 1;
+  const batchProblem = openProblem && batch.items.some((i) => i.jobId === openProblem.id) ? openProblem : null;
+  const submitLabel = single ? "Process document"
+    : batch.active ? (files.length === 1 ? "Add document to the queue" : files.length ? `Add ${files.length} documents to the queue` : "Add documents to the queue")
+    : files.length ? `Process ${files.length} documents` : "Process document";
   return (
     <main className="home" id="top">
       <AppHeader />
@@ -428,21 +446,34 @@ if (
           </div>
           <div className="home-uploadpanel">
             <label
-              className={`demo-drop${file ? " has-file" : ""}${dragging ? " dragging" : ""}${locked ? " disabled" : ""}`}
+              className={`demo-drop${files.length ? " has-file" : ""}${dragging ? " dragging" : ""}${locked ? " disabled" : ""}`}
               onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); if (!locked) setDragging(true); } }}
               onDragLeave={() => setDragging(false)}
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
-                const dropped = e.dataTransfer.files[0];
-                if (dropped) choose(dropped);
+                choose(Array.from(e.dataTransfer.files));
               }}
             >
-              <input ref={input} type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => choose(e.target.files?.[0])} disabled={locked} />
+              <input ref={input} type="file" accept="application/pdf,.pdf" multiple className="sr-only" onChange={(e) => choose(Array.from(e.target.files ?? []))} disabled={locked} />
               <Icon name="upload" size={22} />
-              <span className="demo-drop-title">{file ? file.name : "Choose a PDF or drop it here"}</span>
-              <span className="demo-drop-hint">{file ? `${formatSize(file.size)} · Select a different file` : "PDF files only"}</span>
+              <span className="demo-drop-title">{file ? file.name : many ? `${files.length} PDFs selected` : "Choose PDFs or drop them here"}</span>
+              <span className="demo-drop-hint">{files.length ? `${formatSize(files.reduce((n, f) => n + f.size, 0))} · Add more files` : "PDF files only · one or several"}</span>
             </label>
+            {many && (
+              <ul className="batch-selection" aria-label="Selected files">
+                {files.map((f, i) => (
+                  <li key={`${f.name}-${f.size}-${f.lastModified}`}>
+                    <Icon name="file" size={18} />
+                    <span className="batch-name" title={f.name}>{f.name}</span>
+                    <span className="muted">{formatSize(f.size)}</span>
+                    <button type="button" className="demo-iconbtn batch-remove" onClick={() => setFiles((list) => list.filter((_, j) => j !== i))} disabled={locked} aria-label={`Remove ${f.name}`} title="Remove">
+                      <Icon name="x" size={17} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {problem && (
               <div className="alert error" role="alert">
                 <strong>{PROBLEM_TITLES[problem.kind]}</strong>
@@ -450,8 +481,8 @@ if (
                 {problem.kind === "failed" && file && <button type="button" className="btn small" onClick={() => void process()}>Try again</button>}
               </div>
             )}
-            <button type="button" className="btn primary demo-process" onClick={() => void process()} disabled={!file || locked} aria-busy={busy}>
-              {busy ? <><span className="spinner" aria-hidden="true" /> Processing…</> : "Process document"}
+            <button type="button" className="btn primary demo-process" onClick={() => (single ? void process() : queueFiles())} disabled={!files.length || locked} aria-busy={busy}>
+              {busy ? <><span className="spinner" aria-hidden="true" /> Processing…</> : submitLabel}
             </button>
             {phase.kind === "busy" && (
               <>
@@ -466,16 +497,19 @@ if (
             {confirmStopDoc && (
               <div role="alertdialog" aria-modal="true" aria-labelledby="stop-doc-title" className="cancel-confirm">
                 <strong id="stop-doc-title">Stop document processing?</strong>
-                <p>The pipeline will finish its current stage, then stop. No result will be saved. Any previous result for this document is unaffected.</p>
+                <p>Processing stops shortly. No result will be saved. Any previous result for this document is unaffected.</p>
                 <div className="cancel-confirm-actions">
                   <button type="button" className="btn danger" onClick={confirmCancelDoc}>Stop processing</button>
                   <button type="button" className="btn" onClick={() => setConfirmStopDoc(false)}>Keep running</button>
                 </div>
               </div>
             )}
+            <BatchQueue items={batch.items} onOpen={openBatchItem} onCancel={(key) => void batch.cancel(key)} onRetry={(key) => void batch.retry(key)}
+              onRemove={batch.remove} onClearFinished={batch.clearFinished} openingId={opening} openDisabled={locked} />
+            {batchProblem && <div className="alert error" role="alert"><p>{batchProblem.message}</p></div>}
           </div>
         </section>
-        <RecentDocuments refreshKey={refreshKey} onOpen={(doc) => void open(doc)} openingId={opening} openError={openProblem} openDisabled={busy} />
+        <RecentDocuments refreshKey={refreshKey} onOpen={(doc) => void open(doc)} openingId={opening} openError={batchProblem ? null : openProblem} openDisabled={busy} />
       </div>
     </main>
   );

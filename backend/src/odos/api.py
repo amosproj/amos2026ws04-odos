@@ -1,15 +1,22 @@
 """Thin web API over the pipeline (`uvicorn odos.api:app`): upload a PDF, poll its job, read the results.
 
-A single-instance development MVP: jobs live in memory and run one at a time in a background thread (Docling is
-slow and memory-hungry). Each job writes the usual `odos process` files into its own directory under
-ODOS_STORAGE_DIR (default: a temporary directory, removed at shutdown). Every upload runs the real pipeline
-(`run_pipeline`, which recognizes German or EU legislation from the document's own structure); no precomputed result
-is ever substituted.
+A single-instance development MVP: jobs live in memory and are processed in a background thread, one at a time by
+default (Docling is slow and memory-hungry), in the order they were uploaded: several PDFs uploaded one after another
+(the frontend's batch upload) form a queue, each an independent job and document. Each processing document runs
+Docling in its own child process (`odos.docling_extraction`), so `MAX_CONCURRENT_DOCUMENTS` (default 1, at most 8) is
+also the number of Docling processes at a time, each with its own memory (about 2 GB or more); the limit also holds
+across API processes that share ODOS_STORAGE_DIR (`odos.processing_slots`). At most `MAX_QUEUED_DOCUMENTS` (default
+50) wait; more uploads are refused with 429. Each upload is streamed to disk. Each job writes the usual `odos process`
+files into its own directory under ODOS_STORAGE_DIR (default: a temporary directory, removed at shutdown). Every upload
+runs the real pipeline (`run_pipeline`, which recognizes German or EU legislation from the document's own structure);
+no precomputed result is ever substituted.
 
 With ODOS_DATABASE_ENABLED=1 (PostgreSQL proof of concept, see Documentation/database-poc.md) every job is also
 recorded in the `documents` table (status, summary and Legal JSON as JSONB), the uploaded PDF and the result files
-stay in ODOS_STORAGE_DIR, and the jobs are restored at startup. Run a single API process only: the job registry
-and the worker are per process.
+stay in ODOS_STORAGE_DIR, and the jobs are restored at startup: queued documents are queued again in their order, the
+one that was being processed is marked as interrupted (failed). `POST /api/jobs/{id}/retry` queues a failed or
+cancelled document again from its stored PDF, under the same id. Run a single API process only: the job registry is
+per process.
 
 Rule extraction (optional, Amazon Bedrock, paid): `POST /api/jobs/{id}/rule-extraction` starts it for a completed job
 from the job's Legal JSON artifact (`document.json`) and returns at once; the model call runs in its own single-worker
@@ -67,7 +74,7 @@ from odos.ontology_mapping import sssom as om_sssom
 from odos.ontology_mapping import store as om
 from odos.ontology_mapping.model import DecisionRequest as MappingDecisionRequest
 from odos.ontology_mapping.parsers import MAX_BYTES as MAX_ONTOLOGY_BYTES
-from odos.docling_extraction import ExtractionOutOfMemory
+from odos.docling_extraction import ExtractionCancelled, ExtractionOutOfMemory, ExtractionTimeout, stop_extraction_when
 from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
@@ -92,8 +99,10 @@ from odos.document_repository import (
     list_documents,
     list_recent_documents,
     mark_interrupted_jobs,
+    requeue_document,
     update_document_status,
 )
+from odos.processing_slots import ProcessingSlots
 
 log = logging.getLogger("odos.api")
 
@@ -121,9 +130,12 @@ SOURCE_PDF = "source.pdf"  # the uploaded PDF inside a job directory; kept only 
 FAILED_MESSAGE = "The PDF could not be processed. It may be damaged, encrypted or a scanned image without a text layer."
 OUT_OF_MEMORY_MESSAGE = ("The PDF could not be processed: it needs more memory than this server has available. "
                          "Other documents are not affected; splitting the PDF into smaller parts may help.")  # fmt: skip
+TIMEOUT_MESSAGE = ("The PDF could not be processed: Docling did not finish within the time limit "
+                   "(ODOS_EXTRACTION_TIMEOUT_SECONDS). Other documents are not affected.")  # fmt: skip
 NOT_STORED_MESSAGE = "The PDF was processed, but its result could not be stored in the database."
 DATABASE_UNAVAILABLE = "The ODOS database is not available. Check that PostgreSQL is running and try again."
 CANCELLED_DOCUMENT = "Processing was cancelled."
+NO_STORED_PDF = "The uploaded PDF is no longer stored on the server. Upload it again."
 
 
 class JobCancelled(Exception):
@@ -142,6 +154,7 @@ class Job(BaseModel):
     message: str | None = None
     summary: dict = Field(default_factory=dict)  # run_pipeline's summary (pages, counts, json_schema_valid, ...)
     cancelRequested: bool = False  # set when the user asks to stop document processing
+    queuePosition: int | None = None  # while queued: 1 = processed next (in responses only, see _snapshot)
     ruleExtraction: rx.RuleExtraction | None = None  # the latest LLM rule extraction of this job, if one was started
 
     @computed_field
@@ -157,6 +170,9 @@ class StoredDocument(BaseModel):
     id: str
     filename: str
     status: Literal["queued", "processing", "completed", "unsupported", "failed", "cancelled"]
+    stage: str | None = None
+    message: str | None = None
+    queuePosition: int | None = None
     created_at: datetime
 
 
@@ -178,18 +194,44 @@ _ALLOWED_TWIN_EXTENSIONS = {".json", ".jsonld", ".ttl", ".turtle", ".n3"}
 _jobs: dict[str, Job] = {}
 _lock = threading.Lock()
 _storage = Path()
+
+
+def _setting(name: str, default: int, highest: int) -> int:
+    """A positive whole number from the environment, at most `highest`; the default when it is missing or not a number."""
+    try:
+        value = int(os.environ.get(name, default))
+    except ValueError:
+        log.warning("%s is not a whole number; using %s", name, default)
+        return default
+    if not 1 <= value <= highest:
+        log.warning("%s=%s is outside 1..%s; using %s", name, value, highest, min(highest, max(1, value)))
+    return min(highest, max(1, value))
+
+
+def max_concurrent_documents() -> int:
+    """How many documents are processed at the same time (Docling runs): MAX_CONCURRENT_DOCUMENTS, default 1, at most 8.
+    Every concurrent run needs Docling's full memory (Documentation/batch-document-upload.md)."""
+    return _setting("MAX_CONCURRENT_DOCUMENTS", 1, 8)
+
+
+def max_queued_documents() -> int:
+    """How many documents may wait for processing: MAX_QUEUED_DOCUMENTS, default 50; further uploads are refused (429)."""
+    return _setting("MAX_QUEUED_DOCUMENTS", 50, 1000)
+
+
 _executor = ThreadPoolExecutor(max_workers=1)
+_slots = ProcessingSlots(Path(), 1)
 _rule_executor = ThreadPoolExecutor(max_workers=1)  # paid Bedrock calls: one at a time, never alongside each other
 _validation_executor = ThreadPoolExecutor(max_workers=1)
 _validation_runs: dict[str, ValidationRun] = {}
 _validation_cache = InMemoryShapeCache()
 _rule_run_ids: dict[str, str] = {}  # job_id -> active runId; used by should_stop to detect superseded runs
-_doc_futures: dict[str, Future] = {}  # job_id -> document processing future; used to cancel queued jobs immediately
+_doc_futures: dict[str, Future] = {}  # job_id -> document processing future, in queue order; cancels queued jobs at once
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    global _storage, _executor, _rule_executor
+    global _storage, _executor, _rule_executor, _slots
     configured = os.environ.get("ODOS_STORAGE_DIR")
 
     if _persistent() and not configured:
@@ -201,7 +243,8 @@ async def lifespan(_app: FastAPI):
         tempfile.mkdtemp(prefix="odos-jobs-")
     )
     _storage.mkdir(parents=True, exist_ok=True)
-    _executor = ThreadPoolExecutor(max_workers=1)
+    _executor = ThreadPoolExecutor(max_workers=max_concurrent_documents())
+    _slots = ProcessingSlots(_storage / ".processing-slots", max_concurrent_documents())
     _rule_executor = ThreadPoolExecutor(max_workers=1)
 
     with _lock:
@@ -212,17 +255,19 @@ async def lifespan(_app: FastAPI):
                 ensure_cancelled_status()
             except Exception:  # best effort: a database that is down is reported by the requests that need it
                 log.exception("could not allow the 'cancelled' document status; apply backend/db/003_cancelled_status.sql")
-            mark_interrupted_jobs()
+            resume = mark_interrupted_jobs() or []  # the queued ids, in queue order
             for row in list_documents():
                 job = Job(**row)
                 job.ruleExtraction = rx.restore(_storage / job.id)  # an extraction cut off by the restart is failed
                 _jobs[job.id] = job
+            for job_id in resume:
+                _resume(job_id)
 
     try:
         yield
     finally:
-        # queued jobs are cancelled (with the database they are marked as interrupted at the next start); with the
-        # database the running job is awaited so that its result is stored
+        # queued jobs are cancelled here (with the database they stay queued and are resumed at the next start); with
+        # the database the running job is awaited so that its result is stored
         _executor.shutdown(wait=_persistent(), cancel_futures=True)
         _rule_executor.shutdown(wait=_persistent(), cancel_futures=True)
 
@@ -238,6 +283,8 @@ app = FastAPI(title="ODOS", lifespan=lifespan)
 
 @app.post("/api/jobs", status_code=202)
 def create_job(file: UploadFile = File(...)) -> Job:
+    with _lock:
+        _check_queue_room()  # before anything is written
     job = Job(id=uuid.uuid4().hex, filename=Path(file.filename or "document.pdf").name[:200])
     pdf = _storage / job.id / SOURCE_PDF
     pdf.parent.mkdir(parents=True)
@@ -263,10 +310,78 @@ def create_job(file: UploadFile = File(...)) -> Job:
             for old in finished[: max(0, len(_jobs) + 1 - MAX_JOBS)]:
                 _remove(old.id)
         _jobs[job.id] = job
-    queued = job.model_copy()  # as created: the worker may already be changing `job`
-    future = _executor.submit(_process, job, pdf)
-    _doc_futures[job.id] = future
-    return queued
+        _submit(job, pdf)
+        return _snapshot(job)  # as queued: the worker may already be changing `job`
+
+
+def _check_queue_room() -> None:
+    """Refuse a new or retried document while MAX_QUEUED_DOCUMENTS are already waiting. Hold `_lock`."""
+    if sum(j.status == "queued" for j in _jobs.values()) >= max_queued_documents():
+        raise HTTPException(429, "Too many documents are waiting for processing. Try again when some have finished.")
+
+
+def _submit(job: Job, pdf: Path) -> None:
+    """Append the job to the processing queue (behind every job queued before it). Hold `_lock`."""
+    _doc_futures.pop(job.id, None)  # a retried job moves to the end of the queue
+    _doc_futures[job.id] = _executor.submit(_process_in_slot, job, pdf)
+
+
+def _process_in_slot(job: Job, pdf: Path) -> None:
+    """Process the job once one of the MAX_CONCURRENT_DOCUMENTS slots is free (in one API process it always is: the
+    executor has as many workers). It stays queued while it waits; cancelled or deleted meanwhile, it stops waiting."""
+    with _slots.acquire(give_up=lambda: job.cancelRequested or job.id not in _jobs):
+        _process(job, pdf)
+
+
+def _queue_position(job: Job) -> int | None:
+    """1 for the queued job that is processed next, None for a job that is not waiting. Hold `_lock`."""
+    if job.status != "queued" or job.cancelRequested:
+        return None
+    waiting = [i for i in _doc_futures if (j := _jobs.get(i)) is not None and j.status == "queued" and not j.cancelRequested]
+    return waiting.index(job.id) + 1 if job.id in waiting else None
+
+
+def _snapshot(job: Job) -> Job:
+    """A copy of the job for a response, with its current place in the queue. Hold `_lock`."""
+    return job.model_copy(update={"queuePosition": _queue_position(job)})
+
+
+def _resume(job_id: str) -> None:
+    """At startup: queue a document again that was still waiting when the server stopped. Hold `_lock`."""
+    job, pdf = _jobs.get(job_id), _storage / job_id / SOURCE_PDF
+    if job is None:
+        return
+    if pdf.is_file():
+        _submit(job, pdf)
+        return
+    job.status, job.message = "failed", NO_STORED_PDF  # nothing to process, nothing to retry
+    try:
+        finish_document(job.id, job.status, job.summary, None, job.message)
+    except psycopg.Error:
+        log.exception("could not mark job %s as failed", job.id)
+
+
+@app.post("/api/jobs/{job_id}/retry", status_code=202)
+def retry_job(job_id: str) -> Job:
+    """Queue a failed or cancelled document again from its stored PDF (database persistence keeps it), under the same id
+    and behind the documents already waiting. Its earlier outcome is cleared; nothing else of the document changes."""
+    with _lock:
+        job = _job(job_id)
+        if job.status not in ("failed", "cancelled"):
+            raise HTTPException(409, "Only a failed or cancelled document can be processed again.")
+        pdf = _storage / job.id / SOURCE_PDF
+        if not pdf.is_file():  # without the database the upload is not kept
+            raise HTTPException(409, NO_STORED_PDF)
+        _check_queue_room()
+        if _persistent():
+            try:
+                requeue_document(job.id)
+            except psycopg.Error as e:
+                log.exception("could not queue job %s again", job.id)
+                raise HTTPException(503, DATABASE_UNAVAILABLE) from e
+        job.status, job.stage, job.message, job.summary, job.cancelRequested = "queued", None, None, {}, False
+        _submit(job, pdf)
+        return _snapshot(job)
 
 
 @app.get("/api/documents")
@@ -275,15 +390,18 @@ def list_stored_documents() -> list[StoredDocument]:
     if not _persistent():
         return []
     try:
-        return [StoredDocument(**row) for row in list_recent_documents()]
+        rows = list_recent_documents()
     except psycopg.Error as e:
         log.exception("could not list documents")
         raise HTTPException(503, DATABASE_UNAVAILABLE) from e
+    with _lock:
+        return [StoredDocument(**row, queuePosition=_queue_position(job) if (job := _jobs.get(row["id"])) else None) for row in rows]
 
 
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str) -> Job:
-    return _job(job_id)
+    with _lock:
+        return _snapshot(_job(job_id))
 
 
 @app.get("/api/jobs/{job_id}/files/{name}")
@@ -417,8 +535,8 @@ def _settle_document_cancel(job: Job, pdf: Path) -> None:
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str) -> Job:
-    """Stop a document that is queued or processing. A stage already inside Docling cannot be interrupted,
-    but its result will be discarded once the current stage finishes."""
+    """Stop a document that is queued or processing. A queued document is cancelled at once; a running Docling
+    extraction is terminated (its child process, within seconds); a later stage stops when it ends. No result is kept."""
     with _lock:
         job = _job(job_id)
         if job.status not in ("queued", "processing"):
@@ -434,7 +552,7 @@ def cancel_job(job_id: str) -> Job:
                     update_document_status(job.id, "processing", "cancelling")
                 except psycopg.Error:
                     log.exception("could not record cancellation of job %s", job.id)
-        return job.model_copy()
+        return _snapshot(job)
 
 
 @app.post("/api/jobs/{job_id}/rule-extraction/cancel")
@@ -1285,13 +1403,15 @@ def _process(job: Job, pdf: Path) -> None:
             update_document_status(job.id, "processing")
 
         def on_progress(stage: str) -> None:
-            if job.cancelRequested:  # stop before the next stage; a stage already inside Docling cannot be killed
+            if job.cancelRequested:  # stop before the next stage (a running Docling child is stopped below)
                 raise JobCancelled()
             job.stage = stage
             if _persistent():
                 update_document_status(job.id, "processing", stage)
 
-        res = run_pipeline(pdf, pdf.parent, progress=on_progress)
+        # a stop request (or deleting the job) terminates a running Docling child; the slot is freed once it has exited
+        with stop_extraction_when(lambda: job.cancelRequested or job.id not in _jobs):
+            res = run_pipeline(pdf, pdf.parent, progress=on_progress)
         if job.cancelRequested:
             raise JobCancelled()
 
@@ -1308,8 +1428,11 @@ def _process(job: Job, pdf: Path) -> None:
         status = "completed" if res.outcome == Outcome.COMPLETED else "unsupported"
         message = res.message
 
-    except JobCancelled:
+    except (JobCancelled, ExtractionCancelled):
         cancelled = True
+    except ExtractionTimeout:
+        log.error("job %s failed: Docling exceeded the time limit", job.id)
+        status, message = "failed", TIMEOUT_MESSAGE
     except ExtractionOutOfMemory:
         # only Docling's child process was killed; this server and the other jobs are not affected
         log.error("job %s failed: Docling ran out of memory", job.id)

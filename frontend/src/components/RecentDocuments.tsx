@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject, type Ref } from "react";
-import { deleteStoredDocument, listDocuments, type StoredDocument } from "../demo/live";
+import { cancelJob, deleteStoredDocument, listDocuments, retryJob, stageLabel, type StoredDocument } from "../demo/live";
 import { Icon } from "./Icon";
 
 export type DocumentsState =
@@ -22,6 +22,17 @@ const STATUS: Record<StoredDocument["status"], { label: string; tone: "ok" | "bu
 /** Only a completed document has a result to open; the backend refuses to delete one that is still being processed. */
 export const canOpen = (doc: StoredDocument) => doc.status === "completed";
 export const canDelete = (doc: StoredDocument) => doc.status !== "queued" && doc.status !== "processing";
+/** A queued or processing document can be cancelled; a failed or cancelled one processed again from its stored PDF. */
+export const canCancel = (doc: StoredDocument) => (doc.status === "queued" || doc.status === "processing") && doc.stage !== "cancelling";
+export const canRetry = (doc: StoredDocument) => doc.status === "failed" || doc.status === "cancelled";
+
+/** What is happening to a document that is not finished, or why it ended without a result (shown under its name). */
+export function statusNote(doc: StoredDocument): string | null {
+  if (doc.status === "queued") return doc.queuePosition ? `Waiting for processing · position ${doc.queuePosition} in the queue` : stageLabel("queued");
+  if (doc.status === "processing") return stageLabel(doc.stage ?? "processing");
+  if (doc.status === "failed" || doc.status === "cancelled" || doc.status === "unsupported") return doc.message ?? null;
+  return null;
+}
 
 const TYPE_LABELS: Record<string, string> = {
   de_legislation: "German law",
@@ -84,6 +95,9 @@ export function RecentDocuments({ refreshKey = 0, onOpen, openingId = null, open
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<DocumentProblem | null>(null);
+  const [actingId, setActingId] = useState<string | null>(null); // a document being cancelled or queued again
+  const [actionError, setActionError] = useState<DocumentProblem | null>(null);
+  const [stopId, setStopId] = useState<string | null>(null); // a processing document the user is asked about stopping
   const [query, setQuery] = useState("");
   const latest = useRef(0); // the newest list request: older answers are ignored
   const deleting = useRef(false); // set synchronously, so that a second click cannot start a second deletion
@@ -147,9 +161,31 @@ export function RecentDocuments({ refreshKey = 0, onOpen, openingId = null, open
     }
   };
 
+  /** Cancels or retries one document, then reads the list again (the backend's answer is the new status). */
+  const act = async (doc: StoredDocument, action: "cancel" | "retry") => {
+    setStopId(null);
+    setActionError(null);
+    setActingId(doc.id);
+    try {
+      await (action === "cancel" ? cancelJob(doc.id) : retryJob(doc.id));
+    } catch (e) {
+      setActionError({ id: doc.id, message: messageOf(e) });
+    } finally {
+      setActingId(null);
+      load(true);
+    }
+  };
+
   return (
     <RecentDocumentsView
       state={state}
+      actingId={actingId}
+      actionError={actionError}
+      stopId={stopId}
+      onCancelProcessing={(doc) => (doc.status === "processing" ? setStopId(doc.id) : void act(doc, "cancel"))}
+      onConfirmStop={(doc) => void act(doc, "cancel")}
+      onKeepRunning={() => setStopId(null)}
+      onRetry={(doc) => void act(doc, "retry")}
       onRefresh={() => load()}
       onOpen={onOpen}
       openingId={openingId}
@@ -187,11 +223,21 @@ interface ViewProps {
   /** Filters the listed documents by file name; without `onQueryChange` there is no search field. */
   query?: string;
   onQueryChange?: (query: string) => void;
+  /** Cancel a queued or processing document / process a failed or cancelled one again; without them no such buttons. */
+  onCancelProcessing?: (doc: StoredDocument) => void;
+  onRetry?: (doc: StoredDocument) => void;
+  actingId?: string | null;
+  actionError?: DocumentProblem | null;
+  /** A processing document whose stop is being confirmed (stopping discards its result). */
+  stopId?: string | null;
+  onConfirmStop?: (doc: StoredDocument) => void;
+  onKeepRunning?: () => void;
 }
 
 export function RecentDocumentsView({
   state, onRefresh, onOpen, openingId = null, openError = null, openDisabled = false,
   confirmId = null, deletingId = null, deleteError = null, onAskDelete, onCancelDelete, onConfirmDelete, headingRef, triggerRefs, query = "", onQueryChange,
+  onCancelProcessing, onRetry, actingId = null, actionError = null, stopId = null, onConfirmStop, onKeepRunning,
 }: ViewProps) {
   const loading = state.kind === "loading";
   const idle = openingId === null && deletingId === null;
@@ -244,12 +290,14 @@ export function RecentDocumentsView({
               <span className="demo-doctext">
                 {canOpen(doc) && onOpen ? <span className="demo-docname">{doc.filename}</span> : <span className="demo-docname plain" title={doc.filename}>{doc.filename}</span>}
                 {rank && <span className={`demo-dup ${rank}`}>{RANK_LABELS[rank]}</span>}
+                {statusNote(doc) && <span className="demo-docnote">{statusNote(doc)}</span>}
               </span>
             );
             const opening = openingId === doc.id;
             const confirming = confirmId === doc.id;
             const deleting = deletingId === doc.id;
-            const problem = openError?.id === doc.id ? openError.message : null;
+            const problem = openError?.id === doc.id ? openError.message : actionError?.id === doc.id ? actionError.message : null;
+            const acting = actingId === doc.id;
             return (
               <li key={doc.id} className="demo-docitem">
                 <div className="demo-docrow">
@@ -267,6 +315,16 @@ export function RecentDocumentsView({
                   {created ? <time className="muted demo-docdate" dateTime={doc.created_at}>{created}</time> : <span />}
                   <div className="demo-actions">
                     {canOpen(doc) && onOpen && <span className="demo-openicon" aria-hidden="true"><Icon name="open" size={19} /></span>}
+                    {canCancel(doc) && onCancelProcessing && (
+                      <button type="button" className="demo-iconbtn" onClick={() => onCancelProcessing(doc)} disabled={acting} aria-label={`Cancel processing of ${doc.filename}${which}`} title={doc.status === "queued" ? "Cancel" : "Stop processing"}>
+                        <Icon name="ban" size={19} />
+                      </button>
+                    )}
+                    {canRetry(doc) && onRetry && (
+                      <button type="button" className="demo-iconbtn retry" onClick={() => onRetry(doc)} disabled={acting || !idle} aria-label={`Process ${doc.filename}${which} again`} title="Process again">
+                        <Icon name="refresh" size={19} />
+                      </button>
+                    )}
                     {canDelete(doc) && onAskDelete && (
                       <button type="button" className="demo-iconbtn" ref={(el) => { triggerRefs?.current.set(doc.id, el); }} onClick={() => onAskDelete(doc)} disabled={!idle || confirming} aria-label={`Delete ${doc.filename}${which}`} title="Delete">
                         <Icon name="trash" size={19} />
@@ -275,6 +333,15 @@ export function RecentDocumentsView({
                   </div>
                 </div>
                 {problem && <div className="alert error" role="alert"><p>{problem}</p></div>}
+                {stopId === doc.id && doc.status === "processing" && onConfirmStop && onKeepRunning && (
+                  <div className="demo-confirm" role="group" aria-label={`Stop processing ${doc.filename}${which}?`} onKeyDown={(e) => { if (e.key === "Escape") onKeepRunning(); }}>
+                    <p>Stop processing <strong className="demo-docname-inline">{doc.filename}</strong>{which}? It stops shortly. No result is saved; the other documents are not affected.</p>
+                    <div className="demo-confirm-actions">
+                      <button type="button" className="btn small danger" onClick={() => onConfirmStop(doc)} disabled={acting}>Stop processing</button>
+                      <button type="button" className="btn small" onClick={onKeepRunning} autoFocus>Keep running</button>
+                    </div>
+                  </div>
+                )}
                 {confirming && onConfirmDelete && onCancelDelete && (
                   <div className="demo-confirm" role="group" aria-label={`Delete ${doc.filename}${which}?`} onKeyDown={(e) => { if (e.key === "Escape" && !deleting) onCancelDelete(); }}>
                     <p>Delete <strong className="demo-docname-inline">{doc.filename}</strong>{which}? The stored PDF and its extracted data are removed permanently. This cannot be undone.</p>

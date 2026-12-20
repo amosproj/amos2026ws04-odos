@@ -1,13 +1,16 @@
 """Docling runs in a child process with bounded page buffers (odos.docling_extraction); no Docling model is loaded here.
 
 The child is replaced by small Python commands so that the real process boundary is exercised: a successful child
-that writes its result file, one that fails, and one that is killed with SIGKILL as the kernel's OOM killer does.
-One test runs the real child on an invalid PDF, which Docling rejects before any model is loaded.
+that writes its result file, one that fails, one that is killed with SIGKILL as the kernel's OOM killer does, and
+long-running ones that are stopped on request or by the time limit. One test runs the real child on an invalid PDF,
+which Docling rejects before any model is loaded.
 """
 
 import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,13 +22,17 @@ import odos.docling_extraction as de
 from odos.api import FAILED_MESSAGE, OUT_OF_MEMORY_MESSAGE, app
 from odos.artifact_names import DOCLING_MARKDOWN, DOCLING_RAW
 from odos.docling_extraction import (
+    ExtractionCancelled,
     ExtractionError,
     ExtractionOutOfMemory,
     ExtractionResult,
+    ExtractionTimeout,
     extract_pdf,
+    extraction_timeout,
+    stop_extraction_when,
 )
 
-REAL_RUN = subprocess.run
+REAL_POPEN = subprocess.Popen
 
 
 @pytest.fixture
@@ -36,13 +43,14 @@ def pdf(tmp_path) -> Path:
 
 
 def child_runs(code: str):
-    """subprocess.run as extract_pdf calls it, but the child runs `code` (argv: pdf, out_dir, result_file) instead of
+    """subprocess.Popen as extract_pdf calls it, but the child runs `code` (argv: pdf, out_dir, result_file) instead of
     Docling. Records the command extract_pdf built."""
     seen = {}
 
     def run(cmd, **kwargs):
         seen["cmd"], seen["env"] = cmd, kwargs.get("env")
-        return REAL_RUN([sys.executable, "-c", code, *cmd[3:]], **kwargs)
+        seen["proc"] = REAL_POPEN([sys.executable, "-c", code, *cmd[3:]], **kwargs)
+        return seen["proc"]
 
     return run, seen
 
@@ -53,7 +61,7 @@ def test_the_child_process_result_is_returned(monkeypatch, pdf, tmp_path):
                               status="success", pages=3, text_items=10, tables=1, warnings=["w"])  # fmt: skip
     code = f"import sys, pathlib; pathlib.Path(sys.argv[3]).write_text({result.model_dump_json()!r})"
     run, seen = child_runs(code)
-    monkeypatch.setattr(de.subprocess, "run", run)
+    monkeypatch.setattr(de.subprocess, "Popen", run)
     assert extract_pdf(pdf, out) == result
     assert seen["cmd"][:3] == [sys.executable, "-m", "odos.docling_extraction"]
     assert seen["cmd"][3:5] == [str(pdf), str(out)] and "--ocr" not in seen["cmd"]
@@ -65,7 +73,7 @@ def test_the_child_process_result_is_returned(monkeypatch, pdf, tmp_path):
 
 def test_ocr_is_passed_to_the_child(monkeypatch, pdf, tmp_path):
     run, seen = child_runs("import sys; sys.exit(3)")
-    monkeypatch.setattr(de.subprocess, "run", run)
+    monkeypatch.setattr(de.subprocess, "Popen", run)
     with pytest.raises(ExtractionError):
         extract_pdf(pdf, tmp_path, do_ocr=True)
     assert seen["cmd"][-1] == "--ocr"
@@ -73,7 +81,7 @@ def test_ocr_is_passed_to_the_child(monkeypatch, pdf, tmp_path):
 
 def test_a_killed_child_is_reported_as_out_of_memory(monkeypatch, pdf, tmp_path):
     run, seen = child_runs("import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
-    monkeypatch.setattr(de.subprocess, "run", run)
+    monkeypatch.setattr(de.subprocess, "Popen", run)
     with pytest.raises(ExtractionOutOfMemory):
         extract_pdf(pdf, tmp_path)
     assert not Path(seen["cmd"][5]).exists()
@@ -85,7 +93,7 @@ def test_a_killed_child_is_reported_as_out_of_memory(monkeypatch, pdf, tmp_path)
 def test_a_failed_child_is_an_extraction_error_not_out_of_memory(
     monkeypatch, pdf, tmp_path, code
 ):
-    monkeypatch.setattr(de.subprocess, "run", child_runs(code)[0])
+    monkeypatch.setattr(de.subprocess, "Popen", child_runs(code)[0])
     with pytest.raises(ExtractionError) as info:
         extract_pdf(pdf, tmp_path)
     assert not isinstance(info.value, ExtractionOutOfMemory)
@@ -116,7 +124,7 @@ def test_the_child_ends_itself_when_the_server_is_gone(monkeypatch):
 
 def test_a_missing_pdf_fails_before_a_child_starts(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        de.subprocess, "run", lambda *a, **k: pytest.fail("no child for a missing PDF")
+        de.subprocess, "Popen", lambda *a, **k: pytest.fail("no child for a missing PDF")
     )
     with pytest.raises(FileNotFoundError):
         extract_pdf(tmp_path / "missing.pdf", tmp_path)
@@ -185,3 +193,61 @@ def test_other_extraction_errors_keep_the_generic_message(in_memory_api):
         with TestClient(app) as client:
             job = wait_for(client, upload(client).json()["id"])
     assert (job["status"], job["message"]) == ("failed", FAILED_MESSAGE)
+
+
+SLEEPS = "import time; time.sleep(30)"
+
+
+def test_a_stop_request_terminates_the_child_and_is_not_out_of_memory(monkeypatch, pdf, tmp_path):
+    run, seen = child_runs(SLEEPS)
+    monkeypatch.setattr(de.subprocess, "Popen", run)
+    asked = time.monotonic() + 0.3
+    started = time.monotonic()
+    with stop_extraction_when(lambda: time.monotonic() > asked), pytest.raises(ExtractionCancelled):
+        extract_pdf(pdf, tmp_path)
+    assert time.monotonic() - started < 5  # not the 30 s of the child
+    assert seen["proc"].returncode == -signal.SIGTERM  # terminated gracefully, and it has exited
+    assert not Path(seen["cmd"][5]).exists()
+    assert de._should_stop.get() is None  # the stop check applies only inside the block
+
+
+def test_a_child_that_ignores_sigterm_is_killed_and_still_reported_as_stopped(monkeypatch, pdf, tmp_path):
+    code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"
+    run, seen = child_runs(code)
+    monkeypatch.setattr(de.subprocess, "Popen", run)
+    monkeypatch.setattr(de, "TERMINATE_GRACE_SECONDS", 0.5)
+    with stop_extraction_when(lambda: True), pytest.raises(ExtractionCancelled) as info:
+        extract_pdf(pdf, tmp_path)
+    assert not isinstance(info.value, ExtractionOutOfMemory)
+    assert seen["proc"].returncode == -signal.SIGKILL
+
+
+def test_the_time_limit_terminates_the_child(monkeypatch, pdf, tmp_path):
+    run, seen = child_runs(SLEEPS)
+    monkeypatch.setattr(de.subprocess, "Popen", run)
+    monkeypatch.setenv(de.TIMEOUT_ENV, "0.5")
+    with pytest.raises(ExtractionTimeout):
+        extract_pdf(pdf, tmp_path)
+    assert seen["proc"].returncode == -signal.SIGTERM
+
+
+def test_a_child_that_finishes_is_not_stopped(monkeypatch, pdf, tmp_path):
+    out = tmp_path / "out"
+    result = ExtractionResult(source=pdf, json_path=out / DOCLING_RAW, markdown_path=out / DOCLING_MARKDOWN,
+                              status="success", pages=1, text_items=0, tables=0, warnings=[])  # fmt: skip
+    code = f"import sys, pathlib; pathlib.Path(sys.argv[3]).write_text({result.model_dump_json()!r})"
+    monkeypatch.setattr(de.subprocess, "Popen", child_runs(code)[0])
+    with stop_extraction_when(lambda: False):
+        assert extract_pdf(pdf, out) == result
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, 7200), ("", 7200), ("900", 900), ("0", None), ("-1", None), ("soon", 7200)],
+)
+def test_extraction_timeout_setting(monkeypatch, value, expected):
+    if value is None:
+        monkeypatch.delenv(de.TIMEOUT_ENV, raising=False)
+    else:
+        monkeypatch.setenv(de.TIMEOUT_ENV, value)
+    assert extraction_timeout() == expected

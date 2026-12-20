@@ -43,10 +43,11 @@ Browser (Vite, :5173) ──/api──▶ FastAPI odos.api (:8000) ──▶ run
 
 1. **Upload** (`POST /api/jobs`): the PDF is written to `ODOS_STORAGE_DIR/<id>/source.pdf`, then a row with status `queued` and `pdf_storage_key = "<id>/source.pdf"` is inserted. If the database is unavailable, the PDF is removed again and the API answers `503`.
 2. **Processing**: the worker updates `status`/`stage` (`processing`, `extracting`, `normalizing`). At the end it stores the final status, the summary and, for completed documents, the content of `document.json` as JSONB (`legal_json`) and its `documentType` (`document_type`). The status becomes visible through the API only after the row has been written; if the result cannot be stored, the job is reported and stored as `failed`.
-3. **Restart**: at startup, rows still `queued` or `processing` (their worker died with the old process) are marked `failed` with the message *Processing was interrupted by a server restart.*; then all rows are loaded into the API's job registry. `GET /api/jobs/{id}` and the result files work again.
+3. **Restart**: at startup, the row that was still `processing` (its worker died with the old process) is marked `failed` with the message *Processing was interrupted by a server restart.* (`cancelled` when its cancellation had already been requested); it is not processed again by itself, so that a document that crashed the server cannot crash it in a loop, and it can be retried (`POST /api/jobs/{id}/retry`). Rows still `queued` stay queued and are processed again in their queue order (a queued row whose PDF is gone is marked `failed`). Then all rows are loaded into the API's job registry. `GET /api/jobs/{id}` and the result files work again.
 4. **Delete** (`DELETE /api/jobs/{id}`): removes the row first, then the job folder. Queued or running jobs cannot be deleted (`409`). Every job in the API carries `"persistent": true` in this mode; the frontend then does not delete it when the user presses **Back to documents** or a document is refused. Deleting a stored document is an explicit action in the document list (Recent documents, with a confirmation) or an API call; it removes the row and that document's folder only.
 5. **Reopen**: `GET /api/documents` lists the newest stored documents (metadata only). Opening a completed one reads `GET /api/jobs/{id}`, its result files and `GET /api/jobs/{id}/pdf`; the PDF path comes from the stored `pdf_storage_key` and must resolve inside `ODOS_STORAGE_DIR`. Nothing is processed again. A missing file answers `404` with a message; a job that is not completed answers `409`. Without persistence the upload is deleted after processing, so there is nothing to reopen.
-6. **Shutdown**: queued jobs are cancelled (they are marked as interrupted at the next start); the running job is completed and stored before the process exits.
+6. **Shutdown**: queued jobs stay queued in the database and are resumed at the next start; the running job is completed and stored before the process exits.
+7. **Retry** (`POST /api/jobs/{id}/retry`): a `failed` or `cancelled` document is queued again from its stored PDF under the same id; its earlier message, summary and Legal JSON are cleared.
 
 Without `ODOS_DATABASE_ENABLED=1`, none of this happens: jobs live in memory, the uploaded PDF is deleted after processing, old jobs are pruned, and temporary storage is removed at shutdown.
 
@@ -265,6 +266,7 @@ set -a; source ../.env; set +a
 | File | Covers |
 |---|---|
 | `tests/integration/test_database_api.py` | Safety guard, connection, create/read, JSONB round trip, status updates, constraints, SQL parameters, listing, deletion, interrupted jobs, API restart, unsupported and failed documents, missing files, storage failure |
+| `tests/integration/test_document_queue_database.py` | The processing queue with the database: queued documents resumed in order after a restart, the interrupted one marked failed (or cancelled), retry under the same id, queue positions in the document list |
 | `tests/integration/test_postgres_migrations.py` | The SQL files of `backend/db` on a fresh and on an existing database, applying them twice, upgrade to the `cancelled` status |
 | `tests/rule_json/test_rule_json_contract.py` | Rule JSON 3.0 review state as the API returns it, against `contracts/` (other tests of the file need no database) |
 | `tests/api/test_api_without_database.py` | In-memory mode without any database call, upload validation, configuration errors, database outage on upload, delete and startup |
@@ -298,7 +300,7 @@ set -a; source ../.env; set +a
 - One local database per developer; no shared or hosted instance, no synchronization.
 - No migrations tool: `001_documents.sql` is applied by hand or on the first start of an empty volume. Later schema changes need a migration approach (e.g. Alembic or numbered SQL files with a version table).
 - One connection per database operation, no pool; adequate for one local user, not for load.
-- Single API process only; interrupted jobs are marked `failed`, not re-queued.
+- Single API process only (the job registry is per process). A document interrupted by a restart is marked `failed` and must be retried by hand; queued documents are resumed.
 - In persistence mode, old jobs are no longer pruned (`MAX_JOBS`); the database and `ODOS_STORAGE_DIR` grow until documents are deleted.
 - If a progress update cannot be written while a document is processed, the job ends as `failed`.
 - No authentication or authorization; the database is protected only by binding to `127.0.0.1` and the local password.

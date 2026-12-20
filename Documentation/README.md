@@ -20,6 +20,7 @@ Documentation for the simplified live PDF-processing prototype. Start with the a
 | [bedrock-rule-extraction.md](bedrock-rule-extraction.md) | LLM rule extraction: Legal JSON 2.0 → Amazon Bedrock (Claude Sonnet 4.6) → Rule JSON 3.0; configuration, parts and context, answer reading, API, CLI, Docker |
 | [ci.md](ci.md) | CI jobs and quality gates: PostgreSQL integration tests, Rule JSON contract, browser tests, secret scan, type check, coverage thresholds, no paid Bedrock requests |
 | [parsing.md](parsing.md) | Parsing stages and German/EU profiles |
+| [batch-document-upload.md](batch-document-upload.md) | Batch PDF upload and the document processing queue: frontend, API, restart and retry, `MAX_CONCURRENT_DOCUMENTS`, Docling memory and thread safety, the concurrency benchmark, limitations |
 | [database-poc.md](database-poc.md) | Optional PostgreSQL 17 + JSONB persistence (proof of concept, macOS setup, tests) |
 | [docker-postgresql-guide.md](docker-postgresql-guide.md) | Docker Compose workflow, `psql` inspection of persisted Legal JSON, JSONPath queries, volumes and troubleshooting |
 
