@@ -1,0 +1,83 @@
+DFS visit,Node,Rule,Property,Value,Condition,Result
+4,Classroom/eg-k01,R1,clear_height_m,3.2,>= 2.40 m,Pass
+15,SmokeSection/smoke-eg-1,R3,section_length_m,20.0,<= 30 m,Pass
+16,SmokeSection/smoke-eg-2,R3,section_length_m,20.0,<= 30 m,Pass
+25,Classroom/eg-k02,R1,clear_height_m,3.2,>= 2.40 m,Pass
+40,Classroom/eg-k03,R1,clear_height_m,3.0,>= 2.40 m,Pass
+54,AdministrationRoom/eg-sek,R1,clear_height_m,2.9,>= 2.40 m,Pass
+65,AdministrationRoom/eg-sl,R1,clear_height_m,2.9,>= 2.40 m,Pass
+76,StaffRoom/eg-lz,R1,clear_height_m,2.39,>= 2.40 m,Fail
+88,SpecialtyRoom/eg-wr,R1,clear_height_m,3.2,>= 2.40 m,Pass
+99,SpecialtyRoom/eg-sh,R1,clear_height_m,5.5,>= 2.40 m,Pass
+122,Classroom/og1-k11,R1,clear_height_m,3.0,>= 2.40 m,Pass
+131,Classroom/og2-k21,R1,clear_height_m,3.3,>= 2.40 m,Pass
+138,SmokeSection/smoke-og2-1,R3,section_length_m,20.0,<= 30 m,Pass
+139,SmokeSection/smoke-og2-2,R3,section_length_m,20.0,<= 30 m,Pass
+143,Classroom/og2-k22,R1,clear_height_m,3.3,>= 2.40 m,Pass
+153,Classroom/og2-k23,R1,clear_height_m,3.3,>= 2.40 m,Pass
+163,Classroom/og2-k24,R1,clear_height_m,3.3,>= 2.40 m,Pass
+173,Classroom/og2-k25,R1,clear_height_m,3.2,>= 2.40 m,Pass
+183,Classroom/og2-in1,R1,clear_height_m,3.2,>= 2.40 m,Pass
+194,StaffRoom/og2-lz,R1,clear_height_m,3.0,>= 2.40 m,Pass
+212,Classroom/og3-k31,R1,clear_height_m,3.0,>= 2.40 m,Pass
+220,SmokeSection/smoke-og3-1,R3,section_length_m,32.5,<= 30 m,Fail
+221,SmokeSection/smoke-og3-2,R3,section_length_m,4.0,<= 30 m,Pass
+222,SmokeSection/smoke-og3-3,R3,section_length_m,3.5,<= 30 m,Pass
+229,Handrail/handrail-b-eg-og1-1-left,R2,fixed,True,true,Pass
+229,Handrail/handrail-b-eg-og1-1-left,R4,grip_secure,True,true,Pass
+230,Handrail/handrail-b-eg-og1-1-right,R2,fixed,True,true,Pass
+230,Handrail/handrail-b-eg-og1-1-right,R4,grip_secure,True,true,Pass
+233,Handrail/handrail-b-og1-og2-1-left,R2,fixed,False,true,Fail
+233,Handrail/handrail-b-og1-og2-1-left,R4,grip_secure,True,true,Pass
+234,Handrail/handrail-b-og1-og2-1-right,R2,fixed,False,true,Fail
+234,Handrail/handrail-b-og1-og2-1-right,R4,grip_secure,True,true,Pass
+236,Handrail/handrail-b-og1-og2-2-left,R2,fixed,True,true,Pass
+236,Handrail/handrail-b-og1-og2-2-left,R4,grip_secure,True,true,Pass
+237,Handrail/handrail-b-og1-og2-2-right,R2,fixed,True,true,Pass
+237,Handrail/handrail-b-og1-og2-2-right,R4,grip_secure,True,true,Pass
+239,Handrail/handrail-b-og2-og3-1-left,R2,fixed,True,true,Pass
+239,Handrail/handrail-b-og2-og3-1-left,R4,grip_secure,True,true,Pass
+240,Handrail/handrail-b-og2-og3-1-right,R2,fixed,True,true,Pass
+240,Handrail/handrail-b-og2-og3-1-right,R4,grip_secure,True,true,Pass
+242,Handrail/handrail-b-og2-og3-2-left,R2,fixed,True,true,Pass
+242,Handrail/handrail-b-og2-og3-2-left,R4,grip_secure,True,true,Pass
+243,Handrail/handrail-b-og2-og3-2-right,R2,fixed,True,true,Pass
+243,Handrail/handrail-b-og2-og3-2-right,R4,grip_secure,True,true,Pass
+253,Classroom/og3-k32,R1,clear_height_m,2.35,>= 2.40 m,Fail
+267,Classroom/og3-k33,R1,clear_height_m,3.0,>= 2.40 m,Pass
+280,Classroom/og3-ku1,R1,clear_height_m,3.0,>= 2.40 m,Pass
+295,Classroom/og3-mu1,R1,clear_height_m,3.3,>= 2.40 m,Pass
+307,StaffRoom/og3-lz,R1,clear_height_m,3.0,>= 2.40 m,Pass
+328,Handrail/handrail-a-eg-og1-1-left,R2,fixed,True,true,Pass
+328,Handrail/handrail-a-eg-og1-1-left,R4,grip_secure,True,true,Pass
+329,Handrail/handrail-a-eg-og1-1-right,R2,fixed,True,true,Pass
+329,Handrail/handrail-a-eg-og1-1-right,R4,grip_secure,True,true,Pass
+331,Handrail/handrail-a-eg-og1-2-left,R2,fixed,True,true,Pass
+331,Handrail/handrail-a-eg-og1-2-left,R4,grip_secure,True,true,Pass
+332,Handrail/handrail-a-eg-og1-2-right,R2,fixed,True,true,Pass
+332,Handrail/handrail-a-eg-og1-2-right,R4,grip_secure,True,true,Pass
+334,Handrail/handrail-a-og1-og2-1-left,R2,fixed,True,true,Pass
+334,Handrail/handrail-a-og1-og2-1-left,R4,grip_secure,True,true,Pass
+335,Handrail/handrail-a-og1-og2-1-right,R2,fixed,True,true,Pass
+335,Handrail/handrail-a-og1-og2-1-right,R4,grip_secure,True,true,Pass
+337,Handrail/handrail-a-og1-og2-2-left,R2,fixed,True,true,Pass
+337,Handrail/handrail-a-og1-og2-2-left,R4,grip_secure,True,true,Pass
+338,Handrail/handrail-a-og1-og2-2-right,R2,fixed,True,true,Pass
+338,Handrail/handrail-a-og1-og2-2-right,R4,grip_secure,True,true,Pass
+340,Handrail/handrail-a-og2-og3-1-left,R2,fixed,True,true,Pass
+340,Handrail/handrail-a-og2-og3-1-left,R4,grip_secure,True,true,Pass
+341,Handrail/handrail-a-og2-og3-1-right,R2,fixed,True,true,Pass
+341,Handrail/handrail-a-og2-og3-1-right,R4,grip_secure,True,true,Pass
+343,Handrail/handrail-a-og2-og3-2-left,R2,fixed,True,true,Pass
+343,Handrail/handrail-a-og2-og3-2-left,R4,grip_secure,False,true,Fail
+344,Handrail/handrail-a-og2-og3-2-right,R2,fixed,False,true,Fail
+344,Handrail/handrail-a-og2-og3-2-right,R4,grip_secure,True,true,Pass
+352,SmokeSection/smoke-og1-1,R3,section_length_m,14.0,<= 30 m,Pass
+353,SmokeSection/smoke-og1-2,R3,section_length_m,13.0,<= 30 m,Pass
+354,SmokeSection/smoke-og1-3,R3,section_length_m,13.0,<= 30 m,Pass
+362,Classroom/og1-k12,R1,clear_height_m,3.3,>= 2.40 m,Pass
+377,Classroom/og1-k13,R1,clear_height_m,3.3,>= 2.40 m,Pass
+392,Classroom/og1-k14,R1,clear_height_m,3.1,>= 2.40 m,Pass
+406,Classroom/og1-k15,R1,clear_height_m,2.3,>= 2.40 m,Fail
+419,Classroom/og1-k16,R1,clear_height_m,3.2,>= 2.40 m,Pass
+434,Classroom/og1-ph1,R1,clear_height_m,3.3,>= 2.40 m,Pass
