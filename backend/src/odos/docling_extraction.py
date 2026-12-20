@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from docling.datamodel.backend_options import ThreadedDoclingParseBackendOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
@@ -17,6 +18,16 @@ from docling_core.types.doc import DoclingDocument
 from pydantic import BaseModel
 
 from odos.artifact_names import DOCLING_MARKDOWN, DOCLING_RAW
+
+# Pages buffered in front of each Docling stage (Docling's default: 100) and decoded ahead by the PDF parser
+# (docling-parse default: 32). Every buffered page holds its parsed text cells and its rendered page image,
+# 10-40 MB each. Parsing and rendering are about ten times faster than the layout model, so with the defaults a
+# large document soon had about 230 parsed pages waiting in memory, and up to 100 more in front of each later stage
+# when a slow table page held the pipeline up: 380 pages of dense tables needed more than 5 GB. These bounds keep
+# enough pages ahead of the slowest stage to stay busy (processing time stays close to the defaults, see
+# Documentation/large-document-processing.md) while the page buffers no longer grow with the page count.
+PAGE_QUEUE_SIZE = 24
+PARSER_LOOKAHEAD_PAGES = 8
 
 
 class ExtractionResult(BaseModel):
@@ -32,9 +43,16 @@ class ExtractionResult(BaseModel):
 
 def build_converter(do_ocr: bool = False) -> DocumentConverter:
     """OCR is off by default: gesetze-im-internet.de PDFs have a text layer."""
-    options = PdfPipelineOptions(do_ocr=do_ocr)
+    options = PdfPipelineOptions(do_ocr=do_ocr, queue_max_size=PAGE_QUEUE_SIZE)
+    backend_options = ThreadedDoclingParseBackendOptions(
+        max_concurrent_results=PARSER_LOOKAHEAD_PAGES
+    )
     return DocumentConverter(
-        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
+        format_options={
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_options=options, backend_options=backend_options
+            )
+        }
     )
 
 
