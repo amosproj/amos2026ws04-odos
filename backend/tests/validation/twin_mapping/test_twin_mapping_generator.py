@@ -1158,3 +1158,98 @@ def test_prefixed_numeric_enum_competing_with_exact_values():
 
     binding = compile_mapping(mapping)
     assert "site.x" not in binding.facts
+
+def test_entity_candidates_explain_direct_and_reachable_support():
+    rules = {
+        "schemaVersion": "3.0",
+        "document": {"id": "t"},
+        "entities": {
+            "device": {"label": "Device"},
+            "guide": {"label": "Guide"},
+        },
+        "facts": {
+            "device.guides": {
+                "label": "Guides",
+                "type": "collection",
+                "items": "guide",
+            },
+        },
+        "rules": [{
+            "id": "r1",
+            "type": "requirement",
+            "modality": "must",
+            "subject": "device",
+            "src": ["t"],
+            "require": {
+                "op": ">=",
+                "args": [{
+                    "op": "count",
+                    "over": "device.guides",
+                    "as": "$item",
+                    "args": [True],
+                }, 1],
+            },
+        }],
+    }
+
+    schema = [
+        {"@type": "@context", "@base": "b/", "@schema": "s#"},
+        {
+            "@type": "Class",
+            "@id": "Unit",
+            "@documentation": {
+                "@comment": "Device used for operation",
+            },
+            "manual": "Guide",
+            "certificate": "Certificate",
+        },
+        {
+            "@type": "Class",
+            "@id": "Certificate",
+            "@documentation": {
+                "@comment": "Device certificate",
+            },
+        },
+        {"@type": "Class", "@id": "Guide"},
+    ]
+
+    twin = [
+        {
+            "@type": "Unit",
+            "@id": "Unit/1",
+            "manual": "Guide/1",
+            "certificate": "Certificate/1",
+        },
+        {
+            "@type": "Certificate",
+            "@id": "Certificate/1",
+        },
+        {
+            "@type": "Guide",
+            "@id": "Guide/1",
+        },
+    ]
+
+    mapping, proposal = generate(
+        rules,
+        twin,
+        schema,
+        entity_classes={"guide": ["Guide"]},
+    )
+
+    entity = proposal["entities"]["device"]
+    candidates = {
+        candidate["via"]: candidate["features"]
+        for candidate in entity["alternatives"]
+    }
+
+    direct = candidates["Unit"]
+    indirect = candidates["Certificate"]
+
+    assert direct["directFactSupport"] > 0
+    assert indirect["directFactSupport"] == 0
+    assert indirect["reachableFactSupport"] > 0
+
+    assert entity["alternatives"][0]["via"] == "Unit"
+    assert entity["status"] == "ambiguous"
+    assert not mapping["reviews"]

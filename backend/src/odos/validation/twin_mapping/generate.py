@@ -972,10 +972,38 @@ class Generator:
                 name_ev = lex if sem is None else 0.85 * max(lex, sem) + 0.15 * min(lex, sem)
                 if c in hinted:
                     name_ev = max(name_ev, HINT_EVIDENCE)
-                support = self.support(name, own, incoming, self.class_set(c), assigned) if own or incoming else None
+
+                support = (
+                    self.support(name, own, incoming, self.class_set(c), assigned)
+                    if own or incoming
+                    else None
+                )
+
+                # Diagnostic evidence only: preserve the existing support score
+                # and candidate ranking.
+                direct_fact_support = (
+                    sum(self._fits(need, c, assigned, max_hops=0) for need in own)
+                    / len(own)
+                    if own else 0.0
+                )
+
+                reachable_fact_support = (
+                    sum(self._fits(need, c, assigned, max_hops=1) for need in own)
+                    / len(own)
+                    if own else 0.0
+                )
+
                 score = name_ev if support is None else 0.5 * name_ev + 0.5 * support
-                feats = {"lexical": lex, **({"semantic": sem} if sem is not None else {}),
-                         **({"support": support} if support is not None else {}), **({"ontologyHint": 1.0} if c in hinted else {})}
+
+                feats = {
+                    "lexical": lex,
+                    **({"semantic": sem} if sem is not None else {}),
+                    **({"support": support} if support is not None else {}),
+                    "directFactSupport": direct_fact_support,
+                    "reachableFactSupport": reachable_fact_support,
+                    **({"ontologyHint": 1.0} if c in hinted else {}),
+                }
+
                 scored.append({"classes": self.class_set(c), "via": c, "score": score, "features": feats,
                                **({"hint": hinted[c]} if c in hinted else {})})
             scored.sort(key=lambda s: (-round(s["score"], 6), -len(s["classes"]), s["via"]))  # ties: the wider class set

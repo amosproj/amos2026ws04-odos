@@ -23,7 +23,7 @@ const GENERATED: Generated = {
     coverage: { facts: 3, proposed: 1, ambiguous: 0, unresolved: 1, not_in_twin: 1, not_recorded: 0, entity_unresolved: 0 },
     entities: {
       cable: { status: "proposed", classes: ["Leitung"], score: 0.6, features: {}, note: null,
-               alternatives: [{ classes: ["Leitung"], via: "Leitung", score: 0.6, features: {} }, { classes: ["Stromkreis"], via: "Stromkreis", score: 0.3, features: {} }] },
+               alternatives: [{ classes: ["Leitung"], via: "Leitung", score: 0.6, features: {directFactSupport: 0.8, reachableFactSupport: 0.9} }, { classes: ["Stromkreis"], via: "Stromkreis", score: 0.3, features: {directFactSupport: 0, reachableFactSupport: 0.6} }] },
       circuit: { status: "unresolved", classes: [], score: 0.33, features: {}, note: "no twin class has enough evidence",
                  alternatives: [{ classes: ["Stromkreis"], via: "Stromkreis", score: 0.33, features: {} }] },
     },
@@ -79,6 +79,45 @@ async function setup(onUse = vi.fn(), schema: File | null = null) {
 }
 
 describe("mapping proposals", () => {
+  it("explains direct and reachable support for the selected entity class", async () => {
+    await setup();
+
+    const picker = container.querySelector(
+      'select[aria-label="Classes for cable"]'
+    ) as HTMLSelectElement;
+
+    expect(picker).not.toBeNull();
+
+    // Initial candidate: Leitung
+    expect(container.textContent).toContain(
+      "Direct fact support: 80%"
+    );
+    expect(container.textContent).toContain(
+      "Reachable fact support: 90%"
+    );
+
+    // Select another candidate without confirming it.
+    await act(async () => {
+      picker.value = "Stromkreis";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(container.textContent).toContain(
+      "Direct fact support: 0%"
+    );
+    expect(container.textContent).toContain(
+      "Reachable fact support: 60%"
+    );
+
+    // Selection alone must not confirm the mapping.
+    const row = picker.closest("tr")!;
+    const confirm = [...row.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Confirm"
+    )!;
+
+    expect(confirm.getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("generates proposals and shows status, evidence and missing data", async () => {
     await setup();
     const post = calls.find((c) => c.url.endsWith("/proposals"))!;
