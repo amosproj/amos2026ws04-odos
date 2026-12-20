@@ -44,6 +44,12 @@ TYPOGRAPHY = {'"': "„“”‟″", "'": "‘’‚‛′", "-": "–—‑‒
 LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st"}  # expanded by Docling, kept so
 WORD_END = re.compile(r"[A-Za-zÄÖÜäöüß]+$")
 WORD_START = re.compile(r"^[A-Za-zÄÖÜäöüß]+")
+# a word not joined to another by a hyphen: printed ("-"), set at a line end by the PDF ("\x02", U+FFFE) or soft
+STANDALONE_WORD = re.compile(r"(?<![A-Za-zÄÖÜäöüß\-\x02\ufffe\u00ad])[A-Za-zÄÖÜäöüß]+(?![A-Za-zÄÖÜäöüß\-\x02\ufffe\u00ad])")
+# the first part of an adjective compound ("öffentlich-rechtlich", "medizinisch-technisch") is a word in its own right
+ADJECTIVE_COMPOUND_PART = re.compile(r"(?:lich|isch)$")
+# the last token is part of a web or mail address: its hyphens are the address's own
+ADDRESS_TOKEN = re.compile(r"(?:/|@|www\.|\w\.\w)")
 
 
 def _font_symbol(docling: str, printed: str) -> bool:
@@ -119,11 +125,19 @@ class Lexicon:
     def __init__(self, texts: list[str]):
         self.text = "\n".join(texts)
         self._cache: dict[str, int] = {}
+        self._words: set[str] | None = None
 
     def count(self, s: str) -> int:
         if s not in self._cache:
             self._cache[s] = len(re.findall(re.escape(s), self.text))
         return self._cache[s]
+
+    def is_word(self, s: str) -> bool:
+        """`s` is printed somewhere as a word of its own (any case), not only as the first part of a hyphenated or
+        divided word."""
+        if self._words is None:
+            self._words = {m.group(0).lower() for m in STANDALONE_WORD.finditer(self.text)}
+        return s.lower() in self._words
 
 
 def _decide_hyphen(left: str, right: str, lex: Lexicon) -> tuple[str, str, str, str]:
@@ -149,6 +163,14 @@ def _decide_hyphen(left: str, right: str, lex: Lexicon) -> tuple[str, str, str, 
         return "", "verified", "joined_form_elsewhere_in_document", ev + " (a word division: Docling's join stands)"
     if not hy and not jo and len(lw) >= 4 and lw[0].isupper() and lw[1].islower() and rw[0].islower():
         return "", "verified", "lowercase_after_noun_stem", ev + "; a capitalised noun stem before a lowercase continuation is a word division"
+    if not hy and not jo and lw.islower() and len(lw) >= 6 and ADJECTIVE_COMPOUND_PART.search(lw) and len(rw) >= 6 and rw.islower():
+        # two adjectives of equal rank are written with a hyphen ("thematisch-naturwissenschaftlichen"); a division
+        # right after a complete -isch/-lich form leaves only a short verb ending ("ermöglich-te", "misch-te")
+        return "-", "verified", "hyphen_between_adjective_and_word", ev + f"; '{lw}' is a complete adjective and '{rw}' a lowercase word of its own length: a compound of two adjectives keeps its hyphen"  # fmt: skip
+    token = left.rsplit(None, 1)[-1] if left.strip() else ""
+    if (not hy and not jo and len(lw) >= 2 and len(rw) >= 2 and rw[0].islower() and not lw.isupper()
+            and not lex.is_word(lw) and not ADJECTIVE_COMPOUND_PART.search(lw) and not ADDRESS_TOKEN.search(token)):
+        return "", "verified", "left_part_not_a_word_in_document", ev + f"; '{lw}' is printed nowhere as a word of its own, so the hyphen divides one word"  # fmt: skip
     return "-", "unresolved", "conflicting_document_evidence" if hy and jo else "no_document_evidence", ev + "; printed hyphen kept"
 
 
