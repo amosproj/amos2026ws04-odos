@@ -112,8 +112,8 @@ describe("PDF viewport stability", () => {
     const sidebar = vi.fn(({ pages, page }: { pages: number; page: number }) => <aside className="side">{page}/{pages}</aside>);
     await act(async () => { root.render(<PdfViewer url="test.pdf" page={2} onPageChange={onPageChange} highlights={[]} sidebar={sidebar}
       toolbarStart={<i className="start" />} toolbarEnd={<i className="end" />} footer={<div className="foot" />} />); });
-    expect(host.querySelector('[aria-label="Next page"] + .start')).not.toBeNull();       // right after the page controls
-    expect(host.querySelector(".pdf-toolbar > .end:last-child")).not.toBeNull();          // after the zoom
+    expect(host.querySelector('[aria-label="Next page"]')!.parentElement!.nextElementSibling!.className).toBe("start"); // right after the page controls
+    expect(host.querySelector(".pdf-toolbar > .pdf-tb-trail:last-child > .pdf-tb-end:last-child > .end")).not.toBeNull(); // after the zoom, as a group of its own
     expect(host.querySelector(".pdf > .foot:last-child")).not.toBeNull();                 // below the page
     expect(host.querySelector(".pdf-body > .side")!.textContent).toBe("2/2");
     expect(sidebar).toHaveBeenLastCalledWith(expect.objectContaining({ pdf: expect.objectContaining({ numPages: 2 }) }));

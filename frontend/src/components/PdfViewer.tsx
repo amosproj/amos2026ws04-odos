@@ -131,21 +131,27 @@ export function PdfViewer({ url, page, onPageChange, highlights, approximate = f
 
   return (
     <div className="pdf">
+      {/* groups that wrap as a whole when the panel is narrow: page controls and the start slot, then zoom with the end slot */}
       <div className="pdf-toolbar">
-        <button onClick={() => onPageChange(pageNo - 1)} disabled={pageNo <= 1} aria-label="Previous page"><Icon name="chevron-left" size={20} /></button>
-        <label className="pageinput">
-          Page
-          <input type="number" min={1} max={pages || 1} value={pageNo} onChange={(e) => onPageChange(Number(e.target.value) || 1)} />
-          <span>/ {pages || "…"}</span>
-        </label>
-        <button onClick={() => onPageChange(pageNo + 1)} disabled={pageNo >= pages} aria-label="Next page"><Icon name="chevron-right" size={20} /></button>
+        <div className="pdf-tb-group" role="group" aria-label="Pages">
+          <button onClick={() => onPageChange(pageNo - 1)} disabled={pageNo <= 1} aria-label="Previous page"><Icon name="chevron-left" size={20} /></button>
+          <label className="pageinput">
+            Page
+            <input type="number" min={1} max={pages || 1} value={pageNo} onChange={(e) => onPageChange(Number(e.target.value) || 1)} />
+            <span>/ {pages || "…"}</span>
+          </label>
+          <button onClick={() => onPageChange(pageNo + 1)} disabled={pageNo >= pages} aria-label="Next page"><Icon name="chevron-right" size={20} /></button>
+        </div>
         {toolbarStart}
-        <span className="spacer" />
-        <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))} aria-label="Zoom out"><Icon name="minus" size={20} /></button>
-        <span className="muted pdf-zoom">{Math.round(zoom * 100)}%</span>
-        <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))} aria-label="Zoom in"><Icon name="plus" size={20} /></button>
-        <button onClick={() => setZoom(1)} disabled={zoom === 1} aria-label="Reset zoom to 100%" title="Fit the page to the panel width"><Icon name="fit" size={18} /></button>
-        {toolbarEnd}
+        <div className="pdf-tb-trail">{/* zoom and the end slot stay together at the right, also on a row of their own */}
+          <div className="pdf-tb-group" role="group" aria-label="Zoom">
+            <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))} aria-label="Zoom out"><Icon name="minus" size={20} /></button>
+            <span className="muted pdf-zoom">{Math.round(zoom * 100)}%</span>
+            <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))} aria-label="Zoom in"><Icon name="plus" size={20} /></button>
+            <button onClick={() => setZoom(1)} disabled={zoom === 1} aria-label="Reset zoom to 100%" title="Fit the page to the panel width"><Icon name="fit" size={18} /></button>
+          </div>
+          {toolbarEnd && <div className="pdf-tb-group pdf-tb-end">{toolbarEnd}</div>}
+        </div>
       </div>
       <div className="pdf-body">
         {sidebar?.({ pdf, pages, page: pageNo })}
