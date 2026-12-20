@@ -81,7 +81,8 @@ describe("workspace page", () => {
     expect(html).toContain("Upload, process and review German and EU legal documents.");
     expect(html).toContain('type="file"');
     expect(html).toContain('accept="application/pdf,.pdf"');
-    expect(html).toContain("Choose a PDF or drop it here");
+    expect(html).toContain("Choose PDFs or drop them here");
+    expect(html).toMatch(/<input[^>]*type="file"[^>]*multiple=""/); // several PDFs at once (batch upload)
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Process document<\/button>/); // nothing chosen yet
     expect(html).not.toContain('role="alert"');
     expect(html).toContain('id="upload"');

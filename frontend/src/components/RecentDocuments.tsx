@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject, type Ref } from "react";
-import { deleteStoredDocument, listDocuments, type StoredDocument } from "../demo/live";
+import { deleteStoredDocument, listDocuments, stageLabel, type StoredDocument } from "../demo/live";
 import { Icon } from "./Icon";
 
 export type DocumentsState =
@@ -22,6 +22,14 @@ const STATUS: Record<StoredDocument["status"], { label: string; tone: "ok" | "bu
 /** Only a completed document has a result to open; the backend refuses to delete one that is still being processed. */
 export const canOpen = (doc: StoredDocument) => doc.status === "completed";
 export const canDelete = (doc: StoredDocument) => doc.status !== "queued" && doc.status !== "processing";
+
+/** What is happening to a document that is not finished, or why it ended without a result (shown under its name). */
+export function statusNote(doc: StoredDocument): string | null {
+  if (doc.status === "queued") return doc.queuePosition ? `Waiting for processing · position ${doc.queuePosition} in the queue` : stageLabel("queued");
+  if (doc.status === "processing") return stageLabel(doc.stage ?? "processing");
+  if (doc.status === "failed" || doc.status === "cancelled" || doc.status === "unsupported") return doc.message ?? null;
+  return null;
+}
 
 const TYPE_LABELS: Record<string, string> = {
   de_legislation: "German law",
@@ -244,6 +252,7 @@ export function RecentDocumentsView({
               <span className="demo-doctext">
                 {canOpen(doc) && onOpen ? <span className="demo-docname">{doc.filename}</span> : <span className="demo-docname plain" title={doc.filename}>{doc.filename}</span>}
                 {rank && <span className={`demo-dup ${rank}`}>{RANK_LABELS[rank]}</span>}
+                {statusNote(doc) && <span className="demo-docnote">{statusNote(doc)}</span>}
               </span>
             );
             const opening = openingId === doc.id;

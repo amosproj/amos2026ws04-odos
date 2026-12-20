@@ -18,6 +18,8 @@ export interface Job {
   cancelRequested?: boolean;
   /** The backend keeps the job (database persistence, see Documentation/database-poc.md); absent from older backends. */
   persistent?: boolean;
+  /** While queued: 1 = the document processed next. Absent from older backends. */
+  queuePosition?: number | null;
 }
 
 /** What live mode keeps beside the DemoResult: the job (to delete it unless the backend keeps it) and the whole Legal
@@ -41,6 +43,11 @@ export interface StoredDocument {
   created_at: string;
   /** The Legal JSON's documentType (e.g. "de_legislation"). Not part of GET /api/documents yet: shown when present. */
   document_type?: string | null;
+  /** While processing: the backend's stage; when it ended without a result: why. Absent from older backends. */
+  stage?: string | null;
+  message?: string | null;
+  /** While queued: 1 = the document processed next. */
+  queuePosition?: number | null;
 }
 
 /** User-facing wording for the stages the backend reports (Job.status / Job.stage) and the two the client adds itself
@@ -147,6 +154,21 @@ export const deleteJob = (id: string) => fetch(`${API}/jobs/${id}`, { method: "D
 /** Asks the backend to stop document processing for this job. Returns the updated job. */
 export const cancelJob = (id: string) => call<Job>(`${API}/jobs/${id}/cancel`, { method: "POST" });
 
+/** The job's current state (status, stage, place in the queue). */
+export const getJob = (id: string) => call<Job>(`${API}/jobs/${id}`);
+
+/** Queues a failed or cancelled document again from the PDF the backend stored, under the same id. Throws an HttpError
+ *  409 when the backend no longer has the PDF (without database persistence): the file must be uploaded again. */
+export const retryJob = (id: string) => call<Job>(`${API}/jobs/${id}/retry`, { method: "POST" });
+
+/** Uploads one PDF and returns its job as queued; processing runs on the backend, one document after another. Throws
+ *  the backend's explanation when it refuses the file (not a PDF, too large, too many documents waiting). */
+export function uploadPdf(file: File, signal?: AbortSignal): Promise<Job> {
+  const form = new FormData();
+  form.append("file", file);
+  return call<Job>(`${API}/jobs`, { method: "POST", body: form, signal });
+}
+
 /** Frees a job the frontend is done with; a job the backend keeps (database persistence) stays stored. */
 export function releaseJob(id: string, persistent = false): void {
   if (!persistent) void deleteJob(id);
@@ -159,13 +181,18 @@ export async function deleteStoredDocument(id: string): Promise<void> {
 }
 
 /** Loads a completed, stored document for the result view without processing anything: its job (which must be
- *  completed), the document model and Legal JSON, and the original PDF. Throws an Error that says what is missing. */
-export async function openStoredDocument(id: string): Promise<{ result: DemoResult; pdf: Blob }> {
+ *  completed), the document model and Legal JSON, and the original PDF. `localPdf`, the browser's own copy of an
+ *  upload, stands in when the backend does not keep the PDF (no database). Throws an Error that says what is missing. */
+export async function openStoredDocument(id: string, localPdf?: Blob): Promise<{ result: DemoResult; pdf: Blob }> {
   const job = await call<Job>(`${API}/jobs/${id}`);
   if (job.status === "queued" || job.status === "processing") throw new Error("This document is still being processed.");
   if (job.status !== "completed") throw new Error(job.message ?? "This document has no result to open.");
-  const [result, pdf] = await Promise.all([loadLiveResult(job), request(pdfUrl(id)).then((res) => res.blob())]);
-  return { result, pdf };
+  const pdf = request(pdfUrl(id)).then((res) => res.blob(), (e: unknown) => {
+    if (localPdf && e instanceof HttpError && e.status === 404) return localPdf;
+    throw e;
+  });
+  const [result, blob] = await Promise.all([loadLiveResult(job), pdf]);
+  return { result, pdf: blob };
 }
 
 /** The most recently stored documents, newest first; empty when the backend does not keep documents in its database. */
@@ -177,9 +204,7 @@ export const listDocuments = () => call<StoredDocument[]>(`${API}/documents`);
  *  ProcessingCancelled when the user aborted via `signal`. */
 export async function processPdf(file: File, onStage: (stage: string) => void, signal?: AbortSignal): Promise<DemoResult> {
   onStage("uploading");
-  const form = new FormData();
-  form.append("file", file);
-  let job = await call<Job>(`${API}/jobs`, { method: "POST", body: form });
+  let job = await uploadPdf(file);
   let cancellationRequested = false;
   const requestCancel = async () => {
     if (!signal?.aborted || cancellationRequested) return;
