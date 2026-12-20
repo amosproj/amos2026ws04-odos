@@ -98,6 +98,7 @@ class FindingProvenance(BaseModel):
     cacheStatus: CacheStatus | None = None
     targetCount: int | None = None
     matchedEntityIris: list[str] = Field(default_factory=list)
+    shaclTurtle: str | None = None
 
 
 class ValidationFinding(BaseModel):

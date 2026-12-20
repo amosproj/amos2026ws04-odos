@@ -167,6 +167,7 @@ class ValidationRun(BaseModel):
     status: Literal["queued", "processing", "completed", "failed", "cancelled"] = "queued"
     progress: str | None = None
     cancelRequested: bool = False
+    jobId: str | None = None
     twinName: str
     ruleSourceName: str
     error: str | None = None
@@ -873,6 +874,8 @@ def _save_validation_report(run: ValidationRun, report_dict: dict, twin_bytes: b
         created_at = datetime.now().astimezone().isoformat(timespec="seconds")
         envelope = {
             "validationId": run.validationId,
+            "engine": "shacl",
+            "jobId": run.jobId,
             "createdAt": created_at,
             "twinName": run.twinName,
             "ruleSourceName": run.ruleSourceName,
@@ -909,6 +912,8 @@ def _list_saved_reports() -> list[dict]:
         items.append(
             {
                 "validationId": data["validationId"],
+                "engine": data.get("engine") or "shacl",
+                "jobId": data.get("jobId"),
                 "createdAt": data.get("createdAt") or "",
                 "twinName": data.get("twinName") or data["report"].get("twinName", ""),
                 "ruleSourceName": data.get("ruleSourceName") or data["report"].get("ruleSourceName", ""),
@@ -1009,6 +1014,7 @@ async def start_validation_run(
     run = ValidationRun(
         validationId=val_id,
         status="queued",
+        jobId=job_id,
         twinName=twin_name,
         ruleSourceName=rule_source_name,
     )

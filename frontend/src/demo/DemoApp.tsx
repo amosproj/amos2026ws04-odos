@@ -377,6 +377,17 @@ if (
             throw new Error("No saved validation report found yet. Upload a Digital Twin and click Run Validation first.");
           }
         }}
+        onOpenShaclReport={async (validationId) => {
+          const kept = twinSession.current;
+          const [list, env] = await Promise.all([
+            listSavedValidationReports().catch(() => savedReports),
+            getSavedValidationReport(validationId),
+          ]);
+          setSavedReports(list);
+          setActiveReportId(env.validationId);
+          kept.results = { report: env.report, place: null, open: true };
+          setPhase({ kind: "validation-results", result, pdfUrl, report: env.report });
+        }}
         onRumlResult={(ruml) => {
           // only what the RUML engine reported for these files; never the example results
           const report = rumlReport(ruml);

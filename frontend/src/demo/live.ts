@@ -786,6 +786,8 @@ export async function runDigitalTwinValidation(
 
 export interface SavedValidationReportSummary {
   validationId: string;
+  engine?: "shacl" | "ruml";
+  jobId?: string | null;
   createdAt: string;
   twinName: string;
   ruleSourceName: string;

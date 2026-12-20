@@ -34,6 +34,7 @@ export type FindingProvenance = {
   shapeId?: string | null;
   cacheStatus?: string | null;
   targetCount?: number | null;
+  shaclTurtle?: string | null;
 };
 
 export type ValidationSummary = {
@@ -338,6 +339,16 @@ export function RuleValidationResults({
           <>
             {shaclSteps && <WhyThisResult steps={shaclSteps} />}
             {(selected.findings?.length ?? 0) > 0 && <ShaclEvidence findings={selected.findings!} />}
+            {(() => {
+              const shapeTtl = selected.findings?.find((x) => x.provenance?.shaclTurtle)?.provenance?.shaclTurtle;
+              if (!shapeTtl) return null;
+              return (
+                <details className="vr-code cv-advanced">
+                  <summary>Generated SHACL shape <small>W3C SHACL / SHACL-SPARQL{selected.provenanceLabel ? ` · ${selected.provenanceLabel}` : ""}</small></summary>
+                  <pre>{shapeTtl}</pre>
+                </details>
+              );
+            })()}
             <details className="vr-code cv-advanced">
               <summary>Advanced details <small>rule, shapes, focus nodes, result paths, cache</small></summary>
               <pre>{JSON.stringify({ ruleId: selected.id, source: selected.sourceLabel, engine: selected.provenanceLabel, findingsCount: selected.findings?.length ?? 1,
