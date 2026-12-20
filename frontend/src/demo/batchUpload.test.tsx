@@ -47,7 +47,8 @@ function fakeBackend({ persistent = true } = {}) {
         set(id, { status: "queued", message: null }); return json(jobs.get(id), 202);
       }
       if (method === "DELETE") { jobs.delete(id); return new Response(null, { status: 204 }); }
-      if (rest === "/pdf") return persistent ? new Response(new Blob([PDF], { type: "application/pdf" })) : json({ detail: "The original PDF is no longer available." }, 404);
+      // bytes, not a jsdom Blob: on Node 22 undici cannot read a jsdom Blob as a Response body (it has no stream())
+      if (rest === "/pdf") return persistent ? new Response(PDF, { headers: { "Content-Type": "application/pdf" } }) : json({ detail: "The original PDF is no longer available." }, 404);
       if (rest === "/files/document_model.json") return json({ elements: [], root_id: "root", source: { num_pages: 1 }, metadata: { title: job.filename } });
       if (rest === "/files/document.json") return json({ title: job.filename, frontMatter: [], tableOfContents: [], structure: [] });
       if (rest.startsWith("/files/")) return json({ detail: "missing" }, 404);
