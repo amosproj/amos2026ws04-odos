@@ -97,6 +97,9 @@ select { cursor: pointer; }
 /* ---- PDF viewer ---------------------------------------------------------------------------------------------- */
 .pdf { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
 .pdf-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 18px; border-bottom: 1px solid var(--border); background: var(--bar); font-size: clamp(14px, 1.15vw, 17px); }
+/* a group of controls wraps to the next row as a whole, never between its buttons */
+.pdf-tb-group { display: flex; flex: none; align-items: center; gap: inherit; }
+.pdf-tb-trail { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: inherit; margin-left: auto; min-width: 0; }
 .pdf-toolbar button { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 12px; }
 .pdf-toolbar button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-hover); }
 .pageinput { display: flex; gap: 10px; align-items: center; }

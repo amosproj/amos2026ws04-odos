@@ -16,6 +16,17 @@ from odos.document_model import BoundingBox, CellSpan, Provenance, SourceInfo, S
 FURNITURE_LABELS = {"page_header", "page_footer"}
 
 
+class ItemLine(BaseModel):
+    """A visual PDF line of an item (``reading_order.LineStart`` inside the item's box): where it starts and, after a
+    leading enumeration marker, where its text starts."""
+
+    page: int
+    top: float
+    left: float
+    marker: str | None = None
+    body_left: float | None = None
+
+
 class SourceItem(BaseModel):
     ref: str
     label: str
@@ -44,6 +55,8 @@ class SourceItem(BaseModel):
     text_repairs: list[TextRepair] = Field(default_factory=list)
     # set by odos.normalization.highlight: one exact rectangle per PDF line of this (partial) item, where provable
     highlight_boxes: list[Provenance] = Field(default_factory=list)
+    # set by odos.normalization.hygiene: the item's own PDF lines, top to bottom, where the boxes prove them
+    lines: list[ItemLine] = Field(default_factory=list)
 
     @property
     def is_furniture(self) -> bool:

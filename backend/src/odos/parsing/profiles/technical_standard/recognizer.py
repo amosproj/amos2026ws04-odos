@@ -734,6 +734,11 @@ def _title(b, item, m, meta, note_field) -> None:
         note_field(f, el)
 
 
+# a running-text line whose number is exactly the next one under the open clause: a numbered paragraph, its place
+# confirmed by the numbering (a number that does not continue it is never read as one, see `_plausible`)
+NUMBERED_PARAGRAPH_FLAG = "numbered_paragraph_continues_clause_numbering"
+
+
 class _Head(NamedTuple):
     number: str
     title: str | None
@@ -741,6 +746,7 @@ class _Head(NamedTuple):
     reasons: list
     content: str | None = None
     marker: str | None = None
+    flags: tuple[str, ...] = ()  # hygiene flags: decisions the evidence confirms
 
 
 def _term_line(b: _TsBuilder, number: str, nxt: SourceItem) -> bool:
@@ -852,7 +858,7 @@ def _heading(b: _TsBuilder, i: int) -> _Head | None:
             j = b.next_index(i)
             if j is not None and _term_line(b, m.group(1), b.items[j]):  # "997-11-01" / "3.1" and its term on the next line
                 return _Head(m.group(1), re.sub(r"\s+", " ", b.items[j].orig).strip(), [b.items[j]], ["heading_by_shape_only"])
-            return _Head(m.group(1), None, [], ["numbered_paragraph"], "")  # "761.3.2.5" alone; its paragraphs follow
+            return _Head(m.group(1), None, [], [], "", flags=(NUMBERED_PARAGRAPH_FLAG,))  # "761.3.2.5" alone; its paragraphs follow
         m = CLAUSE_RX.match(t)
         if not (m and ("." in m.group(1) or IEV_RX.fullmatch(m.group(1))) and _plausible(b, m.group(1))):
             return None
@@ -861,7 +867,7 @@ def _heading(b: _TsBuilder, i: int) -> _Head | None:
             return _Head(m.group(1), body, [], ["heading_by_shape_only"])
         if len(t) <= 80 and "," not in t and body[:1].isupper() and not t.endswith((".", ";", ":", ",")):
             return _Head(m.group(1), body, [], ["heading_by_shape_only"])
-        return _Head(m.group(1), None, [], ["numbered_paragraph"], body)
+        return _Head(m.group(1), None, [], [], body, flags=(NUMBERED_PARAGRAPH_FLAG,))
     if m := CLAUSE_RX.match(t):
         return _Head(m.group(1), re.sub(r"\s+", " ", m.group(2)).strip(), [], [])
     if m := NUMBER_ONLY_RX.match(t):
@@ -884,6 +890,7 @@ def _open_numbered(b: _TsBuilder, item: SourceItem, head: _Head) -> None:
     parent = b.top()
     el = b.add(item, type_, parent, region, local=b.local(parent, f"c-{number.replace('.', '_')}"), number=number,
                marker=head.marker or number, title=title, content=title or head.content or "", reasons=reasons, merge=extra or None)  # fmt: skip
+    el.hygiene_flags.extend(head.flags)
     b.stack.append(el)
     if depth_of(number) == 1 and parent.id == ROOT_ID and any(
             e is not el and e.type == T.CLAUSE and e.number == number and e.parent_id == ROOT_ID for e in b.elements):
