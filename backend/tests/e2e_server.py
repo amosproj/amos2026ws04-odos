@@ -17,6 +17,7 @@ import os
 import socket
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
@@ -94,7 +95,10 @@ def synthetic_docling(pdf: Path, out_dir: Path) -> dict:
 
     from odos.artifact_names import DOCLING_RAW
 
-    definitions = DEFINITIONS_TITLE.encode() in Path(pdf).read_bytes()
+    data = Path(pdf).read_bytes()
+    definitions = DEFINITIONS_TITLE.encode() in data
+    if SLOW_TITLE.encode() in data:  # the batch upload test watches the queue while this one "converts"
+        time.sleep(SLOW_SECONDS)
     pages = DEFINITIONS_PAGES if definitions else (LINES,)
     items = []
     for page, lines in enumerate(pages, 1):
@@ -156,11 +160,16 @@ class FakeModel:
         return BedrockResponse(json.dumps(body, ensure_ascii=False), "end_turn", 900, 400, 5, "fake-model")
 
 
-def write_pdf(path: Path, definitions: bool = False) -> None:
-    """The PDF the browser uploads: an invented law, so that the viewer shows the text the structure was read from."""
+SLOW_TITLE = "Erfundenes langsames Quirlophongesetz"
+SLOW_SECONDS = 8
+
+
+def write_pdf(path: Path, definitions: bool = False, slow: bool = False) -> None:
+    """The PDF the browser uploads: an invented law, so that the viewer shows the text the structure was read from.
+    `slow`: its conversion takes SLOW_SECONDS, so that the documents behind it are seen waiting in the queue."""
     from technical_standard_pdf import standard_pdf
 
-    title, law = (DEFINITIONS_TITLE, DEFINITIONS_PAGES) if definitions else ("Erfundenes Quirlophongesetz", (LINES,))
+    title, law = (DEFINITIONS_TITLE, DEFINITIONS_PAGES) if definitions else (SLOW_TITLE if slow else "Erfundenes Quirlophongesetz", (LINES,))
     pages = tuple([("h1" if label == "section_header" else "text", text) for label, text in lines] for lines in law)
     buffer = io.BytesIO(standard_pdf(title, pages))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -185,7 +194,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] in ("--write-pdf", "--write-definitions-pdf"):
-        write_pdf(Path(sys.argv[2]), definitions=sys.argv[1] == "--write-definitions-pdf")
+    if len(sys.argv) == 3 and sys.argv[1] in ("--write-pdf", "--write-definitions-pdf", "--write-slow-pdf"):
+        write_pdf(Path(sys.argv[2]), definitions=sys.argv[1] == "--write-definitions-pdf", slow=sys.argv[1] == "--write-slow-pdf")
     else:
         main()
