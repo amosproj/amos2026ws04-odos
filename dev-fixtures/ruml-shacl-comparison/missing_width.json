@@ -1,0 +1,13 @@
+[
+  {
+    "@type": "StairFlight",
+    "@id": "StairFlight/flight-a-eg-og1-1",
+    "identifier": "flight-a-eg-og1-1",
+    "lower_level": "Storey/eg",
+    "upper_level": "Storey/og1",
+    "handrails": [
+      "Handrail/handrail-a-eg-og1-1-left",
+      "Handrail/handrail-a-eg-og1-1-right"
+    ]
+  }
+]
