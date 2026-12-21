@@ -79,6 +79,37 @@ async function setup(onUse = vi.fn(), schema: File | null = null) {
 }
 
 describe("mapping proposals", () => {
+  it("does not show misleading 0% support when an entity has no own facts", async () => {
+    await setup();
+
+    const picker = container.querySelector(
+      'select[aria-label="Classes for circuit"]'
+    ) as HTMLSelectElement;
+
+    expect(picker).not.toBeNull();
+
+    // Select a candidate with no fact-support diagnostics.
+    await act(async () => {
+      picker.value = "Stromkreis";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    const row = picker.closest("tr");
+    expect(row).not.toBeNull();
+
+    // No own facts means support is unavailable, not zero.
+    expect(row!.textContent).not.toContain("Direct fact support:");
+    expect(row!.textContent).not.toContain("Reachable fact support:");
+
+    // Selecting the class must not automatically confirm it.
+    const confirm = [...row!.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Confirm"
+    );
+
+    expect(confirm).toBeDefined();
+    expect(confirm?.getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("explains direct and reachable support for the selected entity class", async () => {
     await setup();
 

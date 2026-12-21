@@ -980,17 +980,17 @@ class Generator:
                 )
 
                 # Diagnostic evidence only: preserve the existing support score
-                # and candidate ranking.
+                # and candidate ranking. Use the same class as support().
+                support_class = self.class_set(c)[0]
                 direct_fact_support = (
-                    sum(self._fits(need, c, assigned, max_hops=0) for need in own)
+                    sum(self._fits(need, support_class, assigned, max_hops=0) for need in own)
                     / len(own)
-                    if own else 0.0
+                    if own else None
                 )
-
                 reachable_fact_support = (
-                    sum(self._fits(need, c, assigned, max_hops=1) for need in own)
+                    sum(self._fits(need, support_class, assigned, max_hops=1) for need in own)
                     / len(own)
-                    if own else 0.0
+                    if own else None
                 )
 
                 score = name_ev if support is None else 0.5 * name_ev + 0.5 * support
@@ -999,8 +999,14 @@ class Generator:
                     "lexical": lex,
                     **({"semantic": sem} if sem is not None else {}),
                     **({"support": support} if support is not None else {}),
-                    "directFactSupport": direct_fact_support,
-                    "reachableFactSupport": reachable_fact_support,
+                    **(
+                        {"directFactSupport": direct_fact_support}
+                        if direct_fact_support is not None else {}
+                    ),
+                    **(
+                        {"reachableFactSupport": reachable_fact_support}
+                        if reachable_fact_support is not None else {}
+                    ),
                     **({"ontologyHint": 1.0} if c in hinted else {}),
                 }
 

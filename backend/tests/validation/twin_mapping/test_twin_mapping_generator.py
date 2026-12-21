@@ -1253,3 +1253,139 @@ def test_entity_candidates_explain_direct_and_reachable_support():
     assert entity["alternatives"][0]["via"] == "Unit"
     assert entity["status"] == "ambiguous"
     assert not mapping["reviews"]
+
+def test_entity_fact_support_uses_first_class_of_candidate_set():
+    """Diagnostics use the same first candidate class as support()."""
+    rules = {
+        "schemaVersion": "3.0",
+        "document": {"id": "test"},
+        "entities": {"access": {"label": "Access"}},
+        "facts": {
+            "access.width": {
+                "label": "width",
+                "type": "quantity",
+                "unit": "mm",
+            }
+        },
+        "rules": [{
+            "id": "r1",
+            "type": "requirement",
+            "modality": "must",
+            "subject": "access",
+            "src": ["test"],
+            "require": {
+                "op": ">=",
+                "args": [
+                    {"fact": "access.width"},
+                    {"value": 700, "unit": "mm"},
+                ],
+            },
+        }],
+    }
+
+    schema = [
+        {"@type": "@context", "@base": "b/", "@schema": "s#"},
+        {"@type": "Class", "@id": "Asset"},
+        {
+            "@type": "Class",
+            "@id": "Stair",
+            "@inherits": "Asset",
+            "width_mm": "xsd:decimal",
+        },
+    ]
+
+    twin = [
+        {
+            "@type": "Asset",
+            "@id": "Asset/1",
+        },
+        {
+            "@type": "Stair",
+            "@id": "Stair/1",
+            "width_mm": 800,
+        },
+    ]
+
+    _, proposal = generate(rules, twin, schema)
+
+    candidates = {
+        candidate["via"]: candidate
+        for candidate in proposal["entities"]["access"]["alternatives"]
+    }
+
+    parent = candidates["Asset"]
+    child = candidates["Stair"]
+
+    assert parent["classes"][0] == "Asset"
+    assert "Stair" in parent["classes"]
+
+    # The parent candidate must not borrow direct evidence
+    # exclusively present on its subclass.
+    assert parent["features"]["directFactSupport"] == 0
+
+    # The subclass has the required width property.
+    assert child["features"]["directFactSupport"] > 0
+
+def test_entity_without_own_facts_omits_fact_support_diagnostics():
+    """An entity with no own facts must not show misleading 0%."""
+    rules = {
+        "schemaVersion": "3.0",
+        "document": {"id": "test"},
+        "entities": {
+            "device": {"label": "Device"},
+            "guide": {"label": "Guide"},
+        },
+        "facts": {
+            "device.guides": {
+                "label": "Guides",
+                "type": "collection",
+                "items": "guide",
+            },
+        },
+        "rules": [{
+            "id": "r1",
+            "type": "requirement",
+            "modality": "must",
+            "subject": "device",
+            "src": ["test"],
+            "require": {
+                "op": ">=",
+                "args": [{
+                    "op": "count",
+                    "over": "device.guides",
+                    "as": "$item",
+                    "args": [True],
+                }, 1],
+            },
+        }],
+    }
+
+    schema = [
+        {"@type": "@context", "@base": "b/", "@schema": "s#"},
+        {
+            "@type": "Class",
+            "@id": "Device",
+            "manual": "Guide",
+        },
+        {"@type": "Class", "@id": "Guide"},
+    ]
+
+    twin = [
+        {
+            "@type": "Device",
+            "@id": "Device/1",
+            "manual": "Guide/1",
+        },
+        {"@type": "Guide", "@id": "Guide/1"},
+    ]
+
+    _, proposal = generate(rules, twin, schema)
+
+    guide = proposal["entities"]["guide"]
+
+    assert guide["alternatives"]
+
+    for candidate in guide["alternatives"]:
+        features = candidate["features"]
+        assert "directFactSupport" not in features
+        assert "reachableFactSupport" not in features
