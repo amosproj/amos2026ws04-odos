@@ -12,10 +12,15 @@
    "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
    "usedFor": "upstream license of npm @napi-rs/canvas-win32-x64-msvc 1.0.13"
   },
-  "https://raw.githubusercontent.com/docling-project/docling/v2.143.0/LICENSE": {
+  "https://raw.githubusercontent.com/docling-project/docling/v2.143.1/LICENSE": {
    "bytes": 1072,
    "sha256": "edb765d1e3e60d0c7a7d5fba5f2bb2c3c29f7465cecb5c22cf1185c884954e4c",
-   "usedFor": "upstream license of PyPI docling 2.143.0"
+   "usedFor": "upstream license of PyPI docling 2.143.1"
+  },
+  "https://raw.githubusercontent.com/huggingface/kernels/v0.19.3/LICENSE": {
+   "bytes": 11357,
+   "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+   "usedFor": "upstream license of PyPI kernels 0.19.3"
   },
   "https://raw.githubusercontent.com/lddubeau/saxes/v6.0.0/LICENSE": {
    "bytes": 3011,
@@ -1126,10 +1131,10 @@
  "images": {
   "backend": {
    "architecture": "arm64/linux",
-   "id": "sha256:71b6d28445fcd2ce0bf3e1f14f641ebf1db5d2ba71b0601cc4ef5823368be7f0",
-   "image": "odos-filelock-backend:latest",
+   "id": "sha256:f1a660a3db6337fb2ff17353907546cce550026f117e484c9c898e9db3671e25",
+   "image": "odos-depfix-backend:check",
    "repoDigests": [
-    "odos-filelock-backend@sha256:71b6d28445fcd2ce0bf3e1f14f641ebf1db5d2ba71b0601cc4ef5823368be7f0"
+    "odos-depfix-backend@sha256:f1a660a3db6337fb2ff17353907546cce550026f117e484c9c898e9db3671e25"
    ]
   }
  },
