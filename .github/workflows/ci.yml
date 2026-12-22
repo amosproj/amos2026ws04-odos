@@ -492,11 +492,15 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # Both audits always run, whatever the other one or a setup step did: each reports its own findings, and either one
+      # fails the job.
+
       # Temporary exception for exactly one finding: CVE-2026-137940 (Pillow 13.0.0), not reachable in ODOS and fixed upstream
       # but not released (https://github.com/python-pillow/Pillow/pull/10641). Assessment:
       # Documentation/security-cve-2026-137940.md. From 2027-01-02 00:00 UTC on the finding fails this step again; an unreadable
       # date counts as expired. Remove the exception together with the update to Pillow 13.1.0.
       - name: Audit Python dependencies (pip-audit)
+        if: ${{ !cancelled() }}
         run: |
           pip install pip-audit
           exception=()
@@ -507,6 +511,7 @@ jobs:
           pip-audit -r backend/requirements.lock "${exception[@]}"
 
       - name: Audit npm dependencies
+        if: ${{ !cancelled() }}
         # --package-lock-only reads package-lock.json without a full npm ci;
         # fails if any vulnerability is found in the locked dependency tree.
         run: npm audit --package-lock-only
