@@ -56,7 +56,8 @@ const pathText = (c: Candidate) => {
 };
 /** Ranking scores are shown as plain numbers, never as percentages: they order candidates, they are not probabilities. */
 const rank = (x: number | undefined) => (x === undefined ? "–" : x.toFixed(2));
-const score = (c: Candidate) => (c.source === "assistant" ? "assistant" : rank(c.evidence));
+/** The score the candidates are ordered by (`score`), not the text match it is partly made of (`evidence`). */
+const score = (c: Candidate) => (c.source === "assistant" ? "assistant" : rank(c.score));
 const usd = (x: number) => `$${x < 0.01 ? x.toFixed(4) : x.toFixed(2)}`;
 
 /** What the assistant said about a fact: advice only, shown with its reason; the reviewer decides. */
@@ -81,10 +82,11 @@ function Advice({ fact, all, onSelect }: { fact: FactProposal; all: Candidate[];
 function Evidence({ c }: { c: Candidate }) {
   return (
     <details className="tm-evidence">
-      <summary>ranking score {rank(c.evidence)}</summary>
+      <summary>{c.source === "assistant" ? "composed by the assistant" : `ranking score ${rank(c.score)}`}</summary>
       <ul>
-        <li className="muted">A ranking score from 0 to 1. It orders the candidates; it is not a probability that the mapping is right.</li>
-        <li>lexical {rank(c.features.lexical)}{c.features.semantic !== undefined && <> · semantic {rank(c.features.semantic)}</>}
+        <li className="muted">A ranking score from 0 to 1. It orders the candidates; it is not a probability that the mapping is right. It combines how well names and
+          documentation match with how the value is reached (directly, through references, or computed).</li>
+        <li>text match {rank(c.evidence)} · lexical {rank(c.features.lexical)}{c.features.semantic !== undefined && <> · semantic {rank(c.features.semantic)}</>}
           {c.features.structure !== undefined && <> · type/unit {rank(c.features.structure)}</>} · recorded on {c.instances.filled} of {c.instances.of} objects</li>
         {Object.entries(c.gates).map(([k, v]) => <li key={k} className={v.startsWith("fail") ? "tm-fail" : v.startsWith("warning") ? "tm-warn" : undefined}><code>{k}</code> {v}</li>)}
         {c.instances.examples.length > 0 && <li>examples: {c.instances.examples.map((x) => JSON.stringify(x)).join(", ")}</li>}
@@ -115,7 +117,7 @@ function FactRow({ name, fact, label, decision, onDecide }: {
                   onChange={(e) => { setPick(e.target.value || null); if (state === "confirmed") onDecide(null); }}>
             {!fact.chosen && <option value="">– choose a candidate –</option>}
             <optgroup label="Ranked candidates">
-              {fact.candidates.filter((c) => c.source !== "assistant").map((c) => <option key={c.id} value={c.id}>{pathText(c)} ({rank(c.evidence)})</option>)}
+              {fact.candidates.filter((c) => c.source !== "assistant").map((c) => <option key={c.id} value={c.id}>{pathText(c)} ({score(c)})</option>)}
             </optgroup>
             {fact.candidates.some((c) => c.source === "assistant") && <optgroup label="Composed by the assistant (checked)">
               {fact.candidates.filter((c) => c.source === "assistant").map((c) => <option key={c.id} value={c.id}>{pathText(c)}</option>)}

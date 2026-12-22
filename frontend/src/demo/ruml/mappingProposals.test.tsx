@@ -95,6 +95,17 @@ describe("mapping proposals", () => {
     expect(text).toContain("Semantic matching: off");
   });
 
+  it("shows the score the candidates are ordered by, not the text match it is partly made of", async () => {
+    const facts = structuredClone(GENERATED.proposal.facts);
+    for (const fact of Object.values(facts)) for (const c of fact.candidates) Object.assign(c, { score: 0.31, evidence: 0.87 });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.endsWith("/status") ? json({ generator: "g", semantic: { state: "off", reason: "no model configured", model: null } })
+      : json({ ...GENERATED, proposal: { ...GENERATED.proposal, facts } }))));
+    await setup();
+    expect(container.textContent).toContain("ranking score 0.31");
+    expect(container.textContent).toContain("text match 0.87");
+    expect(container.textContent).not.toContain("ranking score 0.87");
+  });
+
   it("confirms nothing on its own and sends only the user's decisions", async () => {
     const onUse = await setup();
     expect(button("Apply").disabled).toBe(true);
