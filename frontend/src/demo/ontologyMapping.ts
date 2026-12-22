@@ -30,12 +30,23 @@ export interface MappingRow {
   /** Revision of this row's decisions; sent back with a decision so a concurrent change is refused, not overwritten. */
   revision: string;
   warnings: string[]; candidates: Candidate[]; decisions: MappingDecision[]; terms: Record<string, OntologyTermSummary>;
+  /** Why the last update returned this definition to the reviewer (a reason code), else null. */
+  returned?: string | null;
 }
+/** A mapping that the last update of the document, of the ontology or of ODOS made unusable until somebody looks at it. */
+export interface MappingAttention {
+  definitionId: string; term: string | null; objectId: string | null; objectLabel: string | null;
+  status: MappingDecision["status"]; approval: MappingDecision["approval"]; reason: string;
+}
+export interface MappingUpdate { at: string; causes: string[]; attention: MappingAttention[] }
 export interface OntologyInfo { id: string; title: string; version: string; format: string; filename: string; sha256: string; termCount: number; termKinds: Record<string, number>; warnings: string[] }
 export interface MappingView {
   ontology: OntologyInfo | null; ontologySource?: OntologySource; definitionsCount?: number; mappingSetId?: string;
-  matcher?: { version: string; semantic?: string | null } | null; generatedAt?: string; suggestionsStale?: boolean;
+  matcher?: { version: string; semantic?: string | null } | null; generatedAt?: string;
   counts?: Record<"accepted" | "rejected" | "pending" | "unmappable" | "noCandidates" | "applicable" | "auto" | "approved" | "review" | "unmatched", number>;
+  update?: MappingUpdate | null;
+  /** Set when the ontology says nothing in the language of the document, so that names can hardly be found. */
+  languageGap?: { document: string; ontology: string[] } | null;
   rows?: MappingRow[]; predicates?: { id: Predicate; meaning: string }[];
 }
 export interface MappingDecisionRequest {
@@ -72,8 +83,8 @@ export const LANE_ORDER: Lane[] = ["review", "unmatched", "auto", "approved", "r
 
 /** How close a suggestion is, in words. The score is a similarity, never a probability, so no percentage is shown. */
 export type MatchQuality = "strong" | "moderate" | "weak";
-export function matchQuality(score: number): { level: MatchQuality; label: string } {
-  if (score >= 0.9) return { level: "strong", label: "Strong match" };
+export function matchQuality(score: number, doubted = false): { level: MatchQuality; label: string } {
+  if (score >= 0.9 && !doubted) return { level: "strong", label: "Strong match" };
   if (score >= 0.7) return { level: "moderate", label: "Possible match" };
   return { level: "weak", label: "Weak match" };
 }
@@ -83,6 +94,12 @@ const WARNINGS: Record<string, string> = {
   several_candidates_score_alike: "Several candidates score almost the same: compare them before choosing.",
   several_candidates_score_alike_in_one_hierarchy: "Several candidates of one class hierarchy score almost the same: choose the level that fits the legal meaning.",
   property_name_shared_by_several_classes: "The same property name exists on several classes: check the owning class.",
+  another_term_fits_the_definition_better: "Another ontology term fits the text of the definition better: the same name may mean something else here.",
+  same_name_has_another_meaning: "An ontology term with the same name is listed lower: its description does not fit this definition.",
+  description_contradicts_definition: "The ontology description contradicts the definition: the same name may mean something else here.",
+  description_does_not_support_the_name: "Same name, but the ontology description shares no word with the definition: check that both mean the same.",
+  names_differ_in_their_ending: "The names differ in their ending and may be different words, like “Verbrauch” and “Verbraucher”: check the meaning.",
+  meaning_not_confirmed: "The names are the same, but nothing else shows that both mean the same: check the meaning.",
   definition_ambiguous: "The extracted definition is marked ambiguous.",
   term_defined_more_than_once: "The document defines this term more than once.",
   definition_scope_limited: "The definition applies only within a limited scope of the document.",
@@ -123,7 +140,24 @@ export function warningText(code: string): string {
   return code.replace(/_/g, " ");
 }
 
+const MEANING_IN_DOUBT = ["another_term_fits_the_definition_better", "description_contradicts_definition", "description_does_not_support_the_name",
+  "names_differ_in_their_ending", "meaning_not_confirmed"];
+/** Warnings that compare the first candidate with the definition: they say nothing about another term the reviewer looks at. */
+const ABOUT_FIRST_CANDIDATE = new Set(["several_candidates_score_alike", "several_candidates_score_alike_in_one_hierarchy", "property_name_shared_by_several_classes",
+  "same_name_has_another_meaning", ...MEANING_IN_DOUBT]);
+/** Equal names are no strong match while a warning says that the meaning may differ. */
+export const meaningInDoubt = (row: Pick<MappingRow, "warnings" | "candidates">, objectId: string) =>
+  objectId === row.candidates[0]?.objectId && row.warnings.some(w => MEANING_IN_DOUBT.includes(w));
+/** The points to check for a definition and the term the reviewer looks at, each said once: different codes can mean the same. */
+export function pointsToCheck(row: Pick<MappingRow, "warnings" | "candidates"> & { definition: Pick<DefinitionSummary, "uncertainty"> }, objectId: string | null): string[] {
+  const first = objectId === null || objectId === row.candidates[0]?.objectId;
+  const warnings = row.warnings.filter(w => first || !ABOUT_FIRST_CANDIDATE.has(w));
+  const flags = row.definition.uncertainty.filter(u => !row.warnings.includes(`definition_${u}`)); // a warning already says what its flag says
+  return [...new Set([...warnings.map(warningText), ...flags.map(uncertaintyText)])];
+}
+
 const REASONS: Record<string, string> = {
+  automatic_match_withdrawn: "the automatic match does not meet the current criteria",
   other_ontology_version: "made on another ontology version",
   ontology_term_changed: "the ontology term changed since the decision",
   definition_removed: "the definition is no longer in the document",
@@ -131,8 +165,30 @@ const REASONS: Record<string, string> = {
 };
 export const notApplicableText = (reason: string | null) => (reason ? REASONS[reason] ?? reason.replace(/_/g, " ") : "");
 
+const DECISION_WORDS: Record<MappingDecision["status"], string> = { accepted: "approved", rejected: "rejected", unmappable: "no matching term" };
+/** One mapping of an update notice: "Gebäude → Building (approved): the legal definition changed since the decision". */
+export const attentionText = (a: MappingAttention) => `${a.term ?? "A removed definition"}${a.status === "unmappable" ? "" : ` → ${a.objectLabel ?? "a removed ontology term"}`} `
+  + `(${a.approval === "automatic" ? "matched automatically" : DECISION_WORDS[a.status]}): ${notApplicableText(a.reason)}`;
+
+const CAUSES: Record<string, string> = {
+  legal_text: "The legal text changed", definition_extractor: "ODOS now reads definitions more precisely", matcher: "ODOS now checks matches more strictly",
+  ontology: "A new version of the ontology was uploaded",
+};
+export const updateCauses = (causes: string[]) => causes.map(c => CAUSES[c]).filter(Boolean)
+  .map((text, i, all) => (i ? (all[i - 1].startsWith("ODOS now ") ? text.replace(/^ODOS now /, "") : text).replace(/^The /, "the ").replace(/^A /, "a ") : text)).join(" and ");
+
+const LANGUAGES: Record<string, string> = { de: "German", en: "English", fr: "French", it: "Italian", es: "Spanish", nl: "Dutch", pl: "Polish" };
+export const languageName = (code: string) => LANGUAGES[code] ?? code;
+
+const EXCLUDED: Record<string, string> = {
+  rejected: "rejected", unmappable: "without a matching term", definitions_not_current: "not usable while the definitions are not up to date",
+};
+/** Why decisions do not reach rule extraction, with how many: "2 rejected · 1 to check again (the legal definition changed since the decision)". */
+export const excludedText = (excluded: Record<string, number>) => Object.entries(excluded).filter(([, n]) => n > 0)
+  .map(([code, n]) => `${n} ${EXCLUDED[code] ?? `to check again (${notApplicableText(code)})`}`).join(" · ");
+
 /** One evidence item as a short line: stage, measure and score, and what matched. */
 export function evidenceText(e: Evidence): string {
   const fields = e.subjectField || e.objectField ? ` (${e.subjectField ?? "definition"} → ${e.objectField ?? "term"})` : "";
-  return `${e.stage} · ${e.measure.replace(/_/g, " ")} ${e.score.toFixed(2)}${fields}${e.matched ? `: “${e.matched}”` : ""}${e.detail ? ` — ${e.detail}` : ""}`;
+  return `${e.stage} · ${e.measure.replace(/_/g, " ")}${e.score ? ` ${e.score.toFixed(2)}` : ""}${fields}${e.matched ? `: “${e.matched}”` : ""}${e.detail ? ` — ${e.detail}` : ""}`;
 }
