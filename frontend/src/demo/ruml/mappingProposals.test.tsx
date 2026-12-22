@@ -608,10 +608,10 @@ describe("a document with an ontology", () => {
     await act(async () => { root.render(<MappingProposals rules={{ jobId: "job-1", ruleSet: "approved" }} twinFile={twin} schemaFile={null} saved={[saved]} onUse={vi.fn()} />); });
     await flush();
     expect(container.textContent).toContain("Saved with this document (1)");
-    expect(container.textContent).toContain("Historical: another digital twin was used since.");
+    expect(container.textContent).toContain("Changed: another digital twin was used since.");
     await act(async () => { button("Open").click(); });
     await flush();
-    // exactly as generated, with the saved decisions, reviewer and reviewed mapping; marked historical, never current
+    // exactly as generated, with the saved decisions, reviewer and reviewed mapping; marked as made from other inputs
     expect(container.textContent).toContain("with the review by Reviewer A (1 decisions)");
     expect(container.textContent).toContain("Generate again for the current inputs");
     expect(container.textContent).toContain("1 of 3 needed facts can be read");

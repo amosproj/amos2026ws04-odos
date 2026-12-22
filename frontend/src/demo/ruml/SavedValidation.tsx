@@ -1,74 +1,53 @@
-// What the backend saved with a document (odos/validation/workspace.py): its RUML runs and mapping proposals, each marked
-// current (made from the rules, twin, mapping, schema, converter and engine the document uses now) or historical, with
-// the reason. A historical result is never shown as current.
+// What the backend saved with a document (odos/validation/workspace.py): its RUML runs and mapping proposals, each marked by
+// whether the rules, twin, mapping, schema, converter and engine it was made from are still the document's own, with what changed
+// when they are not. A result that is not saved is marked as temporary.
 import { useState } from "react";
 import type { SavedValidationReportSummary } from "../live";
-import { rumlProblem, type RumlRunResult, type SavedChange, type SavedRun, type SavedState } from "./rumlApi";
+import { rumlProblem, type RumlRun, type RumlRunResult, type SavedChange, type SavedRun, type SavedState } from "./rumlApi";
 
-const when = (iso: string) => {
+export const when = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 };
 
-/** current: teal; historical: neutral, with what changed since. */
+const ENGINE_PARTS = ["engine", "converter", "generator"];
+/** Compares what a saved entry was made from with what the document uses now, and says so: "Current" could also mean the newest one,
+ *  or the one that is open. */
 export function SavedBadge({ state }: { state: Pick<SavedState, "current" | "changes"> }) {
-  return state.current
-    ? <span className="saved-badge saved-current" title="Made from the inputs this document uses now">Current</span>
-    : <span className="saved-badge saved-historical" title={reasons(state.changes)}>Historical</span>;
+  if (state.current) return <span className="saved-badge saved-current" title="Its rules, twin, mapping and engine are still the ones this document uses">Inputs unchanged</span>;
+  const label = state.changes.length > 0 && state.changes.every((c) => ENGINE_PARTS.includes(c.what)) ? "Engine changed" : "Inputs changed";
+  return <span className="saved-badge saved-changed" title={changesText(state.changes)}>{label}</span>;
+}
+export const changesText = (changes: SavedChange[]) => [...new Set(changes.map((c) => c.text))].join("; ");
+
+/** Why a finished RUML run is not among the document's saved results, or null when it is: only runs of the document's own rules are saved with it. */
+function whyTemporary(run: RumlRun): string | null {
+  if (run.inputs?.ruleSource?.kind === "upload") return "It was made with an uploaded rule file, so it is not saved with the document.";
+  return run.saved === false ? `It could not be saved with the document${run.saveError ? ` (${run.saveError})` : ""}.` : null;
 }
 
-const reasons = (changes: SavedChange[]) => [...new Set(changes.map((c) => c.text))].join("; ");
+/** A result that only the server's memory holds. */
+export const TemporaryBadge = () => <span className="saved-badge saved-temporary" title="Not saved with the document">Temporary</span>;
+export const TemporaryNote = ({ why }: { why: string }) => (
+  <p className="saved-note saved-note-temporary" role="note"><TemporaryBadge /> <strong>This result is not saved.</strong> {why} {TEMPORARY_UNTIL}</p>
+);
+export const TEMPORARY_UNTIL = "It is lost when the server restarts or after many newer runs.";
 
-/** The note on a result opened from the saved results, or on a fresh run that was (or could not be) saved. */
+/** The note on an opened RUML result: when it was saved and what changed since, or that it is not saved at all. */
 export function SavedResultNote({ result }: { result: RumlRunResult }) {
-  const s = result.saved;
-  if (s) {
-    return s.current
-      ? <p className="saved-note" role="note"><SavedBadge state={s} /> Saved result of {when(s.savedAt)}, made from the rules, twin, mapping and engine this document uses now.</p>
-      : <p className="saved-note saved-note-historical" role="note"><SavedBadge state={s} /> <strong>Historical result</strong> of {when(s.savedAt)}: {reasons(s.changes)}.
-          {" "}It describes the inputs of that run, not the document as it is now.</p>;
-  }
-  if (result.run.saved === false) return <p className="alert warn" role="note">This result could not be saved with the document: {result.run.saveError}. It is lost when the page is reloaded.</p>;
-  if (result.run.saved) return <p className="saved-note" role="note">Saved with the document: it can be reopened later on the validation step.</p>;
-  return null;
+  const s = result.saved, why = whyTemporary(result.run);
+  if (s) return (
+    <p className={`saved-note${s.current ? "" : " saved-note-changed"}`} role="note"><SavedBadge state={s} /> Saved result of {when(s.savedAt)}: {s.current
+      ? "its rules, twin, mapping and engine are still the ones this document uses."
+      : <>{changesText(s.changes)}. It describes the inputs of that run, not the document as it is now.</>}</p>
+  );
+  return why ? <TemporaryNote why={why} /> : null;
 }
 
 const COUNT_ORDER = ["COMPLIANT", "NON_COMPLIANT", "NEEDS_REVIEW", "REVIEW", "UNKNOWN", "UNKNOWN_APPLICABILITY", "NOT_APPLICABLE"];
 const countText = (counts: Record<string, number> | null) => Object.entries(counts ?? {})
   .sort(([a], [b]) => (COUNT_ORDER.indexOf(a) + 99) % 99 - (COUNT_ORDER.indexOf(b) + 99) % 99)
   .map(([k, v]) => `${v} ${k.toLowerCase().replace(/_/g, " ")}`).join(" · ");
-
-/** The saved runs of a document, newest first; opening one shows its result exactly as it was produced. */
-export function SavedRuns({ runs, open }: { runs: SavedRun[]; open: (id: string) => Promise<void> }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  if (!runs.length) return null;
-  const show = async (id: string) => {
-    setBusy(id); setProblem(null);
-    try { await open(id); } catch (e) { setProblem(rumlProblem(e).message); } finally { setBusy(null); }
-  };
-  return (
-    <section className="saved-runs" aria-labelledby="saved-runs-heading">
-      <h3 id="saved-runs-heading">Saved validation results ({runs.length})</h3>
-      <ul>
-        {runs.map((r) => (
-          <li key={r.id}>
-            <div>
-              <SavedBadge state={r} /> <strong>{when(r.savedAt)}</strong>
-              <small>{r.summary.twinName ?? "twin"} · mapping {r.summary.mappingId ?? r.summary.mappingName ?? "—"}
-                {r.summary.rules ? ` · ${r.summary.rules.evaluated} of ${r.summary.rules.total} rules evaluated` : ""} · {r.summary.findings} findings</small>
-              <small>{countText(r.summary.counts) || "no findings"}</small>
-              {!r.current && <small className="muted">Historical: {reasons(r.changes)}.</small>}
-            </div>
-            <button className="btn small" type="button" disabled={busy !== null} onClick={() => show(r.id)}>
-              {busy === r.id ? "Opening…" : "Open results"}</button>
-          </li>
-        ))}
-      </ul>
-      {problem && <p className="alert error" role="alert">{problem}</p>}
-    </section>
-  );
-}
 
 type UnifiedRunEntry =
   | { kind: "shacl"; id: string; timestamp: string; item: SavedValidationReportSummary }
@@ -127,7 +106,7 @@ export function UnifiedSavedRuns({
           entry.kind === "shacl" ? (
             <li key={entry.id}>
               <div>
-                <span className="saved-badge saved-current">SHACL</span>{" "}
+                <span className="saved-badge">SHACL</span>{" "}
                 <strong>{when(entry.item.createdAt)}</strong>
                 <small>
                   {entry.item.twinName || "twin"} · {entry.item.ruleSourceName || "rules"}
@@ -142,7 +121,7 @@ export function UnifiedSavedRuns({
           ) : (
             <li key={entry.id}>
               <div>
-                <span className="saved-badge saved-historical">RUML</span>{" "}
+                <span className="saved-badge">RUML</span>{" "}
                 <SavedBadge state={entry.item} />{" "}
                 <strong>{when(entry.item.savedAt)}</strong>
                 <small>
@@ -150,7 +129,7 @@ export function UnifiedSavedRuns({
                   {entry.item.summary.rules ? ` · ${entry.item.summary.rules.evaluated} of ${entry.item.summary.rules.total} rules evaluated` : ""} · {entry.item.summary.findings} findings
                 </small>
                 <small>{countText(entry.item.summary.counts) || "no findings"}</small>
-                {!entry.item.current && <small className="muted">Historical: {reasons(entry.item.changes)}.</small>}
+                {!entry.item.current && <small className="muted">Changed: {changesText(entry.item.changes)}.</small>}
               </div>
               <button className="btn small" type="button" disabled={busy !== null || !openRuml} onClick={() => void handleOpen(entry)}>
                 {busy === entry.id ? "Opening…" : "Open results"}

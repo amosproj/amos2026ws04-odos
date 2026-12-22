@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { writeDraft } from "../drafts";
 import { useReviewerName } from "../useRuleReviews";
 import type { RumlInputs, SavedProposal, SavedState } from "./rumlApi";
-import { SavedBadge } from "./SavedValidation";
+import { SavedBadge, changesText, when } from "./SavedValidation";
 import {
   applyReview, generateProposals, getSavedProposal, jsonFile, problemOf, schemaClasses, twinMappingStatus,
   type AssistantChoice, type AssistantReport, type Candidate, type Decision, type EntityAnchor, type EntityProposal, type FactProposal, type FactStatus,
@@ -226,10 +226,10 @@ function SavedProposals({ saved, busy, onOpen }: { saved: SavedProposal[]; busy:
       <h4>Saved with this document ({saved.length})</h4>
       <ul>{saved.map((p) => (
         <li key={p.id}>
-          <div><SavedBadge state={p} /> <strong>{new Date(p.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</strong>
+          <div><SavedBadge state={p} /> <strong>{when(p.savedAt)}</strong>
             <small>{p.summary.twinName ?? "twin"} · {p.summary.entities} entities, {p.summary.facts} facts · {p.summary.step === "facts" ? "facts proposed on confirmed classes" : "first proposal"}
               {" "}· {p.reviews.length ? `${p.reviews.length} saved review${p.reviews.length === 1 ? "" : "s"}` : "not reviewed"}</small>
-            {!p.current && <small>Historical: {[...new Set(p.changes.map((c) => c.text))].join("; ")}.</small>}</div>
+            {!p.current && <small>Changed: {changesText(p.changes)}.</small>}</div>
           <button className="btn small" type="button" disabled={busy} onClick={() => onOpen(p.id)}>Open</button>
         </li>))}
       </ul>
@@ -463,10 +463,10 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
       {p && generated && (
         <>
           {opened && (
-            <p className={`saved-note${opened.current ? "" : " saved-note-historical"}`} role="note"><SavedBadge state={opened} /> Saved proposal of{" "}
-              {new Date(opened.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}, as generated
-              {opened.reviewer ? <>, with the review by <strong>{opened.reviewer}</strong> ({Object.keys(decisions).length} decisions)</> : ", not reviewed yet"}.
-              {!opened.current && <> Historical: {[...new Set(opened.changes.map((c) => c.text))].join("; ")}. Generate again for the current inputs.</>}</p>
+            <p className={`saved-note${opened.current ? "" : " saved-note-changed"}`} role="note"><SavedBadge state={opened} /> Saved proposal of{" "}
+              {when(opened.savedAt)}, as generated
+              {opened.reviewer ? <>, with the review by <strong>{opened.reviewer}</strong> ({decided} decisions)</> : ", not reviewed yet"}.
+              {!opened.current && <> Changed: {changesText(opened.changes)}. Generate again for the current inputs.</>}</p>
           )}
           <p className="tm-summary" role="status">
             {p.coverage.facts} facts needed by {Object.keys(p.demand.facts).length ? "the rules" : "no rule"}. Generated proposals: {p.coverage.proposed} proposed,{" "}
