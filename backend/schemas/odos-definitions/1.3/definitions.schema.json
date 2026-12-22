@@ -544,7 +544,9 @@
             "stative_passive",
             "coordinated_subjects",
             "status_rule",
-            "gloss"
+            "evaluation",
+            "gloss",
+            "term_not_used"
           ],
           "title": "Reason",
           "type": "string"

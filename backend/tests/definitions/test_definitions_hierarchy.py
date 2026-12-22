@@ -183,6 +183,19 @@ def test_in_a_document_with_term_entries_a_bracket_defines_only_a_term_the_text_
     assert [d["term"]["original"] for d in without_entries["definitions"]] == ["Peitschenhiebe", "Ruhezone"]
 
 
+def test_importance_is_no_meaning_but_a_quoted_or_demonstrative_genus_is():
+    document = legal(node("c-6", "clause", None,
+                          text("t1", "Helles Licht ist der erste und wichtigste Schritt der Gestaltung."),
+                          text("t2", "Das Reinigen der Lampe ist ein integraler Bestandteil der Wartung."),
+                          text("t3", "„Robuste Fassungen“ sind Fassungen, die einen Sturz überstehen."),
+                          text("t4", "Lampen mit „bekanntem Verhalten“ sind solche, bei denen der Ausfall vorhersehbar ist."), title="Gestaltung", marker="6"))
+    output = run(document)
+    assert {d["term"]["original"]: d["definiens"]["text"] for d in output["definitions"]} == {
+        "Robuste Fassungen": "Fassungen, die einen Sturz überstehen",
+        "Lampen mit „bekanntem Verhalten“": "solche, bei denen der Ausfall vorhersehbar ist"}
+    assert {x["reason"] for x in output["diagnostics"]} == {"evaluation"}
+
+
 @pytest.mark.parametrize(("lead", "items", "expected"), [
     ("Im Sinne dieses Gesetzes ist:", ("Nebelboot ein Boot, das bei Nebel fährt,", "Nebelhändler, wer Nebel verkauft."),
      {"Nebelboot": "ein Boot, das bei Nebel fährt", "Nebelhändler": "wer Nebel verkauft"}),

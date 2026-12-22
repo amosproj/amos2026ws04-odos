@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable
 from typing import NamedTuple
 
+from odos.definitions import forms
 from odos.definitions.text import APOSTROPHE, QUOTED_TERM, SENTENCE_NUMBER, clean_term, folded_letters, stem, without_soft_hyphens
 
 # ── vocabulary ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -34,6 +35,9 @@ PHRASE_LINK = (r"(?:und|oder|sowie|,|die|der|das|des|eines|einer|zum|zur|zu|mit|
 NOUN_PHRASE = r"[A-ZÄÖÜ][\w/-]*(?:\s+(?:[a-zäöüß][\w-]*|[A-ZÄÖÜ][\w/-]*)){0,19}?"
 ADJECTIVE_NOUN_PHRASE = r"(?:[a-zäöüß][\w-]*\s+){1,3}[A-ZÄÖÜ][\w/-]*(?:\s+(?:[a-zäöüß][\w-]*|[A-ZÄÖÜ][\w/-]*)){0,12}?"
 OPEN_Q, CLOSE_Q = "„\"“‚‘'«", "“”\"‘’'»"
+# a second quoted term in the same sentence: "“hull” means …, and “deck” means …"
+FURTHER_TERM = re.compile(rf",?\s+(?:and|or|und|sowie)\s+{QUOTED_TERM}\s+(?P<v>means|shall\s+mean|denotes|refers\s+to|has(?=\s+the\s+(?:same\s+)?meaning\b)|"
+                          r"includes?|bedeutet|bezeichnet(?!\s+(?:werden|wird|wurden?|worden|sind|ist|sein|hat|haben)\b))\s+")  # not "als „A“ und „B“ bezeichnet werden"
 
 # ── what makes a copula sentence a statement instead of a definition ──────────────────────────────────────────────────
 NOT_A_DEFINIENS = re.compile(
@@ -46,12 +50,12 @@ NORMATIVE = re.compile(r"\b(?:zulässig|unzulässig|erforderlich|verboten|unters
                        r"vorgeschrieben)\b|\b(?:\w+zu\w{3,}en|zu\s+\w+en)\s*[.;]?\s*$", re.I)
 OBLIGATION_AT_END = re.compile(r"\b[a-zäöü]{2,}zu[a-zäöü]{3,}en\s*[.;]?\s*$")  # "... beizufügen.", "... aufzubewahren."
 INVERTED_PREDICATE = re.compile(r"^(?:\w+(?:frei|ig|lich|bar|sam|haft|fähig|pflichtig|berechtigt)|ausgeschlossen|eingeschlossen|"
-                                r"ausgenommen)$", re.I)
+                                r"ausgenommen|\w{2,}zu\w{3,}[elr]n)$", re.I)  # also "Abzulehnen ist der Antrag, wenn …"
 ABOUT_THE_INSTRUMENT = re.compile(r"\b(?:dieser|dieses)\s+(?:Richtlinie|Verordnung|Gesetzes|Norm|Abschnitts|Anhangs|Artikels|Paragraphen)\b")
 PARTICIPLE_ENDING = r"[a-zäöüß]+(?:te|ten|ene|enen|nde|nden)"
 # "mit dem Erdboden verbundene, aus Bauprodukten hergestellte Anlagen": coordinated attributes before the noun
 ATTRIBUTE_CHAIN = re.compile(rf"(?:{PREPOSITION}\b[^,;]{{0,60}}?\b{PARTICIPLE_ENDING}\s*,\s*)+{PREPOSITION}\b[^,;]{{0,60}}?\b{PARTICIPLE_ENDING}\s+[A-ZÄÖÜ]")
-SCOPE_SUFFIX = re.compile(r"\s+(?:im\s+Sinne|für\s+(?:die\s+)?Zwecke|for\s+the\s+purposes?)\b.*$", re.I | re.S)
+SCOPE_SUFFIX = re.compile(r"\s+(?:im\s+Sinne|für\s+(?:die\s+)?Zwecke|for\s+the\s+purposes?|within\s+the\s+meaning)\b.*$", re.I | re.S)
 
 
 class Hit(NamedTuple):
@@ -109,6 +113,17 @@ def statement(text: str) -> bool:
     return s[:1].isupper() and s.endswith((".", ":")) and bool(re.search(verb, _main_clause(s)))
 
 
+# "A berth means a place where …"; not "A red lamp means that …", "A lower temperature means a longer drying time", "A delay
+# means a loss of production"
+A_KIND = re.compile(r"(?:an?|any|the|every|all)\s+(?:[\w-]+\s+){1,6}?(?:which|that|who|whose|where|when|for|with|without|between|"
+                    r"[a-z]+ing\s+(?:an?|the|any)|[a-z]+ed\s+(?:by|for|in|to|on|with|from|at))\b", re.I)
+
+
+def _a_meaning(p: str, lenient: bool) -> bool:
+    """What follows "means" says what the term is, not what a sign or a change has as its effect."""
+    return bool(A_KIND.match(p)) or lenient and not p.startswith("that ")
+
+
 DEICTIC_AFTER_COPULA = re.compile(r"\b(ist|sind|is|are)\s+(?:hier|here)\s+", re.I)
 
 
@@ -124,14 +139,21 @@ def copula_subject(sentence: str, lang: str, lenient: bool = False) -> tuple[str
     verbundene ... Anlagen")."""
     s, _ = _cleaned(sentence.strip())
     s = DEICTIC_AFTER_COPULA.sub(r"\1 ", s)  # "Die Ruhezeit ist hier die Zeit …": the deictic adverb scopes, it does not define
+    if re.search(rf"\b(?:ist|sind|is|are)\s+(?:(?:eine?|an?)\s+)?(?:{QUOTED_TERM}|[{OPEN_Q}]\s*[{CLOSE_Q}])\s*,?\s+{CONDITION_START}", s):
+        return None  # "A person is a “close relative” if …": defines the quoted word, not its subject
     if lang == "en":
-        m = re.match(rf"^{ARTICLE}(?P<t>{NOUN_PHRASE})\s+(?:is|are|means)\s+(?P<p>.*)$", s, re.S)
-        if m and _noun_phrase_ok(m.group("t")) and (lenient or re.match(rf"{PREDICATE_ARTICLE}\b", m.group("p"), re.I)) \
-                and not MODAL.search(s):
-            return m.group("t"), "copula"
+        m = re.match(rf"^{ARTICLE}(?P<t>{NOUN_PHRASE})\s+(?:is|are|(?P<means>means))\s+(?P<p>.*)$", s, re.S)
+        if m and _noun_phrase_ok(m.group("t")) and not SCOPE_SUFFIX.search(m.group("t")):
+            p = m.group("p")
+            if m.group("means"):  # says itself that it states a meaning, also with a modal verb in it ("where a vessel may lie")
+                return (m.group("t"), "copula") if _a_meaning(p, lenient) else None
+            if (lenient or re.match(rf"{PREDICATE_ARTICLE}\b", p, re.I)) and not MODAL.search(s):
+                return m.group("t"), "copula"
         # "A coarse sieve is a sieve with …": an indefinite (generic) subject in lowercase, defined by an indefinite genus
-        m = re.match(r"^(?:A|An|a|an)\s+(?P<t>[a-z][\w-]*(?:\s+[a-z][\w-]*){0,3}?)\s+(?:is|are)\s+(?P<p>(?:an?|any)\s+\S.*)$", s, re.S)
-        if m and not MODAL.search(s) and m.group("t").split()[0] not in EN_STOPS:
+        m = re.match(r"^(?:A|An|a|an)\s+(?P<t>[a-z][\w-]*(?:\s+[a-z][\w-]*){0,3}?)(?:\s+(?:within\s+the\s+meaning|for\s+the\s+purposes?)\s+of\s+[^,;]{2,40}?)?"
+                     r"\s+(?:(?:is|are)\s+(?P<p>(?:an?|any)\s+\S.*)|means\s+(?P<m>\S.*))$", s, re.S)
+        if m and m.group("t").split()[0] not in EN_STOPS and (
+                _a_meaning(m.group("m"), lenient) if m.group("m") else not MODAL.search(s)):
             return m.group("t"), "copula"
         return None
     if m := re.match(r"^(?P<t>[A-ZÄÖÜ][\w-]*)\s+(?:ist|sind),?\s+wer\b", s):
@@ -295,13 +317,23 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
         if m := re.search(rf"(?:^|,\s*)(?:(?:eine?|der|die|das|an?|the)\s+)?{QUOTED_TERM}\s*,?\s*(?:ist|sind|is|are)\s+(?:eine?|der|die|das|jede[rs]?|an?|the|any)\b",
                           s, re.I):  # "„Kurzspeicher“ ist ein …", "Ein „X“ ist …"
             out.append(Hit(m.group("t"), "sentence", "article-quoted-term"))
+        elif m := re.match(rf"^{QUOTED_TERM}\s+(?:ist|sind|is|are)\s+(?:[a-zäöüß][\w-]*\s+)?[A-ZÄÖÜ][\w-]*\s*,\s+(?:{PREPOSITION}\s+)?"
+                           r"(?:die|der|das|dem|denen|deren|dessen|welche[mnrs]?)\b", s):  # "„Leichte Teile“ sind Teile, die …"
+            out.append(Hit(m.group("t"), "sentence", "article-quoted-term"))
+        # "Bauteile mit „festem Sitz“ sind solche, bei denen …", "Critical parts are those whose failure …"
+        if m := re.match(rf"^{ARTICLE}(?P<t>[A-ZÄÖÜ][^,;:.()]{{1,100}}?)\s+(?:(?:ist|sind)\s+(?P<d>solche[rs]?\s*,\s+(?:{PREPOSITION}\s+)?"
+                         r"(?:die|der|das|dem|denen|deren|dessen|welche[mnrs]?)\b.+)|are\s+(?P<e>those\s+(?:which|that|who|whose|for\s+which|in\s+which)\b.+))$", s, re.S):
+            if _noun_phrase_ok(re.sub(r"[„“”\"‚‘’']", "", m.group("t")).split(" mit ")[0]):
+                out.append(_explained(m.group("t"), "those-which", m, "d" if m.group("d") else "e", original))
         # English
-        if m := re.match(r"^(?:(?:For\s+the\s+purposes\s+of|In)\s+this\s+\w+,\s*)?(?:[Tt]he\s+term\s+)?[‘'\"“](?P<t>[^’'\"”]{1,80})[’'\"”]\s+(?:also\s+)?"
+        if m := re.match(rf"^(?:(?:For\s+the\s+purposes\s+of|In)\s+this\s+\w+,?\s*)?(?:[Tt]he\s+term\s+)?[‘“]?{QUOTED_TERM}\s+(?:also\s+)?"
                          r"(?P<v>means|shall\s+mean|is\s+defined\s+as|refers\s+to|has\s+the\s+meaning|denotes|includes|include)\b", s):
             out.append(Hit(m.group("t"), "sentence", "means", ("extension",) if m.group("v").startswith("includ") else ()))
         elif m := re.match(r"^For\s+the\s+purposes\s+of\s+this\s+\w+,\s*(?:the\s+term\s+)?(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){0,3})\s+(?:also\s+)?means\b", s):
             out.append(Hit(m.group("t"), "sentence", "means"))
-        if m := re.match(rf"^In\s+this\s+{EN_UNIT},\s*(?:an?|the)\s+(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){{0,3}}?)\s+(?:is|are)\s+(?:an?|any|every|each|all|the)\b", s):
+        if m := re.match(rf"^(?:In|For\s+the\s+purposes\s+of)\s+this\s+{EN_UNIT},?\s+(?:an?|the)\s+(?!references?\b)(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){{0,3}}?)\s+(?:is|are)\s+"
+                         r"(?:(?:an?|any|every)\b|the\s+[\w\s-]*?\b(?:who|which|that|whose|where|when|\w+ed|given|set|laid|made)\b)", s):
+            # "the inspector is the person appointed under …", not "In this Schedule the first column is the name of the substance"
             out.append(Hit(m.group("t"), "sentence", "in-this-clause"))
         # "The flash duration (here: the time during which …) shall …": the parenthesis states what the term means here
         if m := re.match(r"^(?:The|A|An|Die|Der|Das|Ein|Eine)\s+(?P<t>[\w-]+(?:\s+[\w-]+){0,3}?)\s+\((?:here|hier)\s*:\s*(?P<d>[^()]{3,})\)", s):
@@ -317,6 +349,13 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
         out.append(Hit(m.group("t"), "sentence", "als-wird-bezeichnet"))
     out += scoped(s, original)
     out += deemed(s, original)
+    opening = QUOTED_FIRST.match(s)
+    # after a verb: "“ship” or “vessel” means any craft" are two names of one thing
+    further = [m for m in FURTHER_TERM.finditer(s) if opening and s[opening.end():m.start()].strip()]
+    for m, end in zip(further, [*(x.start() for x in further[1:]), len(s.rstrip(" .;"))]):
+        out.append(Hit(m.group("t"), "sentence", "means", ("extension",) if m.group("v").startswith("includ") else (),
+                       definiens=(original(trimmed_span(s, m.end(), end)),)))
+    out += [_formed(form, m, positions, original) for form, m in forms.read(s, inside_unit) if m.group("t").split()[0].lower() not in NOT_A_SUBJECT]
     # parenthetical designations, also nested inside definitions
     def designated(term: str, open_: int) -> dict:
         found = antecedent(s, open_, term, lang)
@@ -375,17 +414,37 @@ DE_UNIT = (r"(?:Verordnung|Gesetz|Richtlinie|Satzung|Vorschrift|Regelung|Norm|Do
            r"Paragra(?:ph|f)en)")
 SCOPE_LEAD_DE = r"(?:Im\s+Sinne|Für\s+(?:die\s+)?Zwecke)\s+(?:dieses|dieser)\s+\w+"
 SCOPE_LEAD_EN = r"(?:For\s+the\s+purposes\s+of|In)\s+this\s+\w+,\s*"
-CONDITION_START = r"(?:wenn|sofern|soweit|falls|when|if|where)\b"
+# a sentence that defines from its start, not one that quotes a definition ("The notice must say that “hull” means …")
+QUOTED_FIRST = re.compile(rf"^\W*(?:(?:{SCOPE_LEAD_DE}|(?:For\s+the\s+purposes\s+of|In)\s+this\s+\w+),?\s+)?(?:[Tt]he\s+(?:term|word|expression)\s+)?{QUOTED_TERM}")
+CONDITION_START = forms.CONDITION
 DE_DETERMINER = r"(?:der|die|das|den|dem|ein|eine|einen|jeder|jede|jedes|jeden|alle|diejenigen?)\b"
 
 
 def _explained(term: str, rule: str, m: re.Match[str], group: str, original: Callable[[tuple[int, int]], tuple[int, int]],
                kind: str = "sentence", flags: tuple[str, ...] = ()) -> Hit:
-    """The hit of a pattern whose `group` is the defining expression."""
+    """The hit of a pattern whose `group` is the defining expression. One that breaks off with ":" ("gilt als frei, wenn:")
+    goes on in the list below it, so only its start is settled here."""
     a, b = trimmed_span(m.string, m.start(group), m.end(group))
+    if m.string[a:m.end(group)].rstrip().endswith(":"):
+        return Hit(clean_term(term), kind, rule, flags, after=original((a, a + 1))[0])
     while b > a and m.string[b - 1] in ".;,":
         b -= 1
     return Hit(clean_term(term), kind, rule, flags, definiens=(original((a, b)),) if b > a else None)
+
+
+def _formed(form: forms.Form, m: re.Match[str], positions: list[int], original: Callable[[tuple[int, int]], tuple[int, int]]) -> Hit:
+    """The hit of a form of `forms`: the meaning runs to the end of its sentence, or is the range the form gives."""
+    groups = m.groupdict()
+    term, more = clean_term(m.group("t")), bool(groups.get("more") or groups.get("inc"))
+    flags = ("deeming",) if form.deeming else ("extension",) if more else ()
+    if forms.ANAPHORIC.match(m.group("d")):  # "Diese Größe wird hier als T bezeichnet": the sentence before states the meaning
+        return Hit(term, "sentence", form.rule, (*flags, "anaphoric"), definiens=())
+    if earlier := forms.SAME_SENTENCE.search(m.group("d")):  # "…, and that person is referred to as the “T”"
+        return Hit(term, "parenthetical", form.rule, flags, definiens=(original(trimmed_span(m.string, m.start("d"), m.start("d") + earlier.start())),),
+                   designates="clause")
+    if m.end("d") == len(m.string) and not groups.get("d2"):
+        return Hit(term, "sentence", form.rule, flags, after=positions[m.start("d")])
+    return Hit(term, "sentence", form.rule, flags, definiens=tuple(original(trimmed_span(m.string, *m.span(g))) for g in ("d", "d2") if groups.get(g)))
 
 
 def scoped(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> list[Hit]:
@@ -414,12 +473,12 @@ def scoped(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> li
             or re.match(rf"^{SCOPE_LEAD_EN}(?P<t>{LEGEND_SYMBOL})\s+(?:denotes|means|is)\s+(?P<d>.+)$", s, re.S):
         symbol = bool(re.fullmatch(LEGEND_SYMBOL, m.group("t"))) and not m.group("t")[1:].islower()
         out.append(_explained(m.group("t"), "scoped-bezeichnet", m, "d", original, "symbol" if symbol else "sentence"))
-    if m := re.match(rf"^(?:{SCOPE_LEAD_EN})?[Tt]he\s+term\s+(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){{0,3}}?)\s+(?:means|denotes|refers\s+to|is\s+used\s+for)\s+(?P<d>.+)$",
+    if m := re.match(rf"^(?:{SCOPE_LEAD_EN})?[Tt]he\s+term\s+(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){{0,3}}?)\s+(?:means|shall\s+mean|denotes|refers\s+to|is\s+used\s+for)\s+(?P<d>.+)$",
                      s, re.S):
         out.append(_explained(m.group("t"), "the-term", m, "d", original))
-    if m := re.match(r"^Als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+(?:wird|werden)\s+(?P<d>.+?)\s+bezeichnet\s*[.;]?$", s, re.S):
-        out.append(_explained(m.group("t"), "als-wird-bezeichnet", m, "d", original))
-    elif m := re.match(r"^(?P<d>(?:Die|Der|Das|Ein|Eine)\s+.+?)\s+(?:wird|werden)\s+als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+bezeichnet\s*[.;]?$", s, re.S):
+    if m := re.match(r"^Als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+(?:(?:wird|werden)\s+(?P<d>.+?)\s+bezeichnet\s*[.;]?$|bezeichnet\s+man\s+(?P<e>.+)$)", s, re.S):
+        out.append(_explained(m.group("t"), "als-wird-bezeichnet", m, "d" if m.group("d") else "e", original))
+    elif m := re.match(rf"^(?P<d>(?:Die|Der|Das|Ein|Eine)\s+.+?|{forms.BARE_CLASS},)\s+(?:wird|werden)\s+als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+bezeichnet\s*[.;]?$", s, re.S):
         out.append(_explained(m.group("t"), "als-bezeichnet", m, "d", original))
     return out
 
@@ -431,11 +490,11 @@ def deemed(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> li
     supplementary. A deeming with a definite subject ("Die Anzeige gilt als erteilt, wenn …") is a legal fiction about
     one thing, not about a term, and is not read."""
     out = []
-    if (m := re.match(rf"^Als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][^,;]{{1,80}}?)\s+(?:gilt|gelten)\s+(?:auch\s+)?(?P<d>{DE_DETERMINER}.+)$", s, re.S)) \
+    if (m := re.match(rf"^Als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][^,;]{{1,80}}?)\s+(?:gilt|gelten)(?:\s+auch)?(?:\s*,\s*|\s+)(?P<d>(?:{DE_DETERMINER}|wer\b|{forms.BARE_CLASS}).*)$", s, re.S)) \
             and not re.search(rf"\b{NEGATION_WORD}\b", m.group("t")):
         term = re.sub(r"\s+(?:im\s+Sinne|für\s+(?:die\s+)?Zwecke)\s+.*$", "", m.group("t"), flags=re.S)  # the scope phrase is not the term
         out.append(_explained(term, "als-gilt", m, "d", original, "deeming", ("deeming",)))
-    if m := re.match(r"^(?:(?:In|Für)\s+(?:diesem|dieser|diesen)\s+\w+\s+|Abweichend\s+von\s+[^,]{1,40}?\s+)?(?:gilt|gelten)\s+"
+    if m := re.match(rf"^(?:{SCOPE_LEAD_DE}\s+|(?:In|Für)\s+(?:diesem|dieser|diesen)\s+\w+\s+|Abweichend\s+von\s+[^,]{{1,40}}?\s+)?(?:gilt|gelten)\s+"
                      rf"(?:(?:in|für)\s+(?:diesem|dieser)\s+\w+\s+)?als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+(?:auch\s+)?(?P<d>{DE_DETERMINER}.+)$", s, re.S):
         out.append(_explained(m.group("t"), "gilt-als-pre", m, "d", original, "deeming", ("deeming",)))
     adjective = (rf"^(?:(?:In|Für)\s+(?:diesem|dieser)\s+\w+\s+|(?:Sofern|Soweit|Wenn|Falls)\s[^;]+?,\s+)?(?:gilt|gelten)\s+(?:ein|eine|jeder|jede|jedes)\s+"

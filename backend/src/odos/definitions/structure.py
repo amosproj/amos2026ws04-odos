@@ -13,6 +13,7 @@ Every candidate keeps the exact text ranges ([start, end) of a node's `text`) it
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import takewhile
 from typing import NamedTuple
@@ -267,9 +268,18 @@ class Extractor:
         from odos.definitions import formulas  # formulas builds on this module's index
         self.equations = formulas.equations(d)
         found += formulas.symbols(d, self.equations, self.unit_of)
+        read: dict[str, list[Part]] = {}  # what the readers of the units have used
+        for part in (p for c in found for p in c.parts):
+            read.setdefault(part.element_id, []).append(part)
+
+        def by_unit(eid: str, start: int, end: int) -> bool:
+            """A sentence the reader of its unit made nothing of ("Im Sinne dieser Verordnung ist ein X …") is read like
+            one of any other provision."""
+            return eid in in_units and (any(p.start < end and start < p.end for p in read.get(eid, ())) or any(a in read for a in d.ancestors(eid)))
+
         for eid in d.order:
             if not d.skipped(eid) and d.type(eid) != "table" and d.text(eid) and not d.explanatory(eid):
-                found += self.embedded(eid, eid in in_units)
+                found += self.embedded(eid, by_unit)
         return deduplicate(found, d)
 
     # ── definition units ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -497,13 +507,13 @@ class Extractor:
         return out
 
     # ── embedded definitions ──────────────────────────────────────────────────────────────────────────────────────────
-    def embedded(self, eid: str, inside_unit: bool) -> list[Candidate]:
+    def embedded(self, eid: str, by_unit: Callable[[str, int, int], bool]) -> list[Candidate]:
         d = self.d
         text = d.text(eid)
         spans = sentences(text)
         out = []
         for k, (start, end) in enumerate(spans):
-            sentence = text[start:end]
+            sentence, inside_unit = text[start:end], by_unit(eid, start, end)
             for hit in patterns.embedded(sentence, d.lang, inside_unit):
                 if hit.rule == "term-then-definition" and any(self.is_entry(a) for a in [eid, *d.ancestors(eid)]):
                     continue  # an item of an entry's own list ("user (training, supervision)"), not an item of the unit
@@ -573,7 +583,7 @@ class Extractor:
         if m := patterns.INSERTED.search(text, start, end):
             spans.append((m.end(), end, True))
         out = []
-        first = clauses(text, start, end)[0]
+        first = next(iter(clauses(text, start, end)), (start, end))
         if (m := patterns.COMMA_COMPLEMENT.search(text, *first)) and (other := self.complement(eid, (first[0], m.start()), m.end(), first[1])):
             out.append(other)  # "…, wenn …, im Übrigen sind sie T": the other branch after a comma
         for a, b, inserted in spans:

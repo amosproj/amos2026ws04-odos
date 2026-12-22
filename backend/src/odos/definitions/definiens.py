@@ -30,11 +30,14 @@ NEGATED = re.compile(r"(?:nicht|not)\b", re.I)  # matched at the start of a pred
 FOCUS = re.compile(r"(?:(?:insbesondere|auch|ferner|außerdem|zudem|also|in\s+particular)\b[\s,:]*)+", re.I)  # matched at a position
 
 DEFINIENS_CONNECTOR = re.compile(r"\s*,?\s*(?:(?:bezeichnet|bezeichnen|bedeutet|bedeuten|ist|sind|means|shall\s+mean|is\s+defined\s+as|are\s+defined\s+as|refers\s+to|"
-                       r"denotes|also\s+means|(?:also\s+)?includes?|has(?=\s+the\s+(?:same\s+)?meaning)|is|are|:|–|—|-(?=\s))\s*)?"
+                       r"denotes|also\s+means|(?:also\s+)?includes?|(?:has|have)(?=\s+the\s+(?:same\s+)?meanings?)|is|are|:|–|—|-(?=\s))\s*)?"
                        # a scope phrase set off by commas after the verb ("means, for the purposes of this Annex, …") is no meaning
                        r"(?:,?\s*(?:for\s+the\s+purposes\s+of|within\s+the\s+meaning\s+of|im\s+Sinne|für\s+(?:die\s+)?Zwecke)\s+"
                        r"(?:this|these|dieser|dieses|des|der)\s+[\w-]+\s*,\s*)?(?:(?:hier|here)\s+)?(?:d\.\s*h\.\s*)?", re.I)
-COPULA = re.compile(r"\b(?:ist|sind|is|are)\b,?\s*", re.I)
+# what the term is said of, between the term and the verb
+RESPECT = re.compile(r"\s*,\s*(?:in\s+relation\s+to|in\s+respect\s+of|with\s+respect\s+to|as\s+regards|in\s+Bezug\s+auf|bezogen\s+auf)\s[^,;:]{2,80},"
+                     r"(?=\s*(?:means|shall\s+mean|includes?|refers\s+to|denotes|bezeichnet|bedeutet|ist|sind)\b)", re.I)
+COPULA = re.compile(r"\b(?:ist|sind|is|are|means)\b,?\s*", re.I)
 SYMBOL_CONNECTOR = re.compile(r"\s*(?:\([^)]{1,40}\)\s*)?(?:=|:|–|—|-(?=\s)|\b(?:ist|is|bezeichnet|bezeichnen|means|denotes)\b)?\s*",
                               re.I)
 ALIAS = re.compile(r"\s*(?:oder|bzw\.|or|und|and)\s*[„\"“‚‘']\s*[^“”\"‘’]{1,80}?\s*[“”\"‘’']")
@@ -57,6 +60,8 @@ def cut(text: str, a: int, b: int, whole_sentence: bool = False) -> tuple[int, i
         spans = sentences(text[a:b])
         if spans:
             b = a + spans[0][1]
+    if further := patterns.FURTHER_TERM.search(text, a, b):  # "“hull” means …, and “deck” means …"
+        b = further.start()
     depth, k = 0, a
     while k < b:
         ch = text[k]
@@ -279,6 +284,8 @@ def compute(d: Document, c: Candidate) -> None:
             g = later.start("a")
             c.designations.append((later.group("a"), None, Part(head.element_id, positions[g], positions[later.end("a") - 1] + 1)))
             k = later.end()
+        if respect := RESPECT.match(clean, k):  # "“master”, in relation to a vessel, means …"
+            k = respect.end()
         k = connector.end() if (connector := DEFINIENS_CONNECTOR.match(clean, k)) else k
         found = _after(d, head, k, clean, positions)
         c.definiens = _list_parts(d, c, found)
