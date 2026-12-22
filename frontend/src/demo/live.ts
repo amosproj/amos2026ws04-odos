@@ -91,6 +91,19 @@ export function pdfProblem(file: File): string | null {
 
 const API = "/api";
 const UNREACHABLE = "The ODOS backend is not reachable. Start it (see the README) and try again.";
+/** An error answer without an explanation of its own. The proxy in front of the backend answers 502-504 or an empty 500 when
+ *  the backend does not run; any other 5xx came from the backend itself, so it must not be called unreachable. */
+const statusMessage = (status: number, empty: boolean) => ((status >= 502 && status <= 504) || (status >= 500 && empty) ? UNREACHABLE
+  : status >= 500 ? `The ODOS backend reported an internal error (HTTP ${status}). Try again; if it keeps happening, check the backend log.`
+    : `The request failed (HTTP ${status}).`);
+/** The error of an answer that was not OK: the backend's own explanation and code when it sends them. */
+async function errorOf(res: Response): Promise<HttpError> {
+  const text = await res.text().catch(() => "");
+  let body: { detail?: unknown; code?: unknown } | null = null;
+  try { body = JSON.parse(text); } catch { /* not the backend's JSON */ }
+  const code = res.headers.get("X-ODOS-Error") ?? (typeof body?.code === "string" ? body.code : undefined);
+  return new HttpError(typeof body?.detail === "string" ? body.detail : statusMessage(res.status, !text.trim()), res.status, code);
+}
 export const pdfUrl = (job: string) => `${API}/jobs/${job}/pdf`;
 export const fileUrl = (job: string, name: string, download = false) => `${API}/jobs/${job}/files/${name}${download ? "?download=true" : ""}`;
 
@@ -115,6 +128,9 @@ export class UnreachableError extends Error {
   }
 }
 
+/** The backend did not answer, or answered with a server error: worth asking again, unlike a refusal (4xx). */
+export const isOutage = (e: unknown) => e instanceof UnreachableError || (e instanceof HttpError && e.status >= 500);
+
 async function request(url: string, init?: RequestInit): Promise<Response> {
   let res: Response;
   try {
@@ -122,12 +138,7 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   } catch {
     throw new UnreachableError();
   }
-  if (!res.ok) {
-    const body = await res.json().then((b: { detail?: unknown; code?: unknown }) => b, () => null);
-    const detail = typeof body?.detail === "string" ? body.detail : null;
-    const code = res.headers.get("X-ODOS-Error") ?? (typeof body?.code === "string" ? body.code : null);
-    throw new HttpError(detail ?? (res.status >= 500 ? UNREACHABLE : `The request failed (HTTP ${res.status}).`), res.status, code ?? undefined);
-  }
+  if (!res.ok) throw await errorOf(res);
   return res;
 }
 
@@ -142,10 +153,7 @@ async function callOptional<T>(url: string): Promise<T | null> {
     throw new UnreachableError();
   }
   if (res.status === 404) return null;
-  if (!res.ok) {
-    const detail = await res.json().then((b: { detail?: unknown }) => (typeof b.detail === "string" ? b.detail : null), () => null);
-    throw new HttpError(detail ?? (res.status >= 500 ? UNREACHABLE : `The request failed (HTTP ${res.status}).`), res.status);
-  }
+  if (!res.ok) throw await errorOf(res);
   return res.json() as Promise<T>;
 }
 
@@ -198,6 +206,8 @@ export async function openStoredDocument(id: string, localPdf?: Blob): Promise<{
 /** The most recently stored documents, newest first; empty when the backend does not keep documents in its database. */
 export const listDocuments = () => call<StoredDocument[]>(`${API}/documents`);
 
+const JOB_POLL_FAILURES = 10; // consecutive failed polls (one a second) before processing is reported as lost
+
 /** Uploads the PDF, polls its job until it ends and loads the results; `onStage` gets the current stage. The backend
  *  recognizes German or EU legislation itself. Throws an Error with the backend's explanation when the PDF is refused
  *  or the backend is unreachable, a ProcessingError when its type is not recognised or processing fails, and a
@@ -206,6 +216,7 @@ export async function processPdf(file: File, onStage: (stage: string) => void, s
   onStage("uploading");
   let job = await uploadPdf(file);
   let cancellationRequested = false;
+  let failures = 0;
   const requestCancel = async () => {
     if (!signal?.aborted || cancellationRequested) return;
     cancellationRequested = true;
@@ -221,7 +232,13 @@ export async function processPdf(file: File, onStage: (stage: string) => void, s
       signal?.addEventListener("abort", done, { once: true }); // an abort sends the cancel request without waiting for the poll
     });
     await requestCancel();
-    job = await call<Job>(`${API}/jobs/${job.id}`);
+    try {
+      job = await getJob(job.id);
+      failures = 0;
+    } catch (e) {
+      // the document goes on being processed on the server: a short interruption is no reason to give it up
+      if (!isOutage(e) || ++failures > JOB_POLL_FAILURES) throw e;
+    }
   }
   if (job.status === "cancelled") {
     releaseJob(job.id, job.persistent);
@@ -417,7 +434,7 @@ export async function watchRuleExtraction(jobId: string, onStatus: (s: RuleExtra
       onStatus(status);
       if (!extractionActive(status)) return status;
     } catch (e) {
-      if (!(e instanceof UnreachableError || (e instanceof HttpError && e.status >= 500))) throw e; // a restarting backend is a pause, not an answer
+      if (!isOutage(e)) throw e; // a restarting backend is a pause, not an answer
       if (++failures >= POLL_FAILURES) throw new ExtractionWaitError("connection", "The connection to the ODOS backend was lost. The extraction may still be running on the server.");
     }
     if (Date.now() >= deadline) throw new ExtractionWaitError("timeout", "The extraction is taking longer than expected. It may still be running on the server.");
