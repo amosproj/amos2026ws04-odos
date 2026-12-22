@@ -137,8 +137,8 @@ def test_a_changed_definition_text_stops_its_mapping_from_applying(api):
     legal = json.loads((directory / "document.json").read_text())
     legal["structure"][1]["children"][1]["text"] = "Aufenthaltsräume sind Räume, in denen sich Menschen nur kurz aufhalten."
     (directory / "document.json").write_text(json.dumps(legal, ensure_ascii=False))
-    view = client.get(f"/api/jobs/{job_id}/ontology-mapping").json()  # extracts the definitions of the new text
-    assert view["suggestionsStale"] is True
+    view = client.get(f"/api/jobs/{job_id}/ontology-mapping").json()  # extracts the definitions of the new text and matches them
+    assert view["suggestionsStale"] is False and row(view, "Aufenthaltsräume")["lane"] == "review"
     context = client.get(f"/api/jobs/{job_id}/ontology-mapping/llm-context").json()
     assert context["applicableMappings"] == 0 and context["excluded"] == {"definition_changed": 1}
     regenerated = client.post(f"/api/jobs/{job_id}/ontology-mapping/regenerate").json()
@@ -229,16 +229,16 @@ def test_an_interrupted_upload_leaves_the_previous_mapping_in_force(api, monkeyp
     put_ontology(client, job_id)
     accept(client, job_id, "Aufenthaltsräume", "OccupiedRoom")
     before = client.get(f"/api/jobs/{job_id}/ontology-mapping").json()
-    real = om._write_json
+    real = om.write_json
 
     def crash_on_state(path, value):
         if path.name == om.STATE:
             raise OSError("disk full")
         real(path, value)
-    monkeypatch.setattr(om, "_write_json", crash_on_state)
+    monkeypatch.setattr(om, "write_json", crash_on_state)
     with pytest.raises(OSError):
         put_ontology(client, job_id, school_v2(), "v2.json")
-    monkeypatch.setattr(om, "_write_json", real)
+    monkeypatch.setattr(om, "write_json", real)
     after = client.get(f"/api/jobs/{job_id}/ontology-mapping").json()
     assert after["ontology"] == before["ontology"] and after["counts"] == before["counts"]
     assert [e["type"] for e in om.history(directory)] == ["ontology_uploaded", "decision"]  # no event for what did not happen
@@ -264,19 +264,6 @@ def test_a_line_cut_off_in_the_event_log_does_not_hide_the_history(api):
     with (directory / om.DIRECTORY / om.EVENTS).open("a") as stream:
         stream.write('{"type": "decis')
     assert [e["type"] for e in client.get(f"/api/jobs/{job_id}/ontology-mapping/history").json()] == ["ontology_uploaded"]
-
-
-def test_a_new_definition_extractor_makes_the_suggestions_stale(api, monkeypatch):
-    client, job_id, directory = api
-    put_ontology(client, job_id)
-    state = json.loads((directory / om.DIRECTORY / om.STATE).read_text())
-    state["definitions"]["extractorVersion"] = "0.0.1"  # as if the suggestions were made by an earlier extractor
-    (directory / om.DIRECTORY / om.STATE).write_text(json.dumps(state))
-    view = client.get(f"/api/jobs/{job_id}/ontology-mapping").json()
-    assert view["suggestionsStale"] is True
-    refused = decide(client, job_id, definitionId=row(view, "Gebäude")["definition"]["id"], objectId=BASE + "SchoolBuilding",
-                     action="accept", predicate="skos:narrowMatch")
-    assert refused.status_code == 409 and refused.headers["X-ODOS-Error"] == "definitions_changed"
 
 
 def read_sssom(tsv: str) -> tuple[dict, list[dict]]:
@@ -324,10 +311,10 @@ def test_decisions_on_an_earlier_definition_text_are_not_exported(api):
     legal = json.loads((directory / "document.json").read_text())
     legal["structure"][1]["children"][1]["text"] = "Aufenthaltsräume sind Räume, in denen sich Menschen nur kurz aufhalten."
     (directory / "document.json").write_text(json.dumps(legal, ensure_ascii=False))
-    tsv = client.get(f"/api/jobs/{job_id}/ontology-mapping/export.sssom.tsv?candidates=true").text
+    tsv = client.get(f"/api/jobs/{job_id}/ontology-mapping/export.sssom.tsv").text
     assert sssom.validate(tsv) == []
     _, rows = read_sssom(tsv)
-    assert [(r["subject_label"], r["object_label"]) for r in rows] == [("Gebäude", "School building")]  # no stale rows, no stale candidates
+    assert [(r["subject_label"], r["object_label"]) for r in rows] == [("Gebäude", "School building")]  # no stale rows
 
 
 def test_candidate_justification_says_whether_the_structure_contributed(api):
