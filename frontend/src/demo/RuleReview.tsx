@@ -1,4 +1,4 @@
-// The Rule Validation page of the extracted rules, one rule at a time, in three panels: on the left the rule navigation (rule
+// The Rule Review page of the extracted rules, one rule at a time, in three panels: on the left the rule navigation (rule
 // types, what the rules contain, review status, export), in the centre the selected rule in a structured, human-readable form
 // with Accept / Edit / Reject, and on the right the document context (the original PDF and the Rule JSON record; RuleContext.tsx).
 // Everything is read from the Rule JSON 3.0 rule set as stored: a part of a rule or a check result is shown only when the
@@ -6,8 +6,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "../components/Icon";
-import type { DocElement } from "../types";
 import { NAME_MISSING, NOT_ACCEPTABLE, REVIEW_NO_BACKEND, REVIEW_STALE, REVIEW_UNAVAILABLE, REVIEW_UNIDENTIFIED, reviewStateLine, type ReviewState } from "./ReviewControls";
+import { PageHead } from "./PageHead";
+import { useFormInView } from "./useFormInView";
 import { RuleStatus } from "./RuleQueue";
 import type { SourceHighlight } from "./sourceMap";
 import { NUMERIC_OPERATORS, OPERATOR_LABEL, pathKey } from "./ruleEdit";
@@ -16,7 +17,7 @@ import {
   type Overview, type ReviewFilter, type RuleCategory, type RuleItem,
 } from "./ruleResults";
 import type { ReviewApi } from "./useRuleReviews";
-import type { CorrectionSuggestion, ExportReadiness, Rejection } from "./live";
+import type { CorrectionSuggestion, ExportReadiness } from "./live";
 import { Rule3View, ScopeView } from "./Rule3View";
 import { kind3 } from "./rule3";
 
@@ -37,7 +38,7 @@ export function ExportReadinessLine({ accepted, plan }: { accepted: number; plan
   let tone: "ok" | "partial" | "blocked" | "idle" = "idle";
   let text = "Export available once a rule is accepted";
   if (plan?.outdated) text = "Updating the export plan…";
-  else if (accepted > 0 && status === "complete") { tone = "ok"; text = `Export ready: all ${plan?.exportableCount ?? accepted} accepted ${(plan?.exportableCount ?? accepted) === 1 ? "rule" : "rules"} can be exported`; }
+  else if (accepted > 0 && status === "complete") { tone = "ok"; const n = plan?.exportableCount ?? accepted; text = `Export ready: ${n === 1 ? "the accepted rule" : `all ${n} accepted rules`} can be exported`; }
   else if (accepted > 0 && status === "partial") { tone = "partial"; text = `Export partial: ${plan?.exportableCount} of ${plan?.acceptedCount} accepted rules can be exported`; }
   else if (accepted > 0 && status === "blocked") { tone = "blocked"; text = "Export blocked: see the notes below the download button"; }
   return (
@@ -48,55 +49,28 @@ export function ExportReadinessLine({ accepted, plan }: { accepted: number; plan
   );
 }
 
-export function ValidationHeader({ filename, numPages, total, decided, tally, exportPlan }: { filename: string; numPages: number; total: number; decided: number; tally?: { accepted: number; pending: number; rejected: number } | null; exportPlan?: ExportReadiness }) {
-  const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
+/** The title row of the page: how far the review is, whether the accepted rules can be exported, and the way on. */
+export function ReviewHead({ total, loading, progress, tally, exportPlan, onContinue }: {
+  total: number; /** The decisions are not known yet: no progress is claimed. */ loading?: boolean; progress: { decided: number; percent: number }; tally: { accepted: number; pending: number; rejected: number } | null; exportPlan?: ExportReadiness; onContinue?: () => void;
+}) {
+  const share = (n: number) => `${total ? (n / total) * 100 : 0}%`;
   return (
-    <header className="rv-pagehead">
-      <div className="rv-pagehead-title">
-        <span className="rv-pagehead-icon"><Icon name="scale" size={34} /></span>
-        <div>
-          <h1 className="rv-h1">Rule Review</h1>
-          <p className="rv-lead">Review, validate and refine the extracted rules. Select a rule, check its source in the PDF and its Rule JSON, then accept, edit or reject it.</p>
-        </div>
-      </div>
-      <div className="rv-doccard" aria-label="Document">
-        <span className="rv-doccard-icon"><Icon name="file" size={22} /></span>
-        <div className="rv-doccard-text">
-          <p className="rv-doccard-name" title={filename}>{filename}</p>
-          <p className="rv-doccard-meta">{numPages} {numPages === 1 ? "page" : "pages"} · {total} extracted {total === 1 ? "rule" : "rules"}</p>
-        </div>
-        <span className={`rv-pill${decided === total && total > 0 ? " done" : ""}`} title="Rules with a human decision (accepted or rejected)">
-          <span className="rv-pill-dot" aria-hidden="true" />{decided} / {total} reviewed
-        </span>
-        {tally && <ExportReadinessLine accepted={tally.accepted} plan={exportPlan} />}
-        {tally && (
-          <div className="rv-tally" aria-label="Review progress by decision">
-            <span className="rv-seg" aria-hidden="true"><span className="accepted" style={{ width: pct(tally.accepted) }} /><span className="rejected" style={{ width: pct(tally.rejected) }} /></span>
-            <span className="rm accepted" title={`${tally.accepted} accepted`} aria-label={`${tally.accepted} accepted`}><Icon name="check" size={12} />{tally.accepted}</span>
-            <span className="rm pending" title={`${tally.pending} pending`} aria-label={`${tally.pending} pending`}><Icon name="clock" size={12} />{tally.pending}</span>
-            <span className="rm rejected" title={`${tally.rejected} rejected`} aria-label={`${tally.rejected} rejected`}><Icon name="x" size={12} />{tally.rejected}</span>
-          </div>
-        )}
-      </div>
-    </header>
-  );
-}
-
-export function ValidationFooter({ decided, total, percent, onBack, onContinue }: { decided: number; total: number; percent: number; onBack: () => void; onContinue?: () => void }) {
-  return (
-    <footer className="rv-footer">
-      <button type="button" className="btn" onClick={onBack}><Icon name="back" size={16} />Back to Document</button>
-      <div className="rv-progress-wrap">
-        <span className="rv-progress-text"><strong>{decided} / {total}</strong> rules reviewed</span>
-        <div className="rv-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={`${decided} of ${total} rules reviewed`}>
-          <span style={{ width: `${percent}%` }} />
-        </div>
-        <span className="rv-progress-pct">{percent} %</span>
-      </div>
-      {onContinue
-        ? <button type="button" className="btn primary" onClick={onContinue}>Continue to Compliance Validation<Icon name="chevron-right" size={16} /></button>
-        : <span />}
-    </footer>
+    <PageHead title="Rule Review" lead="Compare each rule with its source in the PDF, then accept, edit or reject it."
+              actions={(
+                <>
+                  {loading ? <p className="rv-progress-block rv-progress-text" role="status">Loading the review decisions…</p> : <div className="rv-progress-block">
+                    <div className="rv-progress-line">
+                      <span className="rv-progress-text"><strong>{progress.decided} / {total}</strong> rules reviewed</span>
+                      <span className="rv-seg" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} aria-label={`${progress.decided} of ${total} rules reviewed`}>
+                        {tally ? <><span className="accepted" style={{ width: share(tally.accepted) }} /><span className="rejected" style={{ width: share(tally.rejected) }} /></> : <span className="accepted" style={{ width: `${progress.percent}%` }} />}
+                      </span>
+                      {tally && tally.rejected > 0 && <span className="rv-tally-rejected">{tally.rejected} rejected</span>}
+                    </div>
+                    {tally && <ExportReadinessLine accepted={tally.accepted} plan={exportPlan} />}
+                  </div>}
+                  {onContinue && <button type="button" className={`btn${total > 0 && progress.decided === total ? " primary" : ""}`} onClick={onContinue}>Continue to Compliance Validation<Icon name="chevron-right" size={16} /></button>}
+                </>
+              )} />
   );
 }
 
@@ -131,23 +105,29 @@ interface SidebarProps {
   onFilter: (f: ReviewFilter) => void;
   /** Rules of the chosen category with this status. */
   countOf: (f: ReviewFilter) => number;
-  onOverview: () => void;
   search: string;
   onSearch: (q: string) => void;
-  /** Rules left in the sequence by the current filters and search. */
+  /** Rules left in the list by the current filters and search. */
   shown: number;
   exporting: boolean;
   onDownload: () => void;
-  ruleDownload?: { href: string; name: string };
+  /** What stands behind the ⋯ button. */
   menu: ReactNode;
+  /** The rule list. */
+  children: ReactNode;
 }
 
-export function ReviewSidebar({ ov, api, items, category, onCategory, filters, filter, onFilter, countOf, onOverview, search, onSearch, shown, exporting, onDownload, ruleDownload, menu }: SidebarProps) {
+const STATUS_ICON: Record<ReviewFilter, IconName> = { all: "layers", pending: "clock", accepted: "check", rejected: "x", edited: "edit", flagged: "alert", assess: "user", clear: "check", invalid: "braces", reviewed: "check-square" };
+/** The reviewer's own states are always on screen; the checks and the kinds of rule are behind "More filters". */
+const CHECK_FILTERS: ReviewFilter[] = ["flagged", "assess", "clear", "invalid"];
+
+export function ReviewSidebar({ ov, api, items, category, onCategory, filters, filter, onFilter, countOf, search, onSearch, shown, exporting, onDownload, menu, children }: SidebarProps) {
   const ready = api.kind === "ready";
   const accepted = ready ? api.data.counts.accepted : 0;
   const exportInfo = ready ? api.data.export : undefined;
   const setProblems = ready ? api.data.setIssues?.length ?? 0 : 0; // a problem of the rule set itself (a declaration, a scope) blocks the export too
   const types = useMemo(() => typeCounts(items), [items]);
+  const scopes = useMemo(() => items.filter(isScopeItem).length, [items]); // listed and reviewed like rules, but not counted as rules
   const facets = useMemo(() => {
     const all = items.filter((r) => !isScopeItem(r)).map((r) => ruleFacets(r.effective)); // a scope is not a rule: it has no facets
     return FACETS.map((f) => ({ facet: f, count: all.filter((x) => x[f]).length })).filter((f) => f.count > 0);
@@ -155,94 +135,65 @@ export function ReviewSidebar({ ov, api, items, category, onCategory, filters, f
   const cat = (key: RuleCategory, label: string, icon: IconName, count: number, title?: string) => (
     <li key={key}>
       <button type="button" className="rv-nav-row" aria-pressed={category === key} onClick={() => onCategory(key)} title={title}>
-        <Icon name={icon} size={18} /><span className="rv-nav-label">{label}</span><span className="rv-count">{count}</span>
+        <Icon name={icon} size={15} /><span className="rv-nav-label">{label}</span><span className="rv-count">{count}</span>
       </button>
     </li>
   );
-  const STATUS_ICON: Record<ReviewFilter, IconName> = { all: "layers", pending: "clock", accepted: "check", rejected: "x", edited: "edit", flagged: "alert", assess: "user", clear: "check", invalid: "braces", reviewed: "check-square" };
   const statusRow = (f: ReviewFilter) => (
     <li key={f}>
       <button type="button" className={`rv-nav-row rv-status-row ${f}`} aria-pressed={filter === f} onClick={() => onFilter(f)}>
-        <span className={`rm-dot ${f}`} aria-hidden="true"><Icon name={STATUS_ICON[f]} size={12} /></span>
-        <span className="rv-nav-label">{STATUS_LABEL[f]}</span><span className="rv-count">{countOf(f)}</span>
+        <span className={`rm-dot ${f}`} aria-hidden="true"><Icon name={STATUS_ICON[f]} size={11} /></span>
+        <span className="rv-nav-label">{STATUS_LABEL[f]}</span>{(f === "all" || api.kind !== "loading") && <span className="rv-count">{countOf(f)}</span>}
       </button>
     </li>
   );
+  const checks = CHECK_FILTERS.filter((f) => filters.includes(f));
+  const more = [checks.includes(filter) ? STATUS_LABEL[filter] : null, category === "all" ? null : category.startsWith("type:") ? TYPE_PLURAL[category.slice(5)] ?? category.slice(5).replace(/_/g, " ") : FACET_UI[category.slice(4) as (typeof FACETS)[number]]?.label].filter(Boolean);
   return (
-    <aside className="rex-side rv-side" aria-label="Rule navigation">
+    <aside className="rv-side" aria-label="Rule navigation">
       <div className="rv-side-head">
-        <Icon name="scale" size={20} />
         <h2>Rules ({ov.total})</h2>
-        <button type="button" className="rex-icon-btn rv-list-btn" onClick={onOverview} title="Rule list: search, order and jump to any rule" aria-label="Rule list">
-          <Icon name="list" size={18} />
-        </button>
+        {menu}
       </div>
-
       <label className="rex-search rv-find">
         <Icon name="search" size={14} />
         <input type="search" placeholder="Find a rule…" value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Find a rule by title or citation" />
       </label>
-      {search.trim() && <p className="rex-side-note" role="status">{shown} of {ov.total} rules match</p>}
-
-      <div className="rv-status" role="group" aria-labelledby="rv-status-h">
-        <h3 className="rv-side-h" id="rv-status-h">Review status</h3>
-        <ul className="rv-nav">
-          {filters.filter((f) => f !== "flagged" && f !== "assess" && f !== "clear" && f !== "invalid").map((f) => statusRow(f))}
+      <ul className="rv-states" aria-label="Review status">{filters.filter((f) => !CHECK_FILTERS.includes(f)).map(statusRow)}</ul>
+      <details className="rv-more">
+        <summary>More filters{more.length > 0 && <strong> · {more.join(", ")}</strong>}</summary>
+        {checks.length > 0 && <><h3 className="rv-side-h" id="rv-checks-h">Automatic checks</h3><ul className="rv-nav" aria-labelledby="rv-checks-h">{checks.map(statusRow)}</ul></>}
+        <h3 className="rv-side-h" id="rv-types-h">Rule types</h3>
+        <ul className="rv-nav" aria-labelledby="rv-types-h">
+          {cat("all", "All rules", "layers", ov.total)}
+          {types.map(({ type, count }) => cat(`type:${type}`, TYPE_PLURAL[type] ?? type.replace(/_/g, " "), TYPE_ICON[type] ?? "file", count, `Rule type: ${type.replace(/_/g, " ")}`))}
         </ul>
-        {filters.includes("flagged") && (
-          <>
-            <h3 className="rv-side-h" id="rv-checks-h">Automatic checks</h3>
-            <ul className="rv-nav" aria-labelledby="rv-checks-h">{statusRow("flagged")}{filters.includes("assess") && statusRow("assess")}{filters.includes("clear") && statusRow("clear")}</ul>
-          </>
-        )}
-        {filters.includes("invalid") && (
-          <>
-            <h3 className="rv-side-h" id="rv-valid-h">Rule JSON validity</h3>
-            <ul className="rv-nav" aria-labelledby="rv-valid-h">{statusRow("invalid")}</ul>
-          </>
-        )}
-        {ov.flagged > 0 && !filters.includes("flagged") && <p className="rex-side-note">{ov.flagged} with potential issues</p>}
-      </div>
-
-      <nav aria-label="Rule types">
-        <details className="rv-group" open>
-          <summary className="rv-side-h">Rule types</summary>
-          <ul className="rv-nav">
-            {cat("all", "All rules", "layers", ov.total)}
-            {types.map(({ type, count }) => cat(`type:${type}`, TYPE_PLURAL[type] ?? type.replace(/_/g, " "), TYPE_ICON[type] ?? "file", count, `Rule type: ${type.replace(/_/g, " ")}`))}
-          </ul>
-        </details>
-        {facets.length > 0 && (
-          <details className="rv-group">
-            <summary className="rv-side-h">Contains</summary>
-            <ul className="rv-nav">
-              {facets.map(({ facet, count }) => cat(`has:${facet}`, FACET_UI[facet].label, FACET_UI[facet].icon, count, FACET_UI[facet].title))}
-            </ul>
-          </details>
-        )}
-      </nav>
-
-      <div className="rex-side-foot">
-        {ready && (
-          <button type="button" className="btn rex-side-btn" disabled={accepted === 0 || exporting || !!exportInfo?.outdated || exportInfo?.status === "blocked"} onClick={onDownload}
+        {facets.length > 0 && <>
+          <h3 className="rv-side-h" id="rv-facets-h">Contains</h3>
+          <ul className="rv-nav" aria-labelledby="rv-facets-h">{facets.map(({ facet, count }) => cat(`has:${facet}`, FACET_UI[facet].label, FACET_UI[facet].icon, count, FACET_UI[facet].title))}</ul>
+        </>}
+      </details>
+      <p className="rv-side-count" role="status">
+        <span>{shown < items.length ? `${shown} of ${items.length} match` : scopes > 0 ? `All ${ov.total} rules and ${scopes} scope${scopes === 1 ? "" : "s"}` : `All ${ov.total} rules`}</span>
+        {(filter !== "all" || category !== "all" || search.trim()) && <button type="button" className="link" onClick={() => { onFilter("all"); onCategory("all"); onSearch(""); }}>Clear</button>}
+      </p>
+      {children}
+      {ready && (
+        <div className="rv-side-foot">
+          <button type="button" className="btn" disabled={accepted === 0 || exporting || !!exportInfo?.outdated || exportInfo?.status === "blocked"} onClick={onDownload}
                   title={exportInfo?.message ?? (accepted > 0 ? "The accepted rules as a self-contained Rule JSON 3.0 rule set (status approved); rejected and open rules are not included" : "No rule has been accepted yet")}>
             <Icon name="download" size={16} />Download approved rules{exportInfo?.status === "partial" || exportInfo?.status === "blocked" ? ` (${exportInfo.exportableCount} of ${exportInfo.acceptedCount})` : accepted > 0 ? ` (${accepted})` : ""}
           </button>
-        )}
-        {ready && exportInfo && (exportInfo.accepted > 0 || exportInfo.outdated) && (exportInfo.status
-          ? <ExportPlanNote plan={exportInfo} onFilter={onFilter} onCategory={onCategory} />
-          : exportInfo.blockedBy.length > 0 // an older backend without the export plan
-            ? <p className="rv-exportnote blocked" role="status"><Icon name="braces" size={14} /><span>Export blocked: {exportInfo.blockedBy.length} accepted {exportInfo.blockedBy.length === 1 ? "rule is" : "rules are"} not valid Rule JSON 3.0 within the rule set. <button type="button" className="link" onClick={() => onFilter("invalid")}>Show {exportInfo.blockedBy.length === 1 ? "it" : "them"}</button></span></p>
-            : (exportInfo.blockedByScopes?.length ?? 0) > 0
-              ? <p className="rv-exportnote blocked" role="status"><Icon name="cube" size={14} /><span>Export blocked: {exportInfo.blockedByScopes!.length} {exportInfo.blockedByScopes!.length === 1 ? "scope decides" : "scopes decide"} where accepted rules apply but {exportInfo.blockedByScopes!.length === 1 ? "is" : "are"} not accepted ({exportInfo.blockedByScopes!.map((k) => k.slice(6)).join(", ")}). <button type="button" className="link" onClick={() => onCategory("type:scope")}>Review the scopes</button></span></p>
-            : setProblems > 0
-              ? <p className="rv-exportnote blocked" role="status"><Icon name="braces" size={14} /><span>Export blocked: the rule set itself has {setProblems} problem{setProblems === 1 ? "" : "s"} (a declaration or a scope), listed above the rules.</span></p>
-              : <p className="rv-exportnote ok" role="status"><Icon name="check" size={14} /><span>{exportInfo.accepted} accepted {exportInfo.accepted === 1 ? "rule is" : "rules are"} ready to export</span></p>
-        )}
-        {ruleDownload && <a className="btn rex-side-btn" href={ruleDownload.href} download={ruleDownload.name} title="The extracted rules.json as stored, without review decisions"><Icon name="download" size={16} />Download Rule JSON (original)</a>}
-        {menu}
-      </div>
-      <p className="rex-side-note">Every rule is a draft written by an AI model until a person has reviewed it.</p>
+          {exportInfo && (exportInfo.accepted > 0 || exportInfo.outdated) && (exportInfo.status
+            ? <ExportPlanNote plan={exportInfo} onFilter={onFilter} onCategory={onCategory} />
+            : exportInfo.blockedBy.length > 0 // an older backend without the export plan
+              ? <p className="rv-exportnote blocked" role="status"><Icon name="braces" size={14} /><span>Export blocked: {exportInfo.blockedBy.length} accepted {exportInfo.blockedBy.length === 1 ? "rule is" : "rules are"} not valid Rule JSON 3.0 within the rule set. <button type="button" className="link" onClick={() => onFilter("invalid")}>Show {exportInfo.blockedBy.length === 1 ? "it" : "them"}</button></span></p>
+              : (exportInfo.blockedByScopes?.length ?? 0) > 0
+                ? <p className="rv-exportnote blocked" role="status"><Icon name="cube" size={14} /><span>Export blocked: {exportInfo.blockedByScopes!.length} {exportInfo.blockedByScopes!.length === 1 ? "scope decides" : "scopes decide"} where accepted rules apply but {exportInfo.blockedByScopes!.length === 1 ? "is" : "are"} not accepted ({exportInfo.blockedByScopes!.map((k) => k.slice(6)).join(", ")}). <button type="button" className="link" onClick={() => onCategory("type:scope")}>Review the scopes</button></span></p>
+                : setProblems > 0 && <p className="rv-exportnote blocked" role="status"><Icon name="braces" size={14} /><span>Export blocked: the rule set itself has {setProblems} problem{setProblems === 1 ? "" : "s"} (a declaration or a scope), listed above the rules.</span></p>
+          )}
+        </div>
+      )}
     </aside>
   );
 }
@@ -304,8 +255,6 @@ interface CardProps {
   scope: string | null;
   onPrevious: () => void;
   onNext: () => void;
-  elements: Map<string, DocElement>;
-  numPages: number;
   onShowInPdf?: (elementId: string) => void;
   /** Shows a source passage in the PDF panel on this page. */
   onGoToSource?: (elementId: string) => void;
@@ -313,6 +262,7 @@ interface CardProps {
   highlights: SourceHighlight[];
   /** Opens another rule of the set (Rule JSON 3.0: a derogation, a dependency, a reference). */
   onSelectRule?: (id: string) => void;
+  unsaved?: boolean;
   review: ReviewState;
   reviewer: string;
   onReviewer: (name: string) => void;
@@ -321,34 +271,32 @@ interface CardProps {
   onAdvance?: (on: boolean) => void;
 }
 
-export function ReviewMain({ rule, position, count, scope, onPrevious, onNext, onShowInPdf, onGoToSource, highlights, review, reviewer, onReviewer, advance, onAdvance, onSelectRule }: CardProps) {
+export function ReviewMain({ rule, position, count, scope, onPrevious, onNext, onShowInPdf, onGoToSource, highlights, review, reviewer, onReviewer, advance, onAdvance, onSelectRule, unsaved }: CardProps) {
   const isScope = isScopeItem(rule);
   const kind = isScope ? "Scope" : kind3(rule.effective);
   return (
-    <section className="rex-main rv-center" aria-label="Review rule">
+    <section className="rv-center" aria-label="Review rule">
       <header className="rv-center-head">
         <nav className="rex-pager" aria-label="Rule navigation">
-          <button type="button" className="rex-pager-btn" onClick={onPrevious} disabled={position <= 1} aria-label="Previous rule" title="Previous rule (←)"><Icon name="chevron-left" size={18} /></button>
-          <button type="button" className="rex-pager-btn" onClick={onNext} disabled={position >= count} aria-label="Next rule" title="Next rule (→)"><Icon name="chevron-right" size={18} /></button>
+          <button type="button" className="rv-iconbtn" onClick={onPrevious} disabled={position <= 1} aria-label="Previous rule" title="Previous rule (←)"><Icon name="chevron-left" size={16} /></button>
+          <button type="button" className="rv-iconbtn" onClick={onNext} disabled={position >= count} aria-label="Next rule" title="Next rule (→)"><Icon name="chevron-right" size={16} /></button>
           <span className="rex-pager-pos" aria-live="polite">{isScope ? "Scope · item" : "Rule"} {position} of {count}{scope ? <small> · {scope}</small> : null}</span>
         </nav>
         <div className="rv-chips">
-          <span className={`rex-kind${rule.type === "definition" ? " def" : ""}`}>{kind}</span>
+          <span className={`rex-kind${rule.type === "definition" ? " definition" : ""}`}>{kind}</span>
           <SourceButtons highlights={highlights} onShowInPdf={onShowInPdf} onGoToSource={onGoToSource} />
         </div>
       </header>
-      <div className="rv-title-row">
-        <h2 className="rv-title"><span className="rv-title-fallback">{rule.title}</span></h2>
-        <RuleStatus rule={rule} />
-      </div>
-      <p className="rv-meta"><span>{isScope ? "Scope ID" : "Rule ID"}</span><code className="rv-id">{isScope ? String(rule.effective.id ?? rule.id) : rule.id}</code></p>
-
-      <article className="rex-card" aria-label={rule.title}>
+      <article className="rv-card" aria-label={rule.title}>
+        <h2 className="rv-title">{rule.title}</h2>
+        <div className="rv-meta">
+          <RuleStatus rule={rule} unsaved={unsaved} />
+          <span className="rv-meta-id">{isScope ? "Scope ID" : "Rule ID"} <code className="rv-id">{isScope ? String(rule.effective.id ?? rule.id) : rule.id}</code></span>
+        </div>
         {isScope ? <ScopeView scope={rule} onSelectRule={onSelectRule} onShowInPdf={onGoToSource ?? onShowInPdf} />
           : <><GoverningScopes ruleId={rule.id} api={review.api} onSelectRule={onSelectRule} /><Rule3View rule={rule} onSelectRule={onSelectRule} onShowInPdf={onGoToSource ?? onShowInPdf} /></>}
-        {review.issues && <InvalidNotice issues={review.issues} />}
         {review.entry?.suggestion && <SuggestionPanel suggestion={review.entry.suggestion} noun={isScope ? "scope" : "rule"}
-          onUse={review.api.kind === "ready" ? () => review.openEdit("json", review.entry!.suggestion!.record) : undefined} />}
+          onUse={review.api.kind === "ready" && review.form === null ? () => review.openEdit(review.entry!.suggestion!.record) : undefined} />}
         <Decision review={review} reviewer={reviewer} onReviewer={onReviewer} advance={advance} onAdvance={onAdvance} />
       </article>
     </section>
@@ -414,21 +362,6 @@ function GoverningScopes({ ruleId, api, onSelectRule }: { ruleId: string; api: R
   );
 }
 
-/** The rule is not valid Rule JSON 3.0 within its rule set: what is wrong, and the two ways out. Structural validity is its own
- *  fact, apart from the decision and from the automatic checks (which can say "no issues" for a rule the schema refuses). */
-function InvalidNotice({ issues }: { issues: string[] }) {
-  return (
-    <div className="rv-invalid" role="note" aria-label="Rule JSON validation">
-      <Icon name="braces" size={18} />
-      <div>
-        <strong>Not valid Rule JSON 3.0 within its rule set: this rule cannot be accepted yet.</strong>
-        <ul>{issues.map((i) => <li key={i}><code>{i}</code></li>)}</ul>
-        <p>Correct it with <em>Edit</em> (advanced editor), or reject it if the passage is not an operative rule. The decision and the automatic checks are separate from this.</p>
-      </div>
-    </div>
-  );
-}
-
 /** The rule's source as compact controls beside the citation: show the passage in the PDF panel, or open it in Document Review.
  *  How precisely the PDF highlight can show it is in the button's tooltip and the PDF legend; a cited passage that is not in the
  *  opened document is never hidden: it gets a visible warning chip. */
@@ -479,95 +412,87 @@ function SuggestionPanel({ suggestion, noun, onUse }: { suggestion: CorrectionSu
 
 // ── decision ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** The decision: a bar that stays at the bottom of the card. A form (why it is rejected, the editor) opens above it, in view
+ *  and with the focus in it, and the bar then holds that form's own buttons. */
 function Decision({ review, reviewer, onReviewer, advance, onAdvance }: { review: ReviewState; reviewer: string; onReviewer: (name: string) => void; advance?: boolean; onAdvance?: (on: boolean) => void }) {
-  const { api, entry, busy, form, setForm, send, openEdit, setError, error, rule, jobId, scopeUncertainty } = review;
+  const { api, entry, busy, form, reason, rejection, change, cancel, openForm, send, openEdit, saveEdit, setError, error, rule, jobId, scopeUncertainty } = review;
   const isScope = isScopeItem(rule);
   const noun = isScope ? "scope" : "rule";
-  // a scope a check cannot decide (unresolved exclusions or conditions, open findings) is accepted only with the reviewer's reason (the backend requires it)
-  const accept = () => { if (scopeUncertainty.length) { setForm(form === "accept" ? null : "accept"); setError(null); } else void send("accept"); };
   const ready = api.kind === "ready" && !!entry;
   const off = !ready || busy;
   const offTitle = api.kind === "stale" ? "The extraction has changed; reload the results" : api.kind === "loading" ? "Loading the review state" : !ready ? REVIEW_UNAVAILABLE : undefined;
   const state = reviewStateLine(entry);
   const nameMissing = error === NAME_MISSING;
   const derogation = !isScope && rule.type === "derogation";
-  // a derogation is rejected either as wrongly extracted (the exception still applies) or as an exception that does not apply;
-  // every opening of the form starts at the conservative choice, also after an earlier rejection of the same rule
-  const [rejectKind, setRejectKind] = useState<Rejection>("extraction_error");
-  useEffect(() => setRejectKind("extraction_error"), [rule.id]);
-  const notApplicable = derogation && rejectKind === "not_applicable";
+  const notApplicable = derogation && rejection === "not_applicable";
+  const { ref: formRef, ask } = useFormInView(form);
   return (
     <section className="rex-decide" aria-label="Your decision">
+      {ready && form && (
+        <div className="rex-form" ref={formRef}>
+          {form === "edit" ? <EditForm review={review} /> : form === "reject" ? <>
+            {/* a derogation is rejected either as wrongly extracted (the exception still applies) or as an exception that does not apply */}
+            {derogation && (
+              <fieldset className="rv-rejectkind">
+                <legend>What does the rejection say about the exception?</legend>
+                <label className="rex-check"><input type="radio" name="rejection" checked={rejection === "extraction_error"} onChange={() => change({ rejection: "extraction_error" })} />
+                  <span><strong>Incorrectly extracted.</strong> The text makes this exception, but the record is wrong. The requirements it changes stay out of the export until the derogation is corrected (edit it and accept it).</span></label>
+                <label className="rex-check"><input type="radio" name="rejection" checked={rejection === "not_applicable"} onChange={() => change({ rejection: "not_applicable" })} />
+                  <span><strong>The exception does not apply.</strong> The requirements it changes are exported without it; your reason is recorded as the justification and named in the export.</span></label>
+              </fieldset>
+            )}
+            {!notApplicable && (entry.requiredBy?.length ?? 0) > 0 && <p className="rex-muted rv-depnote"><Icon name="alert" size={14} />Rejecting it leaves {entry.requiredBy!.length} accepted {entry.requiredBy!.length === 1 ? "rule" : "rules"} out of the export, because {entry.requiredBy!.length === 1 ? "it needs" : "they need"} this {noun}{derogation ? " (the exception still applies)" : ""}: {entry.requiredBy!.join(", ")}.</p>}
+            {notApplicable && (entry.exportedWithoutIt?.length ?? 0) > 0 && <p className="rex-muted rv-depnote"><Icon name="alert" size={14} />{entry.exportedWithoutIt!.join(", ")} will be exported without this exception, as stricter requirements. Choose this only if the exception does not apply.</p>}
+            <label className="rex-field"><span>{notApplicable ? "Why does the exception not apply? (required, recorded in the export)" : `Why is this ${noun} incorrect? (required)`}</span>
+              <textarea rows={3} value={reason} maxLength={2000} onChange={(e) => change({ reason: e.target.value })} /></label>
+          </> : <>
+            <p className="rex-muted rv-depnote"><Icon name="alert" size={14} />A check cannot decide all of this scope ({scopeUncertainty.join("; ")}), so whether the rules it governs apply is uncertain for some cases. Accept only if that is acceptable for the export, and say why; otherwise edit the scope.</p>
+            <label className="rex-field"><span>Why can this scope be accepted as it is? (required)</span>
+              <textarea rows={3} value={reason} maxLength={2000} onChange={(e) => change({ reason: e.target.value })} /></label>
+          </>}
+        </div>
+      )}
+      {ready && !isScope && (entry.blockedByDependency?.length ?? 0) > 0 && (
+        <p className="alert warn rv-depnote" role="note"><Icon name="alert" size={14} />This rule depends on {entry.blockedByDependency!.length === 1 ? "a rule that is" : "rules that are"} not valid Rule JSON 3.0 ({entry.blockedByDependency!.join(", ")}). It is not exported until {entry.blockedByDependency!.length === 1 ? "that rule is" : "they are"} fixed, even when accepted.</p>
+      )}
+
       <div className="rv-actionbar">
-      {state && <p className={`rex-decided ${entry?.state ?? ""}`} role="status">{entry?.state === "accepted" ? <Icon name="check" size={16} /> : entry?.state === "rejected" ? <Icon name="x" size={16} /> : <Icon name="edit" size={16} />}{state}</p>}
-      {entry && entry.state !== "pending" && entry.reason && <p className="rex-muted rex-decided-reason">Reason: {entry.reason}</p>}
-      <h2 className="sr-only">Is this {noun} correct?</h2>
-      <div className="rex-choices" role="group" aria-label="Review actions">
-        <button type="button" className="rex-choice yes" disabled={off || entry?.state === "accepted" || !!review.issues} title={review.issues ? NOT_ACCEPTABLE : offTitle ?? (scopeUncertainty.length ? "The scope is correct as far as it is expressed (asks for a reason: a check cannot decide all of it)" : `The ${noun} is correct`)} aria-expanded={scopeUncertainty.length ? form === "accept" : undefined} onClick={accept}>
-          <Icon name="check" size={18} /><span className="rex-choice-main">Accept</span>
-        </button>
-        <button type="button" className="rex-choice" disabled={off} title={offTitle ?? `Change the ${noun}`} aria-expanded={form === "edit"} onClick={() => (form === "edit" ? setForm(null) : openEdit())}>
-          <Icon name="edit" size={18} /><span className="rex-choice-main">Edit</span>
-        </button>
-        <button type="button" className="rex-choice no" disabled={off || entry?.state === "rejected"} title={offTitle ?? `The ${noun} is incorrect (asks for a reason)`} aria-expanded={form === "reject"} onClick={() => { setForm(form === "reject" ? null : "reject"); setRejectKind("extraction_error"); setError(null); }}>
-          <Icon name="trash" size={18} /><span className="rex-choice-main">Reject</span>
-        </button>
-      </div>
-
-      {ready ? (
-        <div className="rex-decide-foot">
-          <label className={`rex-name${nameMissing ? " missing" : ""}`}>
-            <span>Reviewing as</span>
-            <input type="text" value={reviewer} maxLength={100} onChange={(e) => { onReviewer(e.target.value); if (nameMissing) setError(null); }} placeholder="Your name" autoComplete="name"
-                   aria-invalid={nameMissing || undefined} title="Your name is saved with each decision. It is not checked by a login." aria-label="Reviewing as (your name, saved with each decision)" />
-          </label>
-          {entry!.edited && <button type="button" className="btn small" disabled={busy} onClick={() => void send("reset")} title="Back to the extracted rule; the edit stays in the history"><Icon name="refresh" size={14} />Reset edit</button>}
-        </div>
-      ) : (
-        <ReviewUnavailable api={api} rule={rule} hasJob={!!jobId} />
-      )}
-      {ready && onAdvance && (
-        <label className="rex-check rv-auto"><input type="checkbox" checked={!!advance} onChange={(e) => onAdvance(e.target.checked)} />Open the next pending rule after a decision</label>
-      )}
-      </div>
-
-      {ready && !isScope && (entry?.blockedByDependency?.length ?? 0) > 0 && (
-        <p className="alert warn rv-depnote" role="note"><Icon name="alert" size={14} />This rule depends on {entry!.blockedByDependency!.length === 1 ? "a rule that is" : "rules that are"} not valid Rule JSON 3.0 ({entry!.blockedByDependency!.join(", ")}). It is not exported until {entry!.blockedByDependency!.length === 1 ? "that rule is" : "they are"} fixed, even when accepted.</p>
-      )}
-      {ready && form === "reject" && (
-        <div className="rex-form">
-          {derogation && (
-            <fieldset className="rv-rejectkind">
-              <legend>What does the rejection say about the exception?</legend>
-              <label className="rex-check"><input type="radio" name="rejection" checked={rejectKind === "extraction_error"} onChange={() => setRejectKind("extraction_error")} />
-                <span><strong>Incorrectly extracted.</strong> The text makes this exception, but the record is wrong. The requirements it changes stay out of the export until the derogation is corrected (edit it and accept it).</span></label>
-              <label className="rex-check"><input type="radio" name="rejection" checked={rejectKind === "not_applicable"} onChange={() => setRejectKind("not_applicable")} />
-                <span><strong>The exception does not apply.</strong> The requirements it changes are exported without it; your reason is recorded as the justification and named in the export.</span></label>
-            </fieldset>
-          )}
-          {!notApplicable && (entry?.requiredBy?.length ?? 0) > 0 && <p className="rex-muted rv-depnote"><Icon name="alert" size={14} />Rejecting it leaves {entry!.requiredBy!.length} accepted {entry!.requiredBy!.length === 1 ? "rule" : "rules"} out of the export, because {entry!.requiredBy!.length === 1 ? "it needs" : "they need"} this {noun}{derogation ? " (the exception still applies)" : ""}: {entry!.requiredBy!.join(", ")}.</p>}
-          {notApplicable && (entry?.exportedWithoutIt?.length ?? 0) > 0 && <p className="rex-muted rv-depnote"><Icon name="alert" size={14} />{entry!.exportedWithoutIt!.join(", ")} will be exported without this exception, as stricter requirements. Choose this only if the exception does not apply.</p>}
-          <label className="rex-field"><span>{notApplicable ? "Why does the exception not apply? (required, recorded in the export)" : `Why is this ${noun} incorrect? (required)`}</span>
-            <textarea rows={3} value={review.rejectReason} maxLength={2000} onChange={(e) => review.setRejectReason(e.target.value)} /></label>
+        {error && <div className="alert error" role="alert">{error}</div>}
+        {!form && state && <p className={`rex-decided ${entry?.state ?? ""}`} role="status"><Icon name={entry?.state === "accepted" ? "check" : entry?.state === "rejected" ? "x" : "edit"} size={16} />{state}</p>}
+        {!form && entry && entry.state !== "pending" && entry.reason && <p className="rex-muted rex-decided-reason">Reason: {entry.reason}</p>}
+        <h2 className="sr-only">Is this {noun} correct?</h2>
+        {ready && form ? (
           <div className="rex-actions">
-            <button type="button" className="btn danger" disabled={busy || !review.rejectReason.trim()} onClick={() => void send("reject", { reason: review.rejectReason.trim(), ...(derogation ? { rejection: rejectKind } : {}) })}>{notApplicable ? "Record: exception does not apply" : `Reject ${noun}`}</button>
-            <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
+            {form === "edit" && <>
+              <button type="button" className="btn primary" disabled={busy} onClick={() => saveEdit()}>Save edit</button>
+              <button type="button" className="btn" disabled={busy} onClick={() => saveEdit(true)}>Save and accept</button>
+            </>}
+            {form === "reject" && <button type="button" className="btn danger" disabled={busy || !reason.trim()} onClick={() => void send("reject", { reason: reason.trim(), ...(derogation ? { rejection } : {}) })}>{notApplicable ? "Record: exception does not apply" : `Reject ${noun}`}</button>}
+            {form === "accept" && <button type="button" className="btn primary" disabled={busy || !reason.trim()} onClick={() => void send("accept", { reason: reason.trim() })}>Accept scope</button>}
+            <button type="button" className="btn" disabled={busy} onClick={cancel}>Cancel</button>
           </div>
-        </div>
-      )}
-      {ready && form === "accept" && (
-        <div className="rex-form">
-          <p className="rex-muted"><Icon name="alert" size={14} />A check cannot decide all of this scope ({scopeUncertainty.join("; ")}), so whether the rules it governs apply is uncertain for some cases. Accept only if that is acceptable for the export, and say why; otherwise edit the scope.</p>
-          <label className="rex-field"><span>Why can this scope be accepted as it is? (required)</span>
-            <textarea rows={3} value={review.acceptReason} maxLength={2000} onChange={(e) => review.setAcceptReason(e.target.value)} /></label>
-          <div className="rex-actions">
-            <button type="button" className="btn primary" disabled={busy || !review.acceptReason.trim()} onClick={() => void send("accept", { reason: review.acceptReason.trim() })}>Accept scope</button>
-            <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
+        ) : (
+          <div className="rex-choices" role="group" aria-label="Review actions">
+            <button type="button" className="rex-choice yes" disabled={off || entry?.state === "accepted" || !!review.issues} title={review.issues ? NOT_ACCEPTABLE : offTitle ?? (scopeUncertainty.length ? "The scope is correct as far as it is expressed (asks for a reason: a check cannot decide all of it)" : `The ${noun} is correct`)}
+                    onClick={() => (scopeUncertainty.length ? ask(() => openForm("accept")) : void send("accept"))}><Icon name="check" size={17} />Accept</button>
+            <button type="button" className="rex-choice" disabled={off} title={offTitle ?? `Change the ${noun}`} onClick={() => ask(() => openEdit())}><Icon name="edit" size={16} />Edit</button>
+            <button type="button" className="rex-choice no" disabled={off || entry?.state === "rejected"} title={offTitle ?? `The ${noun} is incorrect (asks for a reason)`} onClick={() => ask(() => openForm("reject"))}><Icon name="x" size={17} />Reject</button>
           </div>
-        </div>
-      )}
-      {ready && form === "edit" && <EditForm review={review} />}
-      {error && <div className="alert error" role="alert">{error}</div>}
+        )}
+        {ready ? (
+          <div className="rex-decide-foot">
+            <label className={`rex-name${nameMissing ? " missing" : ""}`}>
+              <span>Reviewing as</span>
+              <input type="text" value={reviewer} maxLength={100} onChange={(e) => { onReviewer(e.target.value); if (nameMissing) setError(null); }} placeholder="Your name" autoComplete="name"
+                     aria-invalid={nameMissing || undefined} title="Your name is saved with each decision. It is not checked by a login." aria-label="Reviewing as (your name, saved with each decision)" />
+            </label>
+            {!form && entry.edited && <button type="button" className="btn small" disabled={busy} onClick={() => void send("reset")} title="Back to the extracted rule; the edit stays in the history"><Icon name="refresh" size={14} />Reset edit</button>}
+            {!form && onAdvance && <label className="rex-check rv-auto"><input type="checkbox" checked={!!advance} onChange={(e) => onAdvance(e.target.checked)} />Then open the next pending rule</label>}
+          </div>
+        ) : (
+          <ReviewUnavailable api={api} rule={rule} hasJob={!!jobId} />
+        )}
+      </div>
     </section>
   );
 }
@@ -581,30 +506,28 @@ function ReviewUnavailable({ api, rule, hasJob }: { api: ReviewApi; rule: RuleIt
 }
 
 function EditForm({ review }: { review: ReviewState }) {
-  const { fields, values, setValue, editMode, draft, setDraft, busy, saveEdit, setForm, editReason, setEditReason, openEdit } = review;
+  const { fields, edit, setValue, change, switchEditor, reason } = review;
+  if (!edit) return null;
+  const simple = edit.mode === "simple";
   return (
-    <div className="rex-form">
+    <>
       <div className="rex-edit-head">
-        <p className="rex-form-title">{editMode === "simple" ? "Edit the values of this rule" : "Advanced editor (Rule JSON)"}</p>
-        {fields.length > 0 && (
-          <button type="button" className="btn small" onClick={() => (editMode === "simple" ? openEdit("json") : openEdit("simple"))}>
-            {editMode === "simple" ? "Advanced editor" : "Simple editor"}
-          </button>
-        )}
+        <p className="rex-form-title">{simple ? "Edit the values of this rule" : "Advanced editor (Rule JSON)"}</p>
+        {fields.length > 0 && <button type="button" className="btn small" onClick={() => switchEditor(simple ? "json" : "simple")}>{simple ? "Advanced editor" : "Simple editor"}</button>}
       </div>
-      {editMode === "simple" ? (
+      {simple ? (
         <div className="rex-fields">
           {fields.map((f) => {
             const key = pathKey(f.path);
-            const v = values[key];
+            const v = edit.values[key];
             return (
-              <label key={key} className="rex-field">
+              <label key={key} className={`rex-field${f.kind === "text" || f.kind === "longtext" ? " wide" : ""}`}>
                 <span>{f.label}{f.unit ? ` (${f.unit})` : ""}</span>
                 {f.kind === "boolean" ? (
                   <select value={v === true ? "yes" : "no"} onChange={(e) => setValue(f, e.target.value === "yes")}><option value="yes">yes</option><option value="no">no</option></select>
                 ) : f.kind === "operator" ? (
                   <select value={String(v)} onChange={(e) => setValue(f, e.target.value)}>{NUMERIC_OPERATORS.map((o) => <option key={o} value={o}>{OPERATOR_LABEL[o]}</option>)}</select>
-                ) : f.kind === "longtext" ? (
+                ) : f.kind === "longtext" || String(v ?? "").length > 80 ? (
                   <textarea rows={3} value={String(v ?? "")} onChange={(e) => setValue(f, e.target.value)} />
                 ) : (
                   <input type="text" inputMode={f.kind === "text" ? undefined : "decimal"} value={String(v ?? "")} onChange={(e) => setValue(f, e.target.value)} />
@@ -618,18 +541,13 @@ function EditForm({ review }: { review: ReviewState }) {
         <>
           {fields.length === 0 && <p className="rex-muted rex-small">This rule has no values that can be changed in a simple form, so it is edited as Rule JSON.</p>}
           <label className="rex-field"><span>Rule JSON</span>
-            <textarea className="rex-editor" rows={14} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Edited Rule JSON" /></label>
+            <textarea className="rex-editor" rows={14} spellCheck={false} value={edit.json} onChange={(e) => change({ edit: { ...edit, json: e.target.value } })} aria-label="Edited Rule JSON" /></label>
         </>
       )}
       <label className="rex-field"><span>Reason for the change (optional)</span>
-        <input type="text" value={editReason} maxLength={2000} onChange={(e) => setEditReason(e.target.value)} /></label>
-      <p className="rex-muted rex-small"><Icon name="info" size={14} />The extracted rule is kept. The server checks the edited Rule JSON. Save edit keeps it pending; Save and accept explicitly approves the edited version. Approved downloads include saved edits.</p>
-      <div className="rex-actions">
-        <button type="button" className="btn primary" disabled={busy} onClick={() => saveEdit()}>Save edit</button>
-        <button type="button" className="btn primary" disabled={busy} onClick={() => saveEdit(true)}>Save and accept</button>
-        <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
-      </div>
-    </div>
+        <input type="text" value={reason} maxLength={2000} onChange={(e) => change({ reason: e.target.value })} /></label>
+      <p className="rex-muted rex-small"><Icon name="info" size={14} />The extracted rule is kept beside your edit. “Save edit” leaves the rule pending; “Save and accept” also approves the edited version, which is then exported.</p>
+    </>
   );
 }
 
@@ -663,7 +581,7 @@ export function HelpContent() {
   return (
     <div className="rex-help">
       <ol>
-        <li><strong>Choose rules.</strong> The left panel filters by rule type, by what a rule contains and by review status; the list button opens every rule with search.</li>
+        <li><strong>Choose rules.</strong> The left panel lists the rules; filter them by review status, automatic checks, rule type and content, or search by title and citation.</li>
         <li><strong>Check the rule against its source.</strong> “Go to source” shows the passage highlighted in the PDF on the right; the Rule JSON tab shows the complete record.</li>
         <li><strong>Decide.</strong> “Accept” accepts the rule, “Edit” changes it, “Reject” rejects it with a reason.</li>
       </ol>

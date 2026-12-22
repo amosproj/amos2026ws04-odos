@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ResultView } from "./DemoApp";
-import { RuleExtractionView } from "./RuleExtraction";
+import { RulesPage } from "./RulesPage.testing";
 import type { RuleExtractionStatus } from "./live";
 import { ABS1, ABS2, LEGACY_RULES_FILE, NESTED, RULE_DOOR, RULE_FIRE, STORED, demoResult, rule, rulesFile, status } from "./ruleTestData";
 
@@ -103,19 +103,17 @@ const type = async (input: HTMLInputElement, value: string) => {
 };
 const text = () => document.body.textContent ?? "";
 /** The page's text without the review-progress ring (the one real percentage on the page: decisions of people). */
-const textWithoutRing = () => { const c = document.body.cloneNode(true) as HTMLElement; c.querySelectorAll(".rv-progress-wrap").forEach((r) => r.remove()); return c.textContent ?? ""; };
+const textWithoutRing = () => { const c = document.body.cloneNode(true) as HTMLElement; c.querySelectorAll(".rv-progress-block").forEach((r) => r.remove()); return c.textContent ?? ""; };
 /** Restart Extraction lives in the ⋯ menu: open it first. */
 const restart = async () => { await click(q('button[aria-label="More actions"]')); await click(button("Restart Extraction")); };
-const openOverview = () => click(q('button[aria-label="Rule list"]'));
 /** The count beside a review-status filter in the left panel; undefined when that filter is not offered. */
 const statusCount = (label: string) => { const row = qa(".rv-status-row").find((r) => r.querySelector(".rv-nav-label")?.textContent === label); return row ? Number(row.querySelector(".rv-count")?.textContent) : undefined; };
 
-const closeOverview = () => click(q('.rex-dialog button[aria-label="Close"]'));
-/** The citation line of each rule in the overview, without the fixtures' "§ 1 " prefix: stands for the rule's id. */
-const queued = () => qa(".rex-dialog .rex-rule-sub").map((t) => t.textContent!.replace("§ 1 ", ""));
-const current = () => q(".rex-card")?.getAttribute("aria-label");
+/** The citation of each rule in the queue, without the fixtures' "§ 1 " prefix; a rule without a passage of the document has its id there. */
+const queued = () => qa(".rex-queue .rex-rule-sub").map((t) => t.textContent!.replace("§ 1 ", ""));
+const current = () => q(".rv-card")?.getAttribute("aria-label");
 const pager = () => q(".rex-pager-pos")?.textContent?.replace(/^Rule /, ""); // "Rule 1 of 3" → "1 of 3"
-const side = () => q(".rex-side")?.textContent ?? "";
+const side = () => q(".rv-side")?.textContent ?? "";
 const next = () => click(q('button[aria-label="Next rule"]'));
 const choices = () => qa<HTMLButtonElement>(".rex-choice");
 const view = () => q<HTMLButtonElement>(".rex-view-btn");
@@ -125,13 +123,13 @@ beforeEach(() => { vi.useFakeTimers(); Element.prototype.scrollIntoView = () => 
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("before an extraction", () => {
-  it("shows the document, its page count, the Legal JSON status and a Start button, and sends nothing to Bedrock", async () => {
+  it("names the document, says that its text is ready and what a run costs, and sends nothing to Bedrock", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    expect(q(".rex-facts")?.textContent).toContain("MusterBauVerordnung.pdf");
-    expect(q(".rex-facts")?.textContent).toContain("83");
-    expect(q(".rex-facts")?.textContent).toContain("Ready");
-    const start = button("Preview Rule Extraction");
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    expect(q(".crumb-doc")?.textContent).toBe("MusterBauVerordnung.pdf");
+    expect(q(".rex-stored")?.textContent).toContain("The recognized text of 83 pages is ready");
+    expect(q(".rex-start")?.textContent).toContain("is charged");
+    const start = button("Choose what to extract");
     expect(start?.disabled).toBe(false);
     expect(start?.className).toContain("primary");
     expect(posts()).toEqual([]); // only the status of an earlier extraction was asked for
@@ -140,7 +138,7 @@ describe("before an extraction", () => {
 
   it("has no Ontology / Digital Twin section, upload area, Coming Soon label or mock rules outside the workflow steps", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     const body = q(".rex-body")!.textContent ?? "";
     for (const gone of ["Ontology", "Digital Twin", "Coming Soon", "Upload", "mock", "Auto-Accepted", "80%", "Confidence", "Validation"]) expect(body, gone).not.toContain(gone);
     expect(q('input[type="file"]')).toBeNull();
@@ -151,16 +149,16 @@ describe("before an extraction", () => {
 
   it("cannot start without Legal JSON structure or without the backend's job", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult(null, false)} onBack={() => {}} />);
-    expect(button("Preview Rule Extraction")?.disabled).toBe(true);
-    expect(text()).toContain("not processed by the ODOS backend");
+    await mount(<RulesPage start="extraction" result={demoResult(null, false)} onBack={() => {}} />);
+    expect(button("Choose what to extract")?.disabled).toBe(true);
+    expect(text()).toContain("The recognized text of this document is not available");
     expect(backend.calls).toEqual([]);
   });
 
   it("returns to Document Review", async () => {
     installBackend();
     const onBack = vi.fn();
-    await mount(<RuleExtractionView result={demoResult()} onBack={onBack} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={onBack} />);
     await click(q('button[aria-label="Back to Document Review"]')); // the "Document" step
     expect(onBack).toHaveBeenCalledTimes(1);
   });
@@ -169,7 +167,7 @@ describe("before an extraction", () => {
     installBackend();
     const onBack = vi.fn();
     const onHome = vi.fn();
-    await mount(<RuleExtractionView result={demoResult()} onBack={onBack} onHome={onHome} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={onBack} onHome={onHome} />);
     await click(q('button[aria-label="ODOS home"]'));
     expect(onHome).toHaveBeenCalledTimes(1);
     await click(button("Documents"));
@@ -183,7 +181,7 @@ describe("before an extraction", () => {
 
   it("uses the shared header: logo and open document left, steps in the centre, Help right", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     const header = q(".rex-top")!;
     const [brand, center, end] = [...header.children];
     expect(brand.querySelector("button")?.getAttribute("aria-label")).toBe("ODOS home");
@@ -196,20 +194,20 @@ describe("before an extraction", () => {
 
   it("mentions the last extraction's failure without hiding the Start button", async () => {
     installBackend({ status: status("failed", { message: "Amazon Bedrock is not configured on the server.", errorCode: "not_configured" }) });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     expect(text()).toContain("The last attempt to find rules did not work. Finding rules is not available right now.");
-    expect(button("Preview Rule Extraction")).not.toBeUndefined();
+    expect(button("Choose what to extract")).not.toBeUndefined();
   });
 });
 
 describe("extraction preview", () => {
   it("defaults to one call, allows three, and keeps call details hidden", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     expect(posts()).toEqual([]);
     expect(q<HTMLSelectElement>("#rex-call-limit")?.value).toBe("1");
-    expect([...q<HTMLSelectElement>("#rex-call-limit")!.options].map(o => o.textContent)).toEqual(["1 call - checks without a model", "Up to 3 calls - source check and one correction"]);
+    expect([...q<HTMLSelectElement>("#rex-call-limit")!.options].map(o => o.textContent)).toEqual(["1 call: checked without a model", "Up to 3 calls: with a source check and one correction"]);
     expect(text()).not.toContain("Maximum workflow calls");
     expect(text()).not.toContain("Output token ceiling per call");
     expect(button("Start paid extraction")?.disabled).toBe(true);
@@ -230,8 +228,8 @@ describe("extraction preview", () => {
 
   it("allows whole document instead of a checklist and passes the whole scope", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     const scope = q<HTMLSelectElement>("#rex-scope")!;
     await act(async () => { scope.value = "whole"; scope.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
@@ -243,8 +241,8 @@ describe("extraction preview", () => {
 
   it("cancel leaves the extraction unstarted", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     await click(button("Cancel"));
     expect(posts()).toEqual([]);
     expect(q('[aria-label="Extraction preview"]')).toBeNull();
@@ -256,8 +254,8 @@ describe("Rule JSON 3.0 runs", () => {
     const lost = { definitionId: "def-1", term: "Geschosse", objectId: "x#Storey", objectLabel: "Storey", status: "accepted", approval: "automatic", reason: "automatic_match_withdrawn" };
     installBackend({ preview: { ontologyContext: { applicableMappings: 2, definitionsWithMappings: 2, excluded: {}, definitionsState: "current" },
       ontologyUpdate: { at: "2026-12-22T10:00:00Z", causes: ["matcher"], attention: [lost] } } });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     await click(q('input[type="checkbox"]'));
     expect(q(".rex-mapping-update")!.textContent).toContain("ODOS now checks matches more strictly. This run does not use this ontology mapping until somebody checks it in Ontology Mapping.");
     expect(q(".rex-mapping-update li")!.textContent).toBe("Geschosse → Storey (matched automatically): the automatic match does not meet the current criteria");
@@ -266,8 +264,8 @@ describe("Rule JSON 3.0 runs", () => {
 
   it("shows the prompt and the replacement of stored 2.0 rules before starting, and sends no version", async () => {
     installBackend({ preview: { ruleJsonVersion: "3.0", promptVersion: "15", replacedRules: { ruleJsonVersion: "2.0", rules: 64 } } });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     await click(q('input[type="checkbox"]'));
     expect(text()).not.toContain("Rule JSON version");
     expect(text()).toContain("Prompt version15");
@@ -284,21 +282,19 @@ describe("starting an extraction", () => {
   it("sends one request even when clicked twice, shows an indeterminate progress state and then the stored rules", async () => {
     installBackend();
     const onRulesLoaded = vi.fn();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} onRulesLoaded={onRulesLoaded} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} onRulesLoaded={onRulesLoaded} />);
+    await click(button("Choose what to extract"));
     await click(q('input[type="checkbox"]'));
     const start = button("Start paid extraction")!;
     await act(async () => { start.click(); start.click(); });
     await flush();
     expect(posts()).toEqual(["POST /api/jobs/j1/rule-extraction"]);
     expect(q(".rex-progress")?.getAttribute("aria-busy")).toBe("true");
-    expect(q(".rex-progress-title")?.textContent).toBe("AI Rule Extraction in Progress");
-    expect(q(".rex-progress-facts")?.textContent).toContain("Queued");
+    expect(q(".rex-progress-title")?.textContent).toBe("Rule extraction is queued");
 
     backend.status = status("running", { startedAt: new Date().toISOString() });
     await flush(2000);
-    expect(q(".rex-progress-title")?.textContent).toBe("AI Rule Extraction in Progress");
-    expect(q(".rex-progress-facts")?.textContent).toContain("Running");
+    expect(q(".rex-progress-title")?.textContent).toBe("Rules are being extracted");
     expect(q(".rex-progress")?.textContent).not.toContain("Amazon Bedrock"); // the heading is provider-neutral
     expect(q(".rex-indeterminate")).not.toBeNull();
     expect(q('[role="progressbar"]')).not.toBeNull();
@@ -314,6 +310,9 @@ describe("starting an extraction", () => {
     await flush(2000);
     expect(q(".rex-progress")).toBeNull();
     expect(onRulesLoaded).toHaveBeenCalledWith(STORED);
+    expect(q(".rex-stored")?.textContent).toContain("The extraction has finished"); // it says so; the reader decides when to go on
+    expect(qa(".rex-step")[2].getAttribute("aria-current")).toBe("step");
+    await click(button("Open Rule Review"));
     expect(current()).toBe(RULE_DOOR.title); // one rule at a time, the first that waits for a decision
     expect(pager()).toBe("1 of 3");
     expect(qa(".rex-step")[3].getAttribute("aria-current")).toBe("step"); // now: Review
@@ -322,28 +321,30 @@ describe("starting an extraction", () => {
 
   it("follows an extraction that is already running (409) instead of failing", async () => {
     installBackend({ post: { status: 409, detail: "A rule extraction of this job is already queued or running." } });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     backend.status = status("running", { startedAt: new Date().toISOString() });
-    await click(button("Preview Rule Extraction"));
+    await click(button("Choose what to extract"));
     await click(button("Start paid extraction"));
-    expect(q(".rex-progress-facts")?.textContent).toContain("Running");
+    expect(q(".rex-progress-title")?.textContent).toBe("Rules are being extracted");
     expect(q(".alert.error")).toBeNull();
   });
 
   it("picks up an extraction that is still running when the page opens, without starting another", async () => {
     installBackend({ status: status("running", { startedAt: new Date().toISOString() }) });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    expect(q(".rex-progress-title")?.textContent).toBe("AI Rule Extraction in Progress");
-    expect(button("Preview Rule Extraction")).toBeUndefined();
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    expect(q(".rex-progress-title")?.textContent).toBe("Rules are being extracted");
+    expect(button("Choose what to extract")).toBeUndefined();
     expect(posts()).toEqual([]);
   });
 
   it("loads the result of an extraction that finished while the page was closed", async () => {
     installBackend({ status: status("completed"), rules: STORED });
     const onRulesLoaded = vi.fn();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} onRulesLoaded={onRulesLoaded} />);
-    expect(pager()).toBe("1 of 3");
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} onRulesLoaded={onRulesLoaded} />);
     expect(onRulesLoaded).toHaveBeenCalledWith(STORED);
+    expect(q(".rex-stored")?.textContent).toContain("3 extracted rules are stored");
+    await click(button("Open Rule Review"));
+    expect(pager()).toBe("1 of 3");
     expect(posts()).toEqual([]);
   });
 });
@@ -351,8 +352,8 @@ describe("starting an extraction", () => {
 describe("failures and timeouts", () => {
   it("shows the backend's refusal (e.g. Bedrock not configured) and allows trying again", async () => {
     installBackend({ post: { status: 503, detail: "Rule extraction is not available: Amazon Bedrock is not configured on the server." } });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     await click(button("Start paid extraction"));
     expect(q(".alert.error")?.textContent).toContain("Finding rules is not available right now.");
     expect(button("Try again")?.disabled).toBe(false);
@@ -364,22 +365,23 @@ describe("failures and timeouts", () => {
 
   it("explains an output-limit failure in plain words, without the backend's message or code", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     await click(button("Start paid extraction"));
     backend.status = status("failed", { message: "The answer exceeded the output limit. Select fewer provisions.", errorCode: "output_truncated" });
     await flush(2000);
     const alert = q(".alert.error")!;
-    expect(alert.textContent).toContain("This document is too large to find all of its rules in one go.");
-    expect(alert.textContent).not.toMatch(/output_truncated|output limit|provisions/);
+    expect(alert.textContent).toContain("The selected text is too large for the model.");
+    expect(alert.textContent).toContain("Start again with fewer articles"); // what helps: a smaller selection, not another try
+    expect(alert.textContent).not.toMatch(/output_truncated|output limit/);
     expect(button("Try again")).toBeDefined();
     expect(q(".rex-progress")).toBeNull();
   });
 
   it("reports a Bedrock timeout as a failed extraction", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     await click(button("Start paid extraction"));
     backend.status = status("failed", { message: "Amazon Bedrock did not answer in time.", errorCode: "bedrock_timeout" });
     await flush(2000);
@@ -389,8 +391,8 @@ describe("failures and timeouts", () => {
 
   it("never shows the internal element-ID message: a refused document gets a plain explanation and can be retried", async () => {
     installBackend({ post: { status: 422, detail: "The requested parts are not part of this document.", code: "invalid_scope" } });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     await click(button("Start paid extraction"));
     const alert = q(".alert.error")!;
     expect(alert.textContent).toContain("This document could not be prepared for finding rules.");
@@ -405,8 +407,8 @@ describe("failures and timeouts", () => {
   it("explains a document with nothing to check and offers the way back instead of a pointless retry", async () => {
     installBackend({ post: { status: 422, detail: "This document has no provisions left to find rules in after filtering.", code: "nothing_to_extract" } });
     const onBack = vi.fn();
-    await mount(<RuleExtractionView result={demoResult()} onBack={onBack} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={onBack} />);
+    await click(button("Choose what to extract"));
     await click(button("Start paid extraction"));
     expect(q(".alert.error")?.textContent).toContain("There are no rules to find in this document.");
     expect(button("Try again")).toBeUndefined();
@@ -417,8 +419,8 @@ describe("failures and timeouts", () => {
 
   it("explains a failure reported by the worker by its code, without the raw message", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     await click(button("Start paid extraction"));
     backend.status = status("failed", { message: "The requested parts are not part of this document.", errorCode: "invalid_scope" });
     await flush(2000);
@@ -428,8 +430,8 @@ describe("failures and timeouts", () => {
 
   it("keeps the interface usable when the connection is lost while waiting, and can check the status again", async () => {
     installBackend();
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    await click(button("Preview Rule Extraction"));
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
     await click(button("Start paid extraction"));
     backend.down = true;
     await flush(10000);
@@ -439,12 +441,13 @@ describe("failures and timeouts", () => {
     backend.rules = STORED;
     backend.status = status("completed");
     await click(button("Check status"));
+    await click(button("Open Rule Review"));
     expect(pager()).toBe("1 of 3");
   });
 
   it("a failed new extraction keeps the previous results available", async () => {
     installBackend({ rules: STORED, status: status("completed") });
-    await mount(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} />);
+    await mount(<RulesPage result={demoResult(STORED)} onBack={() => {}} />);
     await restart();
     await click(button("Start new extraction"));
     await click(button("Start paid extraction"));
@@ -459,22 +462,22 @@ describe("failures and timeouts", () => {
 describe("a stored rules.json", () => {
   it("is shown at once, without any request to the model, and the extraction is not started", async () => {
     installBackend({ status: status("completed"), rules: STORED });
-    await mount(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} />);
+    await mount(<RulesPage result={demoResult(STORED)} onBack={() => {}} />);
     expect(current()).toBe(RULE_DOOR.title);
-    expect(button("Preview Rule Extraction")).toBeUndefined();
+    expect(button("Choose what to extract")).toBeUndefined();
     expect(posts()).toEqual([]);
   });
 
   it("is rendered on the first paint, before the backend answered anything", () => {
     installBackend();
-    const html = renderToStaticMarkup(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} />);
-    expect(html).toContain('<h1 class="rv-h1">Rule Review</h1>');
+    const html = renderToStaticMarkup(<RulesPage result={demoResult(STORED)} onBack={() => {}} />);
+    expect(html).toContain("<h1>Rule Review</h1>");
     expect(html).toContain("Türen müssen eine lichte Breite");
   });
 
   it("Restart Extraction asks for confirmation naming the cost; Cancel sends nothing, confirming sends one request", async () => {
     installBackend({ status: status("completed"), rules: STORED });
-    await mount(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} />);
+    await mount(<RulesPage result={demoResult(STORED)} onBack={() => {}} />);
     await restart();
     const dialog = q('[role="alertdialog"]')!;
     expect(dialog.textContent).toContain("paid request");
@@ -487,20 +490,20 @@ describe("a stored rules.json", () => {
     await click(button("Start new extraction"));
     await click(button("Start paid extraction"));
     expect(posts()).toHaveLength(1);
-    expect(q(".rex-progress-facts")?.textContent).toContain("Queued");
+    expect(q(".rex-progress-title")?.textContent).toBe("Rule extraction is queued");
   });
 });
 
 describe("the review page: one rule at a time", () => {
   const openStored = async (file: unknown = STORED, onShowInPdf?: (id: string) => void) => {
     installBackend({ status: status("completed"), rules: file });
-    await mount(<RuleExtractionView result={demoResult(file)} onBack={() => {}} onShowInPdf={onShowInPdf} />);
+    await mount(<RulesPage result={demoResult(file)} onBack={() => {}} onShowInPdf={onShowInPdf} />);
   };
 
   it("shows the original text and ODOS's suggestion of one rule, and the three decisions in the mockup's order", async () => {
     await openStored();
-    expect(qa(".rex-card")).toHaveLength(1);
-    expect(q(".rv-h1")?.textContent).toBe("Rule Review");
+    expect(qa(".rv-card")).toHaveLength(1);
+    expect(q("h1")?.textContent).toBe("Rule Review");
     expect(q(".rv-id")?.textContent).toBe("tuer-breite");
     expect(q(".rv-title")?.textContent).toBe(RULE_DOOR.title);
     // the document text is in the PDF beside the rule, not repeated in the page; the cited passage is named in the source control
@@ -511,7 +514,7 @@ describe("the review page: one rule at a time", () => {
     expect(q(".r3")?.textContent).toContain("0.9");
     expect(q(".r3")?.textContent).toContain("Höhe");
     expect(q(".rex-decide h2")?.textContent).toBe("Is this rule correct?"); // for screen readers; the actions say the rest
-    expect(choices().map((b) => b.querySelector(".rex-choice-main")?.textContent)).toEqual(["Accept", "Edit", "Reject"]);
+    expect(choices().map((b) => b.textContent)).toEqual(["Accept", "Edit", "Reject"]);
     // the rule, then the decision in its sticky action bar
     expect(q(".r3")!.compareDocumentPosition(q(".rv-actionbar .rex-choices")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -535,26 +538,23 @@ describe("the review page: one rule at a time", () => {
     expect(textWithoutRing()).not.toMatch(/\b\d+\s?%/); // the only percentage is the share of rules people reviewed
     expect(statusCount("Potential issues")).toBe(0); // the checks' findings come with the review state, which is not available here
     expect(statusCount("Pending")).toBe(2); // the third is marked reviewed in the file
-    expect(side()).toContain("Every rule is a draft");
   });
 
   it("states only counts the stored result supports, and shows no technical details panel", async () => {
     await openStored();
     expect(side()).toContain("Rules (3)");
-    expect(q(".rv-progress")?.getAttribute("aria-valuenow")).toBe("33"); // one of three rules is marked reviewed in the file
-    expect(q(".rv-footer")?.textContent).toContain("1 / 3 rules reviewed");
+    expect(q(".rv-seg")?.getAttribute("aria-valuenow")).toBe("33"); // one of three rules is marked reviewed in the file
+    expect(q(".rv-progress-text")?.textContent).toBe("1 / 3 rules reviewed");
     expect(q(".rex-advanced, .rex-adv-toggle, .rex-tech-list")).toBeNull(); // model, counts and history are not shown (they stay in the data)
-    await openOverview();
-    expect(qa(".rex-dialog .rex-rule")).toHaveLength(3); // the refused candidate is not a rule
+    expect(qa(".rex-queue .rex-rule")).toHaveLength(3); // the refused candidate is not a rule
   });
 
-  it("keeps the model identifier, raw IDs, JSON and the rule list out of the default view", async () => {
+  it("keeps the model identifier, raw IDs and JSON out of the default view", async () => {
     await openStored();
     const shown = text();
     expect(shown).not.toContain("eu.anthropic");
     expect(shown).not.toContain("doc/par-1/abs-1");
     expect(shown).not.toContain("tuer-breite\""); // no JSON
-    expect(q(".rex-list")).toBeNull();
     expect(qa('[role="tab"]').map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["PDF Preview", "true"], ["Rule JSON", "false"]]); // the document context
   });
 
@@ -562,7 +562,7 @@ describe("the review page: one rule at a time", () => {
     const empty = rulesFile([], { modelId: "m", counts: { proposed: 0 }, rulesRejected: [] });
     await openStored(empty);
     expect(q(".rex-noresults")?.textContent).toContain("produced no rules");
-    expect(q(".rex-card")).toBeNull();
+    expect(q(".rv-card")).toBeNull();
   });
 
   it("copes with a partial result: entries that are not rules are reported, optional fields may be missing", async () => {
@@ -580,7 +580,7 @@ describe("the review page: one rule at a time", () => {
     expect(text()).toContain("These rules need a new extraction");
     expect(text()).toContain("extracted as Rule JSON 2.0, which ODOS no longer reads");
     expect(text()).toContain("are kept on the server as they are");
-    expect(qa(".rex-card")).toHaveLength(0);
+    expect(qa(".rv-card")).toHaveLength(0);
     expect(posts()).toEqual([]);
     await click(button("Extract the rules again"));
     expect(q('[aria-label="Extraction preview"]')).not.toBeNull();
@@ -588,51 +588,49 @@ describe("the review page: one rule at a time", () => {
   });
 });
 
-describe("the overview of all rules (hidden by default)", () => {
+describe("the review queue", () => {
   const open = async (file: unknown = STORED) => {
     installBackend({ status: status("completed"), rules: file });
-    await mount(<RuleExtractionView result={demoResult(file)} onBack={() => {}} />);
-    await openOverview();
+    await mount(<RulesPage result={demoResult(file)} onBack={() => {}} />);
   };
 
-  it("lists the rules by title and id, in document order without findings", async () => {
+  it("lists the rules by title and citation, in document order without findings", async () => {
     await open();
-    expect(qa(".rex-dialog .rex-rule-title").map((t) => t.textContent)).toEqual([RULE_DOOR.title, RULE_FIRE.title, "Regel mit Quelle außerhalb des Dokuments."]);
-    expect(queued()).toEqual(["tuer-breite", "brandabschnitt", "fremd"]);
-    expect(qa(".rex-dialog .rex-rule .rex-chips").map((s) => s.textContent)).toEqual(["Pending", "Pending", "Reviewed"]);
+    expect(qa(".rex-queue .rex-rule-title").map((t) => t.textContent)).toEqual([RULE_DOOR.title, RULE_FIRE.title, "Regel mit Quelle außerhalb des Dokuments."]);
+    expect(queued()).toEqual(["Abs. 1", "Abs. 2", "fremd"]);
+    expect(qa(".rex-queue .rex-rule .rex-chips").map((s) => s.textContent)).toEqual(["Pending", "Pending", "Reviewed"]);
   });
 
   it("searches by id, title and type; Previous and Next then walk the matches", async () => {
     await open();
     const search = q<HTMLInputElement>('input[type="search"]')!;
     await type(search, "brandabschnitt");
-    expect(queued()).toEqual(["brandabschnitt"]);
+    expect(queued()).toEqual(["Abs. 2"]);
     expect(current()).toBe(RULE_FIRE.title);
     await type(search, "lichte Breite");
-    expect(queued()).toEqual(["tuer-breite"]);
+    expect(queued()).toEqual(["Abs. 1"]);
     await type(search, "gibt es nicht");
-    expect(q(".rex-dialog .rex-empty")?.textContent).toContain("No rules match");
-    await closeOverview();
-    expect(q(".rex-main.rex-empty-detail")?.textContent).toContain("No rules match");
+    expect(q(".rex-queue .rex-empty")?.textContent).toContain("No rules match");
+    expect(q(".rv-center.rex-empty-detail")?.textContent).toContain("No rules match");
     await click(button("Show all rules"));
     expect(pager()).toBe("1 of 3");
   });
 
   it("filters by review status and by the checks' notices", async () => {
     await open();
-    expect(qa(".rex-tabs button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["All (3)", "true"], ["Pending (2)", "false"], ["Potential issues (0)", "false"], ["Reviewed (1)", "false"]]);
-    await click(button(/^Reviewed \(1\)/));
+    expect(qa(".rv-status-row").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["All statuses3", "true"], ["Pending2", "false"], ["Reviewed (in file)1", "false"], ["Potential issues0", "false"]]);
+    await click(button("Reviewed (in file)1"));
     expect(queued()).toEqual(["fremd"]);
   });
 
   it("lists the rules by provision on request, without dropping any", async () => {
     await open(rulesFile([RULE_FIRE, RULE_DOOR]));
-    expect(queued()).toEqual(["brandabschnitt", "tuer-breite"]); // no rule has a potential issue: document order
+    expect(queued()).toEqual(["Abs. 2", "Abs. 1"]); // no rule has a potential issue: document order
     expect(q(".rex-group-h")).toBeNull();
     const order = q<HTMLSelectElement>('select[aria-label="Order of the rules"]')!;
     await act(async () => { order.value = "document"; order.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
-    expect(queued()).toEqual(["brandabschnitt", "tuer-breite"]);
+    expect(queued()).toEqual(["Abs. 2", "Abs. 1"]);
     expect(qa(".rex-group-h").map((h) => h.textContent)).toEqual(["§ 1 · Türen"]);
   });
 });
@@ -640,13 +638,13 @@ describe("the overview of all rules (hidden by default)", () => {
 describe("Human Review without stored decisions", () => {
   it("keeps the three decisions visible but disabled, explains why, and shows the rule as pending", async () => {
     installBackend({ status: status("completed"), rules: STORED });
-    await mount(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} />);
+    await mount(<RulesPage result={demoResult(STORED)} onBack={() => {}} />);
     for (const b of choices()) {
       expect(b.disabled).toBe(true);
       expect(b.title).toContain("cannot be saved right now");
     }
-    expect(q(".rex-card")?.textContent).toContain("Review decisions cannot be saved right now");
-    expect(q(".rex-card")?.textContent).toContain("stays “Pending Review”");
+    expect(q(".rv-card")?.textContent).toContain("Review decisions cannot be saved right now");
+    expect(q(".rv-card")?.textContent).toContain("stays “Pending Review”");
   });
 });
 
@@ -654,7 +652,7 @@ describe("PDF source navigation", () => {
   it("'View in document' hands the source element of the rule to Document Review", async () => {
     installBackend({ status: status("completed"), rules: STORED });
     const onShowInPdf = vi.fn();
-    await mount(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} onShowInPdf={onShowInPdf} />);
+    await mount(<RulesPage result={demoResult(STORED)} onBack={() => {}} onShowInPdf={onShowInPdf} />);
     await click(view());
     expect(onShowInPdf).toHaveBeenLastCalledWith(ABS1);
     await next();
@@ -664,13 +662,13 @@ describe("PDF source navigation", () => {
 
   it("offers exactly one way into the document for the rule's passage", async () => {
     installBackend({ status: status("completed"), rules: STORED });
-    await mount(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} onShowInPdf={() => {}} />);
-    expect(qa("button:not([role='tab'])").filter((b) => /document|PDF/i.test(`${b.textContent} ${b.getAttribute("aria-label") ?? ""}`) && b.textContent !== "Documents" && !/Back to Document/.test(b.textContent ?? "") && !/Back to Document Review/.test(b.getAttribute("aria-label") ?? ""))).toHaveLength(1);
+    await mount(<RulesPage result={demoResult(STORED)} onBack={() => {}} onShowInPdf={() => {}} />);
+    expect(qa("button:not([role='tab'])").filter((b) => /document|PDF/i.test(`${b.textContent} ${b.getAttribute("aria-label") ?? ""}`) && b.textContent !== "Documents" && !/Back to Document Review/.test(b.getAttribute("aria-label") ?? ""))).toHaveLength(1);
   });
 
   it("is unavailable for a rule whose source is not in the document, and never invents a page", async () => {
     installBackend({ status: status("completed"), rules: STORED });
-    await mount(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} onShowInPdf={() => {}} />);
+    await mount(<RulesPage result={demoResult(STORED)} onBack={() => {}} onShowInPdf={() => {}} />);
     await next();
     await next();
     expect(view()?.disabled).toBe(true);
@@ -699,7 +697,7 @@ describe("source references", () => {
   const open = async (rules: unknown[], onShowInPdf = vi.fn()) => {
     const file = rulesFile(rules);
     installBackend({ status: status("completed"), rules: file });
-    await mount(<RuleExtractionView result={demoResult(file)} onBack={() => {}} onShowInPdf={onShowInPdf} />);
+    await mount(<RulesPage result={demoResult(file)} onBack={() => {}} onShowInPdf={onShowInPdf} />);
     return onShowInPdf;
   };
 
@@ -742,7 +740,7 @@ describe("source references", () => {
 describe("the progress panel", () => {
   it("confirms a partial stop and calls the endpoint that keeps completed responses", async () => {
     installBackend({ status: status("running", { startedAt: new Date().toISOString() }) });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     await click(button("Stop extraction"));
     expect(q('[role="alertdialog"]')?.textContent).toContain("kept as a partial result");
     await click(q('[role="alertdialog"] .btn.primary'));
@@ -753,7 +751,7 @@ describe("the progress panel", () => {
 
   it("shows a stop-extraction button that opens a cancellation confirmation dialog", async () => {
     installBackend({ status: status("running", { startedAt: new Date().toISOString() }) });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     const stopBtn = button(/stop extraction/i);
     expect(stopBtn).toBeDefined();
     await click(stopBtn);
@@ -766,33 +764,33 @@ describe("the progress panel", () => {
 
   it("shows a stopping indicator and no cancel button when cancelRequested is true", async () => {
     installBackend({ status: status("running", { startedAt: new Date().toISOString(), cancelRequested: true }) });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     expect(q(".rex-progress")?.textContent).toContain("Stopping");
     expect(button(/stop|cancel|abort/i)).toBeUndefined();
   });
 
   it("claims no stage or percentage: only the backend status and the real elapsed time", async () => {
     installBackend({ status: status("running", { startedAt: new Date().toISOString() }) });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     const panel = q(".rex-progress")!;
-    expect(panel.textContent).toContain("reports only whether the extraction is queued or running");
+    expect(panel.querySelector('[role="progressbar"]')?.getAttribute("aria-label")).toContain("duration unknown");
     expect(panel.textContent).not.toMatch(/\d+\s?%/);
     expect(panel.querySelector('[role="progressbar"]')?.hasAttribute("aria-valuenow")).toBe(false);
-    expect(panel.querySelector(".rex-orb")?.getAttribute("aria-hidden")).toBe("true");
+    expect(panel.querySelector(".spinner")?.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("shows a queued extraction as queued, timed from the request", async () => {
     installBackend({ status: status("queued", { requestedAt: new Date(Date.now() - 65_000).toISOString() }) });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
-    expect(q(".rex-progress-facts")?.textContent).toContain("Queued");
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    expect(q(".rex-progress-title")?.textContent).toBe("Rule extraction is queued");
     expect(q(".rex-progress-facts")?.textContent).toContain("Requested");
     expect(q(".rex-elapsed")?.textContent).toBe("1:05");
-    expect(q(".rex-progress")?.textContent).toContain("queued on the server");
+    expect(q(".rex-progress")?.textContent).toContain("Waiting on the server");
   });
 
   it("shows hours for a very long run", async () => {
     installBackend({ status: status("running", { startedAt: new Date(Date.now() - 3_725_000).toISOString() }) });
-    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     expect(q(".rex-elapsed")?.textContent).toBe("1:02:05");
   });
 });

@@ -238,7 +238,7 @@ describe("workflow navigation", () => {
     install(STORED);
     await openDocument();
     await go(3);
-    await click("Preview Rule Extraction");
+    await click("Extract more or again");
     expect(text()).toContain("Start a new extraction?");
     await go(4); // leaving drops the question
     await go(3);

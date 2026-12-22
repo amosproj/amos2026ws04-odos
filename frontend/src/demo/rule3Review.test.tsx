@@ -4,7 +4,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RuleExtractionView } from "./RuleExtraction";
+import { RulesPage } from "./RulesPage.testing";
 import type { RuleReviewEntry } from "./live";
 import { RULESET3, demoResult3 } from "./rule3TestData";
 
@@ -65,7 +65,7 @@ const fill = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) =
   await act(async () => { Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
   await flush();
 };
-const card = () => q(".rex-card")!;
+const card = () => q(".rv-card")!;
 const cardText = () => card().textContent ?? "";
 const goTo = async (title: string) => {
   for (let i = 0; i < 6 && card().getAttribute("aria-label") !== title; i++) await click(q('button[aria-label="Next rule"]'));
@@ -82,7 +82,7 @@ beforeEach(async () => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => { root.render(<RuleExtractionView result={demoResult3()} onBack={() => {}} />); });
+  await act(async () => { root.render(<RulesPage result={demoResult3()} onBack={() => {}} />); });
   await flush();
   await flush();
 });

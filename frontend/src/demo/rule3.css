@@ -85,7 +85,6 @@ span.r3-rulelink { cursor: default; }
 .r3-finding.invalid_logic .r3-badge { border-color: var(--st-invalid); color: var(--st-invalid); }
 .r3-node-findings { margin: 4px 0 0; padding: 0; list-style: none; }
 .r3-node-findings .r3-finding { font-size: 12.5px; color: var(--muted); }
-.rex-tag.stale { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
 
 /* a scope under review */
 .r3-scope .r3-exclusions { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 8px; }

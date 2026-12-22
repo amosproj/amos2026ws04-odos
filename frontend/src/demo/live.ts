@@ -306,52 +306,10 @@ export interface RuleExtractionStatus {
   rulesFile?: string | null;
 }
 
-export const RULE_STEPS = ["Preparing document", "Finding rules", "Checking results", "Ready for review"] as const;
+export const RULE_STEPS = ["Preparing the text", "Drafting rules", "Checking the drafts"] as const;
 
-/** Which rule step is current. -1 means stopping: no step is claimed as finished or in progress. */
-export function ruleStep(status: RuleExtractionStatus): number {
-  if (status.cancelRequested && (status.status === "queued" || status.status === "running")) return -1;
-  if (status.stage === "checking") return 2;
-  if (status.stage === "finding" || (status.status === "running" && status.stage !== "preparing")) return 1;
-  if (status.status === "completed") return 3;
-  return 0;
-}
-
-/** A real section count, or null. Never invents one. */
-export function sectionProgress(status: RuleExtractionStatus): string | null {
-  const raw = status as unknown as Record<string, unknown>;
-  const completed = raw.progress && typeof raw.progress === "object"
-    ? (raw.progress as Record<string, number>).completed : undefined;
-  const total = raw.progress && typeof raw.progress === "object"
-    ? (raw.progress as Record<string, number>).total : undefined;
-  if (!Number.isInteger(completed) || !Number.isInteger(total) || total == null || completed == null) return null;
-  if (total < 1 || completed < 0 || completed > total) return null;
-  return `${completed} of ${total} sections`;
-}
-
-export const EXTRACTION_ERRORS: Record<string, string> = {
-  not_configured: "Finding rules is not available right now.",
-  bedrock_auth: "Finding rules could not sign in. Try again later.",
-  bedrock_throttled: "The language service is busy. Try again later.",
-  bedrock_timeout: "The language service did not answer in time.",
-  bedrock_unavailable: "The language service is not available.",
-  too_large: "This document is too long to process in one pass.",
-  bedrock_request: "The language service rejected the request.",
-  model_response: "No usable answer came back. Nothing was saved.",
-  output_truncated: "The answer was too long to use. Nothing was saved.",
-  malformed_output: "The answer could not be read. Nothing was saved.",
-  invalid_scope: "The selected part of the document could not be used.",
-  interrupted: "Finding rules was interrupted. You can try again.",
-  internal: "Finding rules failed.",
-  bedrock_error: "Finding rules failed.",
-};
-
-/** Plain wording for a failed extraction. The code stays available separately for the advanced details. */
-export function friendlyExtractionMessage(message?: string | null, code?: string | null): string {
-  if (code && code !== "cancelled" && EXTRACTION_ERRORS[code]) return EXTRACTION_ERRORS[code];
-  const text = message?.trim() || "Finding rules failed.";
-  return text.replace(/Amazon Bedrock/g, "the language service");
-}
+/** Which of `RULE_STEPS` a running extraction is in, from the stage the backend reports (an older backend reports none). */
+export const ruleStep = (status: RuleExtractionStatus): number => (status.stage === "checking" ? 2 : status.stage === "preparing" ? 0 : 1);
 
 export const extractionActive = (s: RuleExtractionStatus | null | undefined) => s?.status === "queued" || s?.status === "running";
 
@@ -639,7 +597,7 @@ export interface ReviewRequest {
 
 const reviewsUrl = (job: string) => `${API}/jobs/${job}/rule-reviews`;
 
-export const getRuleReviews = (jobId: string) => call<RuleReviews>(reviewsUrl(jobId));
+export const getRuleReviews = (jobId: string, signal?: AbortSignal) => call<RuleReviews>(reviewsUrl(jobId), { signal });
 
 /** Appends one review event; resolves with the rule's new entry. Throws an HttpError whose message is the backend's
  *  explanation (409: the rule or the rules changed meanwhile, 422: invalid edit or request, 503: storage unavailable). */
@@ -777,6 +735,8 @@ export interface ValidationRunResponse {
   status: "queued" | "processing" | "completed" | "failed" | "cancelled";
   progress?: string | null;
   cancelRequested?: boolean;
+  /** The document the run was started from. */
+  jobId?: string | null;
   twinName: string;
   ruleSourceName: string;
   error?: string | null;

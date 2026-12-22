@@ -1,4 +1,4 @@
-// The right panel of Rule Validation: the document context of the selected rule, as two tabs. "PDF Preview" is the existing PDF
+// The right panel of Rule Review: the document context of the selected rule, as two tabs. "PDF Preview" is the existing PDF
 // viewer with the rule's source passage highlighted (element-level highlighting, as in Document Review); it stays mounted while
 // rules change or the other tab is open, so the document is loaded once. "Rule JSON" is the selected rule of the Rule JSON 3.0
 // rule set exactly as stored (an instance, not the schema), with the extracted version beside an edited one.

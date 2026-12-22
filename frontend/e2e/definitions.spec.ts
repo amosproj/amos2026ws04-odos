@@ -118,7 +118,7 @@ test("the definitions of a processed document are shown with their sources and f
   await expect(page.getByRole("heading", { name: "Ontology Mapping", exact: true })).toBeVisible();
   await page.getByRole("radio", { name: /No ontology available/ }).check();
   await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Preview Rule Extraction" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose what to extract" })).toBeVisible();
 
   // another document shows its own definitions only
   await upload(page, syntheticPdf(info.outputPath("quirlophongesetz-ohne-begriffe.pdf"), "--write-pdf"));

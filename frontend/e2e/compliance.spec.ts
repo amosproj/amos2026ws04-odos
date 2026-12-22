@@ -18,11 +18,11 @@ test("the validation inputs lead to the analysis workspace and back, on a wide a
   await page.getByRole("button", { name: "Continue to Ontology Mapping", exact: true }).click();
   await page.getByRole("radio", { name: /No ontology available/ }).check();
   await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
-  await page.getByRole("button", { name: "Preview Rule Extraction" }).click();
+  await page.getByRole("button", { name: "Choose what to extract" }).click();
   const preview = page.getByRole("region", { name: "Extraction preview" });
   await preview.getByLabel("Document scope").selectOption("whole");
   await preview.getByRole("button", { name: "Start paid extraction" }).click(); // answered by the fake model
-  await expect(page.getByRole("heading", { name: "Rule Review" })).toBeVisible();
+  await expect(page.getByText("The extraction has finished")).toBeVisible();
 
   // ── configuration ──
   await page.getByRole("navigation", { name: "Document workflow" }).getByRole("button", { name: /Compliance Validation/ }).click();

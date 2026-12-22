@@ -423,9 +423,8 @@ if (
     const { result, pdfUrl } = phase;
     // Keep the stored rules on the result so reopening Rule Extraction reuses them without a new model call.
     const rulesLoaded = (ruleJson: unknown) => setPhase((p) => (p.kind === "rules" && p.result.live ? { ...p, result: { ...p.result, live: { ...p.result.live, ruleJson } } } : p));
-    return <RuleExtractionView result={result} pdfUrl={pdfUrl} initialView={phase.view} onBack={() => setPhase({ kind: "done", result, pdfUrl })} onHome={reset}
-                               onShowInPdf={(focusId) => setPhase({ kind: "done", result, pdfUrl, focusId })} onRulesLoaded={rulesLoaded} nav={rulesNav}
-                               onDefinitions={() => goToStep(result, pdfUrl)("definitions")} onContinueToValidation={() => goToStep(result, pdfUrl)("validation")} />;
+    return <RuleExtractionView result={result} pdfUrl={pdfUrl} view={phase.view ?? "review"} onStep={goToStep(result, pdfUrl)} onHome={reset}
+                               onShowInPdf={(focusId) => setPhase({ kind: "done", result, pdfUrl, focusId })} onRulesLoaded={rulesLoaded} nav={rulesNav} />;
   }
 
   const busy = phase.kind === "busy";
@@ -711,7 +710,7 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   );
 }
 
-/** What the rule rows need to save a decision: the same review state and actions Rule Validation uses (one source of truth). */
+/** What the rule rows need to save a decision: the same review state and actions Rule Review uses (one source of truth). */
 export interface RuleReview {
   jobId: string; api: ReviewApi; reviewer: string; setReviewer: (name: string) => void;
   onEntry: (ruleId: string, entry: RuleReviewEntry) => void; onReload: () => Promise<void>;
@@ -735,7 +734,8 @@ function RuleRow({ rule, mark, sentenceIds, index, review, onOpenRule }: { rule:
     ro.observe(el);
     return () => ro.disconnect();
   }, [full, rule.title]);
-  const can = !!review && !!r.entry && !r.busy;
+  const editing = r.form === "edit"; // begun in Rule Review and not saved: a decision here would drop it
+  const can = !!review && !!r.entry && !r.busy && !editing;
   const icon = mark.state === "accepted" ? "check" : mark.state === "rejected" ? "x" : "clock";
   const kind = rule.type ? rule.type.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : null;
   return (
@@ -762,16 +762,17 @@ function RuleRow({ rule, mark, sentenceIds, index, review, onOpenRule }: { rule:
           <button type="button" className="rv-act accept" disabled={!can || mark.state === "accepted" || !!r.issues} aria-busy={r.busy || undefined} title={r.issues ? NOT_ACCEPTABLE : undefined}
                   onClick={() => void r.send("accept")} aria-label={`Accept rule ${rule.id}`}><Icon name="check" size={16} />Accept</button>
           <button type="button" className="rv-act reject" disabled={!can || mark.state === "rejected"} aria-expanded={r.form === "reject"}
-                  onClick={() => r.setForm(r.form === "reject" ? null : "reject")} aria-label={`Reject rule ${rule.id}`}><Icon name="x" size={16} />Reject</button>
+                  onClick={() => (r.form === "reject" ? r.cancel() : r.openForm("reject"))} aria-label={`Reject rule ${rule.id}`}><Icon name="x" size={16} />Reject</button>
         </div>
       )}
       {r.form === "reject" && (
-        <form className="elrule-reject" onSubmit={(ev) => { ev.preventDefault(); if (r.rejectReason.trim()) void r.send("reject", { reason: r.rejectReason.trim() }); }}>
-          <textarea autoFocus value={r.rejectReason} onChange={(ev) => r.setRejectReason(ev.target.value)} rows={2} placeholder="Why is this rule incorrect? (required)" aria-label={`Reason for rejecting ${rule.id}`} />
-          <span><button type="submit" className="btn small reject" disabled={!can || !r.rejectReason.trim()}>Reject rule</button>
-          <button type="button" className="btn small" onClick={() => r.setForm(null)}>Cancel</button></span>
+        <form className="elrule-reject" onSubmit={(ev) => { ev.preventDefault(); if (r.reason.trim()) void r.send("reject", { reason: r.reason.trim() }); }}>
+          <textarea autoFocus={!r.reason} value={r.reason} onChange={(ev) => r.change({ reason: ev.target.value })} rows={2} placeholder="Why is this rule incorrect? (required)" aria-label={`Reason for rejecting ${rule.id}`} />
+          <span><button type="submit" className="btn small reject" disabled={!can || !r.reason.trim()}>Reject rule</button>
+          <button type="button" className="btn small" onClick={r.cancel}>Cancel</button></span>
         </form>
       )}
+      {editing && <p className="elrule-src" role="note"><Icon name="edit" size={12} />You have an unsaved edit of this rule in Rule Review.</p>}
       {r.error && <p className="elrule-error" role="alert">{r.error}</p>}
       {onOpenRule && (
         <button type="button" className="elrule-open" onClick={() => onOpenRule(rule.id)} aria-label={`Open rule ${rule.id} in Rule Review`} title="Opens Rule Review: conditions, exceptions and source references">
