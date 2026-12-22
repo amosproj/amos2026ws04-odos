@@ -34,6 +34,7 @@ Definitions JSON ──► matcher (offline) ──► reviewer decisions ──
 | `parsers.py` | `parse_ontology(bytes, filename)`: TerminusDB schema JSON, the older ODOS `{id, classes[]}` JSON, RDF (Turtle, RDF/XML/OWL, N-Triples, N3, TriG, JSON-LD) |
 | `matching.py` | The staged matcher, `suggest_all(definitions, ontology, semantic=None)` |
 | `store.py` | Persistence, decisions, ontology versions, fingerprints, review view, term search |
+| `refresh.py` | Keeps a job's definitions and its mapping up to date with each other (section 6) |
 | `sssom.py` | SSSOM TSV export and a structural validator |
 | `llm_context.py` | What rule extraction receives; `concept` annotation |
 | `rule_alignment.py` | `align`: reviewed mappings reused for an extracted rule set; `alignment_for` (the alignment of a job's reviewed mappings for an exact rule set, section 10) |
@@ -72,8 +73,9 @@ Deleting the ontology returns every step to the state without one.
 **Automatic acceptance.** After matching, `store.auto_accept` accepts a suggestion as a decision with
 `approval: "automatic"` (reviewer `automatic matching`) when `matching.auto_acceptable` holds: score >= 0.9, a lead of
 >= 0.1 over the runner-up, an equality of the term with the ontology label or a documented name (not a fuzzy or
-description hit), no warning (except `definition_scope_default`, the usual scope), and a suggested relation other than
-exact or related. The ignored warnings are `definition_scope_default`, `definition_scope_limited` and
+description hit), no warning (except the ones named below), and a suggested relation other than
+exact or related. **An equal name alone is never enough.** Something besides the name has to support the meaning, and nothing may
+speak against it (section 4, "What supports a name"); otherwise the suggestion waits for a person. The ignored warnings are `definition_scope_default`, `definition_scope_limited` and
 `definition_external_definition`; ambiguity, deeming, extension and a term defined twice still go to a person. A documented
 name alone (not the label) does not qualify for a property unless the definition introduces a symbol. It is never `skos:exactMatch`, so it never sets `concept` and the alignment reuses it only as the
 relation says. Rows are grouped by `lane`: `auto`, `approved` (a person confirmed), `review` (candidates wait),
@@ -82,7 +84,7 @@ approve (becomes `human`), reject, or reset an automatic mapping with one click;
 (`autoDeclined`), and a definition with any human decision is never touched. Automatic decisions that no longer
 qualify or apply (changed definition or ontology) are withdrawn at the next matching. Reviewer name and comment are
 optional; to make an automatic close match exact a person changes the relation and approves; a missing relation defaults to the suggested one (`closeMatch` for a manually chosen term). SSSOM marks
-automatic rows `semapv:LexicalMatching`; the alignment `review` block carries `approval: "automatic"` only for them.
+automatic rows `semapv:LexicalMatching`, without a reviewer; the alignment `review` block carries `approval: "automatic"` only for them.
 
 ## 4. Matching
 
@@ -98,14 +100,40 @@ term's label, local name, synonyms, description and structure through a token an
 | Synonym / documentation | `@label`, `skos:altLabel`, documented names | 0.9 equal, 0.8 × similarity |
 | Description | the term's name occurs in the definition (or the reverse), inflections through a prefix index; not as a mere part of a hyphenated compound (`Anlage` in `WC-Anlage`), and not inside a longer term the same document defines (`Maschine` in "unvollständige Maschinen"); an elliptic compound is read written out (`EG-/EU-Baumusterprüfung`) | 0.6–0.66 |
 | Symbol | a symbol definition whose symbol the description introduces its quantity with ("Free distance g to …"): as written, a word of its own, in the first statement, not after a number, never a function word (`a`) | 0.62 |
+| Meaning | the definition text and the description in the same language, compared without the names (weighted cosine over all words, at least three shared content words) | ≥ 0.25: 0.5 + 0.4 × similarity, related; ≥ 0.6: close |
+| Genus, list | the definition opens with an ontology class ("Möbel, das …": broad) or only lists classes ("der Stuhl, der Hocker und die Bank": narrow) | 0.62 |
 | Structural | named superclass, owning class, relation range, TF-IDF | +0.02 to +0.08, never alone above 0.6 |
 | Semantic (optional) | a `SemanticScorer` blended 0.7 / 0.3 | off |
+
+**What supports a name** (matcher 1.3). Two things with the same name can be different things, so an equal name is checked
+against everything else that is known. It keeps its full score when at least one of these holds:
+
+- the description and the definition share at least three content words beyond the names, compared per language. One is
+  enough when the name itself has several words ("loan agreement"): one or two everyday words in common ("Person", "Einrichtung") are no
+  sign that two things called "Leiter" or "Schalter" are the same;
+- the description cites the provision the definition stands in ("§ 2 Abs. 5");
+- the superclass, the owning class or a class joined by a property is named in the definition, or two or more classes of the
+  ontology are named in both texts (this also works across languages, through the ontology's own labels);
+- a neighbour of the class (superclass, subclass, sibling, joined class) is itself a term the document defines;
+- at least ten classes, and at least half of all, bear names of terms the document defines: the ontology models this document.
+
+Without any support the suggestion stays first, at no more than 0.85 of its score, with the warning `meaning_not_confirmed` or
+`description_does_not_support_the_name`. The support is listed as evidence with the score 0.
+
+**When the texts speak against a name.** If the description shares nothing with the definition while another term's description
+fits clearly better (by 0.15), the name is a homonym: it falls to 0.6 × its score and to `relatedMatch`, stays visible, and the
+better fitting term leads. A concept's own superclasses and properties resemble its definition by nature and are no rivals.
+Descriptions are read per language, "Also called: …" / "Auch: …" as names. A name that ends with the term after an article or
+preposition ("Datum der Ausleihe") is something of it: related, not narrower.
 
 At least 0.55, at most five candidates, ties by TF-IDF closeness, then id; a relation property gives its evidence to its
 range class. The score is a similarity, not a probability. **The matcher never suggests `skos:exactMatch`**: equal names
 do not prove equal meaning, so only a reviewer with a comment can choose it. Warnings: alike scores, a property name
 shared by several classes, ambiguous, uncertain, repeated or scoped definitions, terms too short for name matching
-(a name of one or two letters that is no symbol definition). Matcher 1.2.0 (12 December 2026) added the symbol,
+(a name of one or two letters that is no symbol definition), `another_term_fits_the_definition_better`,
+`description_contradicts_definition` and `description_does_not_support_the_name` (about the first candidate), `same_name_has_another_meaning` (an equal name was ranked
+lower), `meaning_not_confirmed`, and `names_differ_in_their_ending` (names equal but for a final "-er" may be a person and a thing:
+"Verbraucher" and "Verbrauch"). Matcher 1.2.0 (12 December 2026) added the symbol,
 longer-term, elliptic-compound and derivational-ending rules after a comparison with independent expectations on three
 documents.
 The output is deterministic across processes (a test runs several hash seeds). Embeddings were measured on three
@@ -114,14 +142,18 @@ domains and gave no gain (section 12), so they stay off.
 ## 5. API
 
 Under `/api/jobs/{job_id}/ontology-mapping`; none calls a model: `POST /ontology` (multipart `file`, `source`), `GET`
-(review view), `POST /regenerate`, `POST /decisions`, `DELETE`, `GET /terms?q=`, `GET /history`, `GET /export.json`,
+(review view), `POST /regenerate`, `POST /dismiss-update?at=` (the notice of the update made `at` was read, section 6; a later one stays), `POST /decisions`, `DELETE`, `GET /terms?q=`, `GET /history`, `GET /export.json`,
 `GET /export.sssom.tsv?candidates=`, `GET /llm-context`.
 
 Review rules: a reviewer name is required; accepting needs a relation, and a comment for `skos:exactMatch`, an uncertain
 or ambiguous definition, or a manually chosen term; rejecting needs a reason; "no fitting term" is refused while the
 definition has accepted mappings; a definition may have several accepted mappings. Each row has a `revision`: a decision
-made on an outdated row is refused (409 `decision_conflict`), and decisions on suggestions made for other definitions are
-refused (409 `definitions_changed`) until matching is run again.
+made on an outdated row is refused (409 `decision_conflict`), and one made on a page that was opened before the mapping was
+updated is refused once (409 `definitions_changed`); the page then loads the current state.
+
+The view also has `update` (section 6), per row `returned` (why the last update gave it back to the reviewer, or null) and
+`languageGap` (`{"document": "de", "ontology": ["en"]}` when the ontology has no text in the document's language and no term
+bears a defined name, else null). The extraction preview returns the same notice as `ontologyUpdate`.
 
 ## 6. Persistence and versions
 
@@ -131,6 +163,25 @@ by a crash is skipped). Files are replaced atomically; no database table. Every 
 ontology term and of the definition. A new ontology version keeps a decision if its term is unchanged (`carriedFrom`);
 otherwise it is dropped and logged. A decision **applies** only while its ontology version, term and definition are
 unchanged. The mapping set id is `urn:odos:mapping-set:<job>:<first 16 hex of the ontology sha256>`.
+
+**Keeping it up to date.** `refresh.up_to_date` runs before anything reads the mapping: opening it, exporting it, deciding, the
+extraction preview, starting an extraction and the alignment. It brings the definitions up to date and, when the legal text, the
+extractor version or the matcher version changed, matches again, once. The stored ontology file is read again as well, so an
+existing document gets what a new upload would give. No page has to be opened for it. Then:
+
+- a person's decision stays. It keeps applying when only the extraction changed and the definition is the same one (same legal
+  text, same place, one form of the text contains the other). If the definition or the ontology term has changed, the decision is
+  kept but not used, and the row waits for a person again;
+- a rejected or reset suggestion is not accepted automatically again, also not when a new version of the ontology changed its term;
+- an automatic mapping is judged again by the current rules and withdrawn when it no longer meets them;
+- everything that is not used any more is listed in `update.attention` (term, ontology term, reason) and logged. The list is shown on
+  the mapping page and in the extraction preview until each entry is decided or the notice is dismissed. A new ontology version adds
+  to it what it could not keep, including "no fitting term" (the new version may have one).
+
+An update that is interrupted (a restart, a failed extraction) is completed by the next request: the definitions the decisions were
+made on are kept in `definitions.earlier.json` until `state.json` is written.
+
+If the definitions cannot be brought up to date, the extraction runs without mappings and the preview says so.
 
 ## 7. Mapping contract and exports
 
@@ -144,8 +195,10 @@ Direction: subject = legal term, object = ontology term; `skos:broadMatch` means
 | `skos:closeMatch`, `skos:relatedMatch` | similar, associated |
 
 **SSSOM TSV 1.0** (`export.sssom.tsv`): metadata block (`curie_map`, `mapping_set_id`, content-hash version, tool,
-sources, license) and one row per mapping: accepted (the reviewer's relation, `semapv:ManualMappingCuration`),
-rejected (`predicate_modifier: Not`), "no fitting term" (`sssom:NoTermFound`, `skos:relatedMatch`), and, only with
+sources, license) and one row per mapping. `mapping_justification` says who established it: a person who chose the term or
+changed the relation (`semapv:ManualMappingCuration`), a person who approved or rejected a suggestion as it was
+(`semapv:MappingReview`), or the matcher alone (`semapv:LexicalMatching`; no `reviewer_label`, and the comment says that nobody
+reviewed it). A definition that governs only a part of the document says so in the comment. Rows: accepted, rejected (`predicate_modifier: Not`), "no fitting term" (`sssom:NoTermFound`, `skos:relatedMatch`), and, only with
 `candidates=true`, pending candidates (`semapv:LexicalSimilarityThresholdMatching` or `…CompositeMatching`). No row for a
 decision that no longer applies; `confidence` is never written. `sssom.validate` checks every export; it was also
 accepted by sssom-py 0.4 (not a dependency). **JSON export** (`odos-ontology-mapping` 1.0): the review view plus
@@ -154,7 +207,7 @@ ontology versions.
 
 ## 8. Rule extraction
 
-`llm_context.load` uses the mappings only while the stored definitions are current, and only **accepted decisions that
+`llm_context.load` uses the mappings only while the stored definitions are current (section 6 sees to that), and only **accepted decisions that
 still apply**. For each request, a definition's mappings are included when the target defines or uses the term, the
 definition's scope covers it, and they fit their own budget (`ONTOLOGY_CONTEXT_TOKEN_BUDGET` = 2,000 tokens); the legal
 context is never displaced, and a request that no longer fits is rebuilt without them. A term counts as used in any
@@ -246,11 +299,15 @@ export):
 ## 11. Limitations
 
 - Only the formats of section 2, tested with the files named in the tests.
-- Matching uses names and descriptions, not meaning: on the test domains 1–4 of 12–14 expected mappings are missed.
-  German and English stemming only. Decisions are per document.
+- Matching compares names and the words of definitions and descriptions; two texts that say the same in other words are not
+  recognised. German and English only. Decisions are per document. In an ontology without descriptions an equal name mostly waits
+  for a person, unless its structure or its other terms support it.
 - Only defined terms are mapped. Entities and facts without a definition are bound by the twin-mapping step.
-- A term whose ontology element is documented in another language only finds no candidate ("Maschine" and a description
-  that says "machine"; "Sicherheitstreppenraum" and "safety stairwells"). Equal scores are common where several
+- **An ontology in another language only is not matched.** A German document finds nothing in an English-only ontology ("Maschine" and
+  a description that says "machine"). The only dictionary ODOS has are the labels of the ontology itself, so an ontology with
+  labels in both languages works also when its descriptions are in one. Nothing is guessed: the page says which languages do not
+  meet (`languageGap`), and terms are chosen with the search. Two multilingual embedding models were measured without a gain
+  (section 12). Equal scores are common where several
   descriptions use the same word; the reviewer chooses.
 - A request carries no twin structure for a mapped term: not whether a property holds one value or several, not the
   relations that lead to a mapped class, not the values of an enum. A definitions clause that maps more terms than the
@@ -276,6 +333,29 @@ invented. The tests keep the floors on three invented domains):
 | Robot (18 invented, 14 expected) | 0.79 | 0.79 | 0.86 | 0.78 | 1 |
 | Equipment (17 invented, 14 expected) | 0.87 | 0.93 | 0.93 | 0.88 | 1 |
 
+**Matcher 1.3.3** (22 December 2026; five documents, an invented plant ontology with deliberate homonyms and the audit's
+blind expectations). On the 40 expected terms that both versions extract, develop → now: right term first 15 → 24, with the right
+relation 10 → 18, no candidate 21 → 14, none worse. Suggestions where none exists 4 → 4 of 49. The thresholds were chosen with the
+five documents in view, so those figures are not blind.
+
+Automatic acceptance (correct / wrong), and the right term in first place:
+
+| Set | Automatic, develop | Automatic, now | First, develop | First, now |
+|---|---|---|---|---|
+| Five documents | 3 / 2 | 3 / 0 | 15 of 40 | 28 of 45 |
+| Four aligned domains | 95 / 0 | 93 / 0 | 117 of 119 | 117 of 119 |
+| New domains, sets 1 and 2 (seen) | 17 / 9 | 8 / 0 | 31 of 72 | 58 of 119 |
+| **New domains, set 3 (blind, run once)** | **9 / 5** | **6 / 0** | **14 of 44** | **24 of 64** |
+
+The blind row is matcher 1.3.2, frozen before the set was opened. Afterwards 1.3.3 asks for three shared words instead of two,
+recognises the language of short German texts ("in" is a word of both languages) and gives the same automatic result there; it has no
+independent figure of its own.
+The number of terms differs because more definitions are found. **The price of no wrong automatic mapping:** twelve correct ones of
+the new domains that develop accepted on the name alone now wait for a person, because their description is missing or uses quite
+different words, which is what a homonym looks like. In set 3 the English-only ontology gives no candidate for 14 of 15 German
+terms (section 11); develop had accepted a wrong one there. At most 0.1 s per document, 3 s for 8,000 classes and 70 definitions,
+no model call.
+
 The earlier frontend matcher scored 0.00 R@1 on school and equipment. School coverage cannot exceed about 0.24: 38 of the
 50 definitions have no counterpart. Two multilingual embedding models gave no gain (one lowered equipment R@1 from 0.93
 to 0.86; one added 3 to 37 false suggestions), so no model dependency was added.
@@ -299,7 +379,8 @@ alignment, simulated reviewers: the mechanism is shown, not an expected gain.
 ## 13. Tests and archive
 
 `backend/tests/ontology_mapping/`: parsers (formats, namespaces, refusals, cardinality), matching (quality floors per
-domain, never exact, unmapped stay unmapped, determinism, warnings, tie-breaks), API (review workflow, validation,
+domain, never exact, unmapped stay unmapped, determinism, warnings, tie-breaks; what a description supports, homonyms, languages),
+refresh (documents of earlier versions, interrupted updates, the notice, decisions that must survive), API (review workflow, validation,
 persistence, versions, concurrency, exports and SSSOM round trip, damaged state), extraction (no-ontology regression,
 requests, `concept` rules), alignment (reuse rules, conflicts, facts) and alignment identity (golden hashes of the
 consumer's canonical form, determinism, refusals, review provenance, and, when the RUML worktree is present, the real
