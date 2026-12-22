@@ -165,10 +165,3 @@
 .demo-toggle .btn[aria-pressed="true"] { border-color: var(--accent); }
 .demo-code { max-height: 300px; min-height: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .demo-artifact-empty { margin: 0; padding: 18px 14px; color: var(--muted); }
-/* ---- the bar over an open document ---- */
-.spacer { flex: 1; }
-.docbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px clamp(16px, 2vw, 32px); background: rgba(4, 16, 26, .88); border-bottom: 1px solid var(--border); }
-.docbar-sep { align-self: stretch; width: 1px; margin: 6px 2px; background: var(--border); }
-.docbar h2 { min-width: 0; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(18px, 1.7vw, 26px); font-weight: 500; letter-spacing: 0; }
-.docbar .btn { padding: 9px 18px; border-radius: 12px; border-color: rgba(45, 212, 191, .45); font-size: clamp(14px, 1.15vw, 17px); }
-.docbar .btn:hover:not(:disabled) { border-color: var(--accent); background: rgba(45, 212, 191, .08); }

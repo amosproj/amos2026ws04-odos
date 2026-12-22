@@ -686,11 +686,12 @@ describe("Definitions tab and the rest of Document Review", () => {
   it("does not stand in the way of the workflow, even when definitions fail", async () => {
     const onward = vi.fn();
     intercept = (url) => (url.includes("/definitions") ? json({ detail: "boom", code: "extraction_failed" }, 500) : undefined);
-    await open(view(definitionsResult(), { onContinueToRules: onward }));
+    await open(view(definitionsResult(), { onStep: onward }));
     expect(q('[role="alert"]')).not.toBeNull();
     expect(qa(".pdf-stub")).toHaveLength(1); // the original PDF stays beside it
     await click(button("Continue to Ontology Mapping"));
     expect(onward).toHaveBeenCalledTimes(1);
+    expect(onward).toHaveBeenCalledWith("definitions");
     await click(tab("Legal structure"));
     expect(q(".structure")).not.toBeNull();
     await click(tab("Artifacts"));

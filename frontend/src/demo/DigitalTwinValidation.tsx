@@ -1,30 +1,37 @@
-import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
-import type { ResultsPlace, ValidationReport } from "./RuleValidationResults";
 import "./digital-twin-validation.css";
 import { readJsonFile, readTwinFile } from "./jsonFiles";
-import { cancelValidationRun, listSavedValidationReports, type SavedValidationReportSummary } from "./live";
+import { getRuleReviews } from "./live";
+import { PageHead } from "./PageHead";
+import type { ResultRef, ValidationEngine } from "./route";
+import { RunCard } from "./ValidationActivity";
 import { RumlValidationPanel, newRumlChoice, type RumlChoice } from "./ruml/RumlValidationPanel";
-import { getSavedRun, getValidationWorkspace, savedFile, type RumlRunResult, type ValidationWorkspace } from "./ruml/rumlApi";
-import { UnifiedSavedRuns } from "./ruml/SavedValidation";
+import { savedFile } from "./ruml/rumlApi";
+import { SavedResults, useSavedResults, when } from "./ruml/SavedValidation";
+import { jobKey, useValidationJobs } from "./validationJobs";
 import "./ruml/ruml.css";
 import "./compliance/compliance.css";
 
-/** The validation engines. SHACL runs the 08C SHACL + LLM pipeline; RUML (Issue #145) is optional and experimental. Only the
- *  selected one runs; each has its own backend endpoints and implementation. */
-export type ValidationEngine = "shacl" | "ruml";
-
-/** What the reviewer chose and saw on the validation step of one document, kept by the app (in memory only) while other
- *  workflow steps are open. */
+/** What the reviewer chose on the validation step of one document, kept by the app (in memory only) while other steps or
+ *  documents are open. Runs and results are not kept here: they belong to `validationJobs` and to the saved results. */
 export interface TwinSession {
   file: File | null;
   ruleFile: File | null;
   engine: ValidationEngine;
-  /** the RUML engine's own choices (mapping, twin schema, an unfinished run) */
+  /** the RUML engine's own choices (mapping, twin schema, which rules) */
   ruml: RumlChoice;
-  /** The results made from these files (or a RUML run's); `open`: they were on screen when the step was left. */
-  results: { report: ValidationReport; place: ResultsPlace | null; open: boolean; ruml?: RumlRunResult } | null;
+  /** when the files are the ones saved with the document's last RUML run: when that was */
+  restoredAt: string | null;
+  /** the user chose a file here: saved inputs never replace it */
+  touched: boolean;
+  /** the user chose the engine: restoring the saved inputs leaves that choice */
+  engineChosen: boolean;
+  /** the result that was on screen when the step was left */
+  openResult: ResultRef | null;
 }
+
+export const newTwinSession = (): TwinSession => ({ file: null, ruleFile: null, engine: "shacl", ruml: newRumlChoice(), restoredAt: null, touched: false, engineChosen: false, openResult: null });
 
 type StepState = "todo" | "busy" | "done" | "error";
 
@@ -38,91 +45,97 @@ function StepMark({ n, state }: { n: number; state: StepState }) {
   );
 }
 
-export const newTwinSession = (): TwinSession => ({ file: null, ruleFile: null, engine: "shacl", ruml: newRumlChoice(), results: null });
+/** How the document's rules stand in Rule Review; null while unknown or without review storage. */
+function useReviewCounts(jobId: string | undefined, hasRules: boolean) {
+  const [counts, setCounts] = useState<{ of: string; pending: number; accepted: number; rejected: number } | null>(null);
+  useEffect(() => {
+    if (!jobId || !hasRules) return;
+    const left = new AbortController();
+    getRuleReviews(jobId, left.signal).then((r) => { if (!left.signal.aborted && r?.counts) setCounts({ of: jobId, ...r.counts }); }, () => undefined);
+    return () => left.abort();
+  }, [jobId, hasRules]);
+  return counts?.of === jobId ? counts : null;
+}
 
-/** Digital Twin upload and validation runner: SHACL (08C pipeline supporting .json, .jsonld, and .ttl) or RUML (experimental). */
-export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onRunValidation, onCheckResult, onOpenShaclReport, jobId, hasExtractedRules = false, onRumlResult, lastResults }:
-  { documentName: string; ruleSourceName?: string; header?: ReactNode; session?: MutableRefObject<TwinSession>; onBack: () => void;
-    onRunValidation?: (twinFile: File, ruleFile: File | null, onStatus?: (status: string) => void, onStarted?: (validationId: string) => void) => Promise<void>;
-    onCheckResult?: () => Promise<void>;
-    onOpenShaclReport?: (validationId: string) => Promise<void>;
-    /** the document's job, whose extracted rules RUML can read on the server */
-    jobId?: string;
-    hasExtractedRules?: boolean;
-    onRumlResult?: (result: RumlRunResult) => void;
-    /** the results of the last run made from these inputs, still in memory: offered again without running anything */
-    lastResults?: { label: string; open: () => void } | null; }) {
+/** The validation step of a document: its rules, a digital twin and an engine, the run started from them, and the document's
+ *  saved results. A finished run is announced here and in the header; its results open when the user asks for them. */
+export function DigitalTwinValidation({ documentName, ruleSourceName, ruleCount = null, rulesSince = null, header, session, jobId, hasExtractedRules = false, onBack, onOpenResult }: {
+  documentName: string;
+  ruleSourceName?: string;
+  ruleCount?: number | null;
+  /** when the document's rules were extracted (ISO), to tell older results apart */
+  rulesSince?: string | null;
+  header?: ReactNode;
+  /** kept between visits; changed in place */
+  session: TwinSession;
+  /** the document; without one (no backend job) nothing can be validated */
+  jobId?: string;
+  hasExtractedRules?: boolean;
+  onBack: () => void;
+  onOpenResult: (ref: ResultRef) => void;
+}) {
+  const runs = useValidationJobs();
   const input = useRef<HTMLInputElement>(null);
   const ruleInput = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(session?.current.file ?? null);
-  const [ruleFile, setRuleFile] = useState<File | null>(session?.current.ruleFile ?? null);
-  const [error, setError] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(session.file);
+  const [ruleFile, setRuleFile] = useState<File | null>(session.ruleFile);
+  const [engine, setEngine] = useState<ValidationEngine>(session.engine);
+  const [restored, setRestored] = useState<string | null>(session.restoredAt);
+  const [panel, setPanel] = useState(0); // the RUML panel starts afresh once its files were restored
+  const [twinError, setTwinError] = useState<string | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [stopError, setStopError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const twinRead = useRef(0);
   const ruleRead = useRef(0);
   const [readingTwin, setReadingTwin] = useState(false);
   const [readingRule, setReadingRule] = useState(false);
-  const [validating, setValidating] = useState(false);
-  const [valStatus, setValStatus] = useState<string | null>(null);
-  const [activeValId, setActiveValId] = useState<string | null>(null);
-  const [stopping, setStopping] = useState(false);
-  const [engine, setEngine] = useState<ValidationEngine>(session?.current.engine ?? "shacl");
-  const rumlChoice = useRef<RumlChoice>(session?.current.ruml ?? newRumlChoice());
-  // what the backend saved with the document: its runs and mapping proposals, and the inputs of the latest one
-  const [saved, setSaved] = useState<ValidationWorkspace | null>(null);
-  const [shaclSaved, setShaclSaved] = useState<SavedValidationReportSummary[]>([]);
-  const [restored, setRestored] = useState<string | null>(null); // when the inputs were restored: the RUML panel starts afresh
-  const touched = useRef(false); // the user chose something here: saved inputs never replace it
+  const reviews = useReviewCounts(jobId, hasExtractedRules);
 
-  useEffect(() => {
-    let live = true;
-    listSavedValidationReports()
-      .then((list) => { if (live && Array.isArray(list)) setShaclSaved(list); })
-      .catch(() => undefined);
-    return () => { live = false; };
-  }, []);
+  const own = runs?.jobs.filter((j) => j.document.id === jobId) ?? [];
+  const finished = own.filter((j) => j.status !== "running").map(jobKey).join(" ");
+  const saved = useSavedResults(jobId, finished); // read again when a run of this document has ended
+  const shownRuns = own.filter((j) => !j.seen || j.temporary);
+  const running = own.some((j) => j.engine === "shacl" && j.status === "running");
 
+  // the inputs of the document's last RUML run come back into an untouched step
+  const { workspace } = saved;
   useEffect(() => {
-    if (!jobId) return;
-    let live = true;
+    if (!jobId || !workspace) return;
+    const { twin, mapping, schema } = workspace.inputs;
+    if (!twin || session.touched || session.file || session.ruleFile || !hasExtractedRules) return;
+    const left = new AbortController(), { signal } = left;
     (async () => {
-      const ws = await getValidationWorkspace(jobId);
-      if (!live) return;
-      setSaved(ws);
-      const { twin, mapping, schema } = ws.inputs;
-      // restore only into an untouched step of a document whose rules are validated (not an uploaded Rule JSON)
-      if (!twin || touched.current || session?.current.file || session?.current.ruleFile || !hasExtractedRules) return;
-      const [t, m, sc] = await Promise.all([savedFile(jobId, twin), mapping ? savedFile(jobId, mapping) : null, schema ? savedFile(jobId, schema) : null]);
-      if (!live || touched.current) return;
-      Object.assign(rumlChoice.current, { mappingFile: m, schemaFile: sc, runId: null });
-      setFile(t); setEngine("ruml"); setRestored(twin.savedAt);
-    })().catch(() => undefined); // nothing saved, or no backend: the step works as before
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId]);
+      const [t, m, sc] = await Promise.all([savedFile(jobId, twin, signal), mapping ? savedFile(jobId, mapping, signal) : null, schema ? savedFile(jobId, schema, signal) : null]);
+      if (signal.aborted || session.touched) return;
+      Object.assign(session.ruml, { mappingFile: m, schemaFile: sc });
+      setFile(t); setRestored(twin.savedAt);
+      if (!session.engineChosen) setEngine("ruml"); setPanel((n) => n + 1);
+    })().catch(() => undefined); // the files are gone: the step starts empty
+    return () => left.abort();
+  }, [jobId, workspace, hasExtractedRules, session]);
 
-  useEffect(() => {
-    const kept = session?.current;
-    if (!kept || (kept.file === file && kept.ruleFile === ruleFile && kept.engine === engine)) return;
-    Object.assign(kept, { file, ruleFile, engine, results: null }); // results belong to the files and engine they were made with
-  }, [session, file, ruleFile, engine]);
-  useEffect(() => { if (session) session.current.ruml = rumlChoice.current; }, [session]);
+  useEffect(() => { Object.assign(session, { file, ruleFile, engine, restoredAt: restored }); }, [session, file, ruleFile, engine, restored]);
 
+  // choosing an engine is not an input: the files of the last run still come back
+  const pickEngine = (next: ValidationEngine) => { session.engineChosen = true; setEngine(next); };
+  const touch = () => { session.touched = true; setRestored(null); setRunError(null); };
   const choose = async (next: File | undefined) => {
     if (!next) return;
-    touched.current = true;
+    touch();
     const read = ++twinRead.current;
-    setError(null); setFile(null); setReadingTwin(true);
+    setTwinError(null); setFile(null); setReadingTwin(true);
     try {
       await readTwinFile(next);
       if (read === twinRead.current) setFile(next);
     } catch (e) {
-      if (read === twinRead.current) { setError(e instanceof Error ? e.message : String(e)); if (input.current) input.current.value = ""; }
+      if (read === twinRead.current) { setTwinError(e instanceof Error ? e.message : String(e)); if (input.current) input.current.value = ""; }
     } finally { if (read === twinRead.current) setReadingTwin(false); }
   };
   const chooseRules = async (next: File | undefined) => {
     if (!next) return;
-    touched.current = true;
+    touch();
     const read = ++ruleRead.current;
     setRuleError(null); setRuleFile(null); setReadingRule(true);
     try {
@@ -133,180 +146,141 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
     } finally { if (read === ruleRead.current) setReadingRule(false); }
   };
   const extractedRules = () => {
+    touch();
     ruleRead.current++; setReadingRule(false);
     setRuleFile(null); setRuleError(null);
     if (ruleInput.current) ruleInput.current.value = "";
   };
   const clear = () => {
-    touched.current = true;
+    touch();
     twinRead.current++; setReadingTwin(false);
-    setFile(null); setError(null);
+    setFile(null); setTwinError(null);
     if (input.current) input.current.value = "";
   };
 
   const runShacl = async () => {
-    if (!file || !onRunValidation) return;
-    setError(null); setValidating(true); setStopping(false); setActiveValId(null); setValStatus("queued");
-    try {
-      await onRunValidation(file, ruleFile, setValStatus, setActiveValId);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setValidating(false); setStopping(false); setActiveValId(null); setValStatus(null);
-    }
+    if (!file || !runs || !jobId || starting) return;
+    setRunError(null); setStopError(null); setStarting(true);
+    try { await runs.startShacl({ id: jobId, name: documentName }, file, ruleFile); }
+    catch (e) { setRunError(e instanceof Error ? e.message : String(e)); }
+    finally { setStarting(false); }
   };
-  const stopShacl = async () => {
-    if (!activeValId) return;
-    setStopping(true);
-    setValStatus("Stopping after current rule…");
-    try { await cancelValidationRun(activeValId); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  };
-  const checkResult = async () => {
-    setError(null);
-    try { await onCheckResult?.(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  };
-  const ruleState: StepState = ruleError ? "error" : readingRule ? "busy" : "done";
-  const twinState: StepState = error && !file ? "error" : readingTwin ? "busy" : file ? "done" : "todo";
+
+  const hasRules = ruleFile !== null || hasExtractedRules;
+  const ruleState: StepState = ruleError ? "error" : readingRule ? "busy" : hasRules ? "done" : "todo";
+  const twinState: StepState = twinError ? "error" : readingTwin ? "busy" : file ? "done" : "todo";
   const pickTwin = () => input.current?.click();
+  const missing = !jobId ? "This document is not stored on the server, so it cannot be validated."
+    : !hasRules ? "Extract the rules of this document first, or upload a Rule JSON file." : ruleError ? "Choose a readable Rule JSON file, or use the extracted rules." : !file ? "Choose a digital twin." : null;
 
   return (
-    <main className="workspace twin-validation">
+    <main className="workspace">
       {header}
-      <div className="twin-body cv-config">
-        <div className="twin-heading">
-          <div>
-            <p className="cv-eyebrow">Validation inputs</p>
-            <h1>Compliance Validation</h1>
-          </div>
-          <span className="demo-status">{engine === "ruml" ? "Experimental" : "Preview"}</span>
-        </div>
-        <p className="muted cv-lead">Choose the rules and the digital twin, pick a validation engine and run it. The results then open for analysis.</p>
-        {lastResults && !touched.current && (
-          <div className="cv-resume" role="note">
-            <Icon name="chart" size={18} />
-            <span><strong>Results of your last validation are still available.</strong><small>{lastResults.label}</small></span>
-            <button className="btn" type="button" onClick={lastResults.open}>Open results<Icon name="chevron-right" size={16} /></button>
-          </div>
-        )}
+      <div className="page-body">
+        <PageHead title="Compliance Validation" lead={`Check a digital twin against the rules of this document. ${engine === "ruml" && ruleFile ? "A RUML result of an uploaded rule file is temporary: it is not saved with the document." : "Results are saved with the document."}`} />
+        <div className="cv-config-grid">
+          <div className="cv-config-main">
+            {shownRuns.map((job) => (
+              <RunCard key={jobKey(job)} job={job} onOpen={() => onOpenResult({ engine: job.engine, id: job.runId })} stopError={job.engine === "shacl" ? stopError : null}
+                       onStop={job.engine === "shacl" && runs ? () => { setStopError(null); runs.stop(job).catch((e) => setStopError(`The run could not be stopped. ${e instanceof Error ? e.message : String(e)}`)); } : undefined} />
+            ))}
 
-        <section className="twin-card cv-steps" aria-labelledby="twin-upload-heading">
-          <ol className="cv-step-list">
-            <li className={`cv-step is-${ruleState}`}>
-              <StepMark n={1} state={ruleState} />
-              <div className="cv-step-body">
-                <h2 className="cv-step-title">Regulatory rules</h2>
-                <div className="twin-source">
-                  <Icon name="file" size={18} />
-                  <span>Rule source: <strong>{ruleFile ? ruleFile.name : ruleSourceName ?? documentName}</strong>
-                    {!ruleFile && <small>Extracted Rule JSON</small>}
-                  </span>
-                  <div className="twin-source-actions">
-                    <button className="btn small" type="button" aria-describedby="rule-source-help" onClick={() => ruleInput.current?.click()}>Upload Rule JSON</button>
-                    {(ruleFile || ruleError) && <button className="btn small" type="button" onClick={extractedRules}>Use extracted rules</button>}
+            <section className="twin-card" aria-label="Validation inputs">
+              <ol className="cv-step-list">
+                <li className={`cv-step is-${ruleState}`}>
+                  <StepMark n={1} state={ruleState} />
+                  <div className="cv-step-body">
+                    <h2 className="cv-step-title">Rules</h2>
+                    <div className="twin-source">
+                      <Icon name="file" size={18} />
+                      <span><strong>{ruleFile ? ruleFile.name : hasExtractedRules ? `${ruleCount !== null ? `${ruleCount} ` : ""}extracted rules of this document` : "No rules extracted yet"}</strong>
+                        <small>{ruleFile ? "Uploaded Rule JSON" : !hasExtractedRules ? "Extract them in Rule Extraction, or upload a Rule JSON file" : reviews ? `Rule Review: ${reviews.accepted} accepted, ${reviews.rejected} rejected, ${reviews.pending} pending` : ruleSourceName}</small>
+                      </span>
+                      <div className="twin-source-actions">
+                        <button className="btn small" type="button" onClick={() => ruleInput.current?.click()}>Upload Rule JSON</button>
+                        {(ruleFile || ruleError) && hasExtractedRules && <button className="btn small" type="button" onClick={extractedRules}>Use extracted rules</button>}
+                      </div>
+                    </div>
+                    <input ref={ruleInput} id="rule-source-file" type="file" accept=".json,application/json" hidden
+                           aria-label="Upload Rule JSON source" onChange={event => chooseRules(event.target.files?.[0])} />
+                    {readingRule && <p role="status" className="muted"><span className="spinner" aria-hidden="true" /> Checking the file…</p>}
+                    {ruleError && <p className="alert error" role="alert">{ruleError}</p>}
                   </div>
+                </li>
+
+                <li className={`cv-step is-${twinState}`}>
+                  <StepMark n={2} state={twinState} />
+                  <div className="cv-step-body">
+                    <h2 className="cv-step-title">Digital twin</h2>
+                    {/* once a file is chosen the drop zone steps aside: replacing it is one click on the file row */}
+                    {!file && <div className="twin-upload" role="button" tabIndex={0} aria-label="Choose digital twin JSON file"
+                         onClick={pickTwin}
+                         onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickTwin(); } }}
+                         onDragOver={event => event.preventDefault()}
+                         onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files?.[0]); }}>
+                      <Icon name="upload" size={22} />
+                      <strong>Drop the twin file here or click to choose</strong>
+                      <span>JSON, JSON-LD or Turtle{engine === "ruml" ? " (RUML reads TerminusDB documents as JSON)" : ""}</span>
+                    </div>}
+                    <input ref={input} id="digital-twin-file" type="file" accept=".json,.jsonld,.ttl,application/json,text/turtle" hidden
+                           aria-label="Digital twin JSON file" onChange={event => choose(event.target.files?.[0])} />
+                    {file && <div className="twin-file" role="status"
+                                  onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files?.[0]); }}>
+                      <Icon name="cube" size={18} />
+                      <span><strong>{file.name}</strong><small>{Math.max(1, Math.round(file.size / 1024)).toLocaleString()} KB{restored ? ` · from the last RUML run of this document (${when(restored)})` : ""}</small></span>
+                      <div className="twin-source-actions">
+                        <button className="btn small" type="button" onClick={pickTwin}>Replace</button>
+                        <button className="btn small" type="button" onClick={clear}>Remove file</button>
+                      </div>
+                    </div>}
+                    {readingTwin && <p role="status" className="muted"><span className="spinner" aria-hidden="true" /> Checking the file…</p>}
+                    {twinError && <p className="alert error" role="alert">{twinError}</p>}
+                  </div>
+                </li>
+
+                <li className="cv-step is-done">
+                  <StepMark n={3} state="done" />
+                  <div className="cv-step-body">
+                    <h2 className="cv-step-title">Engine</h2>
+                    <fieldset className="cv-engines">
+                      <legend className="sr-only">Validation engine</legend>
+                      <label className={engine === "shacl" ? "on" : undefined}><input type="radio" name="validation-engine" value="shacl" checked={engine === "shacl"} onChange={() => pickEngine("shacl")} />
+                        <span><strong>SHACL</strong><small>A language model writes a SHACL shape for each rule; the shapes are then checked against the twin. No mapping needed.</small></span></label>
+                      <label className={engine === "ruml" ? "on" : undefined}><input type="radio" name="validation-engine" value="ruml" checked={engine === "ruml"} onChange={() => pickEngine("ruml")} />
+                        <span><strong>RUML <span className="ruml-experimental">Experimental</span></strong><small>Evaluates the rules deterministically and explains each result. Needs a mapping from the rules to the twin.</small></span></label>
+                    </fieldset>
+                  </div>
+                </li>
+              </ol>
+            </section>
+
+            <section className="twin-card cv-run-card" aria-label={engine === "ruml" ? "RUML validation" : "Run the validation"}>
+              {engine === "ruml" ? (
+                <RumlValidationPanel key={panel} document={jobId ? { id: jobId, name: documentName } : null}
+                  rules={ruleFile ? { file: ruleFile } : jobId && hasExtractedRules ? { jobId } : null}
+                  twinFile={file} choice={session.ruml} savedProposals={ruleFile ? [] : workspace?.proposals} />
+              ) : <>
+                <h2 className="cv-step-title">Run SHACL validation</h2>
+                {!ruleFile && hasExtractedRules && (
+                  <p className="muted cv-help">All {ruleCount !== null ? `${ruleCount} ` : ""}extracted rules are checked as they were extracted. Decisions and edits from Rule Review are not applied by this engine{reviews && reviews.rejected > 0 ? `, so the ${reviews.rejected} rejected ${reviews.rejected === 1 ? "rule is" : "rules are"} checked too` : ""}.</p>
+                )}
+                <div className="cv-run-row">
+                  <button className="btn primary" type="button" disabled={missing !== null || readingTwin || readingRule || running || starting} onClick={() => void runShacl()} aria-describedby={missing ? "shacl-missing" : undefined}>
+                    {running ? "Validation is running…" : starting ? "Starting…" : "Run validation"}
+                  </button>
+                  {missing && <p className="cv-missing" id="shacl-missing"><Icon name="info" size={15} />{missing}</p>}
                 </div>
-                <p className="muted cv-help" id="rule-source-help">Use the extracted rules, or upload Rule JSON from another legal document.</p>
-                <input ref={ruleInput} id="rule-source-file" type="file" accept=".json,application/json" hidden
-                       aria-label="Upload Rule JSON source" onChange={event => chooseRules(event.target.files?.[0])} />
-                {ruleError && <p className="alert error" role="alert">{ruleError}</p>}
-              </div>
-            </li>
+                {runError && <p className="alert error" role="alert">The validation could not be started. {runError}</p>}
+              </>}
+            </section>
+          </div>
 
-            <li className={`cv-step is-${twinState}`}>
-              <StepMark n={2} state={twinState} />
-              <div className="cv-step-body">
-                <h2 className="cv-step-title" id="twin-upload-heading">Digital twin data</h2>
-                {/* once a file is chosen the drop zone steps aside: replacing it is one click on the file row */}
-                <div className={`twin-upload${file ? " cv-hidden" : ""}`} role="button" tabIndex={file ? -1 : 0} aria-label="Choose digital twin JSON file" aria-hidden={file ? true : undefined}
-                     onClick={pickTwin}
-                     onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickTwin(); } }}
-                     onDragOver={event => event.preventDefault()}
-                     onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files?.[0]); }}>
-                  <Icon name="upload" size={24} />
-                  <strong>Drop a JSON file here or click to choose</strong>
-                  <span>JSON, JSON-LD or Turtle</span>
-                </div>
-                <input ref={input} id="digital-twin-file" type="file" accept=".json,.jsonld,.ttl,application/json,text/turtle" hidden
-                       aria-label="Digital twin JSON file" onChange={event => choose(event.target.files?.[0])} />
-                {file && <div className="twin-file" role="status"
-                              onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); choose(event.dataTransfer.files?.[0]); }}>
-                  <Icon name="cube" size={18} />
-                  <span><strong>{file.name}</strong><small>{Math.max(1, Math.round(file.size / 1024)).toLocaleString()} KB · selected locally</small></span>
-                  <button className="btn small" type="button" onClick={pickTwin} disabled={validating}>Replace</button>
-                  <button className="btn small" type="button" onClick={clear} disabled={validating}>Remove file</button>
-                </div>}
-                {(readingTwin || readingRule) && <p role="status" className="muted"><span className="spinner" aria-hidden="true" /> Checking JSON syntax…</p>}
-                {error && <p className="alert error" role="alert">{error}</p>}
-              </div>
-            </li>
-
-            <li className="cv-step is-done">
-              <StepMark n={3} state="done" />
-              <div className="cv-step-body">
-                <h2 className="cv-step-title">Validation engine</h2>
-                <fieldset className="engine-choice cv-engines">
-                  <legend className="sr-only">Validation engine</legend>
-                  <label><input type="radio" name="validation-engine" value="shacl" checked={engine === "shacl"} onChange={() => { touched.current = true; setEngine("shacl"); }} />
-                    <span><strong>SHACL</strong><small>08C SHACL pipeline: shapes generated per rule, then checked against the twin</small></span></label>
-                  <label><input type="radio" name="validation-engine" value="ruml" checked={engine === "ruml"} onChange={() => { touched.current = true; setEngine("ruml"); }} />
-                    <span><strong>RUML <span className="ruml-experimental">Experimental</span></strong><small>deterministic RUML engine; needs an external mapping of the twin</small></span></label>
-                </fieldset>
-              </div>
-            </li>
-          </ol>
-        </section>
-
-        <section className="twin-card cv-run-card" aria-label={engine === "ruml" ? "RUML validation" : "Run the validation"}>
-          {engine === "ruml" ? <>
-            {restored && <p className="saved-note saved-restored" role="note">Restored the digital twin, mapping and twin schema last used with this document
-              {" "}(saved {new Date(restored).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}). Choose other files to change them.</p>}
-            <RumlValidationPanel key={restored ?? "chosen"}
-              rules={ruleFile ? { file: ruleFile } : jobId && hasExtractedRules ? { jobId } : null}
-              twinFile={file} choice={rumlChoice.current} savedProposals={ruleFile ? [] : saved?.proposals}
-              onResult={(result) => onRumlResult?.(result)} />
-          </> : <>
-            <h2 className="cv-step-title">Run the SHACL validation</h2>
-            {!file && <p className="muted">Choose a digital twin (step 2) to run the validation.</p>}
-            {validating && (
-              <div className="ruml-progress" role="status" aria-live="polite">
-                <span>Running 08C Digital Twin validation ({valStatus ?? "starting"})…</span>
-                <div className="ruml-progress-track cv-indeterminate"><div className="ruml-progress-fill" /></div>
-              </div>
-            )}
-            <div className="twin-actions">
-              {onRunValidation && (
-                <button className="btn primary" type="button" disabled={!file || !!ruleError || readingTwin || readingRule || validating} onClick={runShacl}>
-                  {validating ? "Validating…" : "Run Validation"}
-                </button>
-              )}
-              {validating && activeValId && (
-                <button className="btn" type="button" disabled={stopping} onClick={stopShacl}>{stopping ? "Stopping…" : "Stop Validation"}</button>
-              )}
-              <button className={onRunValidation ? "btn" : "btn primary"} type="button"
-                      disabled={validating} onClick={checkResult}>
-                Check Result
-              </button>
-            </div>
-            <p className="twin-note">
-              <Icon name="info" size={16} />
-              <span>{onRunValidation ? "Completed validation reports are saved automatically. Click Check Result to open the latest report." : "Validation is not connected yet."}</span>
-            </p>
-          </>}
-        </section>
-
-        {(shaclSaved.length > 0 || (saved?.runs?.length ?? 0) > 0) && (
-          <section className="twin-card cv-run-card" aria-label="Saved validation history">
-            <UnifiedSavedRuns
-              shaclRuns={shaclSaved}
-              rumlRuns={saved?.runs ?? []}
-              openShacl={onOpenShaclReport}
-              openRuml={jobId ? async (id) => onRumlResult?.(await getSavedRun(jobId, id)) : undefined}
-            />
-          </section>
-        )}
-
-        <div className="twin-actions cv-config-foot">
-          <button className="btn" type="button" onClick={onBack} disabled={validating}><Icon name="back" size={16} />Back to Rule Review</button>
+          <aside className="cv-config-side">
+            {jobId && <SavedResults documentId={jobId} saved={saved} rulesSince={rulesSince} />}
+          </aside>
+        </div>
+        <div className="page-foot">
+          <button className="btn" type="button" onClick={onBack}><Icon name="back" size={16} />Rule Review</button>
         </div>
       </div>
     </main>

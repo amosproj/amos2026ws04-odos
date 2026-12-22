@@ -5,7 +5,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DigitalTwinValidation } from "../DigitalTwinValidation";
+import { DigitalTwinValidation, newTwinSession } from "../DigitalTwinValidation";
+import { ValidationJobsProvider } from "../validationJobs";
 import { RuleValidationResults, type ResultsPlace, type ValidationFinding, type ValidationReport } from "../RuleValidationResults";
 import { undecidedRun } from "./model";
 
@@ -296,46 +297,84 @@ describe("a run in which nothing could be decided", () => {
 });
 
 describe("the configuration step", () => {
+  const running = { validationId: "val-1", status: "processing", progress: "rule 2 of 9", twinName: "campus.json", ruleSourceName: "MBO.rules.json", report: null };
+  let polls: Record<string, unknown>[];
+  let calls: string[];
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const settle = async () => { for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve(); }); };
+  const mount = async (session = newTwinSession(), openResult = vi.fn()) => {
+    calls = [];
+    window.sessionStorage.clear();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url === "/api/validation/run" && init?.method === "POST") return json({ ...running, status: "queued" }, 202);
+      if (url === "/api/validation/val-1") return json(polls.length > 1 ? polls.shift() : polls[0]);
+      if (url === "/api/validation/val-1/cancel") return json({ ...running, cancelRequested: true });
+      return json({ detail: "Not found" }, 404);
+    }));
+    act(() => root.render(<ValidationJobsProvider pollMs={5}><DigitalTwinValidation documentName="MBO.pdf" jobId="j1" hasExtractedRules ruleCount={9} session={session} onBack={() => {}} onOpenResult={openResult} /></ValidationJobsProvider>));
+    await settle();
+    return { session, openResult };
+  };
   const pick = async (label: string, file: File) => {
     const input = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-    await act(async () => { await Promise.resolve(); });
+    await settle();
   };
   const marks = () => [...host.querySelectorAll(".cv-step-mark")].map((m) => m.getAttribute("aria-label"));
+  const run = async () => { await act(async () => { button("Run validation")!.click(); }); await settle(); };
 
-  it("shows each input's state, runs SHACL with progress and a stop, and reports a failure", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
-    let fail: (e: Error) => void = () => {};
-    const run = vi.fn((_twin: File, _rules: File | null, onStatus?: (s: string) => void, onStarted?: (id: string) => void) => new Promise<void>((_, reject) => {
-      onStatus?.("rule 2 of 9"); onStarted?.("val-1"); fail = reject;
-    }));
-    act(() => root.render(<DigitalTwinValidation documentName="MBO.pdf" onBack={() => {}} onRunValidation={run} onCheckResult={async () => {}} />));
+  it("shows each input's state, runs SHACL with the engine's progress and a stop, and reports a failure", async () => {
+    polls = [running];
+    await mount();
     expect(marks()).toEqual(["Step 1: ready", "Step 2: to do", "Step 3: ready"]);
-    expect(button("Run Validation")!.disabled).toBe(true);
-    expect(text()).toContain("Choose a digital twin (step 2) to run the validation.");
+    expect(button("Run validation")!.disabled).toBe(true);
+    expect(text()).toContain("Choose a digital twin.");
     await pick("Digital twin JSON file", new File(["{}"], "campus.json"));
     expect(marks()).toEqual(["Step 1: ready", "Step 2: ready", "Step 3: ready"]);
-    expect(host.querySelector(".twin-upload")!.classList.contains("cv-hidden")).toBe(true); // the drop zone steps aside
+    expect(host.querySelector(".twin-upload")).toBeNull(); // the drop zone steps aside
     expect(text()).toContain("campus.json");
-    await act(async () => { button("Run Validation")!.click(); });
-    expect(text()).toContain("Running 08C Digital Twin validation (rule 2 of 9)…");
-    expect(button("Stop Validation")).toBeDefined();
-    expect(button("Remove file")!.disabled).toBe(true);
-    await act(async () => { fail(new Error("The validation service is not reachable.")); });
-    expect(host.querySelector(".alert.error")!.textContent).toBe("The validation service is not reachable.");
-    expect(text()).not.toContain("Running 08C");
+    await run();
+    expect(text()).toContain("SHACL validation is running");
+    await vi.waitFor(() => expect(text()).toContain("rule 2 of 9"));
+    expect(host.querySelector('[role="progressbar"]')!.hasAttribute("aria-valuenow")).toBe(false); // SHACL counts nothing: no invented percentage
+    expect(button("Validation is running…")!.disabled).toBe(true);
+    await act(async () => { button("Stop validation")!.click(); });
+    await settle();
+    polls = [{ ...running, status: "failed", error: "The shape could not be built." }];
+    await vi.waitFor(() => expect(text()).toContain("SHACL validation failed"));
+    expect(text()).toContain("The shape could not be built.");
+    expect(text()).not.toContain("validation is running");
+    expect(button("Run validation")!.disabled).toBe(false); // it can be started again
   });
 
-  it("marks a broken twin file and offers the last results only for unchanged inputs", async () => {
-    const open = vi.fn();
-    act(() => root.render(<DigitalTwinValidation documentName="MBO.pdf" onBack={() => {}} lastResults={{ label: "SHACL · campus.json · MBO.rules.json", open }} />));
-    expect(text()).toContain("Results of your last validation are still available.");
+  it("says before a RUML run with an uploaded rule file that its result will not be saved", async () => {
+    polls = [running];
+    await mount({ ...newTwinSession(), engine: "ruml", ruleFile: new File(["{}"], "own.rules.json") });
+    expect(text()).toContain("A RUML result of an uploaded rule file is temporary: it is not saved with the document.");
+    await act(async () => { host.querySelector<HTMLInputElement>('input[name="validation-engine"][value="shacl"]')!.click(); });
+    expect(text()).toContain("Results are saved with the document.");
+  });
+
+  it("announces a finished run and leaves it to the user to open the results", async () => {
+    polls = [{ ...running, status: "completed", report: SHACL }];
+    const { openResult } = await mount();
+    await pick("Digital twin JSON file", new File(["{}"], "campus.json"));
+    await run();
+    await vi.waitFor(() => expect(text()).toContain("SHACL validation finished"));
+    expect(text()).toContain("4 rules: 1 non-compliant · 1 needs review · 1 compliant · 1 not applicable");
+    expect(openResult).not.toHaveBeenCalled();
     click(button("Open results"));
-    expect(open).toHaveBeenCalled();
+    expect(openResult).toHaveBeenCalledWith({ engine: "shacl", id: "val-1" });
+  });
+
+  it("marks a broken twin file and does not run with it", async () => {
+    polls = [running];
+    await mount();
     await pick("Digital twin JSON file", new File(["{ not json"], "broken.json"));
     expect(marks()[1]).toBe("Step 2: needs attention");
     expect(host.querySelector(".alert.error")).not.toBeNull();
-    expect(text()).not.toContain("Results of your last validation"); // the inputs changed: those results are not theirs
+    expect(button("Run validation")!.disabled).toBe(true);
   });
 });

@@ -252,12 +252,12 @@ export interface ValidationWorkspace {
 }
 
 const workspace = (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/validation-workspace`;
-export const getValidationWorkspace = (jobId: string) => call<ValidationWorkspace>(workspace(jobId));
-export const getSavedRun = (jobId: string, runId: string) => call<RumlRunResult>(`${workspace(jobId)}/runs/${encodeURIComponent(runId)}`);
+export const getValidationWorkspace = (jobId: string, signal?: AbortSignal) => call<ValidationWorkspace>(workspace(jobId), { signal });
+export const getSavedRun = (jobId: string, runId: string, signal?: AbortSignal) => call<RumlRunResult>(`${workspace(jobId)}/runs/${encodeURIComponent(runId)}`, { signal });
 /** A saved input file (twin, schema, mapping), byte for byte as it was received, as a File again. */
-export async function savedFile(jobId: string, input: SavedInput): Promise<File> {
+export async function savedFile(jobId: string, input: SavedInput, signal?: AbortSignal): Promise<File> {
   let res: Response;
-  try { res = await fetch(`${workspace(jobId)}/files/${input.sha256}`); } catch { throw new UnreachableError(); }
+  try { res = await fetch(`${workspace(jobId)}/files/${input.sha256}`, { signal }); } catch { throw new UnreachableError(); }
   if (!res.ok) throw await errorOf(res, "saved file");
   return new File([await res.blob()], input.name, { type: "application/json" });
 }
@@ -288,24 +288,11 @@ function form(inputs: RumlInputs): FormData {
   return data;
 }
 
-export const rumlStatus = () => call<RumlApiStatus>(`${API}/status`);
-export const checkRumlInputs = (inputs: RumlInputs) => call<RunInputs>(`${API}/check`, { method: "POST", body: form(inputs) });
+export const rumlStatus = (signal?: AbortSignal) => call<RumlApiStatus>(`${API}/status`, { signal });
+export const checkRumlInputs = (inputs: RumlInputs, signal?: AbortSignal) => call<RunInputs>(`${API}/check`, { method: "POST", body: form(inputs), signal });
 export const startRumlValidation = (inputs: RumlInputs) => call<RumlRun>(`${API}/validations`, { method: "POST", body: form(inputs) });
 export const getRumlRun = (id: string) => call<RumlRun>(`${API}/validations/${id}`);
 export const getRumlResult = (id: string) => call<RumlRunResult>(`${API}/validations/${id}/result`);
-
-export const RUML_POLL_MS = 1000;
-
-/** Polls a run until it has finished; `onRun` sees every state. Resolves with the finished run. */
-export async function watchRumlRun(id: string, onRun: (run: RumlRun) => void, opts: { signal?: AbortSignal; intervalMs?: number } = {}): Promise<RumlRun> {
-  for (;;) {
-    if (opts.signal?.aborted) throw new DOMException("aborted", "AbortError");
-    const run = await getRumlRun(id);
-    onRun(run);
-    if (run.status === "completed" || run.status === "failed") return run;
-    await new Promise((resolve) => setTimeout(resolve, opts.intervalMs ?? RUML_POLL_MS));
-  }
-}
 
 /** Results saved by earlier versions cut a finding's title after 160 characters, in the middle of the rule text; the whole text is
  *  in `expected`. */

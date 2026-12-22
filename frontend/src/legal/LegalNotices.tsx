@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "../components/AppHeader";
+import { Icon } from "../components/Icon";
 import manifestFromSbom from "virtual:legal-notices";
 import { COPYRIGHT, LICENSE_NAME, LICENSE_URL, NOTICES_URL, REPO_URL } from "./links";
 import type { LicenseManifest, LicensePackage } from "./manifest";
@@ -18,14 +19,15 @@ export function filterPackages(packages: LicensePackage[], query: string, licens
 const KIND_LABEL: Record<string, string> = { npm: "npm (frontend)", Python: "Python (backend)", "Docker image": "Docker image", "Debian package": "System package" };
 const typeOf = (p: LicensePackage) => `${KIND_LABEL[p.kind] ?? p.kind}${p.scope ? ` · ${p.scope}` : ""}`;
 
-export default function LegalNotices({ manifest = manifestFromSbom }: { manifest?: LicenseManifest }) {
+/** `back`: the address of the document or step that was open; a visit here never closes it. */
+export default function LegalNotices({ manifest = manifestFromSbom, back = "#/" }: { manifest?: LicenseManifest; back?: string }) {
   useEffect(() => { window.scrollTo(0, 0); }, []); // braces: an effect must not return scrollTo's result (React would take it for a cleanup function)
   return (
     <main className="home legal" id="top">
       <AppHeader legal />
       <div className="shell legal-body">
-        <p className="eyebrow"><i aria-hidden="true" />Legal Notices</p>
         <h1 className="home-title">Legal Notices</h1>
+        {back.startsWith("#/documents/") && <p><a className="btn small" href={back}><Icon name="back" size={15} />Back to the open document</a></p>}
         <section aria-labelledby="legal-about">
           <h2 id="legal-about">About ODOS</h2>
           <p>ODOS extracts the structure of German and EU legal documents. It is a non-commercial academic project, developed in the context of the AMOS course. It is not a production service, and its results are not legal advice.</p>

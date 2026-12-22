@@ -290,7 +290,7 @@ describe("review decisions made in Rule Validation show in the legal structure p
   function Flow() {
     const [view, setView] = useState<"doc" | "rules">("doc");
     return view === "doc"
-      ? <ResultView result={result()} pdfUrl="blob:pdf" initialSelectedId={ABS2} onReset={() => {}} onOpenRule={() => setView("rules")} onContinueToRules={() => setView("rules")} />
+      ? <ResultView result={result()} pdfUrl="blob:pdf" initialSelectedId={ABS2} onReset={() => {}} onOpenRule={() => setView("rules")} onStep={() => setView("rules")} />
       : <RulesPage result={result()} pdfUrl="blob:pdf" onBack={() => setView("doc")} nav={NAV()} />;
   }
   const btn = (re: RegExp) => qa<HTMLButtonElement>("button").find((b) => re.test((b.textContent ?? "").trim()));
@@ -304,7 +304,7 @@ describe("review decisions made in Rule Validation show in the legal structure p
     install();
     await mount(<Flow />);
     expect(states()).toEqual(["pending"]);
-    await click(btn(/Continue to Ontology Mapping/));
+    await click(btn(/^Continue to Rule Review/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     await click(choice("Accept"));
     await click(q('button[aria-label="Back to Document Review"]'));
@@ -316,7 +316,7 @@ describe("review decisions made in Rule Validation show in the legal structure p
   it("turns rejected after Reject with a reason", async () => {
     install();
     await mount(<Flow />);
-    await click(btn(/Continue to Ontology Mapping/));
+    await click(btn(/^Continue to Rule Review/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     await click(choice("Reject"));
     await fill(q<HTMLTextAreaElement>(".rex-form textarea")!, "Wrong");
@@ -330,7 +330,7 @@ describe("review decisions made in Rule Validation show in the legal structure p
     install({ "regel-c": { state: "accepted", edited: true } });
     await mount(<Flow />);
     expect(states()).toEqual(["accepted"]);
-    await click(btn(/Continue to Ontology Mapping/));
+    await click(btn(/^Continue to Rule Review/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     await click(btn(/^Reset edit$/));
     await click(q('button[aria-label="Back to Document Review"]'));
@@ -342,7 +342,7 @@ describe("review decisions made in Rule Validation show in the legal structure p
   it("a failed request leaves the stored state, so no wrong colour is shown", async () => {
     install();
     await mount(<Flow />);
-    await click(btn(/Continue to Ontology Mapping/));
+    await click(btn(/^Continue to Rule Review/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     failPost = true;
     await click(choice("Accept"));

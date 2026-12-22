@@ -378,7 +378,7 @@ describe("mapping proposals on the RUML panel", () => {
       return base(url, init);
     }));
     const choice = newRumlChoice();
-    await act(async () => { root.render(<RumlValidationPanel rules={rules} twinFile={twin} choice={choice} onResult={() => {}} />); });
+    await act(async () => { root.render(<RumlValidationPanel document={{ id: "job-1", name: "Gesetz.pdf" }} rules={rules} twinFile={twin} choice={choice} />); });
     await flush();
     expect(button("Choose mapping")).toBeTruthy(); // the manual upload stays
     expect(container.querySelector("[aria-label='Mapping proposals']")).not.toBeNull();

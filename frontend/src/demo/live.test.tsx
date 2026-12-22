@@ -324,7 +324,7 @@ describe("live result view", async () => {
 
   it("keeps the layout and shows no status badges", () => {
     const html = renderToStaticMarkup(<ResultView result={r} pdfUrl="blob:pdf" onReset={() => {}} />);
-    for (const s of ['aria-label="Original PDF"', 'data-url="blob:pdf"', 'aria-label="Recognized legal structure"', "Legal structure", "Artifacts", "Back to documents"]) {
+    for (const s of ['aria-label="Original PDF"', 'data-url="blob:pdf"', 'aria-label="Recognized legal structure"', "Legal structure", "Artifacts", ">Documents</button>"]) {
       expect(html).toContain(s);
     }
     expect(html).not.toMatch(/Processing details|processed as|schema-valid|parser warning|precomputed result|class="chip/);

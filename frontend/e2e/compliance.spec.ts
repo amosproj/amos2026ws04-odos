@@ -1,7 +1,7 @@
 // The Compliance Validation step in a real browser: the configuration with its numbered inputs, the results in the Compliance
-// Analysis workspace (figures, donut, list and detail, the resizable split, a narrow window), and the way back to the inputs
-// with the results still offered. The offline server has no SHACL model and no RUML engine, so "Check Result" opens the
-// labelled sample results; the engines' own results are covered by the unit tests. The document is an invented law.
+// Analysis workspace (figures, donut, list and detail, the resizable split, a narrow window), the addresses of results and the way
+// back to the inputs. The run itself is real, but the offline server reaches no language model, so it decides nothing; the varied
+// results are a fictional report that the browser gets in place of a stored one. The document is an invented law.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -42,18 +42,34 @@ test("the validation inputs lead to the analysis workspace and back, on a wide a
   await expect(page.getByRole("heading", { name: "Compliance Validation", level: 1 })).toBeVisible();
   await expect(page.getByRole("img", { name: "Step 1: ready" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Step 2: to do" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Run Validation" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Run validation" })).toBeDisabled();
   const twin = info.outputPath("campus.json");
   writeFileSync(twin, JSON.stringify({ "@graph": [{ "@id": "Building/1", "@type": "Building" }] }));
   await page.locator('input[aria-label="Digital twin JSON file"]').setInputFiles(twin);
   await expect(page.getByRole("img", { name: "Step 2: ready" })).toBeVisible();
   await expect(page.getByText("campus.json")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Run Validation" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Run validation" })).toBeEnabled();
   await page.screenshot({ path: info.outputPath("configuration.png"), fullPage: true });
 
+  // ── a real run: it is announced when it ends, and only the user opens its result ──
+  const documentUrl = page.url().replace(/\/validation$/, "");
+  await page.getByRole("button", { name: "Run validation" }).click();
+  await expect(page.getByText("SHACL validation finished")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Compliance Validation", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Open results" }).click();
+  await expect(page.getByRole("heading", { name: "Compliance Analysis", level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/\/validation\/shacl\/[0-9a-f]+$/);
+  await expect(page.getByRole("region", { name: "Result figures" }).getByRole("button", { name: /^0 Compliant/ })).toBeDisabled(); // no model: nothing was decided
+  await page.reload(); // the address leads back to the same result
+  await expect(page.getByRole("heading", { name: "Compliance Analysis", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Compliance Validation", level: 1 })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Saved results of this document" }).getByRole("listitem")).toHaveCount(1);
+
   // ── analysis ──
-  await page.route("**/api/validation/reports/latest", (route) => route.fulfill({ json: fictionalReport("quirlophongesetz") }));
-  await page.getByRole("button", { name: "Check Result" }).click();
+  const stored = fictionalReport(documentUrl.split("/documents/")[1]);
+  await page.route("**/api/validation/reports/fictional-report", (route) => route.fulfill({ json: stored }));
+  await page.goto(`${documentUrl}/validation/shacl/fictional-report`);
   await expect(page.getByRole("heading", { name: "Compliance Analysis", level: 1 })).toBeVisible();
   const tiles = page.getByRole("region", { name: "Result figures" });
   await expect(tiles.getByRole("button", { name: /^22 All rules/ })).toHaveAttribute("aria-pressed", "true");
@@ -120,12 +136,22 @@ test("the validation inputs lead to the analysis workspace and back, on a wide a
   await page.screenshot({ path: info.outputPath("analysis-narrow.png"), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  // ── back to the inputs: the results are offered again, with the reader's place ──
+  // ── back to the inputs and to the results again: the reader's place is kept ──
   await tiles.getByRole("button", { name: /Needs review/ }).click();
   await page.getByRole("button", { name: "Validation inputs" }).click();
   await expect(page.getByRole("heading", { name: "Compliance Validation", level: 1 })).toBeVisible();
-  await expect(page.getByText("Results of your last validation are still available.")).toBeVisible();
-  await page.getByRole("button", { name: "Open results" }).click();
+  await page.goBack();
   await expect(tiles.getByRole("button", { name: /Needs review/ })).toHaveAttribute("aria-pressed", "true");
   await expect(list.getByRole("option")).toHaveCount(20);
+
+  // ── under another document the same result is refused ──
+  await page.goto("/");
+  await page.locator('input[type="file"]').setInputFiles(pdf);
+  await page.getByRole("button", { name: "Process document" }).click();
+  await expect(page.getByRole("region", { name: "Recognized legal structure" })).toBeVisible();
+  await page.goto(`${page.url()}/validation/shacl/fictional-report`);
+  await expect(page.getByText("This result belongs to another document")).toBeVisible();
+  await expect(page.getByText("Fictional requirement 1", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Open it with its own document" }).click();
+  await expect(list.getByRole("option")).toHaveCount(20); // with the filter it was left with
 });

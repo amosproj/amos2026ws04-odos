@@ -4,6 +4,7 @@ import { WorkflowHeader } from "../components/WorkflowHeader";
 import { WorkflowSteps, type WorkflowStep } from "../components/WorkflowSteps";
 import { useWorkflowProgress } from "./WorkflowProgress";
 import { Dialog, HelpContent } from "./RuleReview";
+import { ValidationActivity } from "./ValidationActivity";
 import "./rule-extraction.css";
 
 const NEEDS_RULES = "Available once rules have been extracted";
@@ -12,7 +13,7 @@ const NEEDS_RULES = "Available once rules have been extracted";
 export const stepsWithoutRules = (hasRules: boolean): Partial<Record<WorkflowStep, string>> =>
   hasRules ? {} : { review: NEEDS_RULES, validation: NEEDS_RULES };
 
-/** The header of every workflow page: logo, the open document, the five steps and help. */
+/** The header of every workflow page: logo, the open document, the five steps, running validations and help. */
 export function WorkflowNav({ current, hasRules, unavailable, onStep, onHome, documentId = "preview", documentName, documentTitle }: {
   current: WorkflowStep;
   documentId?: string;
@@ -30,6 +31,7 @@ export function WorkflowNav({ current, hasRules, unavailable, onStep, onHome, do
   return (
     <WorkflowHeader documentName={documentName} documentTitle={documentTitle} onHome={onHome}
                     end={<>
+                      <ValidationActivity />
                       <button type="button" className="rex-icon-btn rex-help-btn" onClick={() => setHelp(true)} aria-label="Help" title="How reviewing works"><Icon name="help" size={20} /></button>
                       {help && <Dialog title="How reviewing works" onClose={() => setHelp(false)} className="small"><HelpContent /></Dialog>}
                     </>}>

@@ -109,9 +109,7 @@ describe("result view", () => {
     expect(header).toMatch(/aria-current="page"><span class="crumb-start">Musterbauordnung \(MBO\)<\/span>/); // which document is open
     for (const step of ["Document", "Rule Extraction", "Rule Review", "Compliance Validation"]) expect(header).toContain(`>${step}</span>`);
     expect(html.match(/aria-label="ODOS home"/g)).toHaveLength(1);
-    // the docbar: no "precomputed result" chip since the prepared example mode was removed, every result is live
-    const docbar = /<div class="docbar">([\s\S]*?)<\/div>/.exec(html)![1];
-    expect(docbar.replace(/<[^>]+>/g, "|").split("|").filter((t) => t.trim())).toEqual(["Musterbauordnung (MBO)", "Completed", "Back to documents"]);
+    expect(header).toMatch(/<button [^>]*>Documents<\/button>/); // and the way back to all of them
     expect(html).toContain("Legal structure");
     expect(html).toContain("Artifacts");
     expect(html.match(/role="tab"/g)).toHaveLength(3); // Legal structure, Definitions and Artifacts only

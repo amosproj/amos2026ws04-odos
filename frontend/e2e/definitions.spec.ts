@@ -127,7 +127,7 @@ test("the definitions of a processed document are shown with their sources and f
   await expect(panel).not.toContainText("Nebelharfe");
 
   // after a reload the stored document brings its corrected definitions with it
-  await page.reload();
+  await page.goto("/");
   await page.getByRole("button", { name: /nebelharfengesetz\.pdf/ }).first().click();
   await panel.getByRole("tab", { name: "Definitions" }).click();
   await expect(cards).toHaveCount(4);

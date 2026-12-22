@@ -126,6 +126,14 @@ const pick = async (label: string, file: File) => {
   await vi.waitFor(() => expect(text()).not.toContain("Checking JSON syntax"));
 };
 const ruml = () => backend.calls.filter((c) => c.includes("/api/ruml"));
+/** A finished run opens nothing by itself: it is announced, and the user opens its results. */
+const openResults = async () => {
+  await vi.waitFor(() => expect(text()).toContain("RUML validation finished"), { timeout: 4000 });
+  expect(text()).not.toContain("Compliance Analysis");
+  expect(ruml()).not.toContain("GET /api/ruml/validations/run1/result");
+  await click("Open results");
+  await vi.waitFor(() => expect(text()).toContain("Compliance Analysis"));
+};
 /** the status tiles of the results: label and figure */
 const tiles = () => [...host.querySelectorAll(".cv-tile")].map((t) => `${t.querySelector(".insight-text > span")!.textContent} ${t.querySelector("strong")!.textContent}`);
 const tile = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".cv-tile .insight-main")].find((b) => b.textContent!.includes(label))!;
@@ -163,10 +171,10 @@ describe("validation engine selector", () => {
     install("available");
     await openValidation();
     expect(host.querySelector<HTMLInputElement>('input[value="shacl"]')!.checked).toBe(true);
-    expect(text()).toContain("Run Validation");
+    expect(button("Run validation")!.disabled).toBe(true);
+    expect(text()).toContain("Choose a digital twin.");
     await pick("Digital twin JSON file", new File(["{}"], "school.json"));
-    await click("Check Result");
-    expect(text()).toContain("No saved validation report found yet"); // no preview with sample results
+    expect(button("Run validation")!.disabled).toBe(false);
     expect(ruml()).toEqual([]);
   });
 
@@ -175,7 +183,7 @@ describe("validation engine selector", () => {
     await openValidation();
     await engine("ruml");
     expect(text()).toContain("RUML engine not enabled");
-    expect(text()).toContain("Choose a digital twin to check the inputs.");
+    expect(text()).toContain("Choose a digital twin (step 2).");
     await chooseRumlFiles();
     expect(text()).toContain("A-4 open"); // A-4 open: its values are withheld
     expect(text()).toContain("Unconfirmed mapping: these values are withheld and stay unknown.");
@@ -196,6 +204,7 @@ describe("validation engine selector", () => {
     expect(text()).toContain("RUML engine unavailable. RUML engine /opt/odos-ruml/ruml-cli does not exist");
     act(() => root.unmount());
     host.remove();
+    window.history.replaceState(null, "", "/");
     install("missing");
     await openValidation();
     await engine("ruml");
@@ -218,11 +227,10 @@ describe("validation engine selector", () => {
     await chooseRumlFiles();
     expect(text()).toContain("RUML engine available · build verified · ruml-parser 0.3.0");
     await click("Run RUML validation");
-    await vi.waitFor(() => expect(text()).toContain("Compliance Analysis"), { timeout: 4000 });
+    await openResults();
     expect(ruml()).toContain("POST /api/ruml/validations");
     expect(ruml()).toContain("GET /api/ruml/validations/run1/result");
 
-    expect(text()).not.toContain("DEMO / PLACEHOLDER");
     expect(text()).toContain("RUML engine (experimental)");
     expect(text()).toContain("1 evaluated · 1 not evaluated (unsupported)");
     expect(text()).toContain("approved rules (accepted in Rule Review)");
@@ -247,6 +255,10 @@ describe("validation engine selector", () => {
     await press(host.querySelector<HTMLElement>(".cv-accept")!);
     expect(host.querySelector(".cv-accept")!.getAttribute("aria-pressed")).toBe("true");
 
+    // back on the inputs the run is no longer announced: its results were opened
+    await click("Validation inputs");
+    expect(text()).not.toContain("RUML validation finished");
+    expect(text()).toContain("twin03.json");
   });
 
   it("RUML: a failed run shows the engine's failure and no results", async () => {
@@ -293,7 +305,7 @@ describe("validation engine selector", () => {
     await openValidation();
     await chooseRumlFiles();
     await click("Run RUML validation");
-    await vi.waitFor(() => expect(text()).toContain("Compliance Analysis"), { timeout: 4000 });
+    await openResults();
     const alert = host.querySelector(".ruml-inconclusive")!;
     expect(alert.getAttribute("role")).toBe("alert");
     expect(alert.textContent).toContain("Inconclusive: no rule was evaluated.");
@@ -336,7 +348,7 @@ describe("partial approved export", () => {
     expect(text()).toContain("Partial rule set: 1 of 3 accepted rules are validated. Not validated: r-2-1, r-2-2.");
     expect(text()).toContain("Partial export confirmed");
     await click("Run RUML validation");
-    await vi.waitFor(() => expect(text()).toContain("Compliance Analysis"), { timeout: 4000 });
+    await openResults();
     expect(backend.forms.at(-1)!.get("acknowledgeExclusions")).toBe(PLAN.planSha256);
     expect(text()).toContain("Partial rule set. Partial approved export: 2 accepted rule(s) were left out and not validated (r-2-1, r-2-2).");
     answers = [];

@@ -1,9 +1,12 @@
-// What the backend saved with a document (odos/validation/workspace.py): its RUML runs and mapping proposals, each marked by
-// whether the rules, twin, mapping, schema, converter and engine it was made from are still the document's own, with what changed
-// when they are not. A result that is not saved is marked as temporary.
-import { useState } from "react";
-import type { SavedValidationReportSummary } from "../live";
-import { rumlProblem, type RumlRun, type RumlRunResult, type SavedChange, type SavedRun, type SavedState } from "./rumlApi";
+// What the backend saved with a document: its SHACL reports, and its RUML runs and mapping proposals (odos/validation/workspace.py),
+// each of the latter marked by whether the rules, twin, mapping, schema, converter and engine it was made from are still the document's own,
+// with what changed when they are not. A result that is not saved is marked as temporary wherever it appears.
+import { useEffect, useState } from "react";
+import { listSavedValidationReports, type SavedValidationReportSummary } from "../live";
+import { ENGINE_NAME, documentHash, resultKey, type ResultRef } from "../route";
+import { plural } from "../compliance/model";
+import { outcomeText, rumlOutcome, whyTemporary } from "../validationJobs";
+import { getValidationWorkspace, rumlProblem, type RumlRunResult, type SavedChange, type SavedRun, type SavedState, type ValidationWorkspace } from "./rumlApi";
 
 export const when = (iso: string) => {
   const d = new Date(iso);
@@ -19,12 +22,6 @@ export function SavedBadge({ state }: { state: Pick<SavedState, "current" | "cha
   return <span className="saved-badge saved-changed" title={changesText(state.changes)}>{label}</span>;
 }
 export const changesText = (changes: SavedChange[]) => [...new Set(changes.map((c) => c.text))].join("; ");
-
-/** Why a finished RUML run is not among the document's saved results, or null when it is: only runs of the document's own rules are saved with it. */
-function whyTemporary(run: RumlRun): string | null {
-  if (run.inputs?.ruleSource?.kind === "upload") return "It was made with an uploaded rule file, so it is not saved with the document.";
-  return run.saved === false ? `It could not be saved with the document${run.saveError ? ` (${run.saveError})` : ""}.` : null;
-}
 
 /** A result that only the server's memory holds. */
 export const TemporaryBadge = () => <span className="saved-badge saved-temporary" title="Not saved with the document">Temporary</span>;
@@ -44,101 +41,94 @@ export function SavedResultNote({ result }: { result: RumlRunResult }) {
   return why ? <TemporaryNote why={why} /> : null;
 }
 
-const COUNT_ORDER = ["COMPLIANT", "NON_COMPLIANT", "NEEDS_REVIEW", "REVIEW", "UNKNOWN", "UNKNOWN_APPLICABILITY", "NOT_APPLICABLE"];
-const countText = (counts: Record<string, number> | null) => Object.entries(counts ?? {})
-  .sort(([a], [b]) => (COUNT_ORDER.indexOf(a) + 99) % 99 - (COUNT_ORDER.indexOf(b) + 99) % 99)
-  .map(([k, v]) => `${v} ${k.toLowerCase().replace(/_/g, " ")}`).join(" · ");
+interface Entry { ref: ResultRef; at: string; twin: string; about: string; outcome: string; state?: Pick<SavedState, "current" | "changes"> }
 
-type UnifiedRunEntry =
-  | { kind: "shacl"; id: string; timestamp: string; item: SavedValidationReportSummary }
-  | { kind: "ruml"; id: string; timestamp: string; item: SavedRun };
+const shaclEntry = (r: SavedValidationReportSummary, rulesSince: string | null): Entry => ({
+  ref: { engine: "shacl", id: r.validationId }, at: r.createdAt, twin: r.twinName || "digital twin",
+  about: r.rulesUploaded || !r.jobId ? `Uploaded rules: ${r.ruleSourceName || "Rule JSON"}` : "",
+  outcome: outcomeText(r.summary as Record<string, number> | null | undefined, "rule"),
+  // a SHACL report records no input fingerprint: only that the rules were extracted again after it can be told
+  ...(r.jobId && !r.rulesUploaded && rulesSince && Date.parse(r.createdAt) < Date.parse(rulesSince)
+    ? { state: { current: false, changes: [{ what: "rules", text: "the rules were extracted again after it" }] } } : {}),
+});
+const rumlEntry = (r: SavedRun): Entry => ({
+  ref: { engine: "ruml", id: r.id }, at: r.savedAt, twin: r.summary.twinName ?? "digital twin",
+  about: r.summary.rules ? `${r.summary.rules.evaluated} of ${plural(r.summary.rules.total, "rule")} evaluated` : plural(r.summary.findings, "result"),
+  outcome: rumlOutcome(r.summary.counts), state: r,
+});
 
-const shaclCountText = (s: SavedValidationReportSummary["summary"]) => {
-  if (!s) return "saved report";
-  const parts: string[] = [];
-  if (s.pass) parts.push(`${s.pass} compliant`);
-  if (s.fail) parts.push(`${s.fail} non-compliant`);
-  if (s.needs_data) parts.push(`${s.needs_data} needs review`);
-  if (s.not_applicable) parts.push(`${s.not_applicable} not applicable`);
-  return parts.join(" · ") || `${s.totalRules} rules`;
-};
+function EntryList({ documentId, entries, label }: { documentId: string; entries: Entry[]; label: string }) {
+  return (
+    <ul aria-label={label}>
+      {entries.map((e) => (
+        <li key={resultKey(e.ref)}>
+          <div>
+            <p className="saved-run-head"><span className="run-engine">{ENGINE_NAME[e.ref.engine]}</span><strong>{when(e.at)}</strong>{e.state && <SavedBadge state={e.state} />}</p>
+            <p className="saved-run-outcome">{e.outcome}</p>
+            <small className="saved-run-twin" title={e.twin}>{e.twin}</small>
+            {e.about && <small>{e.about}</small>}
+            {e.state && !e.state.current && <small>Changed: {changesText(e.state.changes)}.</small>}
+          </div>
+          <a className="btn small" href={documentHash(documentId, "validation", e.ref)} aria-label={`Open the ${ENGINE_NAME[e.ref.engine]} results of ${when(e.at)}`}>Open</a>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
-/** Unified validation history combining saved SHACL and RUML runs, newest first. */
-export function UnifiedSavedRuns({
-  shaclRuns,
-  rumlRuns,
-  openShacl,
-  openRuml,
-}: {
-  shaclRuns: SavedValidationReportSummary[];
-  rumlRuns: SavedRun[];
-  openShacl?: (validationId: string) => Promise<void>;
-  openRuml?: (runId: string) => Promise<void>;
-}) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-
-  const combined: UnifiedRunEntry[] = [
-    ...shaclRuns.map((item) => ({ kind: "shacl" as const, id: `shacl:${item.validationId}`, timestamp: item.createdAt, item })),
-    ...rumlRuns.map((item) => ({ kind: "ruml" as const, id: `ruml:${item.id}`, timestamp: item.savedAt, item })),
-  ].sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
-
-  if (!combined.length) return null;
-
-  const handleOpen = async (entry: UnifiedRunEntry) => {
-    setBusy(entry.id);
-    setProblem(null);
-    try {
-      if (entry.kind === "shacl" && openShacl) await openShacl(entry.item.validationId);
-      else if (entry.kind === "ruml" && openRuml) await openRuml(entry.item.id);
-    } catch (e) {
-      setProblem(entry.kind === "ruml" ? rumlProblem(e).message : (e instanceof Error ? e.message : String(e)));
-    } finally {
-      setBusy(null);
-    }
-  };
-
+/** The saved results of one document, both engines together and newest first. Reports that do not record their document (saved
+ *  by an earlier version for an uploaded Rule JSON) are kept apart: nothing says that they belong to it. */
+export function SavedResults({ documentId, saved, rulesSince = null }: { documentId: string; saved: SavedOfDocument; rulesSince?: string | null }) {
+  const own = [...saved.shacl.map((r) => shaclEntry(r, rulesSince)), ...saved.ruml.map(rumlEntry)].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return (
     <section className="saved-runs" aria-labelledby="saved-runs-heading">
-      <h3 id="saved-runs-heading">Saved validation results ({combined.length})</h3>
-      <ul>
-        {combined.map((entry) =>
-          entry.kind === "shacl" ? (
-            <li key={entry.id}>
-              <div>
-                <span className="saved-badge">SHACL</span>{" "}
-                <strong>{when(entry.item.createdAt)}</strong>
-                <small>
-                  {entry.item.twinName || "twin"} · {entry.item.ruleSourceName || "rules"}
-                  {entry.item.summary ? ` · ${entry.item.summary.totalRules} rules` : ""}
-                </small>
-                <small>{shaclCountText(entry.item.summary)}</small>
-              </div>
-              <button className="btn small" type="button" disabled={busy !== null || !openShacl} onClick={() => void handleOpen(entry)}>
-                {busy === entry.id ? "Opening…" : "Open results"}
-              </button>
-            </li>
-          ) : (
-            <li key={entry.id}>
-              <div>
-                <span className="saved-badge">RUML</span>{" "}
-                <SavedBadge state={entry.item} />{" "}
-                <strong>{when(entry.item.savedAt)}</strong>
-                <small>
-                  {entry.item.summary.twinName ?? "twin"} · mapping {entry.item.summary.mappingId ?? entry.item.summary.mappingName ?? "—"}
-                  {entry.item.summary.rules ? ` · ${entry.item.summary.rules.evaluated} of ${entry.item.summary.rules.total} rules evaluated` : ""} · {entry.item.summary.findings} findings
-                </small>
-                <small>{countText(entry.item.summary.counts) || "no findings"}</small>
-                {!entry.item.current && <small className="muted">Changed: {changesText(entry.item.changes)}.</small>}
-              </div>
-              <button className="btn small" type="button" disabled={busy !== null || !openRuml} onClick={() => void handleOpen(entry)}>
-                {busy === entry.id ? "Opening…" : "Open results"}
-              </button>
-            </li>
-          )
-        )}
-      </ul>
-      {problem && <p className="alert error" role="alert">{problem}</p>}
+      <h2 id="saved-runs-heading">Saved results{own.length > 0 && <span className="saved-runs-count">{own.length}</span>}</h2>
+      {saved.problem && <p className="alert error" role="alert">{saved.problem}</p>}
+      {!own.length && !saved.problem && <p className="muted">{saved.loading ? "Loading…" : "No validation of this document has finished yet. Results appear here and stay available."}</p>}
+      {own.some((e) => e.state) && <p className="muted">“Inputs unchanged”: the rules, twin, mapping and engine are still the same as in that run.{saved.shacl.length > 0 && " SHACL results do not record this."}</p>}
+      {own.length > 0 && <EntryList documentId={documentId} entries={own} label="Saved results of this document" />}
+      {saved.unlinked.length > 0 && (
+        <details className="saved-unlinked">
+          <summary>{plural(saved.unlinked.length, "report")} without a recorded document</summary>
+          <p className="muted">Made with an uploaded Rule JSON before ODOS recorded the document of a run. They may describe another document.</p>
+          <EntryList documentId={documentId} entries={saved.unlinked.map((r) => shaclEntry(r, null))} label="Reports without a recorded document" />
+        </details>
+      )}
     </section>
   );
+}
+
+export interface SavedOfDocument {
+  loading: boolean;
+  shacl: SavedValidationReportSummary[];
+  unlinked: SavedValidationReportSummary[];
+  ruml: SavedRun[];
+  /** the RUML inputs and proposals saved with the document; null while loading or when there are none */
+  workspace: ValidationWorkspace | null;
+  problem: string | null;
+}
+const NOTHING: SavedOfDocument = { loading: true, shacl: [], unlinked: [], ruml: [], workspace: null, problem: null };
+
+/** Which results are missing from the list and why; a document without a validation workspace (404) simply has none. */
+function problemOf(engine: string, answer: PromiseSettledResult<unknown>): string | null {
+  if (answer.status === "fulfilled" || (answer.reason as { status?: number } | null)?.status === 404) return null;
+  return `The saved ${engine} results could not be loaded. ${rumlProblem(answer.reason).message}`;
+}
+
+/** The saved results of a document, read again whenever `version` changes (a run finished). Reports of other documents are left out. */
+export function useSavedResults(documentId: string | undefined, version: unknown): SavedOfDocument {
+  const [saved, setSaved] = useState<{ of: string | undefined; data: SavedOfDocument }>({ of: documentId, data: NOTHING });
+  useEffect(() => {
+    if (!documentId) return;
+    const left = new AbortController(), { signal } = left;
+    void Promise.allSettled([listSavedValidationReports(signal), getValidationWorkspace(documentId, signal)]).then(([reports, workspace]) => {
+      if (signal.aborted) return;
+      const all = reports.status === "fulfilled" && Array.isArray(reports.value) ? reports.value : [];
+      const ws = workspace.status === "fulfilled" ? workspace.value : null;
+      setSaved({ of: documentId, data: { loading: false, shacl: all.filter((r) => r.jobId === documentId), unlinked: all.filter((r) => !r.jobId), ruml: ws?.runs ?? [], workspace: ws,
+        problem: problemOf("SHACL", reports) ?? problemOf("RUML", workspace) } });
+    });
+    return () => left.abort();
+  }, [documentId, version]);
+  return !documentId ? { ...NOTHING, loading: false } : saved.of === documentId ? saved.data : NOTHING; // never the results of the document before
 }

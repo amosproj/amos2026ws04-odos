@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { AppHeader } from "../components/AppHeader";
 import { Icon } from "../components/Icon";
 import type { WorkflowStep } from "../components/WorkflowSteps";
@@ -11,13 +11,13 @@ import { StructureTree } from "../components/StructureTree";
 import { TYPE_LABELS, firstPage, fullText, highlightsOf, legalReference, referencesOf, tableLayout } from "../structure";
 import type { CrossReference, DocElement } from "../types";
 import type { DemoResult } from "./fixtures";
-import { entryOf, fileUrl, getDefinitionsStatus, getSavedValidationReport, listSavedValidationReports, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement, runDigitalTwinValidation, type SavedValidationReportSummary, type StoredDocument } from "./live";
+import { entryOf, fileUrl, getDefinitionsStatus, ProcessingCancelled, ProcessingError, nodeJson, openStoredDocument, pdfProblem, processPdf, releaseJob, ruleEntries, rulesForElement } from "./live";
 import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
 import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./DigitalTwinValidation";
-import { RumlFindingDetails, RumlRunSummary, rumlComparison, rumlDescribe } from "./ruml/RumlResultDetails";
-import { rumlReport, savedFile, type RumlRunResult } from "./ruml/rumlApi";
-import { loadRunTwin, type TwinLoad } from "./ruml/twinSource";
-import { citations } from "./citation";
+import { ValidationResultsPage } from "./ValidationResultsPage";
+import { Notice, ValidationActivity, ValidationNotices } from "./ValidationActivity";
+import { ValidationJobsProvider, useValidationJobs } from "./validationJobs";
+import { documentHash, parseRoute, resultKey, type ResultRef, type Route } from "./route";
 import { useUnloadGuard } from "./drafts";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
@@ -27,11 +27,7 @@ import { WorkflowProgressProvider } from "./WorkflowProgress";
 import { LegalStructureReview } from "./LegalStructureReview";
 import { DefinitionsPanel, useDefinitionsView } from "./DefinitionsPanel";
 import { useDefinitions } from "./useDefinitions";
-import {
-  RuleValidationResults,
-  type ValidationReport,
-} from "./RuleValidationResults";
-import { applyReview, toRuleResults } from "./ruleResults";
+import { applyReview, generatedAt, toRuleResults } from "./ruleResults";
 import { STATE_LABEL, marksByElement, type ElementMarks } from "./reviewMarks";
 import { CoverageBar, DocumentInsights, PdfTools, type Insight } from "./CoverageBar";
 import { buildCoverage, documentOrder, itemNumber, layerGroups, navItems, positionOf, ruleGroup, stepFrom, type NavItem, type NavKind } from "./coverage";
@@ -42,28 +38,22 @@ import type { RuleReviewEntry } from "./live";
 import type { RuleItem } from "./ruleResults";
 import "./demo.css";
 
+/** The document that is open. Everything on its pages is loaded with this id and belongs to it. */
+interface OpenDocument { id: string; name: string; result: DemoResult; pdfUrl: string }
 
-/** `focusId`: a Legal JSON element the result view opens with selected and highlighted (from "Show in PDF" of a rule). */
-// type Phase = { kind: "idle" } | { kind: "busy"; stage: string } | { kind: "done"; result: DemoResult; pdfUrl: string; focusId?: string } | { kind: "rules"; result: DemoResult; pdfUrl: string } | { kind: "validation"; result: DemoResult; pdfUrl: string };
+/** What is shown of the open document. `focusId`: a Legal JSON element the document view opens with selected and highlighted (from
+ *  "Show in PDF" of a rule); `structure`: the review of the recognized text, inside the document step. */
+interface View { step: WorkflowStep; result?: ResultRef; structure?: boolean; focusId?: string }
 
-type Phase =
-  | { kind: "idle" }
-  | { kind: "busy"; stage: string }
-  | {
-      kind: "done";
-      result: DemoResult;
-      pdfUrl: string;
-      focusId?: string;
-    }
-  | { kind: "definitions"; result: DemoResult; pdfUrl: string }
-  | { kind: "rules"; result: DemoResult; pdfUrl: string; view?: "extraction" | "review" }
-  | { kind: "validation"; result: DemoResult; pdfUrl: string }
-  | {
-      kind: "validation-results";
-      result: DemoResult;
-      pdfUrl: string;
-      report: ValidationReport;
-    };
+/** The user's inputs and place in one document, kept in memory while other documents are open. */
+interface DocumentSession { twin: TwinSession; rules: MutableRefObject<RulesNav | null>; place: MutableRefObject<DocumentPlace | null> }
+
+/** Where the reader was in the document view. */
+interface DocumentPlace { selected: string | null; page: number; tab: DocumentTab }
+type DocumentTab = "structure" | "definitions" | "artifacts";
+
+/** A document being opened. `page`: from an address (a link, a reload, Back): a page of its own says so; else its row in the library does. */
+interface Opening { id: string; page: boolean }
 
 /** What went wrong: the file cannot be used ("invalid"), its structure was not recognized, or the upload/processing failed. */
 type Problem = { kind: "invalid" | "unsupported" | "failed"; message: string };
@@ -74,46 +64,140 @@ const PROBLEM_TITLES: Record<Problem["kind"], string> = {
   failed: "Processing failed",
 };
 
-/** Keep per-document progress mounted while navigating between workflow pages. */
+/** Keep per-document progress and the running validations mounted while navigating between workflow pages. */
 export default function DemoApp() {
-  return <WorkflowProgressProvider><DemoWorkspace /></WorkflowProgressProvider>;
+  return <ValidationJobsProvider><WorkflowProgressProvider><DemoWorkspace /></WorkflowProgressProvider></ValidationJobsProvider>;
 }
 
 function DemoWorkspace() {
   const [files, setFiles] = useState<File[]>([]); // chosen, not submitted yet
-  const file = files.length === 1 ? files[0] : null; // one file: processed and opened directly, as before
-  const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  const file = files.length === 1 ? files[0] : null; // one file: processed and opened directly
+  const [doc, setDoc] = useState<OpenDocument | null>(null);
+  const [view, setView] = useState<View>({ step: "document" });
+  const [stage, setStage] = useState<string | null>(null); // of the single document being processed
+  const [ended, setEnded] = useState<{ id?: string; name: string; message?: string } | null>(null); // processing ended while something else was open
   const [problem, setProblem] = useState<Problem | null>(null);
   const [dragging, setDragging] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0); // reloads the recent documents after a run ended without a result
-  const [opening, setOpening] = useState<string | null>(null); // the stored document being opened
-  const [openProblem, setOpenProblem] = useState<DocumentProblem | null>(null);
+  const [opening, setOpening] = useState<Opening | null>(null);
+  const [openProblem, setOpenProblem] = useState<(DocumentProblem & { page: boolean; name: string }) | null>(null);
   const [confirmStopDoc, setConfirmStopDoc] = useState(false);
+  const [definitionSessions, setDefinitionSessions] = useState<Record<string, DefinitionSession>>({});
   const input = useRef<HTMLInputElement>(null);
-  const rulesNav = useRef<RulesNav | null>(null); // the reviewer's place on the Rule Extraction page while it is left for Document Review
-  const [definitionSession, setDefinitionSession] = useState<DefinitionSession>(newDefinitionSession);
-  const [savedReports, setSavedReports] = useState<SavedValidationReportSummary[]>([]);
-  const [activeReportId, setActiveReportId] = useState<string | null>(null);
-  const twinSession = useRef<TwinSession>(newTwinSession()); // the validation step's files and example results, kept across steps
-  const running = useRef(false); // processing or opening; set synchronously: the disabled state only follows after the next render
+  const sessions = useRef(new Map<string, DocumentSession>());
+  const localPdfs = useRef(new Map<string, File>()); // the browser's copy of a processed upload, for a backend that does not keep the PDF
+  const openDoc = useRef<OpenDocument | null>(null); // `doc`, already current while a request is answered
+  const openToken = useRef(0); // the newest request to open a document: an older answer is dropped
   const processAbort = useRef<AbortController | null>(null);
+  const startedAt = useRef(0); // when the document being processed was started
   // several files: uploaded one after another and processed by the backend's queue, each its own document
   const batch = useBatchQueue(useCallback(() => setRefreshKey((k) => k + 1), []));
   useUnloadGuard(); // unsaved edits; the batch queue asks for its own uploads
+  const runs = useValidationJobs();
 
-  const pdfUrl =
-  phase.kind === "done" ||
-  phase.kind === "rules" ||
-  phase.kind === "definitions" ||
-  phase.kind === "validation" ||
-  phase.kind === "validation-results"
-    ? phase.pdfUrl
-    : null;
+  const pdfUrl = doc?.pdfUrl ?? null;
   useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
+  const docName = doc?.name;
+  useEffect(() => { document.title = docName ? `${docName} · ODOS` : "ODOS"; }, [docName]);
+
+  const sessionOf = (id: string): DocumentSession => {
+    let session = sessions.current.get(id);
+    if (!session) sessions.current.set(id, session = { twin: newTwinSession(), rules: { current: null }, place: { current: null } });
+    return session;
+  };
+
+  // ── the open document and its address ──────────────────────────────────────────────────────────────────────────────
+
+  const closeDocument = () => {
+    const closing = openDoc.current;
+    // a backend without a database keeps a document only while it is open (a batch document until it leaves the queue), or
+    // while a validation of it runs or has a result to open: those lead back to the document
+    const needed = closing && (batch.holds(closing.id) || runs?.jobs.some((j) => j.document.id === closing.id && (!j.seen || j.temporary)));
+    if (closing?.result.live && !needed) releaseJob(closing.id, closing.result.live.persistent);
+    openDoc.current = null;
+    setDoc(null);
+  };
+  const enter = (id: string, result: DemoResult, pdf: Blob, next: View) => {
+    if (openDoc.current) closeDocument();
+    openDoc.current = { id, name: result.filename ?? result.title, result, pdfUrl: URL.createObjectURL(pdf) };
+    setDoc(openDoc.current);
+    setView(next);
+  };
+  /** Gives what is shown its own address, so that Back, Forward, a reload and a link lead to it. */
+  const address = (id: string, next: View) => {
+    const hash = documentHash(id, next.step, next.result, next.structure);
+    window.history[window.location.hash === hash ? "replaceState" : "pushState"]({ focusId: next.focusId }, "", hash);
+  };
+  /** Shows a part of the open document. Only the view changes: nothing is uploaded, processed or extracted. */
+  const show = (next: View) => {
+    if (!openDoc.current) return;
+    address(openDoc.current.id, next);
+    setView(next);
+    window.scrollTo?.(0, 0); // a step starts at its header (Rule Review then restores the reviewer's own place)
+  };
+
+  /** Opens a stored document. Nothing is uploaded or processed: the backend serves what it stored. */
+  const open = async (id: string, next: View, page: boolean, name = "The document") => {
+    const token = ++openToken.current;
+    setOpenProblem(null);
+    setOpening({ id, page });
+    try {
+      const { result, pdf } = await openStoredDocument(id, localPdfs.current.get(id) ?? batch.items.find((i) => i.jobId === id)?.file);
+      if (token !== openToken.current) return; // the user went somewhere else in the meantime
+      if (!page) address(id, next);
+      enter(id, result, pdf, next);
+      window.scrollTo?.(0, 0);
+    } catch (e) {
+      if (token === openToken.current) setOpenProblem({ id, page, name, message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      if (token === openToken.current) setOpening(null);
+    }
+  };
+  const openFromList = (id: string, name: string) => { if (!opening) void open(id, { step: "document" }, false, name); };
+  const openBatchItem = (item: BatchItem) => { if (item.jobId) openFromList(item.jobId, item.file.name); };
+
+  const goHome = () => {
+    openToken.current += 1;
+    if (parseRoute(window.location.hash).kind !== "home") window.history.pushState(null, "", "#/");
+    setOpening(null);
+    setOpenProblem(null);
+    closeDocument();
+    window.scrollTo?.(0, 0);
+  };
+
+  /** The address changed: Back, Forward, a link or typed by hand. */
+  const follow = (route: Route) => {
+    if (route.kind === "legal") { // shown beside the workspace, which stays as it is; a document still loading does not open behind it
+      openToken.current += 1;
+      setOpening(null);
+      return;
+    }
+    if (route.kind === "home") {
+      if (openDoc.current || opening?.page || openProblem?.page) { openToken.current += 1; setOpening(null); setOpenProblem(null); closeDocument(); }
+      return;
+    }
+    const next: View = { step: route.step, result: route.result, structure: route.structure, focusId: (window.history.state as { focusId?: string } | null)?.focusId };
+    if (openDoc.current?.id !== route.id) return void open(route.id, next, true);
+    openToken.current += 1;
+    setOpening(null);
+    setOpenProblem(null);
+    setView(next);
+    window.scrollTo?.(0, 0);
+  };
+  const latestFollow = useRef(follow);
+  latestFollow.current = follow;
+  useEffect(() => {
+    const changed = () => latestFollow.current(parseRoute(window.location.hash));
+    if (parseRoute(window.location.hash).kind === "document") changed();
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+
+  // ── upload and processing ──────────────────────────────────────────────────────────────────────────────────────────
 
   /** Adds the chosen or dropped files to the selection; files that cannot be PDFs are left out and named. */
   const choose = (chosen: File[]) => {
-    if (running.current) return;
+    if (processAbort.current) return;
     setProblem(null);
     if (input.current) input.current.value = ""; // the same file can be chosen again after it was removed
     if (!chosen.length) return;
@@ -128,47 +212,52 @@ function DemoWorkspace() {
 
   /** Hands the selection to the batch queue: uploaded one after another, then processed in this order. */
   const queueFiles = () => {
-    if (!files.length || running.current) return;
+    if (!files.length || processAbort.current) return;
     batch.add(files);
     setFiles([]);
     setProblem(null);
   };
 
+  /** Processes the one chosen file. Its result opens by itself only while the user still waits for it on the start page. */
   const process = async () => {
-    if (!file || running.current) return;
-    running.current = true;
+    if (!file || processAbort.current) return; // set synchronously: the disabled state only follows after the next render
     const abort = new AbortController();
     processAbort.current = abort;
+    startedAt.current = Date.now();
+    const waiting = () => !openDoc.current && parseRoute(window.location.hash).kind === "home";
     setProblem(null);
-    setPhase({ kind: "busy", stage: "uploading" });
+    setEnded(null);
+    setStage("uploading");
     try {
-      const result = await processPdf(file, (stage) => {
-        if (processAbort.current !== abort) return; // abandoned by confirm-cancel
-        setPhase({ kind: "busy", stage });
-      }, abort.signal);
+      const result = await processPdf(file, (next) => { if (processAbort.current === abort) setStage(next); }, abort.signal);
       if (processAbort.current !== abort) {
         // finished before the cancellation took effect: nobody will open it, so the temporary job is released
         if (result.live) releaseJob(result.live.jobId, result.live.persistent);
         setRefreshKey((k) => k + 1);
         return;
       }
-      setPhase({ kind: "done", result, pdfUrl: URL.createObjectURL(file) });
+      const id = result.live?.jobId ?? "preview";
+      localPdfs.current.set(id, file);
+      setFiles([]);
+      if (waiting()) {
+        openToken.current += 1; // the document just processed goes before one that is still being opened
+        setOpening(null);
+        address(id, { step: "document" });
+        enter(id, result, file, { step: "document" });
+      } else {
+        setEnded({ id, name: file.name });
+        setRefreshKey((k) => k + 1);
+      }
     } catch (e) {
-      if (processAbort.current !== abort) {
-        // abandoned: the user confirmed cancel and the UI is already idle; refresh the library
-        // once the backend has settled the cancellation (this catch runs ~1-2 s after confirm)
-        setRefreshKey((k) => k + 1);
-        return;
-      }
-      setPhase({ kind: "idle" });
-      if (!(e instanceof ProcessingCancelled)) {
-        setProblem({ kind: e instanceof ProcessingError ? e.kind : "failed", message: e instanceof Error ? e.message : String(e) });
-        setRefreshKey((k) => k + 1);
-      }
+      setRefreshKey((k) => k + 1); // also after a confirmed stop: this runs once the backend has settled the cancellation
+      if (processAbort.current !== abort || e instanceof ProcessingCancelled) return;
+      const message = e instanceof Error ? e.message : String(e);
+      setProblem({ kind: e instanceof ProcessingError ? e.kind : "failed", message });
+      if (!waiting()) setEnded({ name: file.name, message });
     } finally {
       if (processAbort.current === abort) {
-        running.current = false;
         processAbort.current = null;
+        setStage(null);
       }
       setConfirmStopDoc(false);
     }
@@ -176,224 +265,95 @@ function DemoWorkspace() {
 
   /** Confirm document processing cancellation: immediately return to idle; let processPdf settle in the background. */
   const confirmCancelDoc = () => {
-    const abort = processAbort.current;
-    abort?.abort();
-    processAbort.current = null; // detach: process()'s catch/finally will not touch state
-    running.current = false;     // allow a new process to start immediately
+    processAbort.current?.abort();
+    processAbort.current = null; // detach: process()'s catch/finally will not touch state, and a new process can start
     setConfirmStopDoc(false);
-    setPhase({ kind: "idle" });
+    setStage(null);
     setRefreshKey((k) => k + 1); // best-effort early refresh; a second refresh fires when processPdf settles
   };
 
-  /** Opens a stored document in the result view. Nothing is uploaded or processed: the backend serves what it stored
-   *  (`localPdf`: the browser's copy of a batch upload, for a backend that does not keep the PDF). */
-  const open = async (doc: Pick<StoredDocument, "id" | "filename">, localPdf?: Blob) => {
-    if (running.current) return;
-    running.current = true;
-    setOpenProblem(null);
-    setOpening(doc.id);
-    try {
-      const { result, pdf } = await openStoredDocument(doc.id, localPdf);
-      setPhase({ kind: "done", result, pdfUrl: URL.createObjectURL(pdf) });
-    } catch (e) {
-      setOpenProblem({ id: doc.id, message: `${doc.filename} could not be opened. ${e instanceof Error ? e.message : String(e)}` });
-    } finally {
-      running.current = false;
-      setOpening(null);
-    }
-  };
-  const openBatchItem = (item: BatchItem) => { if (item.jobId) void open({ id: item.jobId, filename: item.file.name }, item.file); };
+  // ── the pages ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  const reset = () => {
-    rulesNav.current = null;
-    twinSession.current = newTwinSession();
-    setDefinitionSession(newDefinitionSession());
-if (
-  (phase.kind === "done" ||
-    phase.kind === "rules" ||
-  phase.kind === "definitions" ||
-    phase.kind === "validation" ||
-    phase.kind === "validation-results") &&
-  phase.result.live &&
-  !batch.holds(phase.result.live.jobId) // a batch document stays until it is removed from the queue
-) {
-  releaseJob(
-    phase.result.live.jobId,
-    phase.result.live.persistent
-  );
-}
-    setPhase({ kind: "idle" });
-    setFiles([]);
-    setProblem(null);
-    setOpenProblem(null);
-    if (input.current) input.current.value = "";
-  };
-
-  /** Opens a workflow step of the document on screen. Only the view changes: nothing is uploaded, processed or extracted. */
-  const goToStep = (result: DemoResult, pdfUrl: string) => (step: WorkflowStep) => {
-    window.scrollTo?.(0, 0); // a step starts at its header (Rule Review then restores the reviewer's own place)
-    if (step === "document") return setPhase({ kind: "done", result, pdfUrl });
-    if (step === "definitions") return setPhase({ kind: "definitions", result, pdfUrl });
-    if (step !== "validation") return setPhase({ kind: "rules", result, pdfUrl, view: step });
-    const results = twinSession.current.results;
-    setPhase(results?.open ? { kind: "validation-results", result, pdfUrl, report: results.report } : { kind: "validation", result, pdfUrl });
-  };
-  const validationHeader = (result: DemoResult, pdfUrl: string) => (
-    <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} documentName={result.filename ?? result.title} documentTitle={result.title} current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
+  const notices = (
+    <div className="notices">
+      {ended && (
+        <div role="status">
+          <Notice failed={!!ended.message} label={`Processing of ${ended.name}`} title={<strong>{ended.message ? "Processing failed" : "Document processed"}</strong>} name={ended.name} text={ended.message}
+            action={ended.id && <a className="btn small primary" href={documentHash(ended.id)} onClick={() => setEnded(null)}>Open document</a>} onDismiss={() => setEnded(null)} />
+        </div>
+      )}
+      <ValidationNotices hiddenFor={doc && view.step === "validation" && !view.result ? doc.id : null} />
+    </div>
   );
 
-  const elements = phase.kind === "idle" || phase.kind === "busy" ? null : phase.result.model.elements;
-  const placeOf = useMemo(() => citations(elements ?? []), [elements]);
+  if (opening?.page || openProblem?.page) {
+    return (
+      <main className="home">
+        <AppHeader end={<ValidationActivity />} />
+        <div className="shell">
+          {opening ? <p className="page-loading" role="status"><span className="spinner" aria-hidden="true" />Opening the document…</p> : (
+            <section className="empty-state" role="alert">
+              <Icon name="alert" size={22} />
+              <h1>This document could not be opened</h1>
+              <p>{openProblem!.message}</p>
+              <div className="empty-actions">
+                <button type="button" className="btn primary" onClick={() => latestFollow.current(parseRoute(window.location.hash))}><Icon name="refresh" size={16} />Try again</button>
+                <button type="button" className="btn" onClick={goHome}>All documents</button>
+              </div>
+            </section>
+          )}
+        </div>
+        {notices}
+      </main>
+    );
+  }
 
-  if (phase.kind === "done") {
-    const { result, pdfUrl, focusId } = phase;
-    // "Open rule": Rule Validation with that rule selected (the reviewer's earlier filters are replaced, so the rule is certainly in view)
+  if (doc) {
+    const { id, name, result, pdfUrl } = doc;
+    const session = sessionOf(id);
+    const rules = toRuleResults(result.live?.ruleJson ?? null);
+    const goToStep = (step: WorkflowStep) => show(step === "validation" ? { step, result: session.twin.openResult ?? undefined } : { step });
+    const openResult = (ref: ResultRef) => show({ step: "validation", result: ref });
+    const showInPdf = (focusId: string) => show({ step: "document", focusId });
+    /** Rule Review with that rule selected; the reviewer's earlier filters are replaced, so the rule is certainly in view. */
     const openRule = (ruleId: string) => {
-      if (result.live) rulesNav.current = { jobId: result.live.jobId, filter: "all", search: "", selectedId: ruleId, category: "all", pageScroll: 0 };
-      setPhase({ kind: "rules", result, pdfUrl });
+      session.rules.current = { jobId: id, filter: "all", search: "", selectedId: ruleId, category: "all", pageScroll: 0 };
+      show({ step: "review" });
     };
-    return <ResultView result={result} pdfUrl={pdfUrl} initialSelectedId={focusId} onReset={reset} onContinueToRules={() => setPhase({ kind: "definitions", result, pdfUrl })} onOpenRule={openRule} onStep={goToStep(result, pdfUrl)} />;
-  }
-  if (phase.kind === "definitions") {
-    const { result, pdfUrl } = phase;
-    return <DefinitionExtraction result={result} session={definitionSession} onChange={setDefinitionSession}
-      header={<WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} documentName={result.filename ?? result.title} documentTitle={result.title} current="definitions"
-        hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />}
-      onBack={() => goToStep(result, pdfUrl)("document")} onContinue={() => goToStep(result, pdfUrl)("extraction")} />;
-  }
-  if (phase.kind === "validation-results") {
-    const { result, pdfUrl, report } = phase;
-    const kept = twinSession.current;
-
-    return (
-      <RuleValidationResults
-        report={report}
-        header={validationHeader(result, pdfUrl)}
-        banner={kept.results?.ruml && <RumlRunSummary result={kept.results.ruml} />}
-        renderDetails={kept.results?.ruml ? (finding) => <RumlFindingDetails result={kept.results!.ruml!} finding={finding}
-          loadTwin={() => runTwin(kept.results!.ruml!, kept.file, result.live?.jobId ?? null)} /> : undefined}
-        describe={kept.results?.ruml ? rumlDescribe(kept.results.ruml) : undefined}
-        comparison={kept.results?.ruml ? rumlComparison(kept.results.ruml) : undefined}
-        uncounted={kept.results?.ruml ? uncountedOf(kept.results.ruml) : null}
-        placeOf={placeOf}
-        onOpenProvision={(focusId) => { window.scrollTo?.(0, 0); setPhase({ kind: "done", result, pdfUrl, focusId }); }}
-        // only the document's own extracted rules (never an uploaded Rule JSON): Rule Extraction opens with the rule selected
-        canOpenRule={(ruleId) => !kept.ruleFile && extractedRuleIds(result).has(ruleId)}
-        onOpenRule={result.live ? (ruleId) => {
-          rulesNav.current = { jobId: result.live!.jobId, filter: "all", search: "", selectedId: ruleId, category: "all", pageScroll: 0 };
-          window.scrollTo?.(0, 0);
-          setPhase({ kind: "rules", result, pdfUrl });
-        } : null}
-        initialPlace={kept.results?.place}
-        explorerReportId={kept.results?.ruml ? null : activeReportId}
-        onPlaceChange={(place) => { if (kept.results) kept.results.place = place; }}
-        onBack={() => {
-          if (kept.results) kept.results.open = false;
-          setPhase({ kind: "validation", result, pdfUrl });
-        }}
-      />
-    );
+    const nav = (step: WorkflowStep) => <WorkflowNav documentId={id} documentName={name} documentTitle={result.title} current={step} hasRules={rules !== null} onStep={goToStep} onHome={goHome} />;
+    if (view.step === "validation") session.twin.openResult = view.result ?? null; // the step opens again on what was shown last
+    let page;
+    if (view.step === "document") {
+      page = <ResultView key={`${id}:${view.focusId ?? ""}`} result={result} pdfUrl={pdfUrl} initialSelectedId={view.focusId} place={session.place} onReset={goHome} onOpenRule={openRule} onStep={goToStep}
+                         structureReview={view.structure ?? false} onStructureReview={(structure) => show({ step: "document", structure })} />;
+    } else if (view.step === "definitions") {
+      page = <DefinitionExtraction key={id} result={result} session={definitionSessions[id] ?? newDefinitionSession()} onChange={(next) => setDefinitionSessions((all) => ({ ...all, [id]: next }))}
+                                   header={nav("definitions")} onBack={() => goToStep("document")} onContinue={() => goToStep("extraction")} />;
+    } else if (view.step === "validation" && view.result) {
+      page = <ValidationResultsPage key={`${id}:${resultKey(view.result)}`} result={result} documentId={id} resultRef={view.result} header={nav("validation")} session={session.twin}
+                                    onInputs={() => show({ step: "validation" })} onOpenResult={openResult} onOpenProvision={showInPdf} onOpenRule={openRule} />;
+    } else if (view.step === "validation") {
+      page = <DigitalTwinValidation key={id} documentName={name} ruleSourceName={result.live?.ruleDownload.name} ruleCount={rules?.items.length ?? null} rulesSince={rules ? generatedAt(result.live?.ruleJson) : null}
+                                    header={nav("validation")} session={session.twin} jobId={result.live?.jobId} hasExtractedRules={rules !== null} onBack={() => goToStep("review")} onOpenResult={openResult} />;
+    } else {
+      // Keep the stored rules on the result so reopening Rule Extraction reuses them without a new model call.
+      const rulesLoaded = (ruleJson: unknown) => setDoc((d) => (d?.id === id && d.result.live ? openDoc.current = { ...d, result: { ...d.result, live: { ...d.result.live, ruleJson } } } : d));
+      page = <RuleExtractionView key={id} result={result} pdfUrl={pdfUrl} view={view.step} onStep={goToStep} onHome={goHome} onShowInPdf={showInPdf} onRulesLoaded={rulesLoaded} nav={session.rules} />;
+    }
+    return <>{page}{notices}</>;
   }
 
-  if (phase.kind === "validation") {
-    const { result, pdfUrl } = phase;
-
-    return (
-      <DigitalTwinValidation
-        documentName={result.filename ?? result.title}
-        ruleSourceName={result.live?.ruleDownload.name}
-        header={validationHeader(result, pdfUrl)}
-        session={twinSession}
-        jobId={result.live?.jobId}
-        hasExtractedRules={toRuleResults(result.live?.ruleJson ?? null) !== null}
-        lastResults={twinSession.current.results ? {
-          label: (() => { const r = twinSession.current.results!.report; return `${r.engine === "ruml" ? "RUML" : "SHACL"} · ${r.twinName} · ${r.ruleSourceName}`; })(),
-          open: () => {
-            const kept = twinSession.current.results;
-            if (!kept) return;
-            kept.open = true;
-            setPhase({ kind: "validation-results", result, pdfUrl, report: kept.report });
-          },
-        } : null}
-        onBack={() => setPhase({ kind: "rules", result, pdfUrl })}
-        onRunValidation={async (twinFile, ruleFile, onStatus, onStarted) => {
-          const report = await runDigitalTwinValidation(twinFile, {
-            ruleFile,
-            jobId: ruleFile ? null : (result.live?.jobId ?? null),
-            onStatus,
-            onStarted,
-          });
-          try {
-            const list = await listSavedValidationReports();
-            setSavedReports(list);
-            setActiveReportId(list[0]?.validationId ?? null);
-          } catch {
-            // ignore if history endpoint unavailable in tests
-          }
-          twinSession.current.results = { report, place: null, open: true };
-          setPhase({ kind: "validation-results", result, pdfUrl, report });
-        }}
-        onCheckResult={async () => {
-          const kept = twinSession.current;
-          try {
-            const [list, latest] = await Promise.all([
-              listSavedValidationReports(),
-              getSavedValidationReport("latest"),
-            ]);
-            setSavedReports(list);
-            setActiveReportId(latest.validationId);
-            kept.results = { report: latest.report, place: kept.results?.place ?? null, open: true };
-            setPhase({ kind: "validation-results", result, pdfUrl, report: latest.report });
-            return;
-          } catch {
-            if (kept.results?.report) {
-              kept.results.open = true;
-              setPhase({ kind: "validation-results", result, pdfUrl, report: kept.results.report });
-              return;
-            }
-            throw new Error("No saved validation report found yet. Upload a Digital Twin and click Run Validation first.");
-          }
-        }}
-        onOpenShaclReport={async (validationId) => {
-          const kept = twinSession.current;
-          const [list, env] = await Promise.all([
-            listSavedValidationReports().catch(() => savedReports),
-            getSavedValidationReport(validationId),
-          ]);
-          setSavedReports(list);
-          setActiveReportId(env.validationId);
-          kept.results = { report: env.report, place: null, open: true };
-          setPhase({ kind: "validation-results", result, pdfUrl, report: env.report });
-        }}
-        onRumlResult={(ruml) => {
-          // only what the RUML engine reported for these files; never the example results
-          const report = rumlReport(ruml);
-          twinSession.current.results = { report, place: null, open: true, ruml };
-          setPhase({ kind: "validation-results", result, pdfUrl, report });
-        }}
-      />
-    );
-  }
-
-  if (phase.kind === "rules") {
-    const { result, pdfUrl } = phase;
-    // Keep the stored rules on the result so reopening Rule Extraction reuses them without a new model call.
-    const rulesLoaded = (ruleJson: unknown) => setPhase((p) => (p.kind === "rules" && p.result.live ? { ...p, result: { ...p.result, live: { ...p.result.live, ruleJson } } } : p));
-    return <RuleExtractionView result={result} pdfUrl={pdfUrl} view={phase.view ?? "review"} onStep={goToStep(result, pdfUrl)} onHome={reset}
-                               onShowInPdf={(focusId) => setPhase({ kind: "done", result, pdfUrl, focusId })} onRulesLoaded={rulesLoaded} nav={rulesNav} />;
-  }
-
-  const busy = phase.kind === "busy";
-  const locked = busy || opening !== null; // one thing at a time: a run or opening a stored document
+  const busy = stage !== null;
   const single = file !== null && !batch.active; // one file and no batch running: processed and opened directly
   const many = files.length > 1;
-  const batchProblem = openProblem && batch.items.some((i) => i.jobId === openProblem.id) ? openProblem : null;
+  const openMessage = openProblem && { id: openProblem.id, message: `${openProblem.name} could not be opened. ${openProblem.message}` };
+  const batchProblem = openMessage && batch.items.some((i) => i.jobId === openMessage.id) ? openMessage : null;
   const submitLabel = single ? "Process document"
     : batch.active ? (files.length === 1 ? "Add document to the queue" : files.length ? `Add ${files.length} documents to the queue` : "Add documents to the queue")
     : files.length ? `Process ${files.length} documents` : "Process document";
   return (
     <main className="home" id="top">
-      <AppHeader />
+      <AppHeader end={<ValidationActivity />} />
       <div className="shell">
         <section id="upload" className="home-upload" aria-labelledby="upload-heading">
           <div className="home-intro">
@@ -403,8 +363,8 @@ if (
           </div>
           <div className="home-uploadpanel">
             <label
-              className={`demo-drop${files.length ? " has-file" : ""}${dragging ? " dragging" : ""}${locked ? " disabled" : ""}`}
-              onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); if (!locked) setDragging(true); } }}
+              className={`demo-drop${files.length ? " has-file" : ""}${dragging ? " dragging" : ""}${busy ? " disabled" : ""}`}
+              onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); if (!busy) setDragging(true); } }}
               onDragLeave={() => setDragging(false)}
               onDrop={(e) => {
                 e.preventDefault();
@@ -412,7 +372,7 @@ if (
                 choose(Array.from(e.dataTransfer.files));
               }}
             >
-              <input ref={input} type="file" accept="application/pdf,.pdf" multiple className="sr-only" onChange={(e) => choose(Array.from(e.target.files ?? []))} disabled={locked} />
+              <input ref={input} type="file" accept="application/pdf,.pdf" multiple className="sr-only" onChange={(e) => choose(Array.from(e.target.files ?? []))} disabled={busy} />
               <Icon name="upload" size={22} />
               <span className="demo-drop-title">{file ? file.name : many ? `${files.length} PDFs selected` : "Choose PDFs or drop them here"}</span>
               <span className="demo-drop-hint">{files.length ? `${formatSize(files.reduce((n, f) => n + f.size, 0))} · Add more files` : "PDF files only · one or several"}</span>
@@ -424,7 +384,7 @@ if (
                     <Icon name="file" size={18} />
                     <span className="batch-name" title={f.name}>{f.name}</span>
                     <span className="muted">{formatSize(f.size)}</span>
-                    <button type="button" className="demo-iconbtn batch-remove" onClick={() => setFiles((list) => list.filter((_, j) => j !== i))} disabled={locked} aria-label={`Remove ${f.name}`} title="Remove">
+                    <button type="button" className="demo-iconbtn batch-remove" onClick={() => setFiles((list) => list.filter((_, j) => j !== i))} disabled={busy} aria-label={`Remove ${f.name}`} title="Remove">
                       <Icon name="x" size={17} />
                     </button>
                   </li>
@@ -438,13 +398,13 @@ if (
                 {problem.kind === "failed" && file && <button type="button" className="btn small" onClick={() => void process()}>Try again</button>}
               </div>
             )}
-            <button type="button" className="btn primary demo-process" onClick={() => (single ? void process() : queueFiles())} disabled={!files.length || locked} aria-busy={busy}>
+            <button type="button" className="btn primary demo-process" onClick={() => (single ? void process() : queueFiles())} disabled={!files.length || busy} aria-busy={busy}>
               {busy ? <><span className="spinner" aria-hidden="true" /> Processing…</> : submitLabel}
             </button>
-            {phase.kind === "busy" && (
+            {stage !== null && (
               <>
-                <ProcessingStatus stage={phase.stage} />
-                {phase.stage !== "cancelling" && (
+                <ProcessingStatus stage={stage} name={file?.name} since={startedAt.current} />
+                {stage !== "cancelling" && (
                   <button type="button" className="btn small" onClick={() => setConfirmStopDoc(true)}>
                     Stop processing
                   </button>
@@ -462,12 +422,13 @@ if (
               </div>
             )}
             <BatchQueue items={batch.items} onOpen={openBatchItem} onCancel={(key) => void batch.cancel(key)} onRetry={(key) => void batch.retry(key)}
-              onRemove={batch.remove} onClearFinished={batch.clearFinished} openingId={opening} openDisabled={locked} />
+              onRemove={batch.remove} onClearFinished={batch.clearFinished} openingId={opening?.id ?? null} openDisabled={opening !== null} />
             {batchProblem && <div className="alert error" role="alert"><p>{batchProblem.message}</p></div>}
           </div>
         </section>
-        <RecentDocuments refreshKey={refreshKey} onOpen={(doc) => void open(doc)} openingId={opening} openError={batchProblem ? null : openProblem} openDisabled={busy} />
+        <RecentDocuments refreshKey={refreshKey} onOpen={(stored) => openFromList(stored.id, stored.filename ?? "The document")} openingId={opening?.id ?? null} openError={batchProblem ? null : openMessage} />
       </div>
+      {notices}
     </main>
   );
 }
@@ -475,10 +436,25 @@ if (
 /** Neither panel of the Document View gets narrower than this: the PDF stays readable, the structure keeps its toolbar on few lines. */
 export const WORKSPACE_MIN_PX = 420;
 
-export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onContinueToRules, onOpenRule, onStep }: { result: DemoResult; pdfUrl: string; initialSelectedId?: string; onReset: () => void; onContinueToRules?: () => void; onOpenRule?: (ruleId: string) => void; onStep?: (step: WorkflowStep) => void }) {
+export function ResultView({ result, pdfUrl, initialSelectedId, place, onReset, onOpenRule, onStep, structureReview: shownReview, onStructureReview }: {
+  result: DemoResult;
+  pdfUrl: string;
+  initialSelectedId?: string;
+  /** where the reader was when the view was left; kept by the app */
+  place?: MutableRefObject<DocumentPlace | null>;
+  onReset: () => void;
+  onOpenRule?: (ruleId: string) => void;
+  onStep?: (step: WorkflowStep) => void;
+  /** the review of the recognized text is open; without `onStructureReview` the view keeps this itself */
+  structureReview?: boolean;
+  onStructureReview?: (open: boolean) => void;
+}) {
   const { model } = result;
-  const [tab, setTab] = useState<"structure" | "definitions" | "artifacts">("structure");
-  const [structureReview, setStructureReview] = useState(false);
+  const kept = initialSelectedId ? null : place?.current ?? null; // "Show in PDF" goes to its passage, not to the earlier place
+  const [tab, setTab] = useState<DocumentTab>(kept?.tab ?? "structure");
+  const [ownReview, setOwnReview] = useState(false);
+  const structureReview = onStructureReview ? shownReview ?? false : ownReview;
+  const setStructureReview = onStructureReview ?? setOwnReview;
   // asked for only while the tab is on screen; coming back from the structure review checks again that they are current
   const [prefs, setPrefs] = useWorkspacePrefs(); // the reader's layout choices, kept in this browser
   const [navKind, setNavKind] = useState<NavKind | null>(null); // the figure above the workspace the reader last stepped through
@@ -489,8 +465,9 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   const [definitionsView, setDefinitionsView] = useDefinitionsView(result.live?.jobId);
   // opened from a rule's "Show in PDF": that element is selected (the PDF shows its page and highlights it)
   const initial = initialSelectedId ? model.elements.find((e) => e.id === initialSelectedId) : undefined;
-  const [selected, setSelected] = useState<string | null>(initial?.id ?? null);
-  const [page, setPage] = useState(firstPage(initial) ?? 1);
+  const [selected, setSelected] = useState<string | null>(initial?.id ?? kept?.selected ?? null);
+  const [page, setPage] = useState(firstPage(initial) ?? kept?.page ?? 1);
+  useEffect(() => { if (place) place.current = { selected, page, tab }; }, [place, selected, page, tab]);
   const [full, setFull] = useState(false); // live Artifacts: the complete document instead of the selected element
   const split = prefs.split; // the PDF panel's share of the width
   const splitRef = useRef<HTMLDivElement>(null);
@@ -593,8 +570,12 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   }
   insights.push({
     kind: "warning", label: "Flagged passages", value: navLists.warning.length, stops: navLists.warning.length, current: currentOf("warning"), tone: "warn",
-    detail: navLists.warning.length ? "Parser notes to check, not confirmed errors" : "The parser flagged nothing",
+    detail: navLists.warning.length ? "Parser notes, not confirmed errors" : "The parser flagged nothing",
   });
+
+  // what comes next for this document: ontology mapping before the first extraction, then the rules that still wait for a decision
+  const nextStep: { step: WorkflowStep; label: string } = !rulesExtracted ? { step: "definitions", label: "Continue to Ontology Mapping" }
+    : pendingRules || reviewApi.kind !== "ready" ? { step: "review", label: "Continue to Rule Review" } : { step: "validation", label: "Continue to Compliance Validation" };
 
   // the highlights: the selected passage (or, on the Definitions tab, the definition looked at) as before, plus the layers switched on
   const live = !!result.live;
@@ -609,23 +590,15 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   const selectionPage = !onDefinitions && element && hl.boxes.length ? firstPage(element) : null;
   const awayFromSelection = selectionPage !== null && !element!.pages.includes(page);
 
-  const header = (
-    <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} documentName={result.filename ?? result.title} documentTitle={result.title} current="document" hasRules={ruleResults !== null} onStep={(step) => { setStructureReview(false); onStep?.(step); }} onHome={onReset} />
-  );
+  const header = <WorkflowNav documentId={result.live?.jobId} documentName={result.filename ?? result.title} documentTitle={result.title} current="document" hasRules={ruleResults !== null} onStep={(step) => onStep?.(step)} onHome={onReset} />;
   if (structureReview) return <LegalStructureReview result={result} pdfUrl={pdfUrl} header={header}
     onBack={(elementId) => { if (elementId) select(elementId); setStructureReview(false); }} />;
 
   return (
     <main className="workspace demo-result">
       {header}
-      <div className="docbar">
-        <h2 title={result.filename ? `${result.filename} · ${result.title}` : result.title}>{result.filename ?? result.title}</h2>
-        <span className="demo-status ok">Completed</span>{/* a result is only ever shown for a completed document */}
-        <span className="spacer" />
-        <button className="btn" onClick={onReset}><Icon name="back" size={16} />Back to documents</button>
-        {onContinueToRules && <button className="btn primary" onClick={onContinueToRules}>Continue to Ontology Mapping<Icon name="chevron-right" size={16} /></button>}
-      </div>
-      <DocumentInsights items={insights} active={navKind} onStep={step} />
+      <DocumentInsights items={insights} active={navKind} onStep={step}
+        end={onStep && <button type="button" className="btn primary" onClick={() => onStep(nextStep.step)}>{nextStep.label}<Icon name="chevron-right" size={16} /></button>} />
       <div className="split" ref={splitRef} style={{ ...splitVars(split), "--min-panel": `${WORKSPACE_MIN_PX}px` } as React.CSSProperties}>
         <section className="pane left" aria-label="Original PDF">
           <PdfViewer url={pdfUrl} page={page} onPageChange={setPage} highlights={hl.boxes} approximate={hl.approximate} groups={pdfGroups}
@@ -645,7 +618,7 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
             <button role="tab" aria-selected={tab === "definitions"} className={tab === "definitions" ? "active" : ""} onClick={() => setTab("definitions")}>Definitions</button>
             <button role="tab" aria-selected={tab === "artifacts"} className={tab === "artifacts" ? "active" : ""} onClick={() => setTab("artifacts")}>Artifacts</button>
           </div><button type="button" className="btn small lsr-open-review" aria-label="Review legal structure" disabled={!result.live} onClick={() => setStructureReview(true)}
-            title={result.live ? "Review the recognized legal text" : "Available for a document processed by the backend"}>Review<span className="wide-only"> legal structure</span></button></div>
+            title={result.live ? "Review the recognized legal text" : "Available for a document processed by the backend"}><span>Review<span className="wide-only"> legal structure</span></span></button></div>
           <div className="tabbody">
             {tab === "structure" && (
               <div className={`structure${element ? " open" : ""}${anim ? " anim" : ""}`} ref={structureRef} style={{ "--tree": `${(rowSplit * 1000).toFixed(0)}fr`, "--det": `${((1 - rowSplit) * 1000).toFixed(0)}fr` } as React.CSSProperties}>
@@ -888,7 +861,7 @@ function DoclingRaw({ jobId, filename }: { jobId: string; filename: string }) {
       const data = await response.json();
       setJson(JSON.stringify(data, null, 2));
     } catch {
-      setError("Docling-Ausgabe konnte nicht geladen werden.");
+      setError("The Docling output could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -912,13 +885,13 @@ function DoclingRaw({ jobId, filename }: { jobId: string; filename: string }) {
         </span>
       </summary>
 
-      {loading && <p>Wird geladen …</p>}
+      {loading && <p role="status">Loading…</p>}
 
       {error && (
         <p>
           {error}{" "}
           <button type="button" onClick={() => void load()}>
-            Erneut versuchen
+            Try again
           </button>
         </p>
       )}
@@ -942,8 +915,6 @@ export function Artifacts({ result, element = null, full, onFull }: {
   element?: DocElement | null;
   full?: boolean;
   onFull?: (full: boolean) => void;
-  artifactView?: "legal" | "rule";
-  onArtifactViewChange?: (artifact: "legal" | "rule") => void;
 }) {
   const json = (!full && result.live && nodeJson(result.live, element)) || result.json;
   return (
@@ -959,11 +930,9 @@ export function Artifacts({ result, element = null, full, onFull }: {
             </div>
           )}
           <a className="btn small" href={result.download.href} download={result.download.name}>Download</a>
-
         </div>
         <pre className="preview demo-code" tabIndex={0}>{json.replace(/\n$/, "")}</pre>
       </section>
-      
       {result.live && <LlmInputViews result={result} />}
       {result.live && (
         <DoclingRaw
@@ -1020,32 +989,4 @@ export function LlmInputViews({ result }: { result: DemoResult }) {
         : <pre className="preview demo-code" tabIndex={0}>{JSON.stringify(v.data, null, 2)}</pre>}
     </details>)}
   </>;
-}
-/** The ids of a document's extracted rules (Rule JSON `rules[].id`), for links from validation results back to them. */
-const ruleIdCache = new WeakMap<object, Set<string>>();
-function extractedRuleIds(result: DemoResult): Set<string> {
-  const json = result.live?.ruleJson;
-  if (!json || typeof json !== "object") return new Set();
-  let ids = ruleIdCache.get(json);
-  if (!ids) {
-    const rules = (json as { rules?: unknown }).rules;
-    ids = new Set(Array.isArray(rules) ? rules.flatMap((r) => (r && typeof r === "object" && typeof (r as { id?: unknown }).id === "string" ? [(r as { id: string }).id] : [])) : []);
-    ruleIdCache.set(json, ids);
-  }
-  return ids;
-}
-
-/** RUML: recommendation and permission results have no compliance status; the workspace names them instead of counting them. */
-function uncountedOf(result: RumlRunResult): { count: number; what: string } {
-  return { count: result.records.filter((r) => r.validationStatus === null).length, what: "recommendation and permission results" };
-}
-
-/** The run's own twin file for the evidence view: the file chosen in this session or the document's stored copy, used only
- *  when its SHA-256 is the one the run recorded (twinSource.ts). */
-function runTwin(ruml: RumlRunResult, local: File | null, liveJobId: string | null): Promise<TwinLoad> {
-  const jobId = ruml.run.inputs?.ruleSource?.jobId ?? liveJobId;
-  return loadRunTwin(ruml, {
-    localFile: local,
-    fetchStored: jobId ? (sha256) => savedFile(jobId, { sha256, name: ruml.run.inputs?.twin?.name ?? "twin.json", bytes: 0, savedAt: "", origin: "run" }) : null,
-  });
 }

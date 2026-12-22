@@ -355,26 +355,3 @@
 .cv-flow-path { color: var(--muted); font-size: 11.5px; }
 @media (prefers-reduced-motion: reduce) { .cv-flow-caret { transition: none; } }
 @media (max-width: 560px) { .cv-ev-facts > div { grid-template-columns: minmax(0, 1fr); } }
-.cv-config { width: min(100% - 40px, 980px); }
-.cv-config .twin-heading { justify-content: space-between; align-items: flex-end; }
-.cv-config h1 { margin: 4px 0 0; }
-.cv-lead { margin: 6px 0 0; }
-.cv-resume { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px; padding: 12px 16px; border-radius: var(--r); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); box-shadow: inset 3px 0 0 var(--accent); }
-.cv-resume > .icon { color: var(--accent); }
-.cv-resume > span { flex: 1; min-width: 200px; display: flex; flex-direction: column; }
-.cv-resume small { color: var(--muted); }
-.cv-config .twin-card { border: 0; background: var(--panel); border-radius: var(--r); }
-.cv-step-title, .cv-config .twin-card h2.cv-step-title { margin: 3px 0 12px; font-size: 16px; font-weight: 600; }
-.cv-config .twin-upload { padding: 22px 16px; border-color: var(--border); }
-.cv-config .twin-upload.cv-hidden { display: none; }
-.cv-config .twin-file { margin: 0; background: var(--bg); border: 0; }
-.cv-config .twin-file > .icon { color: var(--accent); }
-.cv-run-card { margin-top: 16px; }
-.cv-run-card .ruml-panel { margin-top: 0; padding-top: 0; border-top: 0; }
-.cv-run-card .ruml-panel > h2 { margin-top: 0; }
-.cv-run-card .twin-actions { margin-top: 16px; }
-.cv-indeterminate { position: relative; }
-.cv-indeterminate .ruml-progress-fill { width: 35%; animation: cv-slide 1.4s ease-in-out infinite; }
-@keyframes cv-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
-@media (prefers-reduced-motion: reduce) { .cv-indeterminate .ruml-progress-fill { animation: none; width: 100%; opacity: .5; } }
-.cv-config-foot { margin-top: 18px; }

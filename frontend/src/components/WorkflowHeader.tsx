@@ -7,7 +7,7 @@ function DocumentName({ name }: { name: string }) {
 }
 
 /** The header of the workflow pages, one row: the logo, the document that is open (with the way back to all documents), the workflow
- *  steps (`children`), then `end`: help. */
+ *  steps (`children`), then `end`: running validations and help. */
 export function WorkflowHeader({ documentName, documentTitle, onHome, end, children }: { documentName?: string; /** the title in the document itself, when the name is its file */ documentTitle?: string; onHome: () => void; end?: ReactNode; children?: ReactNode }) {
   return (
     <header className="rex-top">

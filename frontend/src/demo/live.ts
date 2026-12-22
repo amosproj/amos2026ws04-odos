@@ -739,64 +739,35 @@ export interface ValidationRunResponse {
   jobId?: string | null;
   twinName: string;
   ruleSourceName: string;
+  /** The rules came from an uploaded Rule JSON file, not from the document's extraction. */
+  rulesUploaded?: boolean;
   error?: string | null;
   report?: import("./RuleValidationResults").ValidationReport | null;
 }
 
-export async function cancelValidationRun(validationId: string): Promise<ValidationRunResponse> {
-  return call<ValidationRunResponse>(`${API}/validation/${encodeURIComponent(validationId)}/cancel`, {
-    method: "POST",
-  });
-}
+const validationUrl = (path: string) => `${API}/validation/${path}`;
 
-export async function runDigitalTwinValidation(
-  twinFile: File,
-  opts: {
-    ruleFile?: File | null;
-    jobId?: string | null;
-    onStatus?: (status: string) => void;
-    onStarted?: (validationId: string) => void;
-  } = {},
-): Promise<import("./RuleValidationResults").ValidationReport> {
+/** Starts a SHACL validation of the document `jobId`: with its extracted rules or, when given, those of `ruleFile`. The run is
+ *  recorded with the document either way. Resolves with the queued run at once; the validation runs on the server. */
+export function startShaclValidation(twinFile: File, { ruleFile, jobId }: { ruleFile?: File | null; jobId?: string | null }): Promise<ValidationRunResponse> {
   const form = new FormData();
   form.append("twin_file", twinFile);
-  if (opts.ruleFile) form.append("rule_file", opts.ruleFile);
-  if (opts.jobId) form.append("job_id", opts.jobId);
-
-  let run = await call<ValidationRunResponse>(`${API}/validation/run`, { method: "POST", body: form });
-  opts.onStarted?.(run.validationId);
-  while (run.status === "queued" || run.status === "processing") {
-    opts.onStatus?.(run.progress || run.status);
-    await new Promise<void>((resolve) => setTimeout(resolve, 1200));
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
-    try {
-      run = await call<ValidationRunResponse>(`${API}/validation/${run.validationId}`, { signal: ctrl.signal });
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") {
-        throw new Error("Validation backend did not respond to status poll within 15s.");
-      }
-      throw e;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  if (run.status === "cancelled") {
-    throw new Error(run.error || "Validation cancelled by user.");
-  }
-  if (run.status === "failed" || !run.report) {
-    throw new Error(run.error || "Digital Twin validation failed.");
-  }
-  return run.report;
+  if (ruleFile) form.append("rule_file", ruleFile);
+  if (jobId) form.append("job_id", jobId);
+  return call<ValidationRunResponse>(validationUrl("run"), { method: "POST", body: form });
 }
+export const getShaclValidation = (validationId: string, signal?: AbortSignal) => call<ValidationRunResponse>(validationUrl(encodeURIComponent(validationId)), { signal });
+export const cancelValidationRun = (validationId: string) => call<ValidationRunResponse>(validationUrl(`${encodeURIComponent(validationId)}/cancel`), { method: "POST" });
 
 export interface SavedValidationReportSummary {
   validationId: string;
   engine?: "shacl" | "ruml";
+  /** The document the report belongs to; null for reports made with an uploaded Rule JSON before this was recorded. */
   jobId?: string | null;
   createdAt: string;
   twinName: string;
   ruleSourceName: string;
+  rulesUploaded?: boolean;
   summary?: import("./RuleValidationResults").ValidationSummary | null;
 }
 
@@ -804,15 +775,9 @@ export interface SavedValidationReportEnvelope extends SavedValidationReportSumm
   report: import("./RuleValidationResults").ValidationReport;
 }
 
-export async function listSavedValidationReports(): Promise<SavedValidationReportSummary[]> {
-  return call<SavedValidationReportSummary[]>(`${API}/validation/reports`);
-}
-
-export async function getSavedValidationReport(
-  validationId: string = "latest",
-): Promise<SavedValidationReportEnvelope> {
-  return call<SavedValidationReportEnvelope>(`${API}/validation/reports/${encodeURIComponent(validationId)}`);
-}
+/** The saved SHACL reports of every document, newest first; what a page shows is narrowed to its own document. */
+export const listSavedValidationReports = (signal?: AbortSignal) => call<SavedValidationReportSummary[]>(validationUrl("reports"), { signal });
+export const getSavedValidationReport = (validationId: string, signal?: AbortSignal) => call<SavedValidationReportEnvelope>(validationUrl(`reports/${encodeURIComponent(validationId)}`), { signal });
 
 export interface TwinExplorerRuleCheck {
   ruleId: string;
@@ -845,6 +810,6 @@ export interface TwinExplorerSnapshot {
 }
 
 export async function getSavedValidationExplorer(validationId: string): Promise<TwinExplorerSnapshot> {
-  return call<TwinExplorerSnapshot>(`${API}/validation/reports/${encodeURIComponent(validationId)}/explorer`);
+  return call<TwinExplorerSnapshot>(validationUrl(`reports/${encodeURIComponent(validationId)}/explorer`));
 }
 
