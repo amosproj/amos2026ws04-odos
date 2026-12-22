@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable
 from typing import NamedTuple
 
-from odos.definitions.text import SENTENCE_NUMBER, clean_term, folded_letters, stem
+from odos.definitions.text import QUOTED_TERM, SENTENCE_NUMBER, clean_term, folded_letters, stem, without_soft_hyphens
 
 # ── vocabulary ────────────────────────────────────────────────────────────────────────────────────────────────────────
 NOT_A_SUBJECT = {  # words that cannot open the noun phrase of a defined term
@@ -34,7 +34,6 @@ PHRASE_LINK = (r"(?:und|oder|sowie|,|die|der|das|des|eines|einer|zum|zur|zu|mit|
 NOUN_PHRASE = r"[A-ZÄÖÜ][\w/-]*(?:\s+(?:[a-zäöüß][\w-]*|[A-ZÄÖÜ][\w/-]*)){0,19}?"
 ADJECTIVE_NOUN_PHRASE = r"(?:[a-zäöüß][\w-]*\s+){1,3}[A-ZÄÖÜ][\w/-]*(?:\s+(?:[a-zäöüß][\w-]*|[A-ZÄÖÜ][\w/-]*)){0,12}?"
 OPEN_Q, CLOSE_Q = "„\"“‚‘'«", "“”\"‘’'»"
-QUOTED_TERM = rf"[{OPEN_Q}]\s*(?P<t>[^„“”\"‘’«»]{{1,160}}?)\s*[{CLOSE_Q}]"
 
 # ── what makes a copula sentence a statement instead of a definition ──────────────────────────────────────────────────
 NOT_A_DEFINIENS = re.compile(
@@ -100,6 +99,14 @@ def _noun_phrase_ok(phrase: str) -> bool:
     if any(w.lower() in FINITE_VERBS for w in words) or ABOUT_THE_INSTRUMENT.search(phrase):
         return False
     return words[-1][:1].isupper() or len(words) == 1
+
+
+def statement(text: str) -> bool:
+    """The text is a complete sentence with a finite verb in its main clause ("Die folgenden Benennungen gelten für …."),
+    not the phrase a terminology entry gives as the meaning of its term ("technische Sperre, die …")."""
+    s = without_soft_hyphens(text).strip()
+    verb = r"\b(?:" + "|".join(sorted(FINITE_VERBS)) + r"|gives?|contains?|shows?|applies|apply|enthält|enthalten|zeigt|zeigen|beschreibt)\b"
+    return s[:1].isupper() and s.endswith((".", ":")) and bool(re.search(verb, _main_clause(s)))
 
 
 DEICTIC_AFTER_COPULA = re.compile(r"\b(ist|sind|is|are)\s+(?:hier|here)\s+", re.I)
@@ -267,8 +274,9 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
             out.append(Hit(hit[0], "sentence", hit[1]))
         if hit := understood_as(sentence):
             out.append(Hit(hit[0], "sentence", hit[1]))
-        if m := re.match(r"^(?:Im\s+Sinne|Für\s+(?:die\s+)?Zwecke)\s+(?:dieses|dieser)\s+\w+\s+(?:ist|sind)\s+(?:(?:der|die|das|ein|eine)\s+)?"
-                         r"(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+(?:auch\s*)?,?\s*(?P<d>wer|der|die|das|ein|eine|jede|jeder|jedes)\b", s):
+        if (m := re.match(rf"^(?:{SCOPE_LEAD_DE}|In\s+(?:diesem|dieser)\s+{DE_UNIT})\s+(?:ist|sind)\s+(?:(?:der|die|das|ein|eine)\s+)?"
+                         r"(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)(?:\s+auch)?(?:\s*,\s*|\s+)(?P<d>wer|der|die|das|ein|eine|jede|jeder|jedes)\b", s)) \
+                and not (s.startswith("In ") and m.group("d") in ("der", "die", "das")):  # "In dieser Anlage ist ein Muster der Bescheinigung enthalten"
             out.append(Hit(m.group("t"), "sentence", "im-sinne-pre", ("extension",) if re.search(r"\bauch\b", s[:m.end()]) else (),
                            after=positions[m.start("d")]))
         if m := re.match(r"^Bei\s+(?:der|dem|den)?\s*(?P<t>[^,;]{3,180}?)\s+handelt\s+es\s+sich\s+um\s+(?P<d>das|den|die|einen|eine|ein)\b", s):
@@ -347,7 +355,9 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
     return out
 
 
-EN_UNIT = r"(?:clause|subclause|document|annex|section|standard|article|part|paragraph|chapter|regulation|directive|specification)"
+EN_UNIT = r"(?i:clause|subclause|document|annex|section|standard|article|part|paragraph|chapter|regulation|directive|specification|act|schedule|order)"
+DE_UNIT = (r"(?:Verordnung|Gesetz|Richtlinie|Satzung|Vorschrift|Regelung|Norm|Dokument|Abschnitt|Unterabschnitt|Kapitel|Teil|Anhang|Anlage|Artikel|"
+           r"Paragra(?:ph|f)en)")
 SCOPE_LEAD_DE = r"(?:Im\s+Sinne|Für\s+(?:die\s+)?Zwecke)\s+(?:dieses|dieser)\s+\w+"
 SCOPE_LEAD_EN = r"(?:For\s+the\s+purposes\s+of|In)\s+this\s+\w+,\s*"
 CONDITION_START = r"(?:wenn|sofern|soweit|falls|when|if|where)\b"
@@ -369,7 +379,7 @@ def scoped(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> li
     condition), "X, as used in this annex, means …", "The term X denotes …", "Als X wird Y bezeichnet"."""
     out = []
     if m := re.match(rf"^{SCOPE_LEAD_DE}(?:\s+[\w.§]+){{0,3}}?\s+(?:ist|sind)\s+(?:(?:der|die|das|ein|eine)\s+)?(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)"
-                     r"\s+(?P<d>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*\s*(?:,|\s(?:die|der|das|mit|aus|von|in|im|für|zur|zum|zu|deren|dessen|welche|ohne|bei|nach|auf|an|am)\b).*)$", s, re.S):
+                     r"\s+(?P<d>(?:[a-zäöüß][\w-]*e[rns]?\s+(?:(?:oder|und)\s+)?){0,3}[A-ZÄÖÜ][\w-]*\s*(?:,|\s(?:die|der|das|mit|aus|von|in|im|für|zur|zum|zu|deren|dessen|welche|ohne|bei|nach|auf|an|am)\b).*)$", s, re.S):
         if not NOT_A_DEFINIENS.match(m.group("d")) and not MODAL.search(_main_clause(m.group("d"))):
             out.append(_explained(m.group("t"), "scoped-inverted", m, "d", original))
     for lead, verb in ((SCOPE_LEAD_DE + r"\s+", r"(?:ist|sind)"), (SCOPE_LEAD_EN, r"(?:is|are)")):
