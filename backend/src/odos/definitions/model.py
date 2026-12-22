@@ -42,7 +42,7 @@ ValidationStatus = Literal["confirmed", "ambiguous"]
 ValidationReason = Literal["clause_designation", "tautological_designation", "elliptical_antecedent", "missing_definiens", "amending_text"]
 DiagnosticReason = Literal["negated_antecedent", "part_of_term", "variant_qualifier", "abbreviation_of_name", "name_of_symbol",
                            "designation_of_other", "no_antecedent", "role_assignment", "stative_passive", "coordinated_subjects",
-                           "status_rule"]
+                           "status_rule", "gloss"]
 Certainty = Literal["explicit", "structural", "lexical", "candidate"]
 ContextType = Literal[
     # meaning-changing context

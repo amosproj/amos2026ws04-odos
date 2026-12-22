@@ -515,7 +515,11 @@ class Extractor:
                             break
                         stop = b
                     c.parts = [Part(eid, *trimmed(text, start, stop))]
-                if hit.kind == "parenthetical" and not hit.negated and (whole := self.whole_item(eid, len(spans), hit.term)):
+                if "anaphoric" in hit.flags:  # "Nur eine solche Stelle gilt … als T": the sentence before says which
+                    c.flags.remove("anaphoric")
+                    if before := self.sentence_before(eid, spans[k - 1] if k else None):
+                        c.parts = [before, *c.parts]
+                if hit.kind == "parenthetical" and hit.rule != "abbreviation" and not hit.negated and (whole := self.whole_item(eid, len(spans), hit.term)):
                     c.definiens, c.designates, c.reasons = [whole], "phrase", []
                 items = d.children.get(eid) or d.following_items(eid)
                 dashes = bool(items) and not d.children.get(eid) and bool(DASH_ITEM.match(d.text(items[0])))
@@ -533,6 +537,16 @@ class Extractor:
             found = {c.same for c in out}
             out += [c for c in self.statements(eid, start, end, inside_unit) if c.same not in found]
         return out
+
+    def sentence_before(self, eid: str, previous: tuple[int, int] | None) -> Part | None:
+        """The sentence before one of the element: in its own text, else the last one of the element it continues (its
+        nearest preceding sibling, or its parent)."""
+        d = self.d
+        if previous:
+            return Part(eid, *trimmed(d.text(eid), *previous))
+        host = next(iter([*d.preceding_siblings(eid)[:1], d.parent.get(eid)]), None)
+        spans = sentences(d.text(host)) if host else []
+        return Part(host, *trimmed(d.text(host), *spans[-1])) if host and spans else None
 
     def complement(self, eid: str, classification: tuple[int, int], a: int, b: int) -> Candidate | None:
         """"Kammern sind helle Kammern, wenn …; im Übrigen sind sie Dunkelkammern": the clause [a, b) names the class of
@@ -631,8 +645,13 @@ def deduplicate(found: list[Candidate], d: Document) -> list[Candidate]:
         if other is not None and best[key].equation is None and other.equation is not None:  # keep the symbol's equation role
             best[key].equation, best[key].role, best[key].governs = other.equation, other.role, other.governs
     # a Klammerdefinition is introduced once: a later "X (Y)" with the same X and Y in the same division uses the term
-    seen, kept = set(), []
+    seen: set[tuple] = set()
+    kept = []
     for c in best.values():
+        if "abbreviation" in c.rules:  # introduced once, repeated wherever a list names the thing in full
+            if ("abbreviation", c.term) in seen:
+                continue
+            seen.add(("abbreviation", c.term))
         if "klammer" in c.rules:
             before = " ".join(d.part_text(p) for p in c.parts).split("(" + c.term)[0].split()
             repeated = (c.key, before[-1].casefold() if before else "", d.top.get(c.anchor))

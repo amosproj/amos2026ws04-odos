@@ -543,7 +543,8 @@
             "role_assignment",
             "stative_passive",
             "coordinated_subjects",
-            "status_rule"
+            "status_rule",
+            "gloss"
           ],
           "title": "Reason",
           "type": "string"

@@ -77,6 +77,62 @@ def test_admitted_terms_short_forms_and_foreign_names_are_designations_not_the_m
     assert run(document)["definitions"][0]["definiens"]["text"] == "leuchtende Haltevorrichtung"
 
 
+@pytest.mark.parametrize(("sentence", "terms", "meaning"), [
+    ("Ein Verleiher oder Verwalter gilt als Betreiber für die Zwecke dieser Verordnung und trägt dessen Pflichten, wenn er die Lampe umbaut.",
+     ["Betreiber"], "Ein Verleiher oder Verwalter wenn er die Lampe umbaut"),
+    ("Eine Person, die eine Lampe umbaut, gilt für die Zwecke dieser Verordnung als Betreiber.", ["Betreiber"], "Eine Person, die eine Lampe umbaut"),
+    # the last clause says for what the duties hold, not when the person counts as a producer
+    ("Eine Person, die eine Lampe umbaut, gilt für die Zwecke dieser Verordnung als Hersteller und unterliegt den Pflichten für diese Lampe oder, "
+     "wenn der Umbau nur den Schirm betrifft, für den Schirm.", ["Hersteller"], "Eine Person, die eine Lampe umbaut"),
+    ("Verleiher und Verwalter gelten für die Zwecke dieser Verordnung als Betreiber und tragen dessen Pflichten.", ["Betreiber"], "Verleiher und Verwalter"),
+    ("Ein Verleiher gilt für die Zwecke dieser Verordnung als Betreiber oder verantwortlicher Halter und haftet.", ["Betreiber", "verantwortlicher Halter"], "Ein Verleiher"),
+    ("Ein Dimmer gilt für die Zwecke dieser Verordnung als eine Lampe.", ["Lampe"], "Ein Dimmer"),
+])
+def test_a_deeming_for_the_purposes_of_the_act_supplements_the_term(sentence, terms, meaning):
+    output = run(legal(node("art-9", "article", sentence, marker="Artikel 9")))
+    assert [d["term"]["original"] for d in output["definitions"]] == terms
+    assert {d["category"] for d in output["definitions"]} == {"supplementary"}
+    assert output["definitions"][0]["definiens"]["text"] == meaning
+    assert output["definitions"][0]["scope"]["kind"] == "document"
+
+
+def test_an_english_deeming_for_the_purposes_of_the_act():
+    output = run(legal(node("art-9", "article", "A dealer shall be considered a producer for the purposes of this Regulation, where he alters the lamp.",
+                            marker="Article 9"), language="en"))
+    assert [(d["term"]["original"], d["category"], d["definiens"]["text"]) for d in output["definitions"]] == [("producer", "supplementary", "A dealer where he alters the lamp")]
+
+
+@pytest.mark.parametrize("sentence", [
+    "Ein Nutzer gilt für die Zwecke dieser Verordnung nicht als Betreiber.",  # an exclusion, kept as context of a defined term
+    "Bezugnahmen auf die alte Verordnung gelten als Bezugnahmen auf die vorliegende Verordnung.",
+    "Der Antrag gilt als genehmigt, wenn die Frist verstrichen ist.",
+])
+def test_exclusions_and_legal_fictions_define_no_term(sentence):
+    assert run(legal(node("art-9", "article", sentence, marker="Artikel 9")))["definitions"] == []
+
+
+def test_an_anaphoric_deeming_quotes_the_sentence_it_refers_to_and_stays_open():
+    document = legal(node("art-5", "article", None, node("p-5", "paragraph", "Eine Stelle darf nur nach Zustimmung der Behörde tätig werden.",
+                                                         text("t1", "Nur eine solche Stelle gilt für die Zwecke dieser Verordnung als anerkannte Stelle.")), marker="Artikel 5"))
+    definition = run(document)["definitions"][0]
+    assert definition["term"]["original"] == "anerkannte Stelle"
+    assert definition["text"].startswith("Eine Stelle darf nur nach Zustimmung") and definition["definiens"] is None
+    assert definition["validation"] == {"status": "ambiguous", "reasons": ["missing_definiens"]}
+    assert definition["scope"]["status"] == "explicit"
+
+
+def test_an_anaphoric_deeming_finds_its_sentence_in_the_same_paragraph():
+    document = legal(node("p-5", "paragraph", "Eine Stelle darf nur nach Zustimmung tätig werden. Nur eine solche Stelle gilt für die Zwecke dieser "
+                                              "Verordnung als anerkannte Stelle.", marker="§ 5"))
+    definition, = run(document)["definitions"]
+    assert definition["text"].startswith("Eine Stelle darf nur nach Zustimmung") and definition["text"].endswith("als anerkannte Stelle.")
+
+
+def test_an_abbreviation_is_introduced_once():
+    sentence = "Zulässig sind mess- und regeltechnische Einrichtungen (MRE)."
+    assert len(run(legal(node("c-6", "clause", None, text("t1", sentence), text("t2", sentence), marker="6")))["definitions"]) == 1
+
+
 def test_a_list_of_what_counts_as_a_term_defines_the_term_and_its_items():
     document = legal(node("art-3", "article", None, node(
         "p-2", "paragraph", "Für die Zwecke dieser Verordnung gelten als Lampen",
@@ -86,6 +142,45 @@ def test_a_list_of_what_counts_as_a_term_defines_the_term_and_its_items():
     assert set(found) == {"Lampen", "Leuchtstäbe", "Leuchtbänder"}
     assert found["Lampen"][0]["category"] == "supplementary"
     assert [p["elementId"] for p in found["Lampen"][0]["definiens"]["parts"]] == ["pt-1", "pt-2"]
+
+
+@pytest.mark.parametrize(("sentence", "full", "short"), [
+    ("Geeignet sind Bauteile [z. B. anwendungsspezifische Leuchtbausteine (ALB)].", "anwendungsspezifische Leuchtbausteine", "ALB"),
+    ("Schutz bieten Dächer in Form von Schutzdächern gegen herab fallende Zapfen (FCPS) und Gitter.", "Schutzdächern gegen herab fallende Zapfen", "FCPS"),
+    ("Zulässig sind Taster sowie mess- und regeltechnische Einrichtungen (MRE).", "mess- und regeltechnische Einrichtungen", "MRE"),
+    ("Zu prüfen sind Tastschalter sowie regeltechnische Einrichtungen (XYZ).", "regeltechnische Einrichtungen", "XYZ"),  # a foreign short form
+    ("4 Lampendokumentation (XYZ)", "Lampendokumentation", "XYZ"),
+])
+def test_an_abbreviation_in_running_text_is_an_alias_of_its_long_form(sentence, full, short):
+    definition, = run(legal(node("c-6", "clause", None, text("t1", sentence), title="Anforderungen", marker="6")))["definitions"]
+    assert (definition["category"], definition["term"]["original"], definition["term"]["aliases"]) == ("alias", full, [short])
+
+
+@pytest.mark.parametrize("sentence", [
+    "Es gilt das Lampengesetz (LMPG) entsprechend.",
+    "Zuständig ist die Europäische Lampenagentur (ELA) in allen Fällen.",
+    "Es gelten die Pflichten der Verordnung (EU) 2061/12 entsprechend.",
+    "Die Prüfung der Muster (AB) erfolgt jährlich.",
+])
+def test_names_citations_and_unrelated_letters_are_no_abbreviations_of_concepts(sentence):
+    assert [d for d in run(legal(node("art-1", "article", sentence, marker="Artikel 1")))["definitions"] if "abbreviation" in d["method"]] == []
+
+
+def test_the_abbreviation_of_a_defined_term_becomes_its_designation():
+    after = node("c-6", "clause", None, text("t9", "Zu prüfen ist die Güte der photometrischen Verträglichkeit (PMV) jeder Lampe."), title="Prüfung", marker="6")
+    output = run(terms_clause(entry("3.1", "photometrische Verträglichkeit", text("t1", "Fähigkeit, andere Lampen nicht zu überstrahlen")), after=(after,)))
+    assert [(d["term"]["original"], d["term"]["aliases"]) for d in output["definitions"]] == [("photometrische Verträglichkeit", ["PMV"])]
+
+
+def test_in_a_document_with_term_entries_a_bracket_defines_only_a_term_the_text_goes_on_to_use():
+    after = node("c-6", "clause", None, text("t8", "Zu vermeiden sind schnelle Bewegungen von Kabeln (Peitschenhiebe)."),
+                 text("t9", "Vorzusehen ist ein abgetrennter Bereich des Prüfraums (Ruhezone)."), text("t10", "In der Ruhezone wird nicht gemessen."),
+                 title="Anforderungen", marker="6")
+    output = run(terms_clause(entry("3.1", "Lampe", text("t1", "Gerät, das Licht abgibt")), after=(after,)))
+    assert [d["term"]["original"] for d in output["definitions"]] == ["Lampe", "Ruhezone"]
+    assert [(x["term"], x["reason"]) for x in output["diagnostics"]] == [("Peitschenhiebe", "gloss")]
+    without_entries = run(legal(after))  # an act introduces terms in brackets without using them again
+    assert [d["term"]["original"] for d in without_entries["definitions"]] == ["Peitschenhiebe", "Ruhezone"]
 
 
 @pytest.mark.parametrize(("lead", "items", "expected"), [
@@ -106,3 +201,12 @@ def test_items_of_a_duty_with_the_same_verb_define_nothing():
     listed = node("p1", "section", None, node("p1/a1", "subsection", "Bei Nebel sind:", node("p1/a1/n1", "number", "Boote mit einem Horn auszurüsten,"),
                                               node("p1/a1/n2", "number", "Fahrgäste, die warten, zu unterrichten.")), title="Pflichten")
     assert meanings(run(legal(listed))) == {}
+
+
+@pytest.mark.parametrize(("sentence", "full", "short"), [
+    ("Die Behörde führt eine Datenbank, in der alle Nebelboote verzeichnet sind (im Folgenden „Nebelregister“ oder „NBR“).", "Nebelregister", "NBR"),
+    ("The harbour keeps a database of all fog boats (‘Fog Register’ or ‘FR’).", "Fog Register", "FR"),
+])
+def test_two_designations_in_one_bracket_name_one_term(sentence, full, short):
+    output = run(legal(node("p1", "section", sentence), language="en" if sentence.startswith("The") else "de"))
+    assert [(d["term"]["original"], d["term"]["aliases"]) for d in output["definitions"]] == [(full, [short])]

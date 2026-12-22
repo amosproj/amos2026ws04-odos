@@ -24,7 +24,8 @@ export type DesignationType = "abbreviation" | "symbol" | "synonym" | "short_for
 export type ValidationStatus = "confirmed" | "ambiguous";
 export type ValidationReason = "clause_designation" | "tautological_designation" | "elliptical_antecedent" | "missing_definiens" | "amending_text";
 export type DiagnosticReason = "negated_antecedent" | "part_of_term" | "variant_qualifier" | "abbreviation_of_name" | "name_of_symbol"
-  | "designation_of_other" | "no_antecedent" | "role_assignment" | "stative_passive" | "coordinated_subjects" | "status_rule";
+  | "designation_of_other" | "no_antecedent" | "role_assignment" | "stative_passive" | "coordinated_subjects" | "status_rule"
+  | "gloss";
 export type UncertaintyFlag = "spans_pages" | "scope_default" | "abbreviation" | "duplicate_term" | "deeming" | "extension"
   | "missing_definition_text" | "ambiguous_term" | "external_definition";
 
@@ -201,6 +202,7 @@ export const DIAGNOSTIC_LABEL: Record<DiagnosticReason, string> = {
   stative_passive: "Describes a state (“sind … beigefügt”)",
   coordinated_subjects: "Statement about several subjects",
   status_rule: "Puts a group into another group of the same kind",
+  gloss: "Explains a word in brackets; the document defines its terms in its terms clause",
 };
 
 export const QUALIFICATION_LABEL: Record<QualificationKind, string> = {
