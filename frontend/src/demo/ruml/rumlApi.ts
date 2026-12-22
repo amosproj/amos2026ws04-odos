@@ -307,10 +307,14 @@ export async function watchRumlRun(id: string, onRun: (run: RumlRun) => void, op
   }
 }
 
+/** Results saved by earlier versions cut a finding's title after 160 characters, in the middle of the rule text; the whole text is
+ *  in `expected`. */
+const wholeTitle = (f: ValidationFinding): ValidationFinding => (f.title.length === 160 && f.expected && f.expected.length > 160 && f.expected.startsWith(f.title) ? { ...f, title: f.expected } : f);
+
 /** The shared results page's report of a completed run: only what the engine and the pipeline produced. */
 export function rumlReport(result: RumlRunResult): ValidationReport {
   return { schemaVersion: "1.0", source: "evaluator", engine: "ruml", twinName: result.report.twinName,
-    ruleSourceName: result.report.ruleSourceName, findings: result.report.findings };
+    ruleSourceName: result.report.ruleSourceName, findings: result.report.findings.map(wholeTitle) };
 }
 
 /** The record behind a finding (`ruml:<rule>:<object>`). */

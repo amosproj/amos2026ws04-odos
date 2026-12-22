@@ -305,6 +305,14 @@ def test_an_issue_several_datapoints_share_is_shown_once_in_the_finding(spec_rul
     assert "1 input issue(s)" in finding.observed and finding.observed.count(first.message) == 1
 
 
+def test_a_finding_carries_the_whole_rule_text(spec_rules, binding, make_stair):
+    conv = convert_rule(spec_rules, RULE)
+    result = run(spec_rules, make_stair("s", [("172", "300")]), binding, CannedEngine(conv, {}))
+    text = "The rise of a stair is limited " + "in every flight of the building " * 10 + "to 190 mm."
+    assert to_finding(result.records[0], text).title == text  # a cut text could hide the limit itself
+    assert to_finding(result.records[0], None).title == RULE
+
+
 def test_unsupported_rules_are_needs_review_and_never_evaluated(spec_rules, binding, twin03):
     rule = next(r for r in spec_rules["rules"] if r["id"] == RULE)
     rule["require"]["args"][0]["op"] = "in"
