@@ -200,8 +200,7 @@ export function ExtractionStatusPanel({ generation, rejected: candidates = [], s
 
       {hasDetails && (
         <details className="xd-more">
-          <summary><span className="xd-chev"><Icon name="chevron-right" size={14} /></span><span className="xd-more-closed">Show details</span><span className="xd-more-open">Hide details</span>
-            <small>items for review, information and technical repairs</small></summary>
+          <summary><span className="xd-more-closed">Show details</span><span className="xd-more-open">Hide details</span><span className="xd-chev"><Icon name="chevron-right" size={14} /></span></summary>
           <div className="xd-groups">
             {(unselectedScope.length > 0 || rejected.length > 0 || rejectedScopes.length > 0 || uncited.length > 0) && <h3 className="xd-gh review">{TONE_LABEL.review}</h3>}
             {unselectedScope.length > 0 && (

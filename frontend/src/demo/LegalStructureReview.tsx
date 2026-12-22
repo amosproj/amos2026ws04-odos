@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { WorkflowHeader } from "../components/WorkflowHeader";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
 import { PdfViewer } from "../components/PdfViewer";
 import { DEFAULT_SPLIT, SplitDivider, splitVars } from "../components/SplitDivider";
 import { buildTree, highlightsOf, TYPE_LABELS, type TreeNode } from "../structure";
 import type { DemoResult } from "./fixtures";
 import { fileUrl, getStructureReview, HttpError, postStructureReview, type StructureAction, type StructureReviewEntry, type StructureReviewState } from "./live";
+import { PageHead } from "./PageHead";
 import { useReviewerName } from "./useRuleReviews";
 import "./rule-extraction.css";
 import "./legal-structure-review.css";
@@ -33,8 +33,9 @@ function ownTextOf(node: LegalNode, entries: Record<string, StructureReviewEntry
 }
 const labelOf = (node: LegalNode) => [node.marker ?? (node.number ? `${node.germanType ?? node.type ?? "Element"} ${node.number}` : node.germanType ?? node.type), node.title].filter(Boolean).join(" — ") || node.id;
 
-export function LegalStructureReview({ result, pdfUrl, onBack, onSaved, onHome }: {
-  result: DemoResult; pdfUrl: string; onBack: (elementId?: string) => void; onSaved?: (state: StructureReviewState) => void; onHome?: () => void;
+export function LegalStructureReview({ result, pdfUrl, header, onBack }: {
+  result: DemoResult; pdfUrl: string; /** the workflow header of the document step */ header?: ReactNode;
+  onBack: (elementId?: string) => void;
 }) {
   const job = result.live?.jobId;
   const [state, setState] = useState<StructureReviewState | null>(null);
@@ -72,7 +73,7 @@ export function LegalStructureReview({ result, pdfUrl, onBack, onSaved, onHome }
     sending.current = true; setBusy(true); setError(null);
     try {
       const next = await postStructureReview(job, state, { elementId: node.id, action, reviewer, comment, ...(text === undefined ? {} : { text }) });
-      if (alive.current) { setState(next); onSaved?.(next); }
+      if (alive.current) setState(next);
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -82,15 +83,15 @@ export function LegalStructureReview({ result, pdfUrl, onBack, onSaved, onHome }
     } finally { sending.current = false; if (alive.current) setBusy(false); }
   };
   return <main className="workspace demo-result structure-review">
-    <WorkflowHeader onHome={onHome ?? (() => onBack(selected ?? undefined))} onBack={() => onBack(selected ?? undefined)}>
-      <div className="lsr-title"><h1>Review legal structure</h1><p>{result.filename ?? result.title}</p></div>
-    </WorkflowHeader>
+    {header}
     <div className="lsr-guidance">
-      <div className="lsr-tools">
-        <label>Reviewing as <input type="text" autoComplete="name" value={reviewer} maxLength={100} onChange={event => setReviewer(event.target.value)} placeholder="Your name" /></label>
-        {state && <span>{state.counts.accepted} accepted · {state.counts.rejected} rejected · {state.counts.pending} pending</span>}
-        {job && <a className="btn small" href={fileUrl(job, "reviewed_legal.json", true)}>Download reviewed Legal JSON</a>}
-      </div>
+      <PageHead title="Review legal structure" lead="Check the recognized elements and their text against the PDF. A corrected text is kept beside the original; the rules are extracted from the original text."
+        actions={<>
+          {state && <span className="lsr-counts">{state.counts.accepted} accepted · {state.counts.rejected} rejected · {state.counts.pending} pending</span>}
+          <label className="rex-name"><span>Reviewing as</span><input type="text" autoComplete="name" value={reviewer} maxLength={100} onChange={event => setReviewer(event.target.value)} placeholder="Your name" /></label>
+          {job && <a className="btn" href={fileUrl(job, "reviewed_legal.json", true)}><Icon name="download" size={15} />Download reviewed Legal JSON</a>}
+          <button type="button" className="btn" onClick={() => onBack(selected ?? undefined)}><Icon name="back" size={15} />Back to Document</button>
+        </>} />
       {error && <p className="alert error" role="alert">{error} <button type="button" className="btn small" disabled={busy} onClick={() => void load()}>Reload review</button></p>}
       {!state && !error && <p role="status">Loading saved structure review…</p>}
     </div>

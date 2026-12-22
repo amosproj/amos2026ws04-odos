@@ -165,31 +165,33 @@ describe("before an extraction", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it("the ODOS logo goes home, the Back to Document button goes one step back, and neither starts an extraction", async () => {
+  it("the ODOS logo and Documents go home, the Document step goes back, and none starts an extraction", async () => {
     installBackend();
     const onBack = vi.fn();
     const onHome = vi.fn();
     await mount(<RuleExtractionView result={demoResult()} onBack={onBack} onHome={onHome} />);
     await click(q('button[aria-label="ODOS home"]'));
     expect(onHome).toHaveBeenCalledTimes(1);
+    await click(button("Documents"));
+    expect(onHome).toHaveBeenCalledTimes(2);
     expect(onBack).not.toHaveBeenCalled();
-    await click(button("Back to Document"));
+    await click(q('button[aria-label="Back to Document Review"]'));
     expect(onBack).toHaveBeenCalledTimes(1);
-    expect(onHome).toHaveBeenCalledTimes(1);
+    expect(onHome).toHaveBeenCalledTimes(2);
     expect(vi.mocked(fetch).mock.calls.filter(([, i]) => i?.method === "POST")).toHaveLength(0); // nothing was started
   });
 
-  it("uses the shared header: branding left, steps in the centre, Back to Document right before Help", async () => {
+  it("uses the shared header: logo and open document left, steps in the centre, Help right", async () => {
     installBackend();
     await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
     const header = q(".rex-top")!;
     const [brand, center, end] = [...header.children];
-    expect(brand.getAttribute("aria-label")).toBe("ODOS home");
-    expect(brand.textContent).toContain("ONTOLOGY-DRIVEN"); // the same branding as the workspace, once
+    expect(brand.querySelector("button")?.getAttribute("aria-label")).toBe("ODOS home");
+    expect(brand.querySelector(".crumbs")?.textContent).toContain("MusterBauVerordnung.pdf");
     expect(header.querySelectorAll(".logo-mark")).toHaveLength(1);
     expect(center.querySelector(".rex-steps")).not.toBeNull();
     const controls = [...end.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
-    expect(controls).toEqual(["Back to Document", "Help"]);
+    expect(controls).toEqual(["Help"]);
   });
 
   it("mentions the last extraction's failure without hiding the Start button", async () => {
@@ -663,7 +665,7 @@ describe("PDF source navigation", () => {
   it("offers exactly one way into the document for the rule's passage", async () => {
     installBackend({ status: status("completed"), rules: STORED });
     await mount(<RuleExtractionView result={demoResult(STORED)} onBack={() => {}} onShowInPdf={() => {}} />);
-    expect(qa("button:not([role='tab'])").filter((b) => /document|PDF/i.test(`${b.textContent} ${b.getAttribute("aria-label") ?? ""}`) && !/Back to Document/i.test(b.textContent ?? "") && !/Back to Document Review/.test(b.getAttribute("aria-label") ?? ""))).toHaveLength(1);
+    expect(qa("button:not([role='tab'])").filter((b) => /document|PDF/i.test(`${b.textContent} ${b.getAttribute("aria-label") ?? ""}`) && b.textContent !== "Documents" && !/Back to Document/.test(b.textContent ?? "") && !/Back to Document Review/.test(b.getAttribute("aria-label") ?? ""))).toHaveLength(1);
   });
 
   it("is unavailable for a rule whose source is not in the document, and never invents a page", async () => {

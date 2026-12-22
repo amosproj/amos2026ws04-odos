@@ -56,7 +56,7 @@ it("expands a legal element's complete text and selects its PDF page", async () 
   expect(host.querySelector('[data-testid="pdf"]')?.getAttribute("data-page")).toBe("3");
 });
 it("saves an own-text correction with a comment and optimistic revision", async () => {
-  await fill(host.querySelector<HTMLInputElement>(".lsr-tools input")!, "Reviewer");
+  await fill(host.querySelector<HTMLInputElement>(".rex-name input")!, "Reviewer");
   await click("Edit");
   const fields = host.querySelectorAll<HTMLTextAreaElement>(".lsr-editor textarea");
   await fill(fields[0], "Corrected legal text"); await fill(fields[1], "OCR correction");
@@ -66,7 +66,7 @@ it("saves an own-text correction with a comment and optimistic revision", async 
   expect(host.querySelector(".lsr-text")?.textContent).toBe("Corrected legal text");
 });
 it("requires an explanation for a rejection and keeps the element visible", async () => {
-  await fill(host.querySelector<HTMLInputElement>(".lsr-tools input")!, "Reviewer");
+  await fill(host.querySelector<HTMLInputElement>(".rex-name input")!, "Reviewer");
   await click("Reject (1)");
   const save = [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Save rejection")!;
   expect(save.disabled).toBe(true);
@@ -78,14 +78,16 @@ it("requires an explanation for a rejection and keeps the element visible", asyn
 });
 
 it("offers only a reviewer-name input at the top, without an article field", () => {
-  const inputs = host.querySelectorAll<HTMLInputElement>(".lsr-tools input");
+  const inputs = host.querySelectorAll<HTMLInputElement>(".page-head input");
   expect(inputs).toHaveLength(1);
   expect(inputs[0].placeholder).toBe("Your name");
   expect(host.textContent).not.toContain("Find an element");
 });
 
-it("shows the original ODOS branding and removes the guidance paragraphs", () => {
-  expect(host.querySelector('[aria-label="ODOS, ontology-driven operating system"]')).not.toBeNull();
+it("shows the workflow header it is given and no guidance paragraphs", async () => {
+  await act(async () => root.render(<LegalStructureReview result={demoResult()} pdfUrl="blob:pdf" header={<header>Workflow steps</header>} onBack={() => {}} />));
+  await settle();
+  expect(host.querySelector("header")?.textContent).toBe("Workflow steps");
   expect(host.textContent).not.toContain("Optional source review.");
   expect(host.textContent).not.toContain("Edit each element's own text;");
 });

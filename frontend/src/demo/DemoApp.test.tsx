@@ -66,9 +66,9 @@ describe("workspace page", () => {
     expect(header).toContain('aria-label="ODOS, ontology-driven operating system"');
     expect(header).toMatch(/<span class="logo-mark"[^>]*><span><b>O<\/b>D<\/span><span><b>O<\/b>S<\/span><\/span>/); // the stacked O D / O S
     expect(header).toContain("ONTOLOGY-DRIVEN<br/>OPERATING SYSTEM");
-    expect(header.match(/<a /g)).toHaveLength(2); // logo and Documents; Validation is disabled
+    expect(header.match(/<a /g)).toHaveLength(2); // logo and Documents
     expect(header).toMatch(/<a [^>]*href="#library"[^>]*aria-current="page"[^>]*>Documents<\/a>/);
-    expect(header).toMatch(/<button [^>]*disabled=""[^>]*>Validation<\/button>/);
+    expect(header).not.toContain("<button"); // nothing that cannot be used: validation starts from a document
     expect(header).toContain('href="#top"'); // the logo stays on this page
   });
   it("links nowhere outside the application: no external website link anywhere on the page", () => {
@@ -106,7 +106,7 @@ describe("result view", () => {
     // the shared workflow header: the same clickable branding as on every page, then the four steps
     const header = /<header class="rex-top">([\s\S]*?)<\/header>/.exec(html)![1];
     expect(header).toContain('aria-label="ODOS home"');
-    expect(header).toContain("ONTOLOGY-DRIVEN<br/>OPERATING SYSTEM");
+    expect(header).toMatch(/aria-current="page"><span class="crumb-start">Musterbauordnung \(MBO\)<\/span>/); // which document is open
     for (const step of ["Document", "Rule Extraction", "Rule Review", "Compliance Validation"]) expect(header).toContain(`>${step}</span>`);
     expect(html.match(/aria-label="ODOS home"/g)).toHaveLength(1);
     // the docbar: no "precomputed result" chip since the prepared example mode was removed, every result is live

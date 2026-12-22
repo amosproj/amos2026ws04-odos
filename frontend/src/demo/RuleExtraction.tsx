@@ -258,7 +258,7 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
 
   return (
     <main className="workspace rex">
-      <WorkflowNav documentId={live?.jobId ?? result.filename} current={step} hasRules={hasStored} unavailable={unavailable} onStep={goToStep} onHome={onHome ?? onBack} />
+      <WorkflowNav documentId={live?.jobId ?? result.filename} documentName={result.filename ?? result.title} documentTitle={result.title} current={step} hasRules={hasStored} unavailable={unavailable} onStep={goToStep} onHome={onHome ?? onBack} />
 
       <div className="rex-body">
         {previewOpen && live && (

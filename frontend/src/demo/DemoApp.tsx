@@ -257,7 +257,7 @@ if (
     setPhase(results?.open ? { kind: "validation-results", result, pdfUrl, report: results.report } : { kind: "validation", result, pdfUrl });
   };
   const validationHeader = (result: DemoResult, pdfUrl: string) => (
-    <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
+    <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} documentName={result.filename ?? result.title} documentTitle={result.title} current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
   );
 
   if (phase.kind === "done") {
@@ -272,7 +272,7 @@ if (
   if (phase.kind === "definitions") {
     const { result, pdfUrl } = phase;
     return <DefinitionExtraction result={result} session={definitionSession} onChange={setDefinitionSession}
-      header={<WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="definitions"
+      header={<WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} documentName={result.filename ?? result.title} documentTitle={result.title} current="definitions"
         hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />}
       onBack={() => goToStep(result, pdfUrl)("document")} onContinue={() => goToStep(result, pdfUrl)("extraction")} />;
   }
@@ -652,12 +652,15 @@ export function ResultView({ result, pdfUrl, initialSelectedId, onReset, onConti
   const selectionPage = !onDefinitions && element && hl.boxes.length ? firstPage(element) : null;
   const awayFromSelection = selectionPage !== null && !element!.pages.includes(page);
 
-  if (structureReview) return <LegalStructureReview result={result} pdfUrl={pdfUrl} onHome={onReset}
+  const header = (
+    <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} documentName={result.filename ?? result.title} documentTitle={result.title} current="document" hasRules={ruleResults !== null} onStep={(step) => { setStructureReview(false); onStep?.(step); }} onHome={onReset} />
+  );
+  if (structureReview) return <LegalStructureReview result={result} pdfUrl={pdfUrl} header={header}
     onBack={(elementId) => { if (elementId) select(elementId); setStructureReview(false); }} />;
 
   return (
     <main className="workspace demo-result">
-      <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} current="document" hasRules={ruleResults !== null} onStep={(step) => onStep?.(step)} onHome={onReset} />
+      {header}
       <div className="docbar">
         <h2 title={result.filename ? `${result.filename} · ${result.title}` : result.title}>{result.filename ?? result.title}</h2>
         <span className="demo-status ok">Completed</span>{/* a result is only ever shown for a completed document */}
