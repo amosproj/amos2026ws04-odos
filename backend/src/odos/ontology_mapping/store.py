@@ -28,13 +28,15 @@ import os
 import re
 import shutil
 import tempfile
+from collections import Counter
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from odos.ontology_mapping.matching import MATCHER_VERSION, auto_acceptable, suggest_all
+from odos.ontology_mapping.matching import AUTO_MEASURES, MATCHER_VERSION, auto_acceptable, suggest_all
 from odos.ontology_mapping.model import PREDICATE_MEANING, Decision, DecisionRequest, Ontology, OntologyTerm, Suggestion
 from odos.ontology_mapping.parsers import OntologyError, parse_ontology
-from odos.ontology_mapping.text import fold
+from odos.ontology_mapping.text import fold, language
 
 DIRECTORY = "ontology_mapping"
 STATE = "state.json"
@@ -260,14 +262,19 @@ def auto_accept(state: dict, ontology: Ontology, definitions: dict) -> dict:
     current = {d["id"]: d for d in definitions.get("definitions", [])}
     suggestions = {s["definitionId"]: s for s in state.get("suggestions", [])}
     declined = set(state.get("autoDeclined", []))
+    terms = ontology.by_id()
+
+    def qualifies(d: Decision) -> bool:
+        choice = auto_choice(suggestions.get(d.definitionId) or {}, current.get(d.definitionId) or {}, terms)
+        return choice is not None and (choice["objectId"], choice["suggestedPredicate"]) == (d.objectId, d.predicate)
+
     kept, fresh = [], []
     for raw in state.get("decisions", []):
         d = Decision.model_validate(raw)
-        if d.approval == "automatic" and (outdated(d, ontology, definitions) or d.definitionId in declined):
+        if d.approval == "automatic" and (outdated(d, ontology, definitions) or d.definitionId in declined or not qualifies(d)):
             continue
         kept.append(d)
     having = {d.definitionId for d in kept}
-    terms = ontology.by_id()
     for definition_id, definition in current.items():
         if definition_id in having or definition_id in declined:
             continue
@@ -399,6 +406,18 @@ def classify(decision: Decision, ontology: Ontology, definitions: dict) -> str |
     return outdated(decision, ontology, definitions)
 
 
+def language_gap(definitions: dict, ontology: Ontology, suggestions: Iterable[dict]) -> dict | None:
+    """The languages of the document and of the ontology when the ontology says nothing in that of the document and no term
+    bears one of its names: matching compares words, so terms can hardly be found and have to be chosen by hand."""
+    if any(e["measure"] in AUTO_MEASURES for s in suggestions for c in s["candidates"] for e in c["evidence"]):
+        return None
+    read_as = Counter(found for d in definitions.get("definitions", []) if (found := language((d.get("definiens") or {}).get("text") or d.get("text") or "")))
+    spoken = {(x.lang or language(x.value) or "")[:2].lower() for t in ontology.terms for x in (*t.labels, *t.descriptions)} - {""}
+    if not read_as or not spoken or read_as.most_common(1)[0][0] in spoken:
+        return None
+    return {"document": read_as.most_common(1)[0][0], "ontology": sorted(spoken)}
+
+
 def view(directory: Path, definitions: dict) -> dict:
     """The state with every definition as a review row: candidates (with their ontology terms), decisions, warnings
     and whether its accepted mappings apply. Without an ontology: `{"ontology": null}`."""
@@ -447,7 +466,8 @@ def view(directory: Path, definitions: dict) -> dict:
     stale = suggestions_stale(state, definitions)
     return {"ontology": state["ontology"], "ontologySource": state.get("ontologySource"), "ontologyHistory": state.get("ontologyHistory", []),
             "mappingSetId": state["mappingSetId"], "matcher": state.get("matcher"), "generatedAt": state.get("generatedAt"),
-            "definitions": state.get("definitions"), "suggestionsStale": stale, "counts": counts, "rows": rows,
+            "definitions": state.get("definitions"), "suggestionsStale": stale,
+            "languageGap": language_gap(definitions, ontology, suggestions.values()), "counts": counts, "rows": rows,
             "predicates": [{"id": p, "meaning": m} for p, m in PREDICATE_MEANING.items()]}
 
 

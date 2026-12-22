@@ -45,6 +45,7 @@ class OntologyTerm(_Model):
     labels: list[LangString] = Field(default_factory=list, description="all labels with their language")
     synonyms: list[str] = Field(default_factory=list, description="explicit alternative labels (skos:altLabel, ...)")
     description: str | None = None
+    descriptions: list[LangString] = Field(default_factory=list, description="the parts of `description`, each with its language")
     parents: list[str] = Field(default_factory=list, description="ids of direct superclasses / superproperties / broader concepts")
     owner: str | None = Field(None, description="property: the class it is defined on (domain); enum value: its enum")
     range: str | None = Field(None, description="property: datatype or class id")
