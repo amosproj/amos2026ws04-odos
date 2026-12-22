@@ -10,6 +10,10 @@ Stages (each adds evidence; the score is the strongest primary evidence plus sma
    defines); the definition text and the description compared by TF-IDF cosine (support only). A symbol definition is
    compared by the quantity it stands for (`w`: "lichte Laufbreite") and by the symbol a description introduces its
    quantity with ("Clear width w ...");
+   meaning: the definition text and the description in the same language, compared without the names (`_fits`). It finds
+   the same concept under another label, and it is what a name match is checked against: when another ontology term
+   fits the definition clearly better, or the description denies what the definition states, the equal name is a
+   homonym, the candidate loses its lead and nothing is accepted automatically;
 4. structural: a superclass named in the defining expression (genus), the class a property belongs to named in the
    definition, a symbol definition and a property;
 5. semantic (optional, off by default): a pluggable scorer; see Documentation/ontology-mapping.md for the evaluation.
@@ -22,7 +26,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -30,7 +34,7 @@ from typing import Protocol
 from odos.ontology_mapping import text as tx
 from odos.ontology_mapping.model import Candidate, Evidence, Ontology, OntologyTerm, Suggestion
 
-MATCHER_VERSION = "1.2.1"
+MATCHER_VERSION = "1.3.3"
 INFLECTION_PREFIX = 5
 CANDIDATE_THRESHOLD = 0.55
 MAX_CANDIDATES = 5
@@ -43,6 +47,28 @@ _ARTICLE = re.compile(r"^(?:der|die|das|den|dem|ein|eine|einen|the|an?)\s+", re.
 # endings that derive a noun from another word: the letters before them are no word of their own ("Umwehr-ung")
 _DERIVATION = ("ung", "heit", "keit", "schaft", "tion", "taet", "nis")
 SYMBOL_IN_DESCRIPTION = 0.62
+CONCEPT_NAMED = 0.62
+# meaning: weighted cosine of the content words of definition and description, over all their words
+FIT_MIN = 0.25  # the texts say something alike
+FIT_CLOSE = 0.6  # they say nearly the same
+FIT_LEAD = 0.15  # another term fits clearly better than this one
+FIT_SHARED_WORDS = 3
+SUPPORT_WORDS = 3  # one or two everyday words in common ("person", "work") are no sign that two things of the same name are the same
+HOMONYM_FACTOR = 0.6
+NAME_ONLY = 0.85  # what is left of the score of an equal name when nothing else says that both mean the same
+# an ontology that models the document's own terms: at least this many of its classes, and half of them, bear their names
+MODELLED_CLASSES = 10
+# evidence that places a candidate where the definition places the term
+CONTEXT_MEASURES = ("superclass_named_in_definiens", "owner_class_named_in_definition", "symbol_in_description")
+# "Also called: a, b." / "Auch: a, b.": the usual way of a comment to give alternative names
+ALSO_CALLED = re.compile(r"\b(?:also (?:called|known as|referred to as)|synonyms?|auch(?: genannt| bekannt als| bezeichnet als)?|synonyme?)\s*:\s*"
+                         r"([^.|]+)[.|]?", re.I)
+# "Datum des Inverkehrbringens", "Durchgang in einer Umwehrung", "conformity based on internal control": the name ends with
+# the term, but its head is the noun before the article or preposition
+_NOT_THE_HEAD = re.compile(r"\b(?:des|der|dem|den|eine[rsmn]?|von|vom|zur?m?|für|i[nm]|a[nm]|auf|bei|mit|of|for|from|to|in|on|at|by|with|the|an?)\s+$", re.I)
+# "§ 2 Abs. 5", "Artikel 3 (1) 9.", "Article 3(1), point (9)": where a text says it comes from
+_PROVISION = re.compile(r"(?:§|\bArt(?:ikel|icle|\.)?)\s*(\d+[a-z]?)((?:[\s,.()]*(?:\b(?:Abs(?:atz)?|Nr|Nummer|Satz|paragraph|para|point|No)\b)?[\s,.()]*\d+[a-z]?\b)*)", re.I)
+_LACKS = re.compile(r"\b(?:ohne|without|kein\w{0,2}|no)\s+(?:[^\W\d_]+\s+)?([^\W\d_]{5,})", re.I)
 
 
 class SemanticScorer(Protocol):
@@ -70,6 +96,10 @@ def _name(field_: str, value: str) -> _Name | None:
     return _Name(field_, value, tx.key(value), tx.tokens(value), tx.trigrams(value))
 
 
+HEAD_PREDICATE = {"narrower": "skos:narrowMatch", "broader": "skos:broadMatch", "of": "skos:relatedMatch"}
+HEAD_SCORE = {"narrower": 0.72, "broader": 0.72, "of": 0.66}
+HEAD_DETAIL = {"narrower": "the {} is narrower than the term", "broader": "the {} is broader than the term",
+               "of": "the longer of the term and the {} names something of the other"}
 GLOSS_LEAD_WORDS = 4  # a parenthesis after more words than this glosses a word of the explanation
 LEAD, GLOSS = "description_lead_term", "description_gloss"  # a documented name of the term / a gloss of a word of its explanation
 
@@ -113,6 +143,35 @@ class _Target:
     description_tokens: tuple[str, ...]
     vector: dict[str, float] = field(default_factory=dict)
     introduction: str = ""  # the first statement of the description, without its parentheses
+    meanings: list[_Meaning] = field(default_factory=list)  # one per language, without the alternative names
+
+
+@dataclass(frozen=True)
+class _Meaning:
+    """What a text says, for comparing it with another one of the same language."""
+
+    language: str | None
+    tokens: tuple[str, ...]
+    denied: frozenset[str]  # what it says is absent: "fensterlos", "unheated", "ohne Barriere"
+
+    def comparable(self, others: list[_Meaning]) -> list[_Meaning]:
+        """Those that say something in the same language."""
+        return [o for o in others if o.tokens and (o.language is None or o.language == self.language)]
+
+
+def _meaning(text: str, language: str | None = None) -> _Meaning:
+    words = tx.expand_ellipsis(text)
+    denied = {t for m in _LACKS.finditer(words) for t in tx.tokens(m.group(1))}
+    return _Meaning((language or "")[:2].lower() or tx.language(words), tx.tokens(words), frozenset(denied | tx.privatives(words)))
+
+
+def _contradicts(a: _Meaning, b: _Meaning) -> str | None:
+    """A word that one text denies and the other states ("lehnenlose Bank" / "Bank mit einer Lehne")."""
+    for one, other in ((a, b), (b, a)):
+        for word in sorted(one.denied - other.denied):
+            if word in other.tokens:
+                return word
+    return None
 
 
 def _target(term: OntologyTerm) -> _Target:
@@ -122,9 +181,14 @@ def _target(term: OntologyTerm) -> _Target:
                           *(("synonym", s) for s in term.synonyms)]:
         if (n := _name(field_, value)) and all(n.key != m.key or n.field != m.field for m in names):
             names.append(n)
-    leads = [n for p, names in documented_names(term.description) if (n := _name(LEAD if names else GLOSS, p))]
+    parts = [(d.value, d.lang) for d in term.descriptions] or ([(term.description, None)] if term.description else [])
+    also = [a.strip(" .\"'„“”") for value, _ in parts for m in ALSO_CALLED.finditer(value) for a in _LEAD_SPLIT.split(m.group(1))]
+    explained = [(ALSO_CALLED.sub(" ", value).strip(), lang) for value, lang in parts]
+    documented = [x for value, _ in explained for x in documented_names(value)] + [(a, True) for a in also if len(a.split()) <= 5]
+    leads = [n for p, names in documented if (n := _name(LEAD if names else GLOSS, p))]
     introduction = " ".join(re.split(r"[;:]|\.\s", _PAREN.sub(" ", term.description or ""), maxsplit=1)[0].split())
-    return _Target(term, names, leads, tx.tokens(tx.expand_ellipsis(term.description or "")), introduction=introduction)
+    return _Target(term, names, leads, tx.tokens(tx.expand_ellipsis(term.description or "")), introduction=introduction,
+                   meanings=[_meaning(value, lang) for value, lang in explained])
 
 
 def _subject_names(definition: dict) -> list[_Name]:
@@ -147,9 +211,12 @@ def _subject_names(definition: dict) -> list[_Name]:
 
 
 def _symbol(definition: dict) -> str | None:
-    """The symbol a symbol definition defines, unless it reads like a function word ("a", "in")."""
-    symbol = re.sub(r"[\s_]+", "", ((definition.get("term") or {}).get("original") or "").strip())  # "R e/t" is Re/t
-    if definition.get("category") != "symbol" or not (1 <= len(symbol) <= 8) or tx.fold(symbol) in tx.STOPWORDS:
+    """The symbol a definition introduces ("w: ...", "Nennweite (DN)"), unless it reads like a function word ("a", "in")."""
+    term = definition.get("term") or {}
+    written = term.get("original") if definition.get("category") == "symbol" else \
+        next((d.get("text") for d in term.get("designations") or [] if d.get("type") == "symbol"), None)
+    symbol = re.sub(r"[\s_]+", "", (written or "").strip())  # "R e/t" is Re/t
+    if not (1 <= len(symbol) <= 8) or tx.fold(symbol) in tx.STOPWORDS:
         return None
     return symbol
 
@@ -163,6 +230,34 @@ def _introduces(introduction: str, symbol: str) -> bool:
 
 def _definiens(definition: dict) -> str:
     return ((definition.get("definiens") or {}).get("text") or definition.get("text") or "").strip()
+
+
+# "Gleis, das eine Weiche enthält", "a device which is used and maintained": a relative clause, no further members of a list
+_CLAUSE = re.compile(r"\b(?:which|that|who|whose|where)\b|,\s*(?:\w+\s+)?(?:der|die|das|dem|den|dessen|deren|welche[mnrs]?)\s[^,;]*\b[a-zäöüß]+$", re.S)
+_JOINS = re.compile(r"(?:und|oder|sowie|bzw\.|and|or)$", re.I)
+_LISTED = re.compile(r"\s*(?:[,;]|\b(?:und/oder|oder|und|sowie|bzw\.|and/or|or|and)\b)\s*", re.I)
+
+
+def _named_concepts(definiens: str) -> tuple[list[tuple[str, ...]], str]:
+    """The concepts a definition is built from, and how each relates to the term: 'narrower' for the members of a mere
+    list ("der Hersteller, der Einführer und der Händler"), 'broader' for the genus it opens with ("Gebäude, die ...")."""
+    definiens = definiens.strip(" .")
+    parts = [_ARTICLE.sub("", p) for p in _LISTED.split(definiens) if p.strip()]
+    if len(parts) > 1 and all(len(p.split()) <= 3 for p in parts) and not _CLAUSE.search(definiens):
+        return [t for p in parts if (t := tx.tokens(p))], "narrower"
+    opening: list[str] = []
+    words = _ARTICLE.sub("", definiens).split()
+    for word, following in zip(words, [*words[1:], ""]):
+        if tx.fold(word) in tx.STOPWORDS:
+            if _JOINS.match(word):
+                opening = []  # "ausgediente Satelliten und Raketenstufen, die ...": the first of several things, no genus
+            break
+        opening.append(word)
+        if word.endswith((",", ";", ".", ":")):
+            if following and tx.fold(following) not in tx.STOPWORDS:
+                opening = []  # "Stühle, Hocker und ...": the first member of a longer list, no genus
+            break
+    return ([t] if (t := tx.tokens(" ".join(opening))) else []), "broader"
 
 
 def _tfidf(docs: dict[str, tuple[str, ...]]) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
@@ -190,9 +285,27 @@ def _cosine(a: dict[str, float], b: dict[str, float]) -> float:
     return sum(v * b.get(t, 0.0) for t, v in a.items())
 
 
+def _provisions(text: str) -> set[tuple[str, ...]]:
+    """The provisions a text cites, as their numbers: "§ 2 Abs. 5" and "Erster Teil § 2 (5)" are both (2, 5). The number of
+    a section or an article alone says too little."""
+    found = {(m.group(1), *re.findall(r"\d+[a-z]?", m.group(2))) for m in _PROVISION.finditer(text)}
+    return {p for p in found if len(p) > 1}
+
+
+def _other_head(a: _Name, b: _Name) -> bool:
+    """"donor milk" and "milk donor": the same words, but the last one, which says what the thing is, differs. Not where a
+    preposition turns the order around ("assessment of conformity")."""
+    return set(a.tokens) == set(b.tokens) and a.tokens[-1:] != b.tokens[-1:] \
+        and all(len(tx.tokens(n.text, keep_stopwords=True)) == len(n.tokens) for n in (a, b))
+
+
 def _head(subject: _Name, obj: _Name) -> str | None:
     """'narrower' when the object's name ends with the subject's (a compound or phrase head: Schulgebäude, school
-    building for Gebäude, building), 'broader' in the reverse case."""
+    building for Gebäude, building), 'broader' in the reverse case, 'of' when the longer one is something of the shorter
+    ("Datum des Inverkehrbringens": a date, no kind of placing on the market)."""
+    def complement(longer: _Name, shorter: _Name) -> bool:
+        return bool(_NOT_THE_HEAD.search(" ".join(longer.text.split()[:-len(shorter.text.split())]) + " "))
+
     def ends(longer: _Name, shorter: _Name) -> bool:
         if len(shorter.key) < 4:
             return False
@@ -202,16 +315,17 @@ def _head(subject: _Name, obj: _Name) -> str | None:
             return False  # "rung" at the end of "Umwehrung" is one letter and the ending "-ung", not the word "rung"
         return len(longer.key) >= len(shorter.key) + 3 and longer.key.endswith(shorter.key)
     if ends(obj, subject):
-        return "narrower"
+        return "of" if complement(obj, subject) else "narrower"
     if ends(subject, obj):
-        return "broader"
+        return "of" if complement(subject, obj) else "broader"
     return None
 
 
 class Matcher:
     """Index an ontology once, then rank candidates for any number of definitions."""
 
-    def __init__(self, ontology: Ontology, semantic: SemanticScorer | None = None):
+    def __init__(self, ontology: Ontology, semantic: SemanticScorer | None = None, definitions: Iterable[dict] = ()):
+        """`definitions`: all definitions of the document. Each is read in the light of the others (`_support`)."""
         self.ontology = ontology
         self.semantic = semantic
         self.targets = [_target(t) for t in ontology.terms]
@@ -230,12 +344,48 @@ class Matcher:
                 self.index["d:" + token].add(t.term.id)
                 if len(token) >= INFLECTION_PREFIX:  # finds an inflected form (Sonderbau for Sonderbauten), scored below
                     self.index["p:" + token[:INFLECTION_PREFIX]].add(t.term.id)
+        self.word_owners: dict[str, set[str]] = defaultdict(set)
+        for t in self.targets:
+            for meaning in t.meanings:
+                for word in set(meaning.tokens):
+                    self.word_owners[word].add(t.term.id)
         # labels that several properties share (`width` on Room and Door): the name alone cannot tell them apart
         label_owners: dict[str, set[str]] = defaultdict(set)
         for t in self.targets:
             if t.term.kind == "property":
                 label_owners[tx.key(t.term.localName.split("/")[-1])].add(t.term.owner or "")
         self.shared_labels = {k for k, owners in label_owners.items() if len(owners) > 1}
+        self.children: dict[str, set[str]] = defaultdict(set)
+        self.joined: dict[str, set[str]] = defaultdict(set)  # a property, the class it is defined on and the class it leads to
+        for t in self.targets:
+            for p in t.term.parents:
+                self.children[p].add(t.term.id)
+            ends = {i for i in (t.term.owner, t.term.range) if i in self.by_id} if t.term.kind == "property" else set()
+            for i in ends:
+                self.joined[t.term.id].add(i)
+                self.joined[i] |= {t.term.id, *ends}
+        definitions = list(definitions)
+        # the language of the document, for a definition without function words ("Raum in Gebäuden")
+        read_as = Counter(spoken for d in definitions if (spoken := tx.language((d.get("definiens") or {}).get("text") or "")))
+        self.language = read_as.most_common(1)[0][0] if read_as else None
+        subjects = {d["id"]: _subject_names(d) for d in definitions}
+        # the longer terms the document defines: a description that uses "unvollständige Maschine" does not use "Maschine" there
+        self.defined = tuple(sorted({n.tokens for names in subjects.values() for n in names if n.field != "symbol_meaning" and len(n.tokens) > 1}))
+        owners: dict[str, set[str]] = defaultdict(set)
+        for ident, names in subjects.items():
+            for n in names:
+                owners[n.key].add(ident)
+        # the definitions whose term an ontology class is named after
+        self.named = {t.term.id: found for t in self.targets if t.term.kind in ("class", "concept")
+                      and (found := {i for n in [*t.names, *t.leads] if n.field != GLOSS for i in owners.get(n.key, ())})}
+        self.modelled = len(self.named) >= max(MODELLED_CLASSES, sum(t.term.kind in ("class", "concept") for t in self.targets) / 2)
+
+    def _near(self, term_id: str) -> set[str]:
+        """The terms next to this one: broader and narrower ones, those with the same parent, and those a property joins.
+        A parent of more than a quarter of all terms ("Thing", "Asset") says nothing about what its children share."""
+        parents = self.by_id[term_id].term.parents
+        siblings = {i for p in parents if len(self.children[p]) * 4 <= len(self.targets) for i in self.children[p]}
+        return ({*parents, *siblings} | self.children.get(term_id, set()) | self.joined.get(term_id, set())) & set(self.by_id) - {term_id}
 
     def _blocked(self, names: list[_Name], definiens_tokens: tuple[str, ...], symbol: str | None = None) -> set[str]:
         out: set[str] = {t.term.id for t in self.targets if _introduces(t.introduction, symbol)} if symbol else set()
@@ -256,9 +406,152 @@ class Matcher:
                 out |= self.index.get("t:" + token, set()) | self.index.get("d:" + token, set())
         return out
 
-    def suggest(self, definition: dict, defined: tuple[tuple[str, ...], ...] = ()) -> Suggestion:
-        """`defined`: the token runs of the other terms the document defines (`suggest_all`). A description that uses a
-        longer one of them ("unvollständige Maschine") does not use this term ("Maschine") there."""
+    def _weight(self, words: tuple[str, ...]) -> dict[str, float]:
+        """Rare words count more; one the ontology never uses counts most, so that a single shared word is no agreement."""
+        n = len(self.targets)
+        return {w: words.count(w) * (math.log((1 + n) / (1 + len(self.word_owners.get(w, ())))) + 1) for w in set(words)}
+
+    def _fits(self, meaning: _Meaning) -> dict[str, float]:
+        """How well each ontology term's description says what the definition says, in [0, 1]; only terms whose texts
+        share several content words."""
+        words = {w for w in set(meaning.tokens) if len(w) >= 4}
+        shared: dict[str, int] = defaultdict(int)
+        for w in words:
+            for term_id in self.word_owners.get(w, ()):
+                shared[term_id] += 1
+        a = self._weight(meaning.tokens)
+        norm = math.sqrt(sum(v * v for v in a.values()))
+        out: dict[str, float] = {}
+        for term_id, count in shared.items():
+            if count < FIT_SHARED_WORDS:
+                continue
+            for other in self.by_id[term_id].meanings:
+                if len(words & set(other.tokens)) >= FIT_SHARED_WORDS:
+                    b = self._weight(other.tokens)
+                    fit = sum(v * b.get(w, 0.0) for w, v in a.items()) / (norm * math.sqrt(sum(v * v for v in b.values())))
+                    out[term_id] = max(out.get(term_id, 0.0), round(fit, 4))
+        return out
+
+    @staticmethod
+    def _concept_named(target: _Target, concepts: list[tuple[str, ...]], relation: str) -> _Name | None:
+        """The name under which a definition uses this ontology term as its genus or as a member of its list. The genus
+        may carry adjectives ("ortsfeste Anlage" for Anlage); a list member is the term itself."""
+        return next((n for n in target.names for c in concepts
+                     if len(n.key) >= 4 and (c == n.tokens or relation == "broader" and c[-len(n.tokens):] == n.tokens)), None)
+
+    def _descends(self, term_id: str, ancestor: str) -> bool:
+        seen, queue = {term_id}, list(self.by_id[term_id].term.parents)
+        while queue:
+            parent = queue.pop()
+            if parent == ancestor:
+                return True
+            if parent in self.by_id and parent not in seen:
+                seen.add(parent)
+                queue += self.by_id[parent].term.parents
+        return False
+
+    def _concepts(self, words: tuple[str, ...], known: set[str]) -> set[str]:
+        """The classes a text names, by their labels in any language, other than with the words known already."""
+        return {i for w in set(words) for i in self.index.get("t:" + w, ()) if self.by_id[i].term.kind in ("class", "concept")
+                and any(len(n.key) >= 4 and not set(n.tokens) <= known and tx.contains_phrase(words, n.tokens) for n in self.by_id[i].names)}
+
+    def _support(self, term_id: str, definition: dict, meaning: _Meaning, known: set[str]) -> Evidence | None:
+        """What besides an equal name says that a definition and an ontology term mean the same, where the words of the
+        description cannot tell: there is none, or it is in another language. What can be compared then is what both are
+        connected with, which the ontology names in every language it has labels in. None when nothing does."""
+        def found(stage, measure: str, concepts: set[str] = frozenset(), detail: str | None = None) -> Evidence:  # type: ignore[assignment]
+            return Evidence(stage=stage, measure=measure, score=0.0, matched=", ".join(sorted(self.by_id[i].term.label for i in concepts)[:3]) or None,
+                            detail=detail)
+        target = self.by_id[term_id]
+        in_definition = self._concepts(meaning.tokens, known) - {term_id}
+        near = self._near(term_id)
+        related = {i for i in in_definition if i in near or self._descends(i, term_id) or self._descends(term_id, i)}
+        both = in_definition & self._concepts(target.description_tokens, known)
+        defined = {i for i in near if definition["id"] not in self.named.get(i, {definition["id"]})}  # by another term
+        if _provisions((definition.get("provenance") or {}).get("citation") or "") & _provisions(target.term.description or ""):
+            return found("description", "description_cites_the_provision", detail="the description names the provision the definition is in")
+        if related:
+            return found("structural", "related_class_named_in_definition", related)
+        if len(both) >= 2:
+            return found("description", "classes_named_in_both_texts", both)
+        if defined:
+            return found("structural", "neighbour_defined_by_the_document", defined, "a class next to this one bears the name of another defined term")
+        if self.modelled:
+            return found("structural", "ontology_models_the_document", detail="most classes of the ontology bear the names of terms the document defines")
+        return None
+
+    def _only_a_name(self, candidate: tuple, scored: list, definition: dict, names: list[_Name], meaning: _Meaning, fits: dict[str, float]) -> str | None:
+        """The doubt about a candidate that bears the name of the term while nothing else speaks for it, else None. What
+        does is added to its evidence, unless it is the words of its description, which are evidence of their own."""
+        _, term_id, evidence, _ = candidate
+
+        def known(i: str) -> set[str]:
+            return {t for n in [*names, *self.by_id[i].names] for t in n.tokens}
+
+        def shared(i: str) -> set[str]:
+            """The words a description has in common with the definition, beyond the names."""
+            return {w for o in self.by_id[i].meanings for w in set(meaning.tokens) & set(o.tokens) if len(w) >= 4} - known(i)
+        comparable = meaning.comparable(self.by_id[term_id].meanings)
+        # "donor" and the class "milk donor" of another branch: when that one has as much in common, the words do not decide
+        namesakes = [i for _, i, found, p in scored if p == "skos:narrowMatch" and self.by_id[i].term.kind == "class" and not self._descends(i, term_id)
+                     and any(e.measure in ("compound_or_phrase_head", "documented_name_head") for e in found)]
+        words = shared(term_id) if comparable else set()
+        needed = 1 if all(len(n.tokens) > 1 for n in names) else SUPPORT_WORDS  # "loan agreement" is specific already, "bank" is not
+        if len(words) >= needed and len(words) > max((len(shared(i)) for i in namesakes), default=0):
+            return None
+        if comparable and any(self._descends(term_id, i) for i in fits):
+            return None  # what holds for the genus holds here
+        support = self._support(term_id, definition, meaning, known(term_id))
+        if comparable and not words:  # it says something else: only a statement about this very term can outweigh that
+            if support and support.measure in ("description_cites_the_provision", "related_class_named_in_definition"):
+                evidence.append(support)
+                return None
+            return "description_does_not_support_the_name"
+        if support:
+            evidence.append(support)
+        return None if support or any(e.measure in CONTEXT_MEASURES for e in evidence) else "meaning_not_confirmed"
+
+    def _check_meaning(self, scored: list, definition: dict, names: list[_Name], meaning: _Meaning, fits: dict[str, float], warnings: set[str]) -> list:
+        """The names propose, the meanings decide the lead. The best candidate stays first only while no text speaks
+        against it, and an equal name counts in full only when something besides the name speaks for it."""
+        first = max(scored, key=lambda x: x[0], default=None)
+        if first is None:
+            return scored
+        score, term_id, evidence, predicate = first
+        comparable = meaning.comparable(self.by_id[term_id].meanings)
+        # the genus of the concept and its own properties resemble its definition by nature: they are no rivals
+        rivals = [i for i in fits if not self._descends(term_id, i) and self.by_id[i].term.owner != term_id]
+        rival = max(rivals, key=lambda i: (fits[i], i), default=term_id)
+        denied = next((w for o in comparable if (w := _contradicts(meaning, o))), None)
+        better = rival != term_id and fits[rival] >= FIT_MIN and fits[rival] - fits.get(term_id, 0.0) >= FIT_LEAD
+        homonym = predicate == "skos:closeMatch" and comparable and better and term_id not in fits
+        doubts = {i: self._only_a_name(x, scored, definition, names, meaning, fits) for x in scored
+                  if any(e.measure in AUTO_MEASURES for e in x[2]) and (i := x[1])}
+        for i in list(doubts):  # a relation to a class is no better founded than the class
+            doubts[i] = doubts.get(self.by_id[i].term.range or "") or doubts[i]
+
+        def weakened(x: tuple, factor: float, detail: str, relation: str) -> tuple:
+            x[2].append(Evidence(stage="description", measure="name_without_meaning", score=round(x[0] * (factor - 1), 4),
+                                 subjectField="definition_text", objectField="description", detail=detail))
+            return round(x[0] * factor, 4), x[1], x[2], relation
+        out = []
+        for x in scored:
+            if x is first and homonym:
+                x = weakened(x, HOMONYM_FACTOR, f"{self.by_id[rival].term.label} fits the definition better"
+                             + (f"; the texts disagree on '{denied}'" if denied else ""), "skos:relatedMatch")
+            elif doubts.get(x[1]):
+                x = weakened(x, NAME_ONLY, "nothing but the name speaks for this term", x[3])
+            out.append(x)
+        lead = max(out, key=lambda x: x[0])[1]  # the warnings of a row are read as warnings about its lead
+        if lead == term_id:
+            warnings.update(w for w, found in (("another_term_fits_the_definition_better", better), ("description_contradicts_definition", denied)) if found)
+        elif homonym:
+            warnings.add("same_name_has_another_meaning")
+        if doubt := doubts.get(lead):
+            warnings.add(doubt)
+        return [x for x in out if x[0] >= CANDIDATE_THRESHOLD]
+
+    def suggest(self, definition: dict) -> Suggestion:
         names = _subject_names(definition)
         symbol = _symbol(definition)
         definiens = _definiens(definition)
@@ -271,26 +564,40 @@ class Matcher:
         has_symbol = definition.get("category") == "symbol" or \
             any(d.get("type") == "symbol" for d in (definition.get("term") or {}).get("designations") or [])
         definition_vector = _vector(definiens_tokens + tuple(t for n in names for t in n.tokens), self.idf)
+        meaning = _meaning(definiens, tx.language(definiens) or self.language)
+        concepts, relation = _named_concepts(definiens)
+        fits = self._fits(meaning)
         scored: list[tuple[float, str, list[Evidence], str]] = []
-        for term_id in sorted(self._blocked(names, definiens_tokens, symbol)):
+        for term_id in sorted(self._blocked(names, definiens_tokens, symbol) | {i for i, f in fits.items() if f >= FIT_MIN}
+                              | {i for c in concepts for i in self.index.get("t:" + c[-1], ())}):
             target = self.by_id[term_id]
-            evidence, primary, predicate = self._primary(names, target, symbol, defined)
+            evidence, primary, predicate = self._primary(names, target, symbol)
             cos = _cosine(definition_vector, target.vector)
-            shared = [t for t in definition_vector if t in target.vector and len(t) >= 4]
             if cos >= 0.2:
                 evidence.append(Evidence(stage="description", measure="tfidf_cosine(definition text, label + description)",
                                          score=round(cos, 4), subjectField="definition_text", objectField="description"))
-                if primary == 0 and cos >= 0.3 and len(shared) >= 2:  # the texts alone: weak, never more than related
-                    primary, predicate = round(min(0.6, cos * 0.8), 4), "skos:relatedMatch"
+            fit = fits.get(term_id, 0.0)
+            if fit >= FIT_MIN:
+                evidence.append(Evidence(stage="description", measure="definition_text_similarity", score=fit,
+                                         subjectField="definition_text", objectField="description",
+                                         detail="definition and description say something alike, whatever the names"))
+                if primary < (said := round(0.5 + 0.4 * fit, 4)):
+                    primary, predicate = said, "skos:closeMatch" if fit >= FIT_CLOSE else predicate if primary else "skos:relatedMatch"
+            if primary == 0 and target.term.kind in ("class", "concept") and (n := self._concept_named(target, concepts, relation)):
+                primary, predicate = CONCEPT_NAMED, HEAD_PREDICATE[relation]
+                evidence.append(Evidence(stage="structural", measure="listed_in_definition" if relation == "narrower" else "genus_of_definition",
+                                         score=CONCEPT_NAMED, subjectField="definition_text", objectField=n.field, matched=n.text))
             if primary == 0:
                 continue
             boost = self._structural(target, definiens_tokens, names, has_symbol, evidence)
             if cos >= 0.2:
                 boost += min(0.05, cos * 0.1)
+            if fit >= FIT_MIN:
+                boost += min(0.1, fit * 0.2)
             score = round(min(1.0, primary + boost), 4)
             if score >= CANDIDATE_THRESHOLD:
                 scored.append((score, term_id, evidence, predicate))
-        scored = self._relations(scored)
+        scored = self._check_meaning(self._relations(scored), definition, names, meaning, fits, warnings)
         if self.semantic is not None and scored:
             self._semantic(definition, scored)
         # equal scores: the term whose label and description are closer to the definition text first, then by id
@@ -307,11 +614,21 @@ class Matcher:
             term = self.by_id[c.objectId].term
             if term.kind == "property" and tx.key(term.localName.split("/")[-1]) in self.shared_labels:
                 warnings.add("property_name_shared_by_several_classes")
+            if self._maybe_another_word(names, self.by_id[c.objectId]) and all(e.measure != "superclass_named_in_definiens" for e in c.evidence):
+                warnings.add("names_differ_in_their_ending")
         return Suggestion(definitionId=definition["id"], term=term_label, status="candidates" if candidates else "no_match",
                           candidates=candidates, warnings=sorted(warnings))
 
-    def _primary(self, names: list[_Name], target: _Target, symbol: str | None = None,
-                 defined: tuple[tuple[str, ...], ...] = ()) -> tuple[list[Evidence], float, str]:
+    @staticmethod
+    def _maybe_another_word(names: list[_Name], target: _Target) -> bool:
+        """The names are equal only up to a final "-er", which makes a plural ("Kind", "Kinder") or another word: who does or has
+        something ("Verbrauch", "Verbraucher"; "office", "officer")."""
+        def person(n: _Name) -> bool:
+            return bool(re.search(r"er(?:s|n)?$", tx.fold(n.text)))
+        pairs = [(s, o) for s in names for o in (*target.names, *target.leads) if s.key == o.key and o.field != GLOSS]
+        return bool(pairs) and all(person(s) != person(o) for s, o in pairs)
+
+    def _primary(self, names: list[_Name], target: _Target, symbol: str | None = None) -> tuple[list[Evidence], float, str]:
         evidence: list[Evidence] = []
         best, predicate = 0.0, "skos:relatedMatch"
 
@@ -333,27 +650,25 @@ class Matcher:
                     add("lexical", "normalized_label_equality", 1.0 if o.field == "label" else 0.95, s, o, "skos:closeMatch")
                     continue
                 sim = max(tx.dice(set(s.tokens), set(o.tokens)), tx.dice(s.grams, o.grams))
-                if sim >= FUZZY_MIN:
+                if sim >= FUZZY_MIN and not _other_head(s, o):
                     add("fuzzy", "max(token_dice, char_trigram_dice)", 0.85 * sim, s, o,
                         "skos:closeMatch" if sim >= 0.85 else "skos:relatedMatch")
                 if not meaning and (head := _head(s, o)):
-                    add("fuzzy", "compound_or_phrase_head", 0.72, s, o, "skos:narrowMatch" if head == "narrower" else "skos:broadMatch",
-                        f"the ontology name is {head} than the term")
+                    add("fuzzy", "compound_or_phrase_head", HEAD_SCORE[head], s, o, HEAD_PREDICATE[head], HEAD_DETAIL[head].format("ontology name"))
             for o in target.leads:
                 if s.key == o.key:
                     add("synonym", "documented_name_equality", 0.9, s, o, "skos:closeMatch",
                         "the description names the term as a designation of this ontology term")
                     continue
                 sim = max(tx.dice(set(s.tokens), set(o.tokens)), tx.dice(s.grams, o.grams))
-                if sim >= 0.85:
+                if sim >= 0.85 and not _other_head(s, o):
                     add("synonym", "documented_name_similarity", 0.8 * sim, s, o, "skos:closeMatch")
                 elif not meaning and (head := _head(s, o)):
-                    add("synonym", "documented_name_head", 0.68, s, o, "skos:narrowMatch" if head == "narrower" else "skos:broadMatch",
-                        f"the documented name is {head} than the term")
+                    add("synonym", "documented_name_head", HEAD_SCORE[head] - 0.04, s, o, HEAD_PREDICATE[head], HEAD_DETAIL[head].format("documented name"))
             if any(e.stage == "synonym" and e.subjectField == s.field for e in evidence) or (meaning and len(s.tokens) < 2):
                 continue
             # a longer term of the same document that contains this one: where the description uses it, it names that term
-            longer = tuple(d for d in defined if len(d) > len(s.tokens) and tx.contains_phrase(d, s.tokens))
+            longer = tuple(d for d in self.defined if len(d) > len(s.tokens) and tx.contains_phrase(d, s.tokens))
             if len(s.tokens) and tx.names_phrase(target.term.description or "", s.tokens, longer):
                 add("description", "term_phrase_in_description", 0.66, s, described, "skos:relatedMatch",
                     "the description uses the term; it may name the term without being it")
@@ -486,6 +801,5 @@ def auto_acceptable(suggestion: dict, kind: str | None = None, symbol: bool = Fa
 
 
 def suggest_all(definitions: list[dict], ontology: Ontology, semantic: SemanticScorer | None = None) -> list[Suggestion]:
-    matcher = Matcher(ontology, semantic)
-    defined = tuple(sorted({n.tokens for d in definitions for n in _subject_names(d) if n.field != "symbol_meaning" and len(n.tokens) > 1}))
-    return [matcher.suggest(d, defined) for d in definitions]
+    matcher = Matcher(ontology, semantic, definitions)
+    return [matcher.suggest(d) for d in definitions]

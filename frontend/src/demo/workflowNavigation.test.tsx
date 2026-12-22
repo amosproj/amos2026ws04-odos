@@ -16,7 +16,7 @@ const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), {
 let backend: { rules: unknown; status: RuleExtractionStatus | null; calls: string[]; ontology: string | null };
 const ontologyView = (filename: string | null) => filename === null ? { ontology: null, definitionsCount: 0 } : {
   ontology: { id: "https://example.test/#", title: "example", version: "v1", format: "terminusdb", filename, sha256: "f".repeat(64), termCount: 1, termKinds: { class: 1 }, warnings: [] },
-  ontologySource: "enterprise", mappingSetId: "urn:x", suggestionsStale: false,
+  ontologySource: "enterprise", mappingSetId: "urn:x",
   counts: { accepted: 0, rejected: 0, pending: 0, unmappable: 0, noCandidates: 0, applicable: 0 }, rows: [], predicates: [],
 };
 

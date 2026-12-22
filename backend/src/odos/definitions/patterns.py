@@ -10,7 +10,8 @@ import re
 from collections.abc import Callable
 from typing import NamedTuple
 
-from odos.definitions.text import SENTENCE_NUMBER, clean_term, folded_letters, stem
+from odos.definitions import forms
+from odos.definitions.text import APOSTROPHE, QUOTED_TERM, SENTENCE_NUMBER, clean_term, folded_letters, stem, without_soft_hyphens
 
 # ── vocabulary ────────────────────────────────────────────────────────────────────────────────────────────────────────
 NOT_A_SUBJECT = {  # words that cannot open the noun phrase of a defined term
@@ -34,7 +35,9 @@ PHRASE_LINK = (r"(?:und|oder|sowie|,|die|der|das|des|eines|einer|zum|zur|zu|mit|
 NOUN_PHRASE = r"[A-ZÄÖÜ][\w/-]*(?:\s+(?:[a-zäöüß][\w-]*|[A-ZÄÖÜ][\w/-]*)){0,19}?"
 ADJECTIVE_NOUN_PHRASE = r"(?:[a-zäöüß][\w-]*\s+){1,3}[A-ZÄÖÜ][\w/-]*(?:\s+(?:[a-zäöüß][\w-]*|[A-ZÄÖÜ][\w/-]*)){0,12}?"
 OPEN_Q, CLOSE_Q = "„\"“‚‘'«", "“”\"‘’'»"
-QUOTED_TERM = rf"[{OPEN_Q}]\s*(?P<t>[^„“”\"‘’«»]{{1,160}}?)\s*[{CLOSE_Q}]"
+# a second quoted term in the same sentence: "“hull” means …, and “deck” means …"
+FURTHER_TERM = re.compile(rf",?\s+(?:and|or|und|sowie)\s+{QUOTED_TERM}\s+(?P<v>means|shall\s+mean|denotes|refers\s+to|has(?=\s+the\s+(?:same\s+)?meaning\b)|"
+                          r"includes?|bedeutet|bezeichnet(?!\s+(?:werden|wird|wurden?|worden|sind|ist|sein|hat|haben)\b))\s+")  # not "als „A“ und „B“ bezeichnet werden"
 
 # ── what makes a copula sentence a statement instead of a definition ──────────────────────────────────────────────────
 NOT_A_DEFINIENS = re.compile(
@@ -47,12 +50,12 @@ NORMATIVE = re.compile(r"\b(?:zulässig|unzulässig|erforderlich|verboten|unters
                        r"vorgeschrieben)\b|\b(?:\w+zu\w{3,}en|zu\s+\w+en)\s*[.;]?\s*$", re.I)
 OBLIGATION_AT_END = re.compile(r"\b[a-zäöü]{2,}zu[a-zäöü]{3,}en\s*[.;]?\s*$")  # "... beizufügen.", "... aufzubewahren."
 INVERTED_PREDICATE = re.compile(r"^(?:\w+(?:frei|ig|lich|bar|sam|haft|fähig|pflichtig|berechtigt)|ausgeschlossen|eingeschlossen|"
-                                r"ausgenommen)$", re.I)
+                                r"ausgenommen|\w{2,}zu\w{3,}[elr]n)$", re.I)  # also "Abzulehnen ist der Antrag, wenn …"
 ABOUT_THE_INSTRUMENT = re.compile(r"\b(?:dieser|dieses)\s+(?:Richtlinie|Verordnung|Gesetzes|Norm|Abschnitts|Anhangs|Artikels|Paragraphen)\b")
 PARTICIPLE_ENDING = r"[a-zäöüß]+(?:te|ten|ene|enen|nde|nden)"
 # "mit dem Erdboden verbundene, aus Bauprodukten hergestellte Anlagen": coordinated attributes before the noun
 ATTRIBUTE_CHAIN = re.compile(rf"(?:{PREPOSITION}\b[^,;]{{0,60}}?\b{PARTICIPLE_ENDING}\s*,\s*)+{PREPOSITION}\b[^,;]{{0,60}}?\b{PARTICIPLE_ENDING}\s+[A-ZÄÖÜ]")
-SCOPE_SUFFIX = re.compile(r"\s+(?:im\s+Sinne|für\s+(?:die\s+)?Zwecke|for\s+the\s+purposes?)\b.*$", re.I | re.S)
+SCOPE_SUFFIX = re.compile(r"\s+(?:im\s+Sinne|für\s+(?:die\s+)?Zwecke|for\s+the\s+purposes?|within\s+the\s+meaning)\b.*$", re.I | re.S)
 
 
 class Hit(NamedTuple):
@@ -102,6 +105,25 @@ def _noun_phrase_ok(phrase: str) -> bool:
     return words[-1][:1].isupper() or len(words) == 1
 
 
+def statement(text: str) -> bool:
+    """The text is a complete sentence with a finite verb in its main clause ("Die folgenden Benennungen gelten für …."),
+    not the phrase a terminology entry gives as the meaning of its term ("technische Sperre, die …")."""
+    s = without_soft_hyphens(text).strip()
+    verb = r"\b(?:" + "|".join(sorted(FINITE_VERBS)) + r"|gives?|contains?|shows?|applies|apply|enthält|enthalten|zeigt|zeigen|beschreibt)\b"
+    return s[:1].isupper() and s.endswith((".", ":")) and bool(re.search(verb, _main_clause(s)))
+
+
+# "A berth means a place where …"; not "A red lamp means that …", "A lower temperature means a longer drying time", "A delay
+# means a loss of production"
+A_KIND = re.compile(r"(?:an?|any|the|every|all)\s+(?:[\w-]+\s+){1,6}?(?:which|that|who|whose|where|when|for|with|without|between|"
+                    r"[a-z]+ing\s+(?:an?|the|any)|[a-z]+ed\s+(?:by|for|in|to|on|with|from|at))\b", re.I)
+
+
+def _a_meaning(p: str, lenient: bool) -> bool:
+    """What follows "means" says what the term is, not what a sign or a change has as its effect."""
+    return bool(A_KIND.match(p)) or lenient and not p.startswith("that ")
+
+
 DEICTIC_AFTER_COPULA = re.compile(r"\b(ist|sind|is|are)\s+(?:hier|here)\s+", re.I)
 
 
@@ -117,14 +139,21 @@ def copula_subject(sentence: str, lang: str, lenient: bool = False) -> tuple[str
     verbundene ... Anlagen")."""
     s, _ = _cleaned(sentence.strip())
     s = DEICTIC_AFTER_COPULA.sub(r"\1 ", s)  # "Die Ruhezeit ist hier die Zeit …": the deictic adverb scopes, it does not define
+    if re.search(rf"\b(?:ist|sind|is|are)\s+(?:(?:eine?|an?)\s+)?(?:{QUOTED_TERM}|[{OPEN_Q}]\s*[{CLOSE_Q}])\s*,?\s+{CONDITION_START}", s):
+        return None  # "A person is a “close relative” if …": defines the quoted word, not its subject
     if lang == "en":
-        m = re.match(rf"^{ARTICLE}(?P<t>{NOUN_PHRASE})\s+(?:is|are|means)\s+(?P<p>.*)$", s, re.S)
-        if m and _noun_phrase_ok(m.group("t")) and (lenient or re.match(rf"{PREDICATE_ARTICLE}\b", m.group("p"), re.I)) \
-                and not MODAL.search(s):
-            return m.group("t"), "copula"
+        m = re.match(rf"^{ARTICLE}(?P<t>{NOUN_PHRASE})\s+(?:is|are|(?P<means>means))\s+(?P<p>.*)$", s, re.S)
+        if m and _noun_phrase_ok(m.group("t")) and not SCOPE_SUFFIX.search(m.group("t")):
+            p = m.group("p")
+            if m.group("means"):  # says itself that it states a meaning, also with a modal verb in it ("where a vessel may lie")
+                return (m.group("t"), "copula") if _a_meaning(p, lenient) else None
+            if (lenient or re.match(rf"{PREDICATE_ARTICLE}\b", p, re.I)) and not MODAL.search(s):
+                return m.group("t"), "copula"
         # "A coarse sieve is a sieve with …": an indefinite (generic) subject in lowercase, defined by an indefinite genus
-        m = re.match(r"^(?:A|An|a|an)\s+(?P<t>[a-z][\w-]*(?:\s+[a-z][\w-]*){0,3}?)\s+(?:is|are)\s+(?P<p>(?:an?|any)\s+\S.*)$", s, re.S)
-        if m and not MODAL.search(s) and m.group("t").split()[0] not in EN_STOPS:
+        m = re.match(r"^(?:A|An|a|an)\s+(?P<t>[a-z][\w-]*(?:\s+[a-z][\w-]*){0,3}?)(?:\s+(?:within\s+the\s+meaning|for\s+the\s+purposes?)\s+of\s+[^,;]{2,40}?)?"
+                     r"\s+(?:(?:is|are)\s+(?P<p>(?:an?|any)\s+\S.*)|means\s+(?P<m>\S.*))$", s, re.S)
+        if m and m.group("t").split()[0] not in EN_STOPS and (
+                _a_meaning(m.group("m"), lenient) if m.group("m") else not MODAL.search(s)):
             return m.group("t"), "copula"
         return None
     if m := re.match(r"^(?P<t>[A-ZÄÖÜ][\w-]*)\s+(?:ist|sind),?\s+wer\b", s):
@@ -251,6 +280,9 @@ def legend(s: str, start: int, symbols: set[str]) -> list[tuple[str, tuple[int, 
 
 
 # ── definitions anywhere in the normative text ────────────────────────────────────────────────────────────────────────
+OTHER_NAME = r"(?:\s*,?\s*(?:oder|or)\s+[„\"“‚‘'](?P<a>[^“”\"‘’']{1,60})[“”\"‘’'])?"  # "(im Folgenden „X“ oder „Y“)"
+
+
 def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
     """Definitions in one sentence of an ordinary provision. Inside a definitions unit only the parenthetical forms and
     the forms anchored on their own cue are looked for here (the unit's own items are read by `structure.py`)."""
@@ -267,8 +299,9 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
             out.append(Hit(hit[0], "sentence", hit[1]))
         if hit := understood_as(sentence):
             out.append(Hit(hit[0], "sentence", hit[1]))
-        if m := re.match(r"^(?:Im\s+Sinne|Für\s+(?:die\s+)?Zwecke)\s+(?:dieses|dieser)\s+\w+\s+(?:ist|sind)\s+(?:(?:der|die|das|ein|eine)\s+)?"
-                         r"(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+(?:auch\s*)?,?\s*(?P<d>wer|der|die|das|ein|eine|jede|jeder|jedes)\b", s):
+        if (m := re.match(rf"^(?:{SCOPE_LEAD_DE}|In\s+(?:diesem|dieser)\s+{DE_UNIT})\s+(?:ist|sind)\s+(?:(?:der|die|das|ein|eine)\s+)?"
+                         r"(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)(?:\s+auch)?(?:\s*,\s*|\s+)(?P<d>wer|der|die|das|ein|eine|jede|jeder|jedes)\b", s)) \
+                and not (s.startswith("In ") and m.group("d") in ("der", "die", "das")):  # "In dieser Anlage ist ein Muster der Bescheinigung enthalten"
             out.append(Hit(m.group("t"), "sentence", "im-sinne-pre", ("extension",) if re.search(r"\bauch\b", s[:m.end()]) else (),
                            after=positions[m.start("d")]))
         if m := re.match(r"^Bei\s+(?:der|dem|den)?\s*(?P<t>[^,;]{3,180}?)\s+handelt\s+es\s+sich\s+um\s+(?P<d>das|den|die|einen|eine|ein)\b", s):
@@ -284,13 +317,23 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
         if m := re.search(rf"(?:^|,\s*)(?:(?:eine?|der|die|das|an?|the)\s+)?{QUOTED_TERM}\s*,?\s*(?:ist|sind|is|are)\s+(?:eine?|der|die|das|jede[rs]?|an?|the|any)\b",
                           s, re.I):  # "„Kurzspeicher“ ist ein …", "Ein „X“ ist …"
             out.append(Hit(m.group("t"), "sentence", "article-quoted-term"))
+        elif m := re.match(rf"^{QUOTED_TERM}\s+(?:ist|sind|is|are)\s+(?:[a-zäöüß][\w-]*\s+)?[A-ZÄÖÜ][\w-]*\s*,\s+(?:{PREPOSITION}\s+)?"
+                           r"(?:die|der|das|dem|denen|deren|dessen|welche[mnrs]?)\b", s):  # "„Leichte Teile“ sind Teile, die …"
+            out.append(Hit(m.group("t"), "sentence", "article-quoted-term"))
+        # "Bauteile mit „festem Sitz“ sind solche, bei denen …", "Critical parts are those whose failure …"
+        if m := re.match(rf"^{ARTICLE}(?P<t>[A-ZÄÖÜ][^,;:.()]{{1,100}}?)\s+(?:(?:ist|sind)\s+(?P<d>solche[rs]?\s*,\s+(?:{PREPOSITION}\s+)?"
+                         r"(?:die|der|das|dem|denen|deren|dessen|welche[mnrs]?)\b.+)|are\s+(?P<e>those\s+(?:which|that|who|whose|for\s+which|in\s+which)\b.+))$", s, re.S):
+            if _noun_phrase_ok(re.sub(r"[„“”\"‚‘’']", "", m.group("t")).split(" mit ")[0]):
+                out.append(_explained(m.group("t"), "those-which", m, "d" if m.group("d") else "e", original))
         # English
-        if m := re.match(r"^(?:(?:For\s+the\s+purposes\s+of|In)\s+this\s+\w+,\s*)?(?:[Tt]he\s+term\s+)?[‘'\"“](?P<t>[^’'\"”]{1,80})[’'\"”]\s+(?:also\s+)?"
+        if m := re.match(rf"^(?:(?:For\s+the\s+purposes\s+of|In)\s+this\s+\w+,?\s*)?(?:[Tt]he\s+term\s+)?[‘“]?{QUOTED_TERM}\s+(?:also\s+)?"
                          r"(?P<v>means|shall\s+mean|is\s+defined\s+as|refers\s+to|has\s+the\s+meaning|denotes|includes|include)\b", s):
             out.append(Hit(m.group("t"), "sentence", "means", ("extension",) if m.group("v").startswith("includ") else ()))
         elif m := re.match(r"^For\s+the\s+purposes\s+of\s+this\s+\w+,\s*(?:the\s+term\s+)?(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){0,3})\s+(?:also\s+)?means\b", s):
             out.append(Hit(m.group("t"), "sentence", "means"))
-        if m := re.match(rf"^In\s+this\s+{EN_UNIT},\s*(?:an?|the)\s+(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){{0,3}}?)\s+(?:is|are)\s+(?:an?|any|every|each|all|the)\b", s):
+        if m := re.match(rf"^(?:In|For\s+the\s+purposes\s+of)\s+this\s+{EN_UNIT},?\s+(?:an?|the)\s+(?!references?\b)(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){{0,3}}?)\s+(?:is|are)\s+"
+                         r"(?:(?:an?|any|every)\b|the\s+[\w\s-]*?\b(?:who|which|that|whose|where|when|\w+ed|given|set|laid|made)\b)", s):
+            # "the inspector is the person appointed under …", not "In this Schedule the first column is the name of the substance"
             out.append(Hit(m.group("t"), "sentence", "in-this-clause"))
         # "The flash duration (here: the time during which …) shall …": the parenthesis states what the term means here
         if m := re.match(r"^(?:The|A|An|Die|Der|Das|Ein|Eine)\s+(?P<t>[\w-]+(?:\s+[\w-]+){0,3}?)\s+\((?:here|hier)\s*:\s*(?P<d>[^()]{3,})\)", s):
@@ -306,6 +349,13 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
         out.append(Hit(m.group("t"), "sentence", "als-wird-bezeichnet"))
     out += scoped(s, original)
     out += deemed(s, original)
+    opening = QUOTED_FIRST.match(s)
+    # after a verb: "“ship” or “vessel” means any craft" are two names of one thing
+    further = [m for m in FURTHER_TERM.finditer(s) if opening and s[opening.end():m.start()].strip()]
+    for m, end in zip(further, [*(x.start() for x in further[1:]), len(s.rstrip(" .;"))]):
+        out.append(Hit(m.group("t"), "sentence", "means", ("extension",) if m.group("v").startswith("includ") else (),
+                       definiens=(original(trimmed_span(s, m.end(), end)),)))
+    out += [_formed(form, m, positions, original) for form, m in forms.read(s, inside_unit) if m.group("t").split()[0].lower() not in NOT_A_SUBJECT]
     # parenthetical designations, also nested inside definitions
     def designated(term: str, open_: int) -> dict:
         found = antecedent(s, open_, term, lang)
@@ -316,12 +366,14 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
         negated = bool(re.search(r"\b(?:ohne|without)\s+(?:[^\s,;:()]+\s+){0,3}$", s[:found.parts[0][0]]))
         return {"definiens": parts or None, "designates": found.designates, "negated": negated, "reasons": found.reasons}
 
-    for m in re.finditer(r"\((?:im\s+Folgenden|nachstehend|nachfolgend)\s+(?:als\s+)?[„\"“‚'](?P<t>[^“”\"'‘]{1,80})[“”\"'‘]\s*(?:genannt|bezeichnet)?\)", s):
-        out.append(Hit(m.group("t"), "parenthetical", "im-folgenden", (), original(_clause(s, m.start())), **designated(m.group("t"), m.start())))
+    for m in re.finditer(r"\((?:im\s+Folgenden|nachstehend|nachfolgend)\s+(?:als\s+)?[„\"“‚'](?P<t>[^“”\"'‘]{1,80})[“”\"'‘]"
+                         rf"{OTHER_NAME}\s*(?:genannt|bezeichnet)?\)", s):
+        out.append(Hit(m.group("t"), "parenthetical", "im-folgenden", (), original(_clause(s, m.start())),
+                       aliases=(m.group("a"),) if m.group("a") else (), **designated(m.group("t"), m.start())))
     for m in re.finditer(r"(?P<open>,\s*|\(\s*|[–—]\s*)(?:im\s+Folgenden|nachstehend|nachfolgend)\s*:?\s*(?:als\s+)?"
                          r"(?P<t>[A-ZÄÖÜ][\w-]*(?:\s+[A-ZÄÖÜ][\w-]*){0,2})\s*(?:genannt|bezeichnet)?\s*(?=[)–—,.;]|$)", s):
         out.append(Hit(m.group("t"), "parenthetical", "im-folgenden", (), original(_clause(s, m.start())), **designated(m.group("t"), m.start())))
-    for m in re.finditer(r"(?:hereinafter|hereafter)\s+(?:referred\s+to\s+as\s+|called\s+)?[‘'\"“]?(?:the\s+)?(?P<t>[A-Za-z][\w -]{1,40}?)[’'\"”]?\s*(?=[,)]|$)", s):
+    for m in re.finditer(r"(?:hereinafter|hereafter)\s*:?\s+(?:referred\s+to\s+as\s+|called\s+)?[‘'\"“]?(?:the\s+)?(?P<t>[A-Za-z][\w -]{1,40}?)[’'\"”]?\s*(?=[,)]|$)", s):
         bracket = s.rfind("(", max(0, m.start() - 2), m.start())
         if bracket >= 0:
             out.append(Hit(m.group("t"), "parenthetical", "hereinafter", (), None, **designated(m.group("t"), bracket)))
@@ -330,16 +382,26 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
         first = max(s.rfind("; ", 0, comma) + 2 if s.rfind("; ", 0, comma) >= 0 else 0, 0)
         a, b = trimmed_span(s, first, comma) if comma > 0 else (0, 0)
         out.append(Hit(m.group("t"), "sentence", "hereinafter", (), None, (original((a, b)),) if b > a else None, "phrase"))
-    # "a European Registry (‘the Registry’)", "(‘research harvesters’)", "(„Forschungsharfen“)", "(the ‘age plate’)"
-    for m in re.finditer(r"\(\s*(?:the\s+)?[‘'\"“„‚](?P<t>(?:the\s+)?[A-Za-zÄÖÜäöü][\w -]{1,40}?)[’'\"”“‘]\s*\)", s):
-        out.append(Hit(clean_term(m.group("t")), "parenthetical", "quoted-designation", (), original(_clause(s, m.start())),
-                       **designated(clean_term(m.group("t")), m.start())))
+    # "a European Registry (‘the Registry’)", "(‘research harvesters’)", "(„Forschungsharfen“)", "(the ‘age plate’)",
+    # "(referred to in this Act as the “harbour due”)"
+    for m in re.finditer(r"\(\s*(?P<as>(?:in\s+this\s+\w+,?\s+)?(?:(?:referred\s+to|known)\s+(?:in\s+this\s+\w+\s+)?as|called)\s+)?(?:(?:the|an?)\s+)?"
+                         rf"[‘'\"“„‚](?P<t>(?:the\s+)?[A-Za-zÄÖÜäöü](?:[\w -]|{APOSTROPHE}){{1,40}}?)[’'\"”“‘]"
+                         rf"{OTHER_NAME}\s*\)", s):
+        term, (first, last) = clean_term(m.group("t")), _clause(s, m.start())
+        found = designated(term, m.start())
+        words = {stem(w) for a, b in found.get("definiens") or () for w in re.findall(r"\w+", sentence[a:b])}
+        if m.group("as") and words and stem(term.split()[-1]) not in words and first < m.start():
+            # "may charge an amount for each vessel (referred to in this Act as the “harbour due”)": it is not said which words
+            found = {"definiens": (original(trimmed_span(s, first, m.start())),), "designates": "clause"}
+        out.append(Hit(term, "parenthetical", "quoted-designation", (), original((first, last)), aliases=(m.group("a"),) if m.group("a") else (), **found))
     # "a calibrated balance (the reference balance)": a renaming that repeats the head noun of what precedes it
     for m in re.finditer(r"([\w-]+)\s+\(\s*the\s+(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){0,2})\s*\)", s):
         before = re.split(r"[,;:()]", s[:m.start(1)])[-1].split()[-4:] + [m.group(1)]  # "the operator of the facility (the operator)"
         if stem(m.group("t").split()[-1]) in {stem(w) for w in before}:
             out.append(Hit(m.group("t"), "parenthetical", "the-designation", (), original(_clause(s, m.start(0))),
                            **designated(m.group("t"), s.index("(", m.start(0)))))
+    for term, span, position in abbreviations(s, lang):
+        out.append(Hit(term, "parenthetical", "abbreviation", (), original(_clause(s, position)), (original(span),), "phrase"))
     for term, position in parentheticals(s):
         out.append(Hit(term, "parenthetical", "klammer", (), original(_clause(s, position)), **designated(term, position)))
     if inside_unit and (m := re.match(r"^(?P<t>[A-ZÄÖÜ][\w-]+(?:\s[\w-]+){0,2})\s+\((?P<d>[^)]{10,})\)\s*[,;.]?\s*$", s)):
@@ -347,20 +409,42 @@ def embedded(sentence: str, lang: str, inside_unit: bool) -> list[Hit]:
     return out
 
 
-EN_UNIT = r"(?:clause|subclause|document|annex|section|standard|article|part|paragraph|chapter|regulation|directive|specification)"
+EN_UNIT = r"(?i:clause|subclause|document|annex|section|standard|article|part|paragraph|chapter|regulation|directive|specification|act|schedule|order)"
+DE_UNIT = (r"(?:Verordnung|Gesetz|Richtlinie|Satzung|Vorschrift|Regelung|Norm|Dokument|Abschnitt|Unterabschnitt|Kapitel|Teil|Anhang|Anlage|Artikel|"
+           r"Paragra(?:ph|f)en)")
 SCOPE_LEAD_DE = r"(?:Im\s+Sinne|Für\s+(?:die\s+)?Zwecke)\s+(?:dieses|dieser)\s+\w+"
 SCOPE_LEAD_EN = r"(?:For\s+the\s+purposes\s+of|In)\s+this\s+\w+,\s*"
-CONDITION_START = r"(?:wenn|sofern|soweit|falls|when|if|where)\b"
+# a sentence that defines from its start, not one that quotes a definition ("The notice must say that “hull” means …")
+QUOTED_FIRST = re.compile(rf"^\W*(?:(?:{SCOPE_LEAD_DE}|(?:For\s+the\s+purposes\s+of|In)\s+this\s+\w+),?\s+)?(?:[Tt]he\s+(?:term|word|expression)\s+)?{QUOTED_TERM}")
+CONDITION_START = forms.CONDITION
 DE_DETERMINER = r"(?:der|die|das|den|dem|ein|eine|einen|jeder|jede|jedes|jeden|alle|diejenigen?)\b"
 
 
 def _explained(term: str, rule: str, m: re.Match[str], group: str, original: Callable[[tuple[int, int]], tuple[int, int]],
                kind: str = "sentence", flags: tuple[str, ...] = ()) -> Hit:
-    """The hit of a pattern whose `group` is the defining expression."""
+    """The hit of a pattern whose `group` is the defining expression. One that breaks off with ":" ("gilt als frei, wenn:")
+    goes on in the list below it, so only its start is settled here."""
     a, b = trimmed_span(m.string, m.start(group), m.end(group))
+    if m.string[a:m.end(group)].rstrip().endswith(":"):
+        return Hit(clean_term(term), kind, rule, flags, after=original((a, a + 1))[0])
     while b > a and m.string[b - 1] in ".;,":
         b -= 1
     return Hit(clean_term(term), kind, rule, flags, definiens=(original((a, b)),) if b > a else None)
+
+
+def _formed(form: forms.Form, m: re.Match[str], positions: list[int], original: Callable[[tuple[int, int]], tuple[int, int]]) -> Hit:
+    """The hit of a form of `forms`: the meaning runs to the end of its sentence, or is the range the form gives."""
+    groups = m.groupdict()
+    term, more = clean_term(m.group("t")), bool(groups.get("more") or groups.get("inc"))
+    flags = ("deeming",) if form.deeming else ("extension",) if more else ()
+    if forms.ANAPHORIC.match(m.group("d")):  # "Diese Größe wird hier als T bezeichnet": the sentence before states the meaning
+        return Hit(term, "sentence", form.rule, (*flags, "anaphoric"), definiens=())
+    if earlier := forms.SAME_SENTENCE.search(m.group("d")):  # "…, and that person is referred to as the “T”"
+        return Hit(term, "parenthetical", form.rule, flags, definiens=(original(trimmed_span(m.string, m.start("d"), m.start("d") + earlier.start())),),
+                   designates="clause")
+    if m.end("d") == len(m.string) and not groups.get("d2"):
+        return Hit(term, "sentence", form.rule, flags, after=positions[m.start("d")])
+    return Hit(term, "sentence", form.rule, flags, definiens=tuple(original(trimmed_span(m.string, *m.span(g))) for g in ("d", "d2") if groups.get(g)))
 
 
 def scoped(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> list[Hit]:
@@ -369,7 +453,7 @@ def scoped(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> li
     condition), "X, as used in this annex, means …", "The term X denotes …", "Als X wird Y bezeichnet"."""
     out = []
     if m := re.match(rf"^{SCOPE_LEAD_DE}(?:\s+[\w.§]+){{0,3}}?\s+(?:ist|sind)\s+(?:(?:der|die|das|ein|eine)\s+)?(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)"
-                     r"\s+(?P<d>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*\s*(?:,|\s(?:die|der|das|mit|aus|von|in|im|für|zur|zum|zu|deren|dessen|welche|ohne|bei|nach|auf|an|am)\b).*)$", s, re.S):
+                     r"\s+(?P<d>(?:[a-zäöüß][\w-]*e[rns]?\s+(?:(?:oder|und)\s+)?){0,3}[A-ZÄÖÜ][\w-]*\s*(?:,|\s(?:die|der|das|mit|aus|von|in|im|für|zur|zum|zu|deren|dessen|welche|ohne|bei|nach|auf|an|am)\b).*)$", s, re.S):
         if not NOT_A_DEFINIENS.match(m.group("d")) and not MODAL.search(_main_clause(m.group("d"))):
             out.append(_explained(m.group("t"), "scoped-inverted", m, "d", original))
     for lead, verb in ((SCOPE_LEAD_DE + r"\s+", r"(?:ist|sind)"), (SCOPE_LEAD_EN, r"(?:is|are)")):
@@ -389,12 +473,12 @@ def scoped(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> li
             or re.match(rf"^{SCOPE_LEAD_EN}(?P<t>{LEGEND_SYMBOL})\s+(?:denotes|means|is)\s+(?P<d>.+)$", s, re.S):
         symbol = bool(re.fullmatch(LEGEND_SYMBOL, m.group("t"))) and not m.group("t")[1:].islower()
         out.append(_explained(m.group("t"), "scoped-bezeichnet", m, "d", original, "symbol" if symbol else "sentence"))
-    if m := re.match(rf"^(?:{SCOPE_LEAD_EN})?[Tt]he\s+term\s+(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){{0,3}}?)\s+(?:means|denotes|refers\s+to|is\s+used\s+for)\s+(?P<d>.+)$",
+    if m := re.match(rf"^(?:{SCOPE_LEAD_EN})?[Tt]he\s+term\s+(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){{0,3}}?)\s+(?:means|shall\s+mean|denotes|refers\s+to|is\s+used\s+for)\s+(?P<d>.+)$",
                      s, re.S):
         out.append(_explained(m.group("t"), "the-term", m, "d", original))
-    if m := re.match(r"^Als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+(?:wird|werden)\s+(?P<d>.+?)\s+bezeichnet\s*[.;]?$", s, re.S):
-        out.append(_explained(m.group("t"), "als-wird-bezeichnet", m, "d", original))
-    elif m := re.match(r"^(?P<d>(?:Die|Der|Das|Ein|Eine)\s+.+?)\s+(?:wird|werden)\s+als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+bezeichnet\s*[.;]?$", s, re.S):
+    if m := re.match(r"^Als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+(?:(?:wird|werden)\s+(?P<d>.+?)\s+bezeichnet\s*[.;]?$|bezeichnet\s+man\s+(?P<e>.+)$)", s, re.S):
+        out.append(_explained(m.group("t"), "als-wird-bezeichnet", m, "d" if m.group("d") else "e", original))
+    elif m := re.match(rf"^(?P<d>(?:Die|Der|Das|Ein|Eine)\s+.+?|{forms.BARE_CLASS},)\s+(?:wird|werden)\s+als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+bezeichnet\s*[.;]?$", s, re.S):
         out.append(_explained(m.group("t"), "als-bezeichnet", m, "d", original))
     return out
 
@@ -406,11 +490,11 @@ def deemed(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> li
     supplementary. A deeming with a definite subject ("Die Anzeige gilt als erteilt, wenn …") is a legal fiction about
     one thing, not about a term, and is not read."""
     out = []
-    if (m := re.match(rf"^Als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][^,;]{{1,80}}?)\s+(?:gilt|gelten)\s+(?:auch\s+)?(?P<d>{DE_DETERMINER}.+)$", s, re.S)) \
+    if (m := re.match(rf"^Als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][^,;]{{1,80}}?)\s+(?:gilt|gelten)(?:\s+auch)?(?:\s*,\s*|\s+)(?P<d>(?:{DE_DETERMINER}|wer\b|{forms.BARE_CLASS}).*)$", s, re.S)) \
             and not re.search(rf"\b{NEGATION_WORD}\b", m.group("t")):
         term = re.sub(r"\s+(?:im\s+Sinne|für\s+(?:die\s+)?Zwecke)\s+.*$", "", m.group("t"), flags=re.S)  # the scope phrase is not the term
         out.append(_explained(term, "als-gilt", m, "d", original, "deeming", ("deeming",)))
-    if m := re.match(r"^(?:(?:In|Für)\s+(?:diesem|dieser|diesen)\s+\w+\s+|Abweichend\s+von\s+[^,]{1,40}?\s+)?(?:gilt|gelten)\s+"
+    if m := re.match(rf"^(?:{SCOPE_LEAD_DE}\s+|(?:In|Für)\s+(?:diesem|dieser|diesen)\s+\w+\s+|Abweichend\s+von\s+[^,]{{1,40}}?\s+)?(?:gilt|gelten)\s+"
                      rf"(?:(?:in|für)\s+(?:diesem|dieser)\s+\w+\s+)?als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s+(?:auch\s+)?(?P<d>{DE_DETERMINER}.+)$", s, re.S):
         out.append(_explained(m.group("t"), "gilt-als-pre", m, "d", original, "deeming", ("deeming",)))
     adjective = (rf"^(?:(?:In|Für)\s+(?:diesem|dieser)\s+\w+\s+|(?:Sofern|Soweit|Wenn|Falls)\s[^;]+?,\s+)?(?:gilt|gelten)\s+(?:ein|eine|jeder|jede|jedes)\s+"
@@ -435,6 +519,7 @@ def deemed(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> li
         if (m := re.match(rx, s, re.S)) and m.group("d").split()[0].lower() not in NOT_A_SUBJECT - {"ein", "eine"}:
             out.append(_explained(m.group("t"), "also-deemed", m, "d", original, "deeming", ("deeming",)))
             break
+    out += scoped_deeming(s, original)
     # "Nimmt eine Stelle … wahr, ist sie insoweit T im Sinne dieses Gesetzes", "Where a body …, it is to that extent a T
     # within the meaning of this Act": what the fronted clause describes is T here
     classified = (r"^(?P<d>[A-ZÄÖÜ][^;:]{10,300}?),\s+(?:ist|sind)\s+(?:sie|er|es)\s+(?:(?:insoweit|auch|ebenfalls)\s+)?"
@@ -446,6 +531,39 @@ def deemed(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> li
             out.append(_explained(m.group("t"), "classified-as", m, "d", original, "deeming", ("deeming",)))
             break
     return out
+
+
+SCOPE_OF_DEEMING = r"(?:im\s+Sinne|für\s+(?:die\s+)?Zwecke)\s+(?:dieses|dieser)\s+\w+"
+# a noun with its attributes in the nominative ("anerkannte unabhängige Prüfstelle"), not the next predicate ("und trägt dessen Pflichten")
+DEEMED_TERM = r"(?:(?!(?:der|die|das|eine?[rs]?|diese[rs]?)\b)[a-zäöüß][\w-]*e[rs]?\s+){0,2}[A-ZÄÖÜ][\w-]*"
+SCOPED_DEEMING = (
+    re.compile(rf"^(?:Nur\s+)?(?P<d>[^;:]{{3,300}}?)\s+(?:gilt|gelten)\s+(?:{SCOPE_OF_DEEMING}\s+als\s+(?:eine?\s+)?(?P<t>{DEEMED_TERM}(?:(?:,|\s+oder|\s+und)\s+{DEEMED_TERM})*)"
+               rf"|als\s+(?:eine?\s+)?(?P<t2>{DEEMED_TERM})\s+{SCOPE_OF_DEEMING})(?=[\s,.;]|$)", re.S),
+    re.compile(r"^(?:Only\s+)?(?P<d>(?:[Aa]n?|[Aa]ny|[Ee]very|[Ss]uch)\s[^;:]{3,300}?)\s+(?:is|are|shall(?:\s+only)?\s+be)\s+(?:considered|deemed|regarded\s+as|treated\s+as)\s+"
+               r"(?:to\s+be\s+)?(?:an?\s+)?(?P<t>[a-z][\w-]*(?:\s[a-z][\w-]*){0,2}?)\s+for\s+the\s+purposes?\s+of\s+this\s+\w+", re.S))
+DEFINITE_SUBJECT = re.compile(r"^(?:der|die|das|dies\w*|sie|er|es|the|this|these)\b", re.I)
+ANAPHORIC = re.compile(r"^(?:eine?\s+)?(?:solche[nrs]?|derartige[nrs]?)\b|^such\b", re.I)
+
+
+def scoped_deeming(s: str, original: Callable[[tuple[int, int]], tuple[int, int]]) -> list[Hit]:
+    """"Ein Vermieter oder Verwalter gilt als Betreiber für die Zwecke dieser Verordnung, wenn er …", "A dealer shall be
+    considered a producer for the purposes of this Directive, where …": the text itself says for which instrument the
+    class of things counts as T. The meaning is that class with its condition. With an anaphoric subject ("Nur eine solche
+    Stelle gilt für die Zwecke … als T") the sentence before states it, and the meaning stays open here."""
+    for rx in SCOPED_DEEMING:
+        if not (m := rx.match(s)) or DEFINITE_SUBJECT.match(m.group("d")):
+            continue
+        terms = m.group("t") or m.group("t2")
+        parts = [trimmed_span(s, *m.span("d"))]
+        condition = re.search(rf"(?P<alternative>\b(?:oder|und|or|and))?,\s+(?=(?:nur\s+)?{CONDITION_START})", s[m.end():])
+        # "… and has the duties for X or, where …, for Y": says for what the duties hold, not when the class counts as T
+        if condition and not condition.group("alternative"):
+            a, b = m.end() + condition.end(), len(s.rstrip().rstrip(".;"))
+            parts += [(a, b)] if b > a else []
+        meaning = () if ANAPHORIC.match(m.group("d")) else tuple(original(p) for p in parts)
+        flags = ("deeming", "anaphoric") if not meaning else ("deeming",)
+        return [Hit(t.strip(), "deeming", "scoped-deeming", flags, definiens=meaning) for t in re.split(r",\s+|\s+(?:oder|und)\s+", terms)]
+    return []
 
 
 # ── classifications: "Kammern sind helle Kammern, wenn …; im Übrigen sind sie Dunkelkammern" ─────────────────────────────
@@ -520,13 +638,119 @@ def _graded(word: str, following: str) -> bool:
     return adverb and word not in NOT_GRADING and bool(re.fullmatch(PARTICIPLE_ENDING + r"[mrs]?", following))
 
 
+ABBREVIATION = re.compile(r"\((?P<x>[A-ZÄÖÜ]{2,7}s?)\)(?!\s*(?:Nr\.|No\.?|\d))")
+# the start of the words an abbreviation can stand for: after a bracket, a comma, "z. B." or "in Form von"
+ABBREVIATED_FROM = re.compile(r"(?:[\[\]()]|,\s|[„“”\"]|\bz\.\s*B\.|\be\.\s*g\.|\b[Ii]n\s+Form\s+(?:von|einer|eines)\b|\bin\s+the\s+form\s+of\b)\s*")
+# a proper name — an act or treaty, an institution, a name with a capitalised adjective of origin — is no defined concept
+NAME = re.compile(r"(?i:\b[\w-]*(?:gesetz(?:es|buch|buchs|buches)?|verordnung|richtlinie|ordnung|vertrag|vertrags|übereinkommen|institut|instituts|anstalt|"
+                  r"agentur|behörde|verband|verein|kommission|union|gemeinschaft|genossenschaft|republik|organisation|komitee|ausschuss|ausschusses|ministerium|"
+                  r"act|regulation|directive|treaty|convention|institute|agency|office|authority|commission|committee|association|union|"
+                  r"organi[sz]ation|(?<!ges)amt|parlament|(?:handels|handwerks|ärzte|architekten|ingenieur|anwalts)kammer)(?:e?s)?\b)|"
+                  # an institution with its name after it: "Forschungsgesellschaft Landschaftsbau", "Gebäudemanagement Musterland"
+                  r"(?i:gesellschaft|management|amt|zentrum|stiftung|dienst)\s+[A-ZÄÖÜ][a-zäöüß]|\b(?:Bund|Rat)(?:e?s)?\s+(?:der|des|für)\s|\b[A-ZÄÖÜ][a-zäöüß-]*(?:isch|ional|eutsch|European|International|National)(?:e[mnrs]?)?\s+[A-ZÄÖÜ]")
+
+
+# the one named system, register or programme that a text refers to, as opposed to a kind of thing it introduces
+SYSTEM_NOUN = (r"(?:system|register|portal|netz|netzwerk|programm|verzeichnis|kataster|archiv|datenbank|plattform|fonds|"
+               r"network|programme|database|platform|registry|fund)s?")
+INSTITUTION_NOUN = (r"(?:tribunal|court|council|board|service|scheme|centre|ministry|department|foundation|agency|office|authority|commission|"
+                    r"committee|organi[sz]ation|association|institute|union|parliament|executive|states|kingdom|republic)")
+KNOWN_ONE = re.compile(r"\b(?:das|dem|des|die|der|im|vom|zum|zur|beim|ins|the)\s+$", re.I)  # before the long form: the text treats it as known
+PLURAL_ARTICLE = re.compile(r"\bdie\s+$", re.I)
+# "Zentrale Meldestelle", "Landesweites Register" inside a sentence: German capitalises an adjective only in a proper name
+CAPITALISED_ADJECTIVE = re.compile(r"\b[A-ZÄÖÜ][a-zäöüß-]{2,}(?:e[rsmn]?)\s+(?=[A-ZÄÖÜ][a-zäöüß])")
+# "Förderplan Nachhaltige Häfen": the same after another noun, for endings that only adjectives have
+ADJECTIVE_IN_NAME = re.compile(r"[a-zäöüß]\s+(?!Anzeige)[A-ZÄÖÜ][a-zäöüß-]+(?:ig|lich|isch|bar|sam|haft)e[rsmn]?\s+[A-ZÄÖÜ][a-zäöüß]")
+# "the National Register of Market Traders": every word of a definite phrase capitalised
+EN_TITLE = re.compile(r"\b[Tt]he\s+(?P<n>[A-Z][\w-]*(?:\s+(?:(?:of|for|on|in|and|the)\s+)*[A-Z][\w-]*)+)\s*$")
+
+
+NAMED_AFTER = re.compile(rf"\b{INSTITUTION_NOUN}\s+(?:for|of|on)\s+$", re.I)  # "the Department for [Digital, Culture and Sport]"
+REFERENCE_ENTRY = re.compile(r"^\s*\[[\w.\s-]{1,8}\]\s")  # "[i.21] XYZ: "Title (ABC)"": an entry of a list of references
+QUANTITY = re.compile(r"(?:^|\s)\d[\d.,]*\s+$")
+NOT_IN_LONG_FORM = re.compile(r"[\[\]():;„“”\"]")
+
+
+def _initials(x: str, s: str, b: int) -> int | None:
+    """The start of the shortest run of words before position b whose initials spell the abbreviation in order, also across
+    commas and small words: "Ministeriums für Bildung, Jugend und Sport" (MBJS), "Software Bill of Materials" (SBOM). At
+    least half of its main words (the capitalised ones, if any) have to give a letter."""
+    first = max((m.end() for m in NOT_IN_LONG_FORM.finditer(s, 0, b)), default=0)
+    words = [(m.start(), m.group()) for m in re.finditer(r"[^\W\d_]+", s[first:b])]
+    letters = x.rstrip("s").casefold()
+    for k in range(len(words) - 2, max(-1, len(words) - 4 * len(letters) - 1), -1):
+        run = [w for _, w in words[k:]]
+        if run[0][0].casefold() != letters[0] or run[0] in SMALL_WORDS:
+            continue
+        rest = iter(w[0].casefold() for w in run[1:])
+        main = [w for w in run if w[0].isupper()] or [w for w in run if w not in SMALL_WORDS]
+        if all(c in rest for c in letters[1:]) and len(letters) * 2 >= len(main):
+            return first + words[k][0]
+    return None
+
+
+def _proper_name(s: str, a: int, b: int, spelled: bool, lang: str) -> bool:
+    """Whether the words s[a:b] before an abbreviation name one individual (a register, an institution, a programme), not
+    a kind of thing. The signs are general: a capitalised adjective inside a German sentence, a definite English phrase
+    in title case for a system or institution, or a definite singular system whose abbreviation does not spell its words
+    (it is a name of its own)."""
+    if NAMED_AFTER.search(s[:a]):
+        return True
+    if lang == "en":
+        title = EN_TITLE.search(s[:b])
+        return bool(title and re.search(rf"\b(?:{SYSTEM_NOUN}|{INSTITUTION_NOUN})\b", title.group("n"), re.I))
+    if ADJECTIVE_IN_NAME.search(s, a, b):
+        return True
+    adjective = CAPITALISED_ADJECTIVE.match(s, a) if spelled else CAPITALISED_ADJECTIVE.search(s, a, b)
+    if adjective and adjective.start() > 0 and s[:adjective.start()].rstrip()[-1:] not in {"", ".", ":", ";", "(", "[", "„", "“", '"'}:
+        return True
+    article = KNOWN_ONE.search(s[:a]) or KNOWN_ONE.match(s, a)
+    head = re.match(rf"(?:[\w-]+\s+){{0,3}}?[\w-]*{SYSTEM_NOUN}\b", s[a:b], re.I)
+    return bool(article and head and not spelled and not (PLURAL_ARTICLE.search(s[:a]) and not re.search(r"(?:datenbank|plattform)\b", head.group(0), re.I)))
+
+
+def abbreviations(s: str, lang: str):
+    """(abbreviation, range of its long form, position of its bracket) for each "long form (XYZ)" in running text. Two
+    letters have to be letters of the long form; a longer one may abbreviate its name in another language, unless the
+    words name one individual system."""
+    if REFERENCE_ENTRY.match(s):
+        return
+    for m in ABBREVIATION.finditer(s):
+        x, lead = m.group("x"), [b.end() for b in ABBREVIATED_FROM.finditer(s, 0, m.start())]
+        found = antecedent(s, m.start(), x, lang, lead[-1] if lead else 0)
+        if found is None or found.designates != "phrase":
+            continue
+        a, b = found.parts[0]
+        spelled = [w.start() for w in re.finditer(r"(?<![\w-])\w[\w-]*", s[:b]) if w.start() >= a and w.group()[0].casefold() == x[0].casefold()
+                   and w.group() not in SMALL_WORDS and abbreviates(x, s[w.start():b])]
+        conjuncts = list(re.finditer(r"\b[A-ZÄÖÜ][\w-]*\w\s+(?:und|oder|sowie|and|or)\s+", s[a:b]))
+        if spelled:  # the shortest long form that spells the letters: "die Güte der [photometrischen Verträglichkeit] (PV)"
+            a = spelled[-1]
+        elif (run := _initials(x, s, b)) is not None:  # a longer name: "Ministeriums für Bildung, Jugend und Sport (MBJS)"
+            a, spelled = run, [run]
+        elif conjuncts:  # "Tastschalter sowie regeltechnische Einrichtungen (XYZ)": the last conjunct is meant
+            a += conjuncts[-1].end()
+        if number := re.match(r"[\d.]+\s+", s[a:b]):  # a heading number is no part of the long form
+            a += number.end()
+        b -= len(s[a:b]) - len(s[a:b].rstrip(" -"))
+        if NAME.search(s[a:b]) or not re.search(r"[a-zäöüß]{3}", s[a:b]) or _proper_name(s, a, b, bool(spelled), lang):
+            continue
+        if QUANTITY.search(s[:a]) and " " not in s[a:b] and b - a < 12:
+            continue  # "50 Euro (EUR)": a unit
+        # letters that the words do not explain: only for three letters or more and a specific name (several words or a long
+        # compound, not "Beginn 12 Uhr mittags (XYZ)"), not for an ordinance ("PrüfVO") or an identifier
+        if spelled or (len(x.rstrip("s")) > 2 and not x.endswith("VO") and not re.search(r"\d", s[a:b]) and (" " in s[a:b] or b - a >= 12)
+                       and not re.match(rf"(?:als|wenn|{PREPOSITION})\s", s[a:b], re.I)):
+            yield x, (a, b), m.start()
+
+
 def parentheticals(s: str):
     """(term, position) for each parenthesis that designates the words before it; abbreviations of names, citations,
     identifiers, placeholders and enumerated items are not designations."""
     for m in re.finditer(r"\(([^()]{2,70})\)", s):
         x = m.group(1).strip()
         words = x.split()
-        if not words or len(words) > 6 or re.search(r"[\d§,;:/]|\b(?:ABl|OJ|vgl|siehe|see|Nr|EU|EG|EWG|Art|ggf|z\.\s*B)\b", x):
+        if not words or len(words) > 6 or re.search(r"[\d§,;:/„“\"‚‘«]|\b(?:ABl|OJ|vgl|siehe|see|Nr|EU|EG|EWG|Art|ggf|z\.\s*B)\b", x):
             continue
         if re.fullmatch(r"[A-ZÄÖÜ][A-Za-zÄÖÜäöü]{0,9}", x) and sum(ch.isupper() for ch in x) >= 2:
             continue  # abbreviation of a name ("BauGB")
@@ -580,7 +804,7 @@ def symbol_line(text: str) -> tuple[str, str | None] | None:
 DETERMINERS = {"der", "die", "das", "des", "dem", "den", "ein", "eine", "einer", "eines", "einem", "einen", "jede", "jeder", "jedes",
                "jedem", "jeden", "alle", "aller", "allen", "diese", "dieser", "dieses", "diesem", "diesen", "kein", "keine", "keiner",
                "keines", "keinem", "keinen", "ihre", "ihrer", "ihres", "ihrem", "ihren", "seine", "seiner", "seines", "seinem", "seinen"}
-GENITIVE_DETERMINERS = {"der", "des", "eines", "einer"}
+GENITIVE_DETERMINERS = {"der", "des", "eines", "einer", "aller"}
 PREPOSITIONS = {"an", "am", "ans", "auf", "aus", "bei", "beim", "bis", "durch", "für", "gegen", "in", "im", "ins", "mit", "nach", "ohne",
                 "über", "um", "unter", "von", "vom", "vor", "zu", "zum", "zur", "zwischen", "gemäß", "wegen", "während", "innerhalb",
                 "außerhalb", "oberhalb", "unterhalb", "hinsichtlich", "bezüglich", "entlang", "seitens", "infolge", "aufgrund"}
@@ -589,11 +813,13 @@ SUBORDINATORS = {"dass", "wenn", "soweit", "sofern", "weil", "ob", "damit", "nac
 RELATIVE_PRONOUNS = {"der", "die", "das", "dem", "den", "deren", "dessen", "denen", "welche", "welcher", "welches", "welchem", "welchen"}
 ADVERBS_BEFORE_ADJECTIVE = {"sicher", "besonders", "ausschließlich", "nicht", "überwiegend", "vorwiegend", "teilweise", "ganz", "voll",
                             "dauerhaft", "ständig", "vorübergehend", "fest", "allgemein", "unmittelbar", "mittelbar", "baulich",
-                            "technisch", "rechtlich", "gewerblich", "öffentlich", "privat", "selbst", "frei", "eigens"}
+                            "technisch", "rechtlich", "gewerblich", "öffentlich", "privat", "selbst", "frei", "eigens",
+                            "herab", "herunter", "heraus", "hinaus", "hinab"}
 EN_STOPS = {"the", "a", "an", "any", "each", "every", "such", "this", "that", "these", "those", "its", "their", "our", "his", "her",
             "of", "for", "to", "in", "on", "with", "by", "from", "at", "under", "without", "within", "into", "onto", "over", "between",
             "through", "about", "against", "during", "via", "is", "are", "was", "were", "be", "been", "shall", "may", "must", "will",
             "can", "has", "have", "had", "does", "do", "which", "who", "that", "and", "or"}
+SMALL_WORDS = EN_STOPS | PREPOSITIONS | DETERMINERS
 TOKEN = re.compile(r"\([^()]*\)|[,;:]|[^\s,;:()„“”\"‚‘’«»]+")
 
 
@@ -653,6 +879,9 @@ def _walk_edges(toks: list[tuple[str, int, int]], j: int) -> tuple[int, int]:
             break
         right = toks[k + 1][0]
         coordinated = right.casefold() in CONJUNCTIONS and k + 2 <= j and _attributive(toks[k + 2][0])  # "identifizierte oder identifizierbare"
+        if w.endswith("-") and right.casefold() in CONJUNCTIONS:  # "mess- und regeltechnische Einrichtungen"
+            first, k = k, k - 1
+            continue
         if _noun(w) or _quantity(toks, k) or (_attributive(w) and (_noun(right) or _attributive(right) or coordinated)):
             first, k = k, k - 1
             continue
@@ -894,8 +1123,7 @@ def antecedent(s: str, open_: int, term: str, lang: str, start: int = 0) -> Ante
     """What a designation "(T)" at `open_` designates in the cleaned sentence `s`: the noun phrase before it, a noun phrase
     with its relative clause (also extraposed), or — when the parenthesis follows the end of a clause that is not a
     relative clause — that clause. None when nothing designatable precedes it."""
-    seg = max(start, s.rfind("; ", start, open_) + 2 if s.rfind("; ", start, open_) >= 0 else start,
-              s.rfind(": ", start, open_) + 2 if s.rfind(": ", start, open_) >= 0 else start)
+    seg = max((m.end() for m in re.finditer(r"; |(?<!\d\s): |(?<!\s): ", s[:open_]) if m.start() >= start), default=start)  # not "1 : 100"
     toks = _tokens(s, seg, open_)
     while toks and toks[-1][0] in ",;:":
         toks.pop()

@@ -12,6 +12,14 @@ from collections import Counter
 
 SOFT_HYPHEN = re.compile("­\\s*")  # PDF line-break hyphenation kept in Legal JSON text ("Ver­ ordnung")
 QUOTES = "„“”\"'‚‘’«»"
+# an apostrophe is written like a closing quotation mark: "“ship’s agent”", "“owners’ meeting”"
+APOSTROPHE = r"(?:(?<=\w)[’'](?=\w)|(?<=s)[’'](?=\s\w))"
+# a term in quotation marks; it does not end at an apostrophe before its own closing mark. Of a term in single marks that ends in
+# "s" the closing mark looks the same: a verb or a conjunction after it tells ("‘goods’ means the seller’s wares")
+AFTER_TERM = r"\s(?:also\s+)?(?:means?|shall|includes?|refers?|denotes?|has|have|is|are|and|or|in|if|when|where)\b"
+QUOTED_TERM = (rf"(?:(?P<double>[„\"“«])|[‚‘'])\s*(?P<t>(?!\s)(?:(?!{APOSTROPHE})[^„“”\"‘’«»]|{APOSTROPHE}){{1,160}}?)\s*"
+               rf"(?(double)(?!{APOSTROPHE}[^„“”\"«»]{{1,80}}[“”\"»])|"
+               rf"(?!{APOSTROPHE}(?!{AFTER_TERM})[\w-]*(?:\s[\w-]+){{0,4}}[’'](?!\w)))[“”\"‘’'»]")
 LEADING_ARTICLE = re.compile(r"^(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer|eines|the|a|an)\s+", re.I)
 OBLIQUE_CASE_RULES = {"handelt-es-sich", "unter-versteht-man", "unter-zu-verstehen"}  # the term follows a preposition
 # printed "Satz" number, after a footnote mark too: "2 Höhe ist ...", "3 3 Einer ..."
@@ -28,8 +36,11 @@ def without_soft_hyphens(text: str) -> str:
 
 def clean_term(term: str) -> str:
     """The defined term as written, without surrounding quotes or punctuation, soft hyphens or a leading article."""
-    term = re.sub(r"\s+", " ", without_soft_hyphens(term)).strip(" ,:;." + QUOTES)
-    return LEADING_ARTICLE.sub("", term).strip(" ,:;." + QUOTES)
+    written = re.sub(r"\s+", " ", without_soft_hyphens(term)).strip(" ,:;.")
+    term = LEADING_ARTICLE.sub("", written.strip(" ,:;." + QUOTES)).strip(" ,:;." + QUOTES)
+    term = re.sub(rf"^(?:Begriff|Ausdruck)\s+(?=[{QUOTES}]*[A-ZÄÖÜ])", "", term).strip(QUOTES)  # "dem Begriff Lager" names "Lager"
+    # "Teile mit „festem Sitz“": the closing mark belongs to a quotation inside the term
+    return term + written[-1] if "„" in term and "“" not in term and written[-1:] == "“" else term
 
 
 def normalize_term(term: str) -> str:

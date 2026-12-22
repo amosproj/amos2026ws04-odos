@@ -69,6 +69,7 @@ from odos.artifact_names import DEFINITIONS_JSON, DOCUMENT_MODEL, LEGAL_JSON, DO
 from odos.definitions import artifacts as definitions
 from odos.llm.inputs.artifacts import write_input_artifacts
 from odos.ontology_mapping import llm_context as om_context
+from odos.ontology_mapping import refresh as om_refresh
 from odos.ontology_mapping import rule_alignment as om_alignment
 from odos.ontology_mapping import sssom as om_sssom
 from odos.ontology_mapping import store as om
@@ -422,7 +423,7 @@ def get_file(job_id: str, name: str, download: bool = False) -> FileResponse:
             lsr._write(path, lsr.working_document(path.parent))
     if name == DEFINITIONS_JSON:  # current for the reviewed Legal JSON, never an older extraction
         with _lock:
-            _definitions(lambda: definitions.current_definitions(path.parent))
+            _current_definitions(path.parent)
     if not path.is_file():  # e.g. a restored job whose files were removed or live under another ODOS_STORAGE_DIR
         raise HTTPException(404, "The result file is no longer available.")
     filename = None
@@ -457,7 +458,7 @@ def preview_rule_extraction(job_id: str, request: rx.RuleExtractionRequest | Non
         if job.status != "completed":
             raise HTTPException(409, "Rules can only be previewed for a completed job.")
         directory = _storage / job.id
-    # Do not regenerate/write artifacts or change extraction status for a preview.
+        notice = _refresh_mapping(directory)  # the only write of a preview: rules, status and legal text stay untouched
     path = directory / LEGAL_JSON
     if not path.is_file():
         raise HTTPException(404, "The Legal JSON of this job is no longer available.")
@@ -467,7 +468,8 @@ def preview_rule_extraction(job_id: str, request: rx.RuleExtractionRequest | Non
         raise HTTPException(422, "The Legal JSON of this job cannot be read.") from None
     if not isinstance(legal, dict) or not legal.get("structure"):
         raise HTTPException(422, "The Legal JSON of this job has no structure to extract rules from.")
-    return _review_db(lambda: rx.preview_request(legal, request or rx.RuleExtractionRequest(), directory))
+    preview = _review_db(lambda: rx.preview_request(legal, request or rx.RuleExtractionRequest(), directory))
+    return {**preview, "ontologyUpdate": notice}
 
 
 @app.post("/api/jobs/{job_id}/rule-extraction", status_code=202)
@@ -485,6 +487,7 @@ def start_rule_extraction(job_id: str, request: rx.RuleExtractionRequest | None 
             raise HTTPException(429, "Too many rule extractions are waiting. Try again when one has finished.")
         directory = _storage / job.id
         legal = rx.load_legal_json(directory)  # HTTPException 404/422
+        _refresh_mapping(directory)
         request._context = _review_db(lambda: rx.plan_request(legal, request, directory))
         rx.check_request(legal, request)  # scope, size and configuration before anything is queued (HTTPException)
         (directory / rx.STOP_FILE).unlink(missing_ok=True)
@@ -679,6 +682,17 @@ def _definitions(call):
         raise DefinitionsUnavailable(error) from None
 
 
+def _current_definitions(directory: Path, force: bool = False) -> dict:
+    """The current definitions; a stored ontology mapping follows them. One that cannot be read does not hide the
+    definitions: the mapping page reports it. Hold `_lock`."""
+    def load() -> dict:
+        try:
+            return om_refresh.up_to_date(directory, force)[0]
+        except om.MappingError:
+            return definitions.current_definitions(directory)
+    return _definitions(load)
+
+
 def _definitions_directory(job_id: str) -> Path:
     job = _job(job_id)
     if job.status != "completed":
@@ -692,7 +706,7 @@ def get_definitions(job_id: str) -> JSONResponse:
     when that text or the extractor has changed since the stored extraction."""
     with _lock:
         directory = _definitions_directory(job_id)
-        return JSONResponse(_definitions(lambda: definitions.current_definitions(directory)))
+        return JSONResponse(_current_definitions(directory))
 
 
 @app.get("/api/jobs/{job_id}/definitions/status")
@@ -708,7 +722,7 @@ def regenerate_definitions(job_id: str, force: bool = False) -> dict:
     """Extract the definitions again if they are not current (`force`: in any case); returns the new status."""
     with _lock:
         directory = _definitions_directory(job_id)
-        _definitions(lambda: definitions.current_definitions(directory, force=force))
+        _current_definitions(directory, force)
         return _definitions(lambda: definitions.definitions_status(directory))
 
 
@@ -723,9 +737,24 @@ def _mapping(call):
 
 
 def _mapping_directory(job_id: str) -> tuple[Path, dict]:
-    """The job directory and its current definitions (extracted again when the legal text changed). Hold `_lock`."""
+    """The job directory and its current definitions, with the stored mapping brought up to date to them. Hold `_lock`."""
     directory = _definitions_directory(job_id)
-    return directory, _definitions(lambda: definitions.current_definitions(directory))
+    return directory, _mapping(lambda: _definitions(lambda: om_refresh.up_to_date(directory)))[0]
+
+
+def _refresh_mapping(directory: Path) -> dict | None:
+    """Before the mapping is used for rules: bring it up to date, whichever page was opened before. Returns what the
+    reviewer still has to look at. A document without an ontology is left alone, and a mapping that cannot be updated never
+    stops the work: its context then says why it is not used. Hold `_lock`."""
+    try:
+        if om.read(directory)[0] is None:
+            return None
+        defs, _ = om_refresh.up_to_date(directory)
+        state, ontology = om.read(directory)
+        return om.update_notice(state, ontology, defs) if state is not None and ontology is not None else None
+    except (definitions.DefinitionsError, om.MappingError) as error:
+        log.warning("the ontology mapping of %s could not be brought up to date: %s", directory.name, error)
+        return None
 
 
 @app.post("/api/jobs/{job_id}/ontology-mapping/ontology")
@@ -762,8 +791,21 @@ def regenerate_ontology_mapping(job_id: str) -> dict:
 def post_ontology_mapping_decision(job_id: str, request: MappingDecisionRequest) -> dict:
     """Accept (with a SKOS relation), reject, mark as having no fitting term, or reset one mapping."""
     with _lock:
-        directory, defs = _mapping_directory(job_id)
+        directory = _definitions_directory(job_id)
+        defs, updated = _mapping(lambda: _definitions(lambda: om_refresh.up_to_date(directory)))
+        if updated:  # the reviewer decided on what was shown before
+            raise HTTPException(409, "The mapping was updated to the current definitions since you opened it. Check this definition "
+                                     "again before deciding.", headers={"X-ODOS-Error": "definitions_changed"})
         _mapping(lambda: om.decide(directory, request, defs))
+        return _mapping(lambda: om.view(directory, defs))
+
+
+@app.post("/api/jobs/{job_id}/ontology-mapping/dismiss-update")
+def dismiss_ontology_mapping_update(job_id: str, at: str) -> dict:
+    """The reviewer has read which mappings the update made `at` returned to review; decisions are not changed."""
+    with _lock:
+        directory, defs = _mapping_directory(job_id)
+        _mapping(lambda: om.dismiss_update(directory, at))
         return _mapping(lambda: om.view(directory, defs))
 
 
@@ -826,6 +868,7 @@ def get_ontology_mapping_llm_context(job_id: str) -> dict:
     """What rule extraction will receive: the accepted mappings that apply, and why others are left out."""
     with _lock:
         directory = _definitions_directory(job_id)
+        _refresh_mapping(directory)
         context = om_context.load(directory)
     if context is None:
         return {"ontology": None, "entries": []}
@@ -1237,7 +1280,9 @@ def _job_alignment(job_id: str, rules: dict) -> tuple[dict | None, str | None]:
     None and why: a document without an ontology simply has none."""
     try:
         with _lock:
-            alignment = om_alignment.alignment_for(_definitions_directory(job_id), rules)
+            directory = _definitions_directory(job_id)
+            _refresh_mapping(directory)
+            alignment = om_alignment.alignment_for(directory, rules)
     except om_alignment.RuleSetIdentityError as error:
         return None, f"No reviewed ontology anchors: {error}."
     except om.MappingError as error:
@@ -1279,7 +1324,9 @@ def get_rule_alignment(job_id: str, ruleSet: Literal["approved", "draft"] = "app
                             headers={"X-ODOS-Error": exc.code})
     try:
         with _lock:
-            alignment = _mapping(lambda: om_alignment.alignment_for(_definitions_directory(job_id), json.loads(data)))
+            directory = _definitions_directory(job_id)
+            _refresh_mapping(directory)
+            alignment = _mapping(lambda: om_alignment.alignment_for(directory, json.loads(data)))
     except om_alignment.RuleSetIdentityError as error:
         raise HTTPException(422, str(error), headers={"X-ODOS-Error": "no_rule_set_identity"}) from None
     if alignment is None:

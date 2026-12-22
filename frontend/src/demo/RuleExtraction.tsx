@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Icon } from "../components/Icon";
 import type { WorkflowStep } from "../components/WorkflowSteps";
 import { useReviewCompletion } from "./WorkflowProgress";
+import { attentionText, updateCauses } from "./ontologyMapping";
 import { WorkflowNav, stepsWithoutRules } from "./WorkflowNav";
 import type { DemoResult } from "./fixtures";
 import {
@@ -323,7 +324,7 @@ export function ontologyMappingsText(context: RuleExtractionPreview["ontologyCon
   if (!context) return "None (no ontology)";
   if (context.definitionsState === "mapping_unreadable") return "None used: the stored ontology mapping cannot be read";
   if (context.definitionsState && context.definitionsState !== "current")
-    return "None used: the definitions are not current. Open Ontology Mapping to update them";
+    return "None used: the definitions of this document could not be brought up to date";
   return `${format(context.applicableMappings)} for ${format(context.definitionsWithMappings)} definitions`;
 }
 
@@ -416,6 +417,10 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
           <div><dt>Output token ceiling for this run</dt><dd>{format(preview.maximumOutputTokens)}</dd></div>
           <div><dt>Accepted ontology mappings</dt><dd>{ontologyMappingsText(preview.ontologyContext, format)}</dd></div>
         </dl>
+        {!!preview.ontologyUpdate?.attention.length && <div className="alert warn rex-mapping-update" role="status">
+          <p>{updateCauses(preview.ontologyUpdate.causes)}. This run does not use {preview.ontologyUpdate.attention.length === 1 ? "this ontology mapping" : `these ${preview.ontologyUpdate.attention.length} ontology mappings`} until somebody checks {preview.ontologyUpdate.attention.length === 1 ? "it" : "them"} in Ontology Mapping. All others are used as before.</p>
+          <ul>{preview.ontologyUpdate.attention.map(a => <li key={`${a.definitionId}${a.objectId}`}>{attentionText(a)}</li>)}</ul>
+        </div>}
         {!!preview.sampleArticles?.length && <div aria-label="Selected extraction articles">
           <h3>Selected articles / § provisions / annexes</h3>
           <ul>{preview.sampleArticles.map(article => <li key={article.id}>{label(article)}</li>)}</ul>

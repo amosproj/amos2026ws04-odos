@@ -31,7 +31,7 @@ class ControlHttpTests(unittest.TestCase):
             app=FastAPI()
             namespace=dict(app=app,Body=Body,HTTPException=HTTPException,rx=rx,json=json,LEGAL_JSON=LEGAL_JSON,
                 _lock=threading.Lock(),_storage=storage,_job=lookup,_jobs={'job':job},
-                _review_db=lambda callback:callback(),_extract_rules=lambda *args:None,
+                _review_db=lambda callback:callback(),_refresh_mapping=lambda directory:None,_extract_rules=lambda *args:None,
                 _rule_executor=SimpleNamespace(submit=lambda function,j,request:submitted.append(request)))
             exec(compile(ast.Module(body=definitions,type_ignores=[]),'extraction_http_handlers','exec'),namespace)
             with patch.object(rx,'load_bedrock_env'),patch.object(rx,'bedrock_settings',return_value=BedrockConfig()),\

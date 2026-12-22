@@ -3,11 +3,11 @@ import { Icon } from "../components/Icon";
 import type { DemoResult } from "./fixtures";
 import "./definition-extraction.css";
 import {
-  HttpError, decideOntologyMapping, downloadOntologyMapping, getOntologyMapping, getOntologyMappingLlmContext, regenerateOntologyMapping,
+  HttpError, decideOntologyMapping, downloadOntologyMapping, getOntologyMapping, getOntologyMappingLlmContext, dismissOntologyMappingUpdate,
   removeOntologyMapping, uploadOntology,
 } from "./live";
 import {
-  type MappingDecisionRequest, type MappingLlmContext, type MappingView, type OntologySource,
+  excludedText, type MappingDecisionRequest, type MappingLlmContext, type MappingView, type OntologySource,
 } from "./ontologyMapping";
 import { MappingReview } from "./MappingReview";
 import { Popover } from "./Popover";
@@ -151,7 +151,7 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
         </div>}
       </header>
       {fileInput}
-      {(loading || busy) && <p className="om-busy" role="status"><span className="om-spinner" aria-hidden="true" />{loading ? "Loading the mapping…" : busy}</p>}
+      {(loading || busy) && <p className="om-busy" role="status"><span className="om-spinner" aria-hidden="true" />{loading ? "Loading the mapping and matching it to the current definitions…" : busy}</p>}
       {error && <p className="alert error" role="alert">{error}</p>}
       {!job && <p className="om-empty-page">Process a real document first to load its extracted definitions.</p>}
 
@@ -169,7 +169,7 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
       </section>}
 
       {view?.rows && ontology && job && <MappingReview view={view} job={job} busy={busy !== null} onDecide={decide}
-        onRegenerate={() => void act("Matching again…", () => regenerateOntologyMapping(job))} />}
+        onDismissUpdate={at => void act("Saving…", () => dismissOntologyMappingUpdate(job, at))} />}
 
       {ontology && <section className="om-output" aria-labelledby="om-output-heading">
         <div><h2 id="om-output-heading">Used in rule extraction</h2><LlmContextSummary context={context} /></div>
@@ -192,15 +192,15 @@ const SOURCES = [
   ["industry", "Industry ontology", "Shared terms and concepts for your industry."],
   ["skip", "No ontology available", "Skip mapping and continue to rule extraction."],
 ] as const;
-const HOW = "Suggestions are computed from names, synonyms, descriptions and the ontology structure, without an LLM. Only an unambiguous name match is accepted automatically (never as an equivalent meaning, and you can undo it); everything else waits for you. The legal wording always prevails over the ontology.";
+const HOW = "Suggestions are computed from names, synonyms, descriptions and the ontology structure, without an LLM. A match is accepted automatically only when the names are the same and the description or the structure of the ontology supports the meaning (never as an equivalent meaning, and you can undo it); everything else waits for you. The legal wording always prevails over the ontology.";
 
 function LlmContextSummary({ context }: { context: MappingLlmContext | null }) {
   if (!context) return <p className="muted">Checking what rule extraction will receive…</p>;
-  const excluded = Object.entries(context.excluded ?? {}).filter(([, n]) => n > 0);
+  const excluded = excludedText(context.excluded ?? {});
   const mappings = context.applicableMappings ?? 0, definitions = context.definitionsWithMappings ?? 0;
   return <div role="status" aria-label="Rule extraction context">
     <p><strong>{mappings} accepted mapping{mappings === 1 ? "" : "s"}</strong> for {definitions} definition{definitions === 1 ? "" : "s"} will be given to rule extraction, only in the requests whose legal text uses the term.</p>
-    {context.definitionsState && context.definitionsState !== "current" && <p className="om-inline-note warn">The definitions are not current ({context.definitionsState}); rule extraction uses no mappings until they are.</p>}
-    {excluded.length > 0 && <p className="muted">Not used: {excluded.map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(" · ")}.</p>}
+    {context.definitionsState && context.definitionsState !== "current" && <p className="om-inline-note warn">{context.definitionsState === "mapping_unreadable" ? "The stored mapping cannot be read" : "The definitions of this document could not be brought up to date"}, so rule extraction uses no mappings.</p>}
+    {excluded && <p className="muted">Not used: {excluded}.</p>}
   </div>;
 }

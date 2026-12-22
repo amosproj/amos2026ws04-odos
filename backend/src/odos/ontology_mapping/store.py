@@ -17,7 +17,14 @@ instead of silently replacing their decision.
 A decision is bound to the ontology term's fingerprint and the definition's fingerprint. When a new ontology version is
 uploaded, a decision is carried over only if its term still exists unchanged; when the legal text changes, a decision
 whose definition changed or disappeared no longer applies. Only accepted decisions that still apply reach rule extraction
-(`applicable`).
+(`classify`).
+
+The suggestions belong to one legal text, extractor and matcher version. When any of them changed, `refresh` matches again
+(`refresh.up_to_date` calls it before every use):
+- decisions of people are kept. One whose definition is the same passage of the same legal text, now only cut differently
+  by a newer extractor, goes on applying; any other changed or missing definition needs a new look;
+- automatic decisions are judged again by the current matcher and withdrawn when they no longer qualify;
+- `update` in the state says what happened and which mappings can no longer be used, until somebody dismisses it.
 """
 
 from __future__ import annotations
@@ -28,13 +35,15 @@ import os
 import re
 import shutil
 import tempfile
+from collections import Counter
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from odos.ontology_mapping.matching import MATCHER_VERSION, auto_acceptable, suggest_all
+from odos.ontology_mapping.matching import AUTO_MEASURES, MATCHER_VERSION, auto_acceptable, suggest_all
 from odos.ontology_mapping.model import PREDICATE_MEANING, Decision, DecisionRequest, Ontology, OntologyTerm, Suggestion
 from odos.ontology_mapping.parsers import OntologyError, parse_ontology
-from odos.ontology_mapping.text import fold
+from odos.ontology_mapping.text import fold, language
 
 DIRECTORY = "ontology_mapping"
 STATE = "state.json"
@@ -75,9 +84,9 @@ def definitions_key(definitions: dict) -> list:
     return [definitions.get("legalJsonSha256"), (definitions.get("extractor") or {}).get("version")]
 
 
-def revision(decisions: list[Decision]) -> str:
-    """The revision of one definition's decisions (sent with a decision to detect a concurrent change)."""
-    return _hash(sorted((d.model_dump() for d in decisions), key=lambda d: d["objectId"] or ""))[:12]
+def revision(decisions: list[Decision], definition: dict) -> str:
+    """The revision of one definition and its decisions (sent with a decision to detect a change since it was shown)."""
+    return _hash([definition_fingerprint(definition), sorted((d.model_dump() for d in decisions), key=lambda d: d["objectId"] or "")])[:12]
 
 
 def _write(path: Path, data: bytes) -> None:
@@ -94,7 +103,7 @@ def _write(path: Path, data: bytes) -> None:
         Path(name).unlink(missing_ok=True)
 
 
-def _write_json(path: Path, value) -> None:
+def write_json(path: Path, value) -> None:
     _write(path, json.dumps(value, ensure_ascii=False, indent=2).encode())
 
 
@@ -165,7 +174,7 @@ def upload(directory: Path, ontology: Ontology, data: bytes, source: str, defini
     directory = Path(directory)
     filename = ontology.filename
     previous_state, previous_ontology = read(directory)
-    decisions, carried, invalidated = [], 0, []
+    decisions, carried, dropped = [], 0, []
     if previous_state and previous_ontology:
         terms = ontology.by_id()
         for raw in previous_state.get("decisions", []):
@@ -180,46 +189,172 @@ def upload(directory: Path, ontology: Ontology, data: bytes, source: str, defini
                     carried += 1
                 decisions.append(d)
             else:
-                invalidated.append({"type": "decision_invalidated", "reason": "ontology_term_changed_or_removed",
-                                    "definitionId": d.definitionId, "objectId": d.objectId, "status": d.status,
-                                    "fromOntology": d.ontologySha256, "toOntology": ontology.sha256})
+                dropped.append(d)
     target = directory / DIRECTORY
     versions = target / VERSIONS
     _write(versions / f"{ontology.sha256}.source", data)
-    _write_json(versions / f"{ontology.sha256}.json", ontology.model_dump())
+    write_json(versions / f"{ontology.sha256}.json", ontology.model_dump())
     history = list((previous_state or {}).get("ontologyHistory", []))
     if previous_state and previous_state.get("ontology", {}).get("sha256") != ontology.sha256:
         old = previous_state["ontology"]
         history.append({"sha256": old["sha256"], "version": old.get("version"), "filename": old.get("filename"), "replacedAt": _now()})
+    # a person has decided on these before: what they refused or corrected is not accepted automatically in another version
+    declined = {*(previous_state or {}).get("autoDeclined", []), *(d.definitionId for d in dropped if d.approval == "human")}
     state = {"stateVersion": STATE_VERSION, "mappingSetId": _mapping_set_id(directory, ontology), "ontologySource": source,
-             "ontology": _summary(ontology), "ontologyHistory": history,
+             "ontology": _summary(ontology), "ontologyHistory": history, "autoDeclined": sorted(declined),
              "decisions": [d.model_dump() for d in _sorted(decisions)]}
     state = auto_accept(_match(state, ontology, definitions), ontology, definitions)
-    _write_json(target / STATE, state)  # the commit point
+    if previous_state and previous_ontology:
+        state["update"] = _notice(previous_state, previous_ontology, definitions, state, ontology, definitions, ["ontology"])
+    write_json(target / STATE, state)  # the commit point
     keep = {ontology.sha256, (previous_state or {}).get("ontology", {}).get("sha256")}
     for path in versions.iterdir():
         if path.name.split(".", 1)[0] not in keep:
             path.unlink(missing_ok=True)
-    for event in invalidated:
-        _event(directory, event)
+    for d in dropped:
+        _event(directory, {"type": "decision_invalidated", "reason": "ontology_term_changed_or_removed", "definitionId": d.definitionId,
+                           "objectId": d.objectId, "status": d.status, "fromOntology": d.ontologySha256, "toOntology": ontology.sha256})
     automatic = sum(d["approval"] == "automatic" for d in state["decisions"])
     if automatic:
         _event(directory, {"type": "automatic_acceptance", "accepted": automatic})
     _event(directory, {"type": "ontology_uploaded", "sha256": ontology.sha256, "version": ontology.version, "format": ontology.format,
-                       "filename": filename, "terms": len(ontology.terms), "decisionsCarried": carried, "decisionsInvalidated": len(invalidated)})
+                       "filename": filename, "terms": len(ontology.terms), "decisionsCarried": carried, "decisionsInvalidated": len(dropped)})
     return state
+
+
+def refresh(directory: Path, definitions: dict, earlier: dict | None = None) -> bool:
+    """Match again when the stored suggestions were made for another legal text or by another extractor or matcher version.
+    `earlier`: the stored definitions before they were extracted again. False when there was nothing to do."""
+    state, ontology = read(directory)
+    if state is None or ontology is None or not suggestions_stale(state, definitions):
+        return False
+    _update(Path(directory), state, ontology, definitions, earlier)
+    return True
 
 
 def regenerate(directory: Path, definitions: dict) -> dict:
-    """Match the current definitions again (after a legal text or extractor change); decisions are kept."""
+    """Match the current definitions again in any case; decisions are kept."""
     state, ontology = _require(directory)
-    before = {(d["definitionId"], d["objectId"]) for d in state.get("decisions", []) if d.get("approval") == "automatic"}
-    state = auto_accept(_match(state, ontology, definitions), ontology, definitions)
-    _write_json(Path(directory) / DIRECTORY / STATE, state)
-    after = {(d["definitionId"], d["objectId"]) for d in state["decisions"] if d.get("approval") == "automatic"}
-    _event(Path(directory), {"type": "suggestions_regenerated", "legalJsonSha256": definitions.get("legalJsonSha256"),
-                             "automaticAccepted": len(after - before), "automaticWithdrawn": len(before - after)})
+    return _update(Path(directory), state, ontology, definitions, None)
+
+
+def _read_again(directory: Path, ontology: Ontology) -> Ontology:
+    """The ontology as this version reads its file: an earlier one may have kept less of it (the languages of a description).
+    The stored form when the file is gone or cannot be read any more."""
+    versions = directory / DIRECTORY / VERSIONS
+    try:
+        found = parse((versions / f"{ontology.sha256}.source").read_bytes(), ontology.filename)
+    except (OSError, MappingError):
+        return ontology
+    if found.sha256 != ontology.sha256:
+        return ontology
+    if found != ontology:
+        write_json(versions / f"{ontology.sha256}.json", found.model_dump())
+    return found
+
+
+def _update(directory: Path, state: dict, ontology: Ontology, definitions: dict, earlier: dict | None) -> dict:
+    causes, before, stored = _causes(state, definitions), state, ontology
+    ontology = _read_again(directory, stored)
+    decisions = [Decision.model_validate(d) for d in before.get("decisions", [])]
+    moved = [_follow(d, definitions, earlier) for d in decisions]
+    state = auto_accept(_match({**before, "ontology": _summary(ontology), "decisions": [d.model_dump() for d in moved]}, ontology, definitions), ontology, definitions)
+    state["update"] = _notice(before, stored, earlier, state, ontology, definitions, causes)
+    write_json(directory / DIRECTORY / STATE, state)
+    was, now = ({(d["definitionId"], d["objectId"]) for d in x.get("decisions", []) if d.get("approval") == "automatic"} for x in (before, state))
+    _event(directory, {"type": "suggestions_regenerated", "causes": causes, "legalJsonSha256": definitions.get("legalJsonSha256"),
+                       "extractorVersion": definitions_key(definitions)[1], "matcherVersion": MATCHER_VERSION,
+                       "automaticAccepted": len(now - was), "automaticWithdrawn": len(was - now),
+                       "decisionsFollowed": [[d.definitionId, d.objectId] for old, d in zip(decisions, moved) if d != old],
+                       "attention": state["update"]["attention"]})
     return state
+
+
+def _notice(before: dict, old_ontology: Ontology, old_definitions: dict | None, after: dict, ontology: Ontology, definitions: dict,
+            causes: list[str]) -> dict:
+    """What an update has to tell the reviewer: every mapping that was used before and is not any more, and the entries of an
+    earlier update that nobody has read yet."""
+    unread, names = before.get("update") or {}, {s["definitionId"]: s["term"] for s in before.get("suggestions", [])}
+    kept = {(d.definitionId, d.objectId): d for d in map(Decision.model_validate, after["decisions"])}
+    attention = []
+    for old in map(Decision.model_validate, before.get("decisions", [])):
+        now = kept.get((old.definitionId, old.objectId))
+        if old.approval == "automatic":
+            reason = "automatic_match_withdrawn" if now is None else None
+        else:
+            reason = "ontology_term_changed" if now is None else outdated(now, ontology, definitions)
+        # already unusable before this update and reported then: not reported again
+        if reason and not (unread and old_definitions is not None and outdated(old, old_ontology, old_definitions)):
+            attention.append(_attention(old, reason, names, old_ontology))
+    known = {(a["definitionId"], a["objectId"]) for a in attention}
+    waiting = [a for a in unread.get("attention", []) if (a["definitionId"], a["objectId"]) not in known]
+    at = datetime.now(timezone.utc).isoformat()  # to the microsecond: it identifies the notice when it is dismissed
+    return {"at": at, "causes": [c for c in unread.get("causes", []) if waiting and c not in causes] + causes, "attention": waiting + attention}
+
+
+def _causes(state: dict, definitions: dict) -> list[str]:
+    """Why the stored suggestions are out of date; empty while they are current."""
+    stored, (legal_sha, extractor) = state.get("definitions") or {}, definitions_key(definitions)
+    return [cause for cause, changed in (
+        ("legal_text", stored.get("legalJsonSha256") != legal_sha), ("definition_extractor", stored.get("extractorVersion") != extractor),
+        ("matcher", (state.get("matcher") or {}).get("version") != MATCHER_VERSION)) if changed]
+
+
+def _follow(d: Decision, definitions: dict, earlier: dict | None) -> Decision:
+    """The decision bound to the current form of its definition, when only the extraction changed: the same legal text, the
+    same term at the same place, and one form of the text contains the other. Otherwise the decision as it is."""
+    if d.approval != "human" or not earlier or earlier.get("legalJsonSha256") != definitions.get("legalJsonSha256"):
+        return d
+    old, new = (next((x for x in ds.get("definitions", []) if x.get("id") == d.definitionId), None) for ds in (earlier, definitions))
+    if old is None or new is None or definition_fingerprint(old) != d.definitionFingerprint:
+        return d
+    a, b = (" ".join((x.get("text") or "").split()) for x in (old, new))
+    if not a or not b or (a not in b and b not in a):
+        return d
+    return d.model_copy(update={"definitionFingerprint": definition_fingerprint(new)})
+
+
+def _attention(d: Decision, reason: str, names: dict[str, str], ontology: Ontology) -> dict:
+    """One mapping that cannot be used any more, in words that stay readable when its definition or term is gone."""
+    term = ontology.by_id().get(d.objectId) if d.objectId else None
+    return {"definitionId": d.definitionId, "term": names.get(d.definitionId), "objectId": d.objectId,
+            "objectLabel": term.label if term else None, "status": d.status, "approval": d.approval, "reason": reason}
+
+
+def update_notice(state: dict, ontology: Ontology, definitions: dict) -> dict | None:
+    """What the last updates of the mapping returned to the reviewer and nobody has looked at since (`_settle`), or None. An
+    entry is also done when its decision applies again, and an automatic one when the definition has a mapping that is used."""
+    current = [d for d in map(Decision.model_validate, state.get("decisions", [])) if outdated(d, ontology, definitions) is None]
+    pairs, mapped = {(d.definitionId, d.objectId) for d in current}, {d.definitionId for d in current if d.status != "rejected"}
+    update = state.get("update") or {}
+    attention = [a for a in update.get("attention", []) if (a["definitionId"], a["objectId"]) not in pairs
+                 and not (a["approval"] == "automatic" and a["definitionId"] in mapped)]
+    return {**update, "attention": attention} if attention else None
+
+
+def _settle(state: dict, request: DecisionRequest) -> dict:
+    """The state without the entries of the update notice that this decision answers: all of the definition when it has no
+    fitting term, one when a mapping is rejected or reset. A new mapping answers all but the other approvals of a person:
+    a definition can have several mappings, and those are still not used."""
+    update = state.get("update")
+    if not update:
+        return state
+
+    def answered(a: dict) -> bool:
+        approved = a["status"] == "accepted" and a["approval"] != "automatic"
+        return a["definitionId"] == request.definitionId and (
+            a["objectId"] == request.objectId or request.action == "unmappable" or request.action == "accept" and not approved)
+    return {**state, "update": {**update, "attention": [a for a in update["attention"] if not answered(a)]}}
+
+
+def dismiss_update(directory: Path, at: str) -> None:
+    """The reviewer has read the notice of the update made `at`; one made since then stays. The decisions themselves stay as
+    they are."""
+    state, _ = _require(directory)
+    update = state.get("update") or {}
+    if update.get("attention") and update["at"] == at:
+        write_json(Path(directory) / DIRECTORY / STATE, {**state, "update": {**update, "attention": []}})
+        _event(Path(directory), {"type": "update_notice_dismissed"})
 
 
 def remove(directory: Path) -> None:
@@ -260,14 +395,19 @@ def auto_accept(state: dict, ontology: Ontology, definitions: dict) -> dict:
     current = {d["id"]: d for d in definitions.get("definitions", [])}
     suggestions = {s["definitionId"]: s for s in state.get("suggestions", [])}
     declined = set(state.get("autoDeclined", []))
+    terms = ontology.by_id()
+
+    def qualifies(d: Decision) -> bool:
+        choice = auto_choice(suggestions.get(d.definitionId) or {}, current.get(d.definitionId) or {}, terms)
+        return choice is not None and (choice["objectId"], choice["suggestedPredicate"]) == (d.objectId, d.predicate)
+
     kept, fresh = [], []
     for raw in state.get("decisions", []):
         d = Decision.model_validate(raw)
-        if d.approval == "automatic" and (outdated(d, ontology, definitions) or d.definitionId in declined):
+        if d.approval == "automatic" and (outdated(d, ontology, definitions) or d.definitionId in declined or not qualifies(d)):
             continue
         kept.append(d)
     having = {d.definitionId for d in kept}
-    terms = ontology.by_id()
     for definition_id, definition in current.items():
         if definition_id in having or definition_id in declined:
             continue
@@ -286,9 +426,13 @@ def _sorted(decisions: list[Decision]) -> list[Decision]:
     return sorted(decisions, key=lambda d: (d.definitionId, d.objectId or ""))
 
 
+def made_for(state: dict, definitions: dict) -> bool:
+    """Whether the stored suggestions and decisions belong to these definitions (whatever the matcher version)."""
+    return not {"legal_text", "definition_extractor"} & set(_causes(state, definitions))
+
+
 def suggestions_stale(state: dict, definitions: dict) -> bool:
-    stored = state.get("definitions") or {}
-    return [stored.get("legalJsonSha256"), stored.get("extractorVersion")] != definitions_key(definitions)
+    return bool(_causes(state, definitions))
 
 
 def decide(directory: Path, request: DecisionRequest, definitions: dict) -> None:
@@ -306,18 +450,18 @@ def decide(directory: Path, request: DecisionRequest, definitions: dict) -> None
     decisions = [Decision.model_validate(d) for d in state.get("decisions", [])]
     mine = [d for d in decisions if d.definitionId == request.definitionId]
     others = [d for d in decisions if d.definitionId != request.definitionId]
-    if request.expectedRevision is not None and request.expectedRevision != revision(mine):
-        raise MappingError(409, "decision_conflict", "The decisions on this definition were changed meanwhile (in another "
-                                                     "tab or by another reviewer). Reload and check them before deciding.")
+    if request.expectedRevision is not None and request.expectedRevision != revision(mine, definition):
+        raise MappingError(409, "decision_conflict", "This definition or its decisions were changed meanwhile (in another "
+                                                     "tab or by another reviewer). Check them again before deciding.")
     suggestion: dict = next((s for s in state.get("suggestions", []) if s["definitionId"] == request.definitionId), {})
     candidates = {c["objectId"]: c for c in suggestion.get("candidates", [])}
     if request.action == "reset":
         kept = [d for d in mine if d.objectId != request.objectId]
         if len(kept) == len(mine):
             raise MappingError(404, "no_decision", "There is no decision to reset for this pair.")
-        if any(d.approval == "automatic" and d.objectId == request.objectId for d in mine):  # do not accept it again
-            state = {**state, "autoDeclined": sorted({*state.get("autoDeclined", []), request.definitionId})}
-        _save_decisions(directory, state, others + kept)
+        # whoever made it: a person has taken it back, so the matcher does not accept it on its own again
+        state = {**state, "autoDeclined": sorted({*state.get("autoDeclined", []), request.definitionId})}
+        _save_decisions(directory, _settle(state, request), others + kept)
         _event(directory, {"type": "decision_reset", "definitionId": request.definitionId, "objectId": request.objectId,
                            "reviewer": request.reviewer.strip() or None})
         return
@@ -335,8 +479,9 @@ def decide(directory: Path, request: DecisionRequest, definitions: dict) -> None
         if any(d.status == "unmappable" for d in mine):
             mine = [d for d in mine if d.status != "unmappable"]
     elif request.action == "unmappable":
-        if any(d.status == "accepted" for d in mine):
+        if any(d.status == "accepted" and outdated(d, ontology, definitions) is None for d in mine):
             raise MappingError(409, "accepted_mappings_exist", "Reset the accepted mappings of this definition first.")
+        mine = [d for d in mine if d.status != "accepted"]  # the rest were made on another form of the definition or the term
     status = {"accept": "accepted", "reject": "rejected", "unmappable": "unmappable"}[request.action]
     predicate = request.predicate
     if request.action in ("accept", "reject") and predicate is None:  # the relation that was proposed; a manual term: close
@@ -351,13 +496,13 @@ def decide(directory: Path, request: DecisionRequest, definitions: dict) -> None
                         origin="suggestion" if object_id in candidates or object_id is None else "manual",
                         score=candidates.get(object_id, {}).get("score") if object_id else None)
     mine = [d for d in mine if d.objectId != object_id] + [decision]
-    _save_decisions(directory, state, others + mine)
+    _save_decisions(directory, _settle(state, request), others + mine)
     _event(directory, {"type": "decision", **decision.model_dump()})
 
 
 def _save_decisions(directory: Path, state: dict, decisions: list[Decision]) -> None:
     state = {**state, "decisions": [d.model_dump() for d in _sorted(decisions)]}
-    _write_json(Path(directory) / DIRECTORY / STATE, state)
+    write_json(Path(directory) / DIRECTORY / STATE, state)
 
 
 def history(directory: Path) -> list[dict]:
@@ -399,6 +544,18 @@ def classify(decision: Decision, ontology: Ontology, definitions: dict) -> str |
     return outdated(decision, ontology, definitions)
 
 
+def language_gap(definitions: dict, ontology: Ontology, suggestions: Iterable[dict]) -> dict | None:
+    """The languages of the document and of the ontology when the ontology says nothing in that of the document and no term
+    bears one of its names: matching compares words, so terms can hardly be found and have to be chosen by hand."""
+    if any(e["measure"] in AUTO_MEASURES for s in suggestions for c in s["candidates"] for e in c["evidence"]):
+        return None
+    read_as = Counter(found for d in definitions.get("definitions", []) if (found := language((d.get("definiens") or {}).get("text") or d.get("text") or "")))
+    spoken = {(x.lang or language(x.value) or "")[:2].lower() for t in ontology.terms for x in (*t.labels, *t.descriptions)} - {""}
+    if not read_as or not spoken or read_as.most_common(1)[0][0] in spoken:
+        return None
+    return {"document": read_as.most_common(1)[0][0], "ontology": sorted(spoken)}
+
+
 def view(directory: Path, definitions: dict) -> dict:
     """The state with every definition as a review row: candidates (with their ontology terms), decisions, warnings
     and whether its accepted mappings apply. Without an ontology: `{"ontology": null}`."""
@@ -408,22 +565,25 @@ def view(directory: Path, definitions: dict) -> dict:
     terms = ontology.by_id()
     suggestions = {s["definitionId"]: s for s in state.get("suggestions", [])}
     decisions = [Decision.model_validate(d) for d in state.get("decisions", [])]
+    notice = update_notice(state, ontology, definitions)
+    returned = {a["definitionId"]: a["reason"] for a in (notice or {}).get("attention", [])}
     rows, counts = [], {"accepted": 0, "rejected": 0, "pending": 0, "unmappable": 0, "noCandidates": 0, "applicable": 0,
                         "auto": 0, "approved": 0, "review": 0, "unmatched": 0}
     for definition in definitions.get("definitions", []):
         suggestion = suggestions.get(definition["id"]) or Suggestion(definitionId=definition["id"], term=definition["term"]["original"],
                                                                      status="no_match", candidates=[]).model_dump()
         mine = [d for d in decisions if d.definitionId == definition["id"]]
-        decided = {d.objectId for d in mine}
         objects = sorted({c["objectId"] for c in suggestion["candidates"]} | {d.objectId for d in mine if d.objectId})
-        row_decisions = []
+        row_decisions, current = [], []  # current: made on this definition and term; the others are shown, but need a new look
         for d in mine:
-            reason = classify(d, ontology, definitions) if d.status == "accepted" else None
+            reason = outdated(d, ontology, definitions)
+            current += [d] if reason is None else []
             row_decisions.append({**d.model_dump(), "applies": d.status == "accepted" and reason is None, "notApplicableReason": reason})
             counts["applicable"] += d.status == "accepted" and reason is None
-        if any(d.status == "accepted" for d in mine):
+        decided = {d.objectId for d in current}
+        if any(d.status == "accepted" for d in current):
             status = "accepted"
-        elif any(d.status == "unmappable" for d in mine):
+        elif any(d.status == "unmappable" for d in current):
             status = "unmappable"
         elif suggestion["candidates"] and all(c["objectId"] in decided for c in suggestion["candidates"]):
             status = "rejected"
@@ -433,21 +593,21 @@ def view(directory: Path, definitions: dict) -> dict:
         counts["noCandidates"] += not suggestion["candidates"]
         # the reviewer's view of the row: matched by the matcher, approved by a human, to review, or without any candidate
         if status == "accepted":
-            lane = "approved" if any(d.status == "accepted" and d.approval == "human" for d in mine) else "auto"
+            lane = "approved" if any(d.status == "accepted" and d.approval == "human" for d in current) else "auto"
         elif status == "pending":
             lane = "review" if suggestion["candidates"] else "unmatched"
         else:
             lane = status
         if lane != status:  # rejected and unmappable are both a status and a lane: count them once
             counts[lane] += 1
-        rows.append({"definition": _definition_summary(definition), "status": status, "lane": lane, "revision": revision(mine),
-                     "suggestionStatus": suggestion["status"],
+        rows.append({"definition": _definition_summary(definition), "status": status, "lane": lane, "revision": revision(mine, definition),
+                     "suggestionStatus": suggestion["status"], "returned": returned.get(definition["id"]),
                      "warnings": suggestion.get("warnings", []), "candidates": suggestion["candidates"],
                      "decisions": row_decisions, "terms": {i: _term_summary(terms[i], terms) for i in objects if i in terms}})
-    stale = suggestions_stale(state, definitions)
     return {"ontology": state["ontology"], "ontologySource": state.get("ontologySource"), "ontologyHistory": state.get("ontologyHistory", []),
             "mappingSetId": state["mappingSetId"], "matcher": state.get("matcher"), "generatedAt": state.get("generatedAt"),
-            "definitions": state.get("definitions"), "suggestionsStale": stale, "counts": counts, "rows": rows,
+            "definitions": state.get("definitions"), "suggestionsStale": suggestions_stale(state, definitions), "update": notice,
+            "languageGap": language_gap(definitions, ontology, suggestions.values()), "counts": counts, "rows": rows,
             "predicates": [{"id": p, "meaning": m} for p, m in PREDICATE_MEANING.items()]}
 
 

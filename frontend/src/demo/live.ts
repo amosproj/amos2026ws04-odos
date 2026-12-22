@@ -1,7 +1,7 @@
 import type { DocElement, DocumentModel } from "../types";
 import { findNode, forPresentation, toJsonText } from "./excerpts.mjs";
 import type { DefinitionsDocument, DefinitionsStatus } from "./definitions";
-import type { MappingDecisionRequest, MappingLlmContext, MappingView, OntologySource, OntologyTermSummary } from "./ontologyMapping";
+import type { MappingDecisionRequest, MappingLlmContext, MappingUpdate, MappingView, OntologySource, OntologyTermSummary } from "./ontologyMapping";
 import type { DemoResult } from "./fixtures";
 import { isRule3, isRuleSet3, srcElement } from "./rule3";
 
@@ -358,6 +358,8 @@ export interface RuleExtractionPreview {
   replacedRules?: { ruleJsonVersion: string; rules: number } | null;
   /** The reviewed ontology mappings this run gives the model (null: no ontology for this document). */
   ontologyContext?: { applicableMappings: number; definitionsWithMappings: number; excluded: Record<string, number>; definitionsState?: string } | null;
+  /** Mappings that an update made unusable until somebody checks them (null: none). */
+  ontologyUpdate?: MappingUpdate | null;
 }
 const extractionBody = (maxModelCalls: 1 | 3, articleIds: string[] | null) => JSON.stringify({ maxModelCalls, articleIds });
 export const previewRuleExtraction = (jobId: string, maxModelCalls: 1 | 3, articleIds: string[] | null = null) =>
@@ -686,7 +688,9 @@ export function uploadOntology(job: string, file: File, source: OntologySource, 
   body.append("source", source);
   return call<MappingView>(`${mappingUrl(job)}/ontology`, { method: "POST", body, signal });
 }
-export const regenerateOntologyMapping = (job: string) => call<MappingView>(`${mappingUrl(job)}/regenerate`, { method: "POST" });
+/** The reviewer has read which mappings the update made `at` returned to review (a later notice stays); no decision changes. */
+export const dismissOntologyMappingUpdate = (job: string, at: string) =>
+  call<MappingView>(`${mappingUrl(job)}/dismiss-update?at=${encodeURIComponent(at)}`, { method: "POST" });
 export const decideOntologyMapping = (job: string, decision: MappingDecisionRequest) =>
   call<MappingView>(`${mappingUrl(job)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(decision) });
 export const removeOntologyMapping = (job: string) => request(mappingUrl(job), { method: "DELETE" }).then(() => undefined);

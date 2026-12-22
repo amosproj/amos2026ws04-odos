@@ -2,8 +2,8 @@ import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "r
 import { Icon, type IconName } from "../components/Icon";
 import { searchOntologyTerms } from "./live";
 import {
-  LANE_LABELS, LANE_ORDER, MATCH_QUALITY_HINT, PREDICATE_HINTS, PREDICATE_LABELS, evidenceText, matchQuality, notApplicableText, scopeText,
-  uncertaintyText, warningText,
+  LANE_LABELS, LANE_ORDER, MATCH_QUALITY_HINT, PREDICATE_HINTS, PREDICATE_LABELS, attentionText, evidenceText, languageName, matchQuality, meaningInDoubt,
+  notApplicableText, pointsToCheck, scopeText, updateCauses,
   type Lane, type MappingDecisionRequest, type MappingRow, type MappingView, type OntologyTermSummary, type Predicate,
 } from "./ontologyMapping";
 import { Popover } from "./Popover";
@@ -46,25 +46,31 @@ function choicesOf(row: MappingRow, found: OntologyTermSummary[] | null): Choice
   return choices;
 }
 
-/** The term a row proposes in the list: what was accepted, else the best candidate. */
-function headlineOf(row: MappingRow): string | null {
-  const id = row.decisions.find(x => x.status === "accepted" && x.objectId)?.objectId ?? row.candidates[0]?.objectId ?? null;
-  return id ? row.terms[id]?.label ?? id : null;
+/** The term a definition is shown with, in the list and in the detail: the accepted one, else an approval that needs a new
+ *  look, else the best candidate that nobody rejected, else the first. */
+function leadOf(row: MappingRow): string | null {
+  const accepted = row.decisions.filter(x => x.status === "accepted" && x.objectId);
+  const rejected = new Set(row.decisions.filter(x => x.status === "rejected" && !x.notApplicableReason).map(x => x.objectId));
+  return (accepted.find(x => !x.notApplicableReason) ?? accepted[0] ?? row.candidates.find(c => !rejected.has(c.objectId)) ?? row.candidates[0])?.objectId ?? null;
 }
+const headlineOf = (row: MappingRow) => {
+  const id = row.lane === "unmappable" ? null : leadOf(row);
+  return id ? row.terms[id]?.label ?? id : null;
+};
 
 const searchText = (row: MappingRow) => [row.definition.term, ...row.definition.aliases, row.definition.citation ?? "", row.definition.text ?? "",
   ...Object.values(row.terms).flatMap(t => [t.label, ...t.synonyms])].join("\n").toLowerCase();
 
 const QUALITY_ICON: Record<string, IconName> = { strong: "check", moderate: "info", weak: "alert", manual: "user" };
-function Quality({ score }: { score: number | null }) {
-  const q = score === null ? { level: "manual", label: "Found by search" } : matchQuality(score);
+function Quality({ score, doubted }: { score: number | null; doubted: boolean }) {
+  const q = score === null ? { level: "manual", label: "Found by search" } : matchQuality(score, doubted);
   return <span className="om-quality" data-level={q.level} title={score === null ? "Found with the ontology search" : MATCH_QUALITY_HINT}>
     <span className="om-quality-icon"><Icon name={QUALITY_ICON[q.level]} size={12} /></span>{q.label}</span>;
 }
 
-export function MappingReview({ view, job, busy, onDecide, onRegenerate }: {
+export function MappingReview({ view, job, busy, onDecide, onDismissUpdate }: {
   view: MappingView; job: string; busy: boolean;
-  onDecide: (body: MappingDecisionRequest) => Promise<string | null>; onRegenerate: () => void;
+  onDecide: (body: MappingDecisionRequest) => Promise<string | null>; onDismissUpdate: (at: string) => void;
 }) {
   const rows = view.rows ?? [];
   const lanesOf = (lanes: Lane[]) => rows.filter(r => lanes.includes(r.lane)).length;
@@ -142,15 +148,20 @@ export function MappingReview({ view, job, busy, onDecide, onRegenerate }: {
   return <section className="om-review" aria-label="Review definition mappings">
     <div className="om-metrics">
       <div className="om-metric" title="Definitions extracted from the legal document"><strong>{total}</strong><span>Definitions</span></div>
-      <div className="om-metric tone-auto" title="Matched automatically by an unambiguous name match, not yet confirmed by a person"><strong>{auto}</strong><span>Auto-matched</span></div>
+      <div className="om-metric tone-auto" title="Matched automatically because the names are the same and the context supports the meaning, not yet confirmed by a person"><strong>{auto}</strong><span>Auto-matched</span></div>
       <div className="om-metric tone-wait" title="Suggestions and unmatched definitions that wait for a person"><strong>{awaiting}</strong><span>Awaiting review</span></div>
       <div className="om-metric" title="Approved, rejected or marked as having no matching term by a person"><strong>{reviewed}</strong><span>Reviewed</span></div>
     </div>
     <div className="om-progress" role="img" aria-label={`${reviewed} reviewed, ${auto} auto-matched, ${awaiting} awaiting review of ${total} definitions`}>
       <i className="done" style={{ flexGrow: reviewed }} /><i className="auto" style={{ flexGrow: auto }} /><i className="wait" style={{ flexGrow: awaiting }} />
     </div>
-    {view.suggestionsStale && <p className="om-banner" role="alert"><Icon name="alert" size={16} /><span>The legal text changed since these suggestions were made.</span>
-      <button type="button" className="btn" disabled={busy} onClick={onRegenerate}>Match again</button></p>}
+    {view.update && view.update.attention.length > 0 && <div className="om-banner" role="status" aria-label="Mapping update"><Icon name="alert" size={16} />
+      <div><p>{updateCauses(view.update.causes)}. {view.update.attention.length === 1 ? "One mapping needs" : `${view.update.attention.length} mappings need`} a new look and {view.update.attention.length === 1 ? "is" : "are"} not used until then. All other decisions were kept.</p>
+        <ul>{view.update.attention.map(a => <li key={`${a.definitionId}${a.objectId}`}>{rows.some(r => r.definition.id === a.definitionId)
+          ? <button type="button" className="link" onClick={() => { switchTab("all"); setQuery(""); setSelectedId(a.definitionId); setNotice(null); revealDetail(); }}>{attentionText(a)}</button> : attentionText(a)}</li>)}</ul></div>
+      <button type="button" className="btn" disabled={busy} onClick={() => onDismissUpdate(view.update!.at)}>Dismiss</button></div>}
+    {view.languageGap && <p className="om-banner" role="status" aria-label="Language of the ontology"><Icon name="info" size={16} />
+      <span>The document is in {languageName(view.languageGap.document)}, the ontology only in {view.languageGap.ontology.map(languageName).join(" and ")}. Terms are matched by their words, so few or none are found. Search the ontology for each term, or upload a version with {languageName(view.languageGap.document)} labels.</span></p>}
 
     <div className="om-bar">
       <div className="om-tabs" role="tablist" aria-label="Show definitions">
@@ -195,7 +206,7 @@ export function MappingReview({ view, job, busy, onDecide, onRegenerate }: {
                 {bulk && row.lane === "auto" && <input type="checkbox" className="om-check" aria-label={`Select ${row.definition.term}`} checked={checked.has(id)} onChange={() => toggle(id)} />}
                 <button type="button" data-id={id} aria-current={on ? "true" : undefined} tabIndex={on ? 0 : -1} onClick={() => { setSelectedId(id); setNotice(null); revealDetail(); }}>
                   <span className="om-row-term">{row.definition.term}</span>
-                  <span className={`om-row-match${head ? "" : " none"}`}>{head ?? "No match found"}</span>
+                  <span className={`om-row-match${head ? "" : " none"}`}>{head ?? (row.lane === "unmappable" ? "No matching term" : "No match found")}</span>
                   <span className={`om-dot lane-${row.lane}`} title={LANE_LABELS[row.lane]}><span className="sr-only">{LANE_LABELS[row.lane]}</span></span>
                 </button>
               </li>;
@@ -223,21 +234,21 @@ function Detail({ row, view, job, busy, draft, onDraft, onDecide, position, tota
   const [fullText, setFullText] = useState(false);
   const long = (d.text?.length ?? 0) > 480;
   const choices = choicesOf(row, draft.found);
-  const decisionFor = (objectId: string | null) => row.decisions.find(x => x.objectId === objectId);
+  // a decision on another version of the definition or the term is shown, but it is open again
+  const current = row.decisions.filter(x => !x.notApplicableReason);
+  const decisionFor = (objectId: string | null) => current.find(x => x.objectId === objectId);
   const unmappable = decisionFor(null);
-  const accepted = row.decisions.filter(x => x.status === "accepted");
+  const accepted = current.filter(x => x.status === "accepted");
   // a rejected candidate gives way to the next one that is still open
-  const focusId = (draft.focus && choices.some(c => c.id === draft.focus) ? draft.focus : null) ?? accepted[0]?.objectId
-    ?? (choices.find(c => decisionFor(c.id)?.status !== "rejected") ?? choices[0])?.id ?? null;
+  const focusId = (draft.focus && choices.some(c => c.id === draft.focus) ? draft.focus : null) ?? leadOf(row) ?? choices[0]?.id ?? null;
   const focus = choices.find(c => c.id === focusId) ?? null;
   const decision = focus ? decisionFor(focus.id) : undefined;
-  const relation = focus ? draft.relations[focus.id] ?? decision?.predicate ?? focus.suggested : "skos:relatedMatch";
+  const earlier = row.decisions.find(x => x.notApplicableReason && (x.objectId === null || x.objectId === focus?.id));
+  const relation = focus ? draft.relations[focus.id] ?? decision?.predicate ?? earlier?.predicate ?? focus.suggested : "skos:relatedMatch";
   const others = choices.filter(c => c.id !== focusId);
   const t = focus?.term;
   const decided = Boolean(decision && decision.approval === "human") || Boolean(unmappable);
-  // a warning already says what its definition flag says
-  const flags = d.uncertainty.filter(u => !row.warnings.includes(`definition_${u}`));
-  const reasons = [...row.warnings.map(warningText), ...flags.map(uncertaintyText)];
+  const reasons = pointsToCheck(row, focusId);
 
   const send = async (body: Omit<MappingDecisionRequest, "definitionId" | "comment">, what: string, advance = false) => {
     setRowError(null);
@@ -258,11 +269,14 @@ function Detail({ row, view, job, busy, draft, onDraft, onDecide, position, tota
   if (unmappable) status = { tone: "muted", icon: "ban", title: "Marked: no matching term exists.", body: <>{unmappable.reviewer || "Reviewer not named"} · {when(unmappable.decidedAt)}{unmappable.comment && ` · ${unmappable.comment}`}</> };
   else if (decision?.status === "accepted" && decision.approval === "human") status = { tone: "ok", icon: "check", title: `Approved as ${PREDICATE_LABELS[decision.predicate ?? "skos:relatedMatch"]}.`, body: <>{decision.reviewer || "Reviewer not named"} · {when(decision.decidedAt)}{decision.comment && <> · {decision.comment}</>}</> };
   else if (decision?.status === "rejected") status = { tone: "muted", icon: "x", title: `Rejected as ${PREDICATE_LABELS[decision.predicate ?? "skos:relatedMatch"]}.`, body: <>{decision.reviewer || "Reviewer not named"} · {when(decision.decidedAt)}{decision.comment && <> · {decision.comment}</>}{others.length > 0 ? ". Look at the alternatives, or mark that no term fits." : ""}</> };
-  else if (decision?.approval === "automatic") status = { tone: "info", icon: "sparkle", title: `Matched automatically as ${PREDICATE_LABELS[decision.predicate ?? "skos:relatedMatch"]}.`, body: "Not yet confirmed by a person. The names match unambiguously, so rule extraction already uses it: approve it or reject it." };
+  else if (decision?.approval === "automatic") status = { tone: "info", icon: "sparkle", title: `Matched automatically as ${PREDICATE_LABELS[decision.predicate ?? "skos:relatedMatch"]}.`, body: "Not yet confirmed by a person. The names are the same and nothing speaks against the meaning, so rule extraction already uses it: approve it or reject it." };
+  else if (earlier) status = { tone: "warn", icon: "info", title: `Your earlier decision (${earlier.status === "accepted" ? "approved" : earlier.status === "rejected" ? "rejected" : "no matching term"}) needs a new look.`,
+    body: <>Not used by rule extraction: {notApplicableText(earlier.notApplicableReason)}. {earlier.reviewer || "Reviewer not named"} · {when(earlier.decidedAt)}{earlier.comment && ` · ${earlier.comment}`}</> };
   else if (!focus) status = { tone: "warn", icon: "info", title: "This definition needs your attention.", body: "Search the ontology yourself, or confirm that no term fits." };
   else status = { tone: "warn", icon: "info", title: "This definition needs your attention.", body: reasons.length ? null : "Nobody has confirmed this suggestion yet. Check that it means the same as the legal definition." };
-  const extra = <>{decision?.status === "accepted" && !decision.applies && <li className="warn">Not used by rule extraction: {notApplicableText(decision.notApplicableReason)}.</li>}
-    {decision?.carriedFrom && <li>Decision kept from an earlier ontology version.</li>}</>;
+  const withdrawn = row.returned === "automatic_match_withdrawn" && !decision && row.lane === "review";
+  const notes = [...(withdrawn ? ["This was matched automatically before. It does not meet the current criteria, so please decide."] : []),
+    ...(status.tone === "warn" || status.tone === "info" ? reasons : []), ...(decision?.carriedFrom ? ["Decision kept from an earlier ontology version."] : [])];
 
   return <article className="om-detail map-detail" aria-label={`Definition ${d.term}`}>
     <div className="om-detail-top">
@@ -281,14 +295,14 @@ function Detail({ row, view, job, busy, draft, onDraft, onDecide, position, tota
     <p className="om-scope">{scopeText(d.scope)}{d.aliases.length > 0 && <> · Also called {d.aliases.join(", ")}</>}</p>
 
     <section className="om-match map-match" aria-label="Suggested match">
-      <h4 className="om-eyebrow">{decision?.status === "accepted" && decision.approval === "human" ? "Approved match" : decision?.status === "rejected" ? "Rejected match" : focus ? "Recommended match" : "Ontology match"}</h4>
+      <h4 className="om-eyebrow">{decision?.status === "accepted" && decision.approval === "human" ? "Approved match" : decision?.status === "rejected" ? "Rejected match" : focus ? (unmappable ? "Suggested match" : "Recommended match") : "Ontology match"}</h4>
       {focus ? <div className={`om-match-card${decision ? ` ${decision.status}` : ""}`}>
         <div className="om-match-head">
           <span className="om-match-icon" aria-hidden="true"><Icon name={t?.kind === "class" ? "branch" : "link"} size={20} /></span>
           <div className="om-match-name">
             <p className="map-term">{t?.label ?? focus.id}</p>
             <p className="om-match-meta">{t ? <>{kindLabel(t.kind)}{t.owner ? ` of ${t.owner.label}` : ""}{t.range ? ` → ${t.range.label}` : ""}{t.parents.length ? ` · Subclass of ${t.parents.map(p => p.label).join(", ")}` : ""}</> : "Ontology term"}</p>
-            <Quality score={focus.score} />
+            <Quality score={focus.score} doubted={meaningInDoubt(row, focus.id)} />
           </div>
         </div>
         {t?.description && <p className="om-match-desc">{t.description}</p>}
@@ -308,8 +322,7 @@ function Detail({ row, view, job, busy, draft, onDraft, onDecide, position, tota
         <Icon name={status.icon} size={17} />
         <div><p className="om-status-title">{status.title}</p>
           {status.body && <p>{status.body}</p>}
-          {(reasons.length > 0 && (status.tone === "warn" || status.tone === "info")) || (decision && (!decision.applies || decision.carriedFrom))
-            ? <ul className="om-reasons map-notes" aria-label="Points to check">{status.tone === "warn" || status.tone === "info" ? reasons.map(r => <li key={r}>{r}</li>) : null}{extra}</ul> : null}
+          {notes.length > 0 && <ul className="om-reasons map-notes" aria-label="Points to check">{notes.map(n => <li key={n}>{n}</li>)}</ul>}
         </div>
       </div>}
       {rowError && <p className="alert error" role="alert">{rowError}</p>}
@@ -357,10 +370,10 @@ function Detail({ row, view, job, busy, draft, onDraft, onDecide, position, tota
         </div>
         {searchError && <p className="alert error" role="alert">{searchError}</p>}
         {draft.found && foundNew.length === 0 && <p className="muted">No other term matches “{draft.query}”.</p>}
-        {foundNew.length > 0 && <Alternatives items={choices.filter(c => foundNew.some(f => f.id === c.id))} decisionFor={decisionFor} onUse={id => onDraft({ focus: id, open: null })} />}
+        {foundNew.length > 0 && <Alternatives doubted={id => meaningInDoubt(row, id)} items={choices.filter(c => foundNew.some(f => f.id === c.id))} decisionFor={decisionFor} onUse={id => onDraft({ focus: id, open: null })} />}
       </div>}
       {draft.open === "alternatives" && others.length > 0 && <div className="om-panel map-others">
-        <Alternatives items={others} decisionFor={decisionFor} onUse={id => onDraft({ focus: id, open: null })} /></div>}
+        <Alternatives doubted={id => meaningInDoubt(row, id)} items={others} decisionFor={decisionFor} onUse={id => onDraft({ focus: id, open: null })} /></div>}
       {focus && <div className="om-panel om-advanced map-advanced" hidden={draft.open !== "advanced"} aria-label="Advanced mapping details" role="region">
         <p className="om-panel-lead">Advanced mapping details for traceability: identifiers, the SKOS relation, the raw similarity and how it was found.</p>
         <dl>
@@ -381,13 +394,13 @@ function Detail({ row, view, job, busy, draft, onDraft, onDecide, position, tota
   </article>;
 }
 
-function Alternatives({ items, decisionFor, onUse }: { items: Choice[]; decisionFor: (id: string) => { status: string; approval: string } | undefined; onUse: (id: string) => void }) {
+function Alternatives({ items, doubted, decisionFor, onUse }: { items: Choice[]; doubted: (id: string) => boolean; decisionFor: (id: string) => { status: string; approval: string } | undefined; onUse: (id: string) => void }) {
   return <ul className="om-alts">{items.map(c => {
     const x = decisionFor(c.id);
     return <li key={c.id}>
       <div><strong>{c.term?.label ?? c.id}</strong>
         <small>{c.term ? kindLabel(c.term.kind) : "Ontology term"}{c.term?.owner ? ` of ${c.term.owner.label}` : ""}{x ? ` · ${x.status === "accepted" ? (x.approval === "automatic" ? "auto-matched" : "approved") : "rejected"}` : ""}</small></div>
-      <Quality score={c.score} />
+      <Quality score={c.score} doubted={doubted(c.id)} />
       <button type="button" className="btn" onClick={() => onUse(c.id)}>Use this</button>
     </li>;
   })}</ul>;

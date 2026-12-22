@@ -250,6 +250,18 @@ describe("extraction preview", () => {
 });
 
 describe("Rule JSON 3.0 runs", () => {
+  it("names the ontology mappings an update made unusable, and nothing when there are none", async () => {
+    const lost = { definitionId: "def-1", term: "Geschosse", objectId: "x#Storey", objectLabel: "Storey", status: "accepted", approval: "automatic", reason: "automatic_match_withdrawn" };
+    installBackend({ preview: { ontologyContext: { applicableMappings: 2, definitionsWithMappings: 2, excluded: {}, definitionsState: "current" },
+      ontologyUpdate: { at: "2026-12-22T10:00:00Z", causes: ["matcher"], attention: [lost] } } });
+    await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
+    await click(button("Preview Rule Extraction"));
+    await click(q('input[type="checkbox"]'));
+    expect(q(".rex-mapping-update")!.textContent).toContain("ODOS now checks matches more strictly. This run does not use this ontology mapping until somebody checks it in Ontology Mapping.");
+    expect(q(".rex-mapping-update li")!.textContent).toBe("Geschosse → Storey (matched automatically): the automatic match does not meet the current criteria");
+    expect(q(".rex-facts")!.textContent).toContain("2 for 2 definitions");
+  });
+
   it("shows the prompt and the replacement of stored 2.0 rules before starting, and sends no version", async () => {
     installBackend({ preview: { ruleJsonVersion: "3.0", promptVersion: "15", replacedRules: { ruleJsonVersion: "2.0", rules: 64 } } });
     await mount(<RuleExtractionView result={demoResult()} onBack={() => {}} />);
