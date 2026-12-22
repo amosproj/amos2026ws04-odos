@@ -167,7 +167,7 @@ def test_json_and_sssom_exports(api):
     assert header[:4] == ["subject_id", "subject_label", "predicate_id", "predicate_modifier"]
     by_object = {r["object_id"]: r for r in rows}
     assert by_object["school_building:OccupiedRoom"]["predicate_id"] == "skos:closeMatch"
-    assert by_object["school_building:OccupiedRoom"]["mapping_justification"] == "semapv:ManualMappingCuration"
+    assert by_object["school_building:OccupiedRoom"]["mapping_justification"] == "semapv:MappingReview"  # approved as suggested
     assert by_object["school_building:OccupiedRoom"]["reviewer_label"] == "Reviewer A"
     assert by_object["school_building:SchoolBuilding"]["predicate_id"] == "skos:narrowMatch"
     assert by_object["school_building:Storey/rooms"]["predicate_modifier"] == "Not"
