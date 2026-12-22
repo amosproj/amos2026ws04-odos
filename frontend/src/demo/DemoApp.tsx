@@ -17,7 +17,7 @@ import { DigitalTwinValidation, newTwinSession, type TwinSession } from "./Digit
 import { RumlFindingDetails, RumlRunSummary, rumlComparison, rumlDescribe } from "./ruml/RumlResultDetails";
 import { rumlReport, savedFile, type RumlRunResult } from "./ruml/rumlApi";
 import { loadRunTwin, type TwinLoad } from "./ruml/twinSource";
-import { legalPlace } from "./ruml/explanation";
+import { citations } from "./citation";
 import { useUnloadGuard } from "./drafts";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
@@ -29,7 +29,6 @@ import { DefinitionsPanel, useDefinitionsView } from "./DefinitionsPanel";
 import { useDefinitions } from "./useDefinitions";
 import {
   RuleValidationResults,
-  exampleValidationReport,
   type ValidationReport,
 } from "./RuleValidationResults";
 import { applyReview, toRuleResults } from "./ruleResults";
@@ -81,25 +80,6 @@ export default function DemoApp() {
 }
 
 function DemoWorkspace() {
- 
-  // Development-only shortcut for the Rule Validation Results UI.
-  // if (
-  //   import.meta.env.DEV &&
-  //   window.location.hash === "#/validation-demo"
-  // ) {
-  //   return (
-  //     <RuleValidationResults
-  //       report={exampleValidationReport(
-  //         "grundschule_sachsen-120.json",
-  //         "MusterBauVerordnung.rules.json"
-  //       )}
-  //       onBack={() => {
-  //         window.location.hash = "#/library";
-  //         window.location.reload();
-  //       }}
-  //     />
-  //   );
-  // }
   const [files, setFiles] = useState<File[]>([]); // chosen, not submitted yet
   const file = files.length === 1 ? files[0] : null; // one file: processed and opened directly, as before
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -262,6 +242,9 @@ if (
     <WorkflowNav documentId={result.live?.jobId ?? result.filename ?? "preview"} documentName={result.filename ?? result.title} documentTitle={result.title} current="validation" hasRules={toRuleResults(result.live?.ruleJson ?? null) !== null} onStep={goToStep(result, pdfUrl)} onHome={reset} />
   );
 
+  const elements = phase.kind === "idle" || phase.kind === "busy" ? null : phase.result.model.elements;
+  const placeOf = useMemo(() => citations(elements ?? []), [elements]);
+
   if (phase.kind === "done") {
     const { result, pdfUrl, focusId } = phase;
     // "Open rule": Rule Validation with that rule selected (the reviewer's earlier filters are replaced, so the rule is certainly in view)
@@ -292,11 +275,7 @@ if (
         describe={kept.results?.ruml ? rumlDescribe(kept.results.ruml) : undefined}
         comparison={kept.results?.ruml ? rumlComparison(kept.results.ruml) : undefined}
         uncounted={kept.results?.ruml ? uncountedOf(kept.results.ruml) : null}
-        documentName={result.filename ?? result.title}
-        provisionLabel={(id) => {
-          const el = result.model.elements.find((e) => e.id === id);
-          return el ? legalPlace(id)?.label ?? ([el.marker ?? el.number, el.title].filter(Boolean).join(" ") || id) : null;
-        }}
+        placeOf={placeOf}
         onOpenProvision={(focusId) => { window.scrollTo?.(0, 0); setPhase({ kind: "done", result, pdfUrl, focusId }); }}
         // only the document's own extracted rules (never an uploaded Rule JSON): Rule Extraction opens with the rule selected
         canOpenRule={(ruleId) => !kept.ruleFile && extractedRuleIds(result).has(ruleId)}
@@ -306,14 +285,7 @@ if (
           setPhase({ kind: "rules", result, pdfUrl });
         } : null}
         initialPlace={kept.results?.place}
-        savedReports={savedReports}
-        activeReportId={activeReportId}
-        onSelectReport={async (validationId) => {
-          const env = await getSavedValidationReport(validationId);
-          setActiveReportId(env.validationId);
-          kept.results = { report: env.report, place: null, open: true };
-          setPhase({ kind: "validation-results", result, pdfUrl, report: env.report });
-        }}
+        explorerReportId={kept.results?.ruml ? null : activeReportId}
         onPlaceChange={(place) => { if (kept.results) kept.results.place = place; }}
         onBack={() => {
           if (kept.results) kept.results.open = false;
@@ -335,7 +307,7 @@ if (
         jobId={result.live?.jobId}
         hasExtractedRules={toRuleResults(result.live?.ruleJson ?? null) !== null}
         lastResults={twinSession.current.results ? {
-          label: (() => { const r = twinSession.current.results!.report; return `${r.source === "demo" ? "Sample results" : r.engine === "ruml" ? "RUML" : "SHACL"} · ${r.twinName} · ${r.ruleSourceName}`; })(),
+          label: (() => { const r = twinSession.current.results!.report; return `${r.engine === "ruml" ? "RUML" : "SHACL"} · ${r.twinName} · ${r.ruleSourceName}`; })(),
           open: () => {
             const kept = twinSession.current.results;
             if (!kept) return;
@@ -379,15 +351,6 @@ if (
               setPhase({ kind: "validation-results", result, pdfUrl, report: kept.results.report });
               return;
             }
-            if (kept.file) {
-              const report = exampleValidationReport(
-                kept.file.name,
-                kept.ruleFile?.name ?? result.live?.ruleDownload.name ?? result.filename ?? result.title,
-              );
-              kept.results = { report, place: null, open: true };
-              setPhase({ kind: "validation-results", result, pdfUrl, report });
-              return;
-            }
             throw new Error("No saved validation report found yet. Upload a Digital Twin and click Run Validation first.");
           }
         }}
@@ -406,13 +369,6 @@ if (
           // only what the RUML engine reported for these files; never the example results
           const report = rumlReport(ruml);
           twinSession.current.results = { report, place: null, open: true, ruml };
-          setPhase({ kind: "validation-results", result, pdfUrl, report });
-        }}
-        onShowExampleResults={(twinName, ruleName) => {
-          const kept = twinSession.current;
-          // the same files again: their results, with the demo decisions made on them
-          const report = (kept.results?.report.source === "demo" ? kept.results.report : null) ?? exampleValidationReport(twinName, ruleName);
-          kept.results = { report, place: kept.results?.place ?? null, open: true };
           setPhase({ kind: "validation-results", result, pdfUrl, report });
         }}
       />

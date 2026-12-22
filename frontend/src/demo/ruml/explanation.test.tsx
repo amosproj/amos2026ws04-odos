@@ -501,6 +501,7 @@ describe("results page", () => {
 
     type(host.querySelector<HTMLInputElement>(".cv-search input")!, "");
     // the overview's paragraph bar narrows the list to that paragraph
+    act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === "Show chart")!.click());
     act(() => [...host.querySelectorAll<HTMLButtonElement>(".cv-bar-label")].find((b) => b.textContent === "§ 33")!.click());
     expect(rows()).toHaveLength(1);
     expect(host.querySelector(".om-filter-chip")!.textContent).toContain("§ 33");

@@ -153,7 +153,7 @@ describe("workflow navigation", () => {
     expect(text()).toContain("1 / 3 rules reviewed");
   });
 
-  it("keeps the validation files, the example results and the demo decisions, and drops results made from other files", async () => {
+  it("keeps the validation files between steps and never invents results", async () => {
     install(STORED);
     await openDocument();
     await go(5);
@@ -164,36 +164,10 @@ describe("workflow navigation", () => {
     expect(text()).toContain("school.json");
     expect(text()).toContain("other.rules.json");
 
-    await click("Check Result");
-    expect(current()).toBe("Compliance Validation");
-    expect(host.querySelector("h1")?.textContent).toBe("Compliance Analysis");
-    expect(text()).toContain("DEMO / PLACEHOLDER");
-    expect(text()).not.toContain("LH");
-    const tile = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".cv-tile .insight-main")].find((b) => b.textContent!.includes(label))!;
-    await press(tile("Non-compliant"));
-    await press(host.querySelector<HTMLElement>(".cv-accept")!);
-    for (const step of [1, 2, 3, 4] as const) {
-      await go(step);
-      await go(5);
-      expect(text()).toContain("Demo decision: accepted");
-      expect(host.querySelector(".cv-tile.active")?.textContent).toContain("Non-compliant"); // the filter is kept
-    }
-
-    await click("Validation inputs");
-    await go(1);
-    await go(5); // left on the upload: back to the upload, files still chosen
+    await click("Check Result"); // nothing was validated yet: it says so, there is no preview with sample results
     expect(host.querySelector("h1")?.textContent).toBe("Compliance Validation");
-    expect(text()).toContain("school.json");
-    expect(text()).toContain("Results of your last validation are still available."); // offered again, nothing re-run
-    await click("Check Result"); // same files: the same results
-    expect(text()).toContain("Demo decision: accepted");
-
-    await click("Validation inputs");
-    await pick("Digital twin JSON file", new File(["{}"], "other-school.json"));
-    expect(text()).not.toContain("Results of your last validation"); // other files: the old results are not offered
-    await click("Check Result");
-    expect(text()).toContain("other-school.json");
-    expect(text()).not.toContain("Demo decision");
+    expect(text()).toContain("No saved validation report found yet");
+    expect(text()).not.toContain("DEMO");
     expect(writes()).toEqual([]);
   });
 

@@ -22,7 +22,7 @@ export interface TwinSession {
   engine: ValidationEngine;
   /** the RUML engine's own choices (mapping, twin schema, an unfinished run) */
   ruml: RumlChoice;
-  /** The results made from these files (examples, or a RUML run's); `open`: they were on screen when the step was left. */
+  /** The results made from these files (or a RUML run's); `open`: they were on screen when the step was left. */
   results: { report: ValidationReport; place: ResultsPlace | null; open: boolean; ruml?: RumlRunResult } | null;
 }
 
@@ -41,15 +41,11 @@ function StepMark({ n, state }: { n: number; state: StepState }) {
 export const newTwinSession = (): TwinSession => ({ file: null, ruleFile: null, engine: "shacl", ruml: newRumlChoice(), results: null });
 
 /** Digital Twin upload and validation runner: SHACL (08C pipeline supporting .json, .jsonld, and .ttl) or RUML (experimental). */
-export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onRunValidation, onCheckResult, onOpenShaclReport, onShowExampleResults, jobId, hasExtractedRules = false, onRumlResult, lastResults }:
+export function DigitalTwinValidation({ documentName, ruleSourceName, header, session, onBack, onRunValidation, onCheckResult, onOpenShaclReport, jobId, hasExtractedRules = false, onRumlResult, lastResults }:
   { documentName: string; ruleSourceName?: string; header?: ReactNode; session?: MutableRefObject<TwinSession>; onBack: () => void;
     onRunValidation?: (twinFile: File, ruleFile: File | null, onStatus?: (status: string) => void, onStarted?: (validationId: string) => void) => Promise<void>;
     onCheckResult?: () => Promise<void>;
     onOpenShaclReport?: (validationId: string) => Promise<void>;
-    onShowExampleResults?: (
-    twinName: string,
-    ruleName: string
-  ) => void;
     /** the document's job, whose extracted rules RUML can read on the server */
     jobId?: string;
     hasExtractedRules?: boolean;
@@ -70,7 +66,6 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
   const [valStatus, setValStatus] = useState<string | null>(null);
   const [activeValId, setActiveValId] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
-  const [demonstrated, setDemonstrated] = useState(false);
   const [engine, setEngine] = useState<ValidationEngine>(session?.current.engine ?? "shacl");
   const rumlChoice = useRef<RumlChoice>(session?.current.ruml ?? newRumlChoice());
   // what the backend saved with the document: its runs and mapping proposals, and the inputs of the latest one
@@ -117,7 +112,7 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
     if (!next) return;
     touched.current = true;
     const read = ++twinRead.current;
-    setDemonstrated(false); setError(null); setFile(null); setReadingTwin(true);
+    setError(null); setFile(null); setReadingTwin(true);
     try {
       await readTwinFile(next);
       if (read === twinRead.current) setFile(next);
@@ -129,7 +124,7 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
     if (!next) return;
     touched.current = true;
     const read = ++ruleRead.current;
-    setDemonstrated(false); setRuleError(null); setRuleFile(null); setReadingRule(true);
+    setRuleError(null); setRuleFile(null); setReadingRule(true);
     try {
       await readJsonFile(next);
       if (read === ruleRead.current) setRuleFile(next);
@@ -139,13 +134,13 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
   };
   const extractedRules = () => {
     ruleRead.current++; setReadingRule(false);
-    setRuleFile(null); setRuleError(null); setDemonstrated(false);
+    setRuleFile(null); setRuleError(null);
     if (ruleInput.current) ruleInput.current.value = "";
   };
   const clear = () => {
     touched.current = true;
     twinRead.current++; setReadingTwin(false);
-    setFile(null); setError(null); setDemonstrated(false);
+    setFile(null); setError(null);
     if (input.current) input.current.value = "";
   };
 
@@ -167,19 +162,8 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
     try { await cancelValidationRun(activeValId); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
   const checkResult = async () => {
-    if (onCheckResult) {
-      setError(null);
-      try {
-        await onCheckResult();
-      } catch (e) {
-        if (file && onShowExampleResults) onShowExampleResults(file.name, ruleFile?.name ?? ruleSourceName ?? documentName);
-        else setError(e instanceof Error ? e.message : String(e));
-      }
-      return;
-    }
-    if (!file) return;
-    if (onShowExampleResults) onShowExampleResults(file.name, ruleFile?.name ?? ruleSourceName ?? documentName);
-    else setDemonstrated(true);
+    setError(null);
+    try { await onCheckResult?.(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
   const ruleState: StepState = ruleError ? "error" : readingRule ? "busy" : "done";
   const twinState: StepState = error && !file ? "error" : readingTwin ? "busy" : file ? "done" : "todo";
@@ -299,7 +283,7 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
                 <button className="btn" type="button" disabled={stopping} onClick={stopShacl}>{stopping ? "Stopping…" : "Stop Validation"}</button>
               )}
               <button className={onRunValidation ? "btn" : "btn primary"} type="button"
-                      disabled={onCheckResult ? validating : (!file || !!ruleError || readingTwin || readingRule || validating)} onClick={checkResult}>
+                      disabled={validating} onClick={checkResult}>
                 Check Result
               </button>
             </div>
@@ -307,10 +291,6 @@ export function DigitalTwinValidation({ documentName, ruleSourceName, header, se
               <Icon name="info" size={16} />
               <span>{onRunValidation ? "Completed validation reports are saved automatically. Click Check Result to open the latest report." : "Validation is not connected yet."}</span>
             </p>
-            {demonstrated && <div className="twin-demo-result" role="status">
-              <strong>Validation preview</strong>
-              <p>This is where the results for {file?.name} using {ruleFile ? ruleFile.name : "the extracted rules"} will appear once validation is implemented. No rules or file contents have been checked.</p>
-            </div>}
           </>}
         </section>
 

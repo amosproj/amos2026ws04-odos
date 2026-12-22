@@ -1,10 +1,9 @@
-// The Compliance Analysis workspace: the results of one validation run (SHACL, RUML or the illustrative samples). The run's
+// The Compliance Analysis workspace: the results of one validation run (SHACL or RUML). The run's
 // context on top, a few figures that filter, a compact overview, then the results as a searchable list beside the selected
 // result. It shows the report as the engine produced it: statuses, counts and values are never recomputed here.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
 import { SplitDivider, splitVars } from "../components/SplitDivider";
-import "./rule-validation-results.css";
 import "./coverage.css"; // the .insight tiles shared with the Document View
 import "./definition-extraction.css"; // .om-icon-btn and .om-search of the Ontology Mapping workspace
 import "./compliance/compliance.css";
@@ -14,11 +13,13 @@ import {
   availableDims, countStatuses, findingItem, fmt, groupFindingsByRule, groupKey, groupRows, matchesQuery, plural, rowInfo, share, sortItems,
   GROUP_LABEL, SORT_LABEL, STATUS_META, STATUS_ORDER,
   type Comparison, type Filter, type GroupDim, type ResultItem, type RowInfo, type SortOrder,
+  observedOf, twinCounts, undecidedRun, violationText,
 } from "./compliance/model";
 import { GroupBars, ResultTiles, StatusDonut, type Facet, type Tile } from "./compliance/Overview";
 import { ResultDetail, StatusPill } from "./compliance/ResultDetail";
 import { shaclWhy } from "./compliance/shaclWhy";
 import { WhyThisResult } from "./ruml/ResultEvidence";
+import type { Citation } from "./citation";
 
 export type ValidationStatus =
   | "pass"
@@ -63,7 +64,7 @@ export type ValidationFinding = {
 
 export type ValidationReport = {
   schemaVersion: "1.0";
-  source: "demo" | "evaluator";
+  source: "evaluator";
   /** The validation engine of an evaluator report ("shacl" or "ruml"). */
   engine?: "ruml" | "shacl";
   twinName: string;
@@ -72,26 +73,13 @@ export type ValidationReport = {
   findings: ValidationFinding[];
 };
 
-export function exampleValidationReport(
-  twinName: string,
-  ruleSourceName: string
-): ValidationReport {
-  return {
-    schemaVersion: "1.0",
-    source: "demo",
-    twinName,
-    ruleSourceName,
-    findings: [],
-  };
-}
-
-type DemoDecision = "accepted" | "rejected";
+type LocalDecision = "accepted" | "rejected";
 
 /** Where the reviewer was on the results, with the local decisions and comments made there (kept while other steps are open). */
 export type ResultsPlace = {
   filter: Filter;
   selectedId: string;
-  decisions: Record<string, DemoDecision>;
+  decisions: Record<string, LocalDecision>;
   comments: Record<string, string>;
   query?: string;
   facet?: Facet | null;
@@ -104,40 +92,6 @@ export type ResultsPlace = {
 /** What an engine knows about a finding beyond the shared report: the twin object's name and type, and the legal place. */
 export type FindingInfo = { objectName?: string | null; objectType?: string | null; place?: { label: string; paragraph: string } | null; explanation?: string };
 
-type DemoItem = Omit<ResultItem, "finding" | "findings">;
-
-const examples: DemoItem[] = [
-  { id: "R-024", status: "needs_data", citation: "§ 7, Abs. (1)", requirement: "Aufenthaltsräume müssen eine lichte Höhe von mindestens 2,40 m aufweisen.",
-    property: "Raumhöhe (A101)", value: "2,65 m", explanation: "The parameter was found. Please confirm the mapping and interpretation." },
-  { id: "R-025", status: "needs_data", citation: "§ 6, Abs. (5)", requirement: "Die erforderliche Abstandsfläche muss mindestens 3,00 m betragen.",
-    property: "Abstandsfläche (B102)", value: "3,20 m", explanation: "Example property matched. A reviewer must confirm applicability." },
-  { id: "R-026", status: "fail", citation: "§ 6, Abs. (5)", requirement: "Die Abstandsfläche muss mindestens 3,00 m betragen.",
-    property: "Abstandsfläche (C103)", value: "2,50 m", explanation: "Example detected value is below the illustrative minimum." },
-  { id: "R-027", status: "pass", citation: "§ 7, Abs. (1)", requirement: "Die lichte Raumhöhe muss mindestens 2,40 m betragen.",
-    property: "Raumhöhe (D104)", value: "2,75 m", explanation: "Example value satisfies the illustrative threshold." },
-];
-
-const reviewTemplates = examples.filter((item) => item.status === "needs_data");
-
-export const demoItems: DemoItem[] = [
-  ...Array.from({ length: 20 }, (_, i) => ({ ...reviewTemplates[i % reviewTemplates.length], id: `R-${String(i + 100).padStart(3, "0")}` })),
-  ...examples.filter((item) => item.status !== "needs_data"),
-];
-
-export function demoRuleJson(item: DemoItem) {
-  const room = item.property.startsWith("Raumhöhe");
-  return { id: item.id, type: "requirement", modality: "must", subject: room ? "room" : "setback_area",
-    title: item.requirement, text: item.citation,
-    require: { op: ">=", args: [{ fact: room ? "room.clear_height" : "setback_area.depth" }, { value: room ? 2.4 : 3, unit: "m" }] },
-    review: { status: "draft", origin: "handwritten", notes: ["Synthetic UI example; no legal compliance assessment"] } };
-}
-export function demoTwinJson(item: DemoItem) {
-  const room = item.property.startsWith("Raumhöhe");
-  return { id: item.property.match(/\(([^)]+)\)/)?.[1] ?? item.id,
-    type: room ? "room" : "setback_area", properties: {
-      [room ? "clear_height" : "depth"]: { value: Number.parseFloat(item.value.replace(",", ".")), unit: "m" } } };
-}
-
 // the reader's layout (panel width, distribution shown or hidden), kept in this browser only
 const VIEW_KEY = "odos.complianceView.v1";
 const DEFAULT_LIST_SHARE = 0.4;
@@ -145,7 +99,7 @@ interface ViewPrefs { split: number; overview: boolean }
 function readView(): ViewPrefs {
   let v: { split?: unknown; overview?: unknown } = {};
   try { v = JSON.parse(window.localStorage.getItem(VIEW_KEY) ?? "null") ?? {}; } catch { /* defaults */ }
-  return { split: typeof v.split === "number" && v.split > 0.15 && v.split < 0.85 ? v.split : DEFAULT_LIST_SHARE, overview: v.overview !== false };
+  return { split: typeof v.split === "number" && v.split > 0.15 && v.split < 0.85 ? v.split : DEFAULT_LIST_SHARE, overview: v.overview === true }; // folded to one line until asked for, so the results themselves are in view
 }
 function writeView(patch: Partial<ViewPrefs>) { try { window.localStorage.setItem(VIEW_KEY, JSON.stringify({ ...readView(), ...patch })); } catch { /* this visit only */ } }
 
@@ -155,11 +109,10 @@ function Breakable({ text }: { text: string }) {
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const when = (iso: string) => iso.replace("T", " ").slice(0, 16);
 
 export function RuleValidationResults({
-  report, header, initialPlace, onPlaceChange, onBack, savedReports, activeReportId, onSelectReport, banner, renderDetails, describe,
-  comparison, documentName, provisionLabel, onOpenProvision, onOpenRule, canOpenRule, uncounted,
+  report, header, initialPlace, onPlaceChange, onBack, switcher, explorerReportId = null, banner, renderDetails, describe,
+  comparison, ruleOrigin, placeOf, onOpenProvision, onOpenRule, canOpenRule, uncounted,
 }: {
   report: ValidationReport;
   header?: ReactNode;
@@ -167,44 +120,42 @@ export function RuleValidationResults({
   onPlaceChange?: (place: ResultsPlace) => void;
   /** back to the validation inputs (the configuration of the step) */
   onBack: () => void;
-  savedReports?: { validationId: string; createdAt: string; twinName: string; ruleSourceName: string }[];
-  activeReportId?: string | null;
-  onSelectReport?: (validationId: string) => void | Promise<void>;
-  /** Engine-specific information about the run, shown above the figures (evaluator reports). */
+  /** Leads to the document's other results. */
+  switcher?: ReactNode;
+  /** The saved SHACL report whose digital twin can be explored. */
+  explorerReportId?: string | null;
+  /** Information about the run, shown above the figures. */
   banner?: ReactNode;
-  /** Engine-specific evidence of one finding, shown below its assessment (evaluator reports). */
+  /** Engine-specific evidence of one finding, shown below its assessment. */
   renderDetails?: (finding: ValidationFinding) => ReactNode;
   /** Engine-specific name, type and legal place of a finding, for its title, the search and the grouping. */
   describe?: (finding: ValidationFinding) => FindingInfo;
   /** Engine-specific: the one comparison a finding rests on (required and actual value), when there is exactly one. */
   comparison?: (finding: ValidationFinding) => Comparison | null;
-  /** the regulatory document the rules come from */
-  documentName?: string;
-  /** The label of a Legal JSON element the Document View can show, else null (then no link is offered). */
-  provisionLabel?: (elementId: string) => string | null;
+  /** where the rules come from: "from Regulation.pdf", or that they were an uploaded file */
+  ruleOrigin?: string;
+  /** The citation of a source element of the open document; null for an element it does not have (then no link is offered). */
+  placeOf?: (elementId: string) => Citation | null;
   onOpenProvision?: (elementId: string) => void;
-  /** Opens one of the document's extracted rules in Rule Extraction; absent or false for a rule that is not one of them. */
+  /** Opens one of the document's extracted rules in Rule Review; absent or false for a rule that is not one of them. */
   onOpenRule?: ((ruleId: string) => void) | null;
   /** Whether a rule id is one `onOpenRule` can open (default: every one). */
   canOpenRule?: (ruleId: string) => boolean;
   /** Results of the run that are deliberately not part of the counts (RUML: recommendations and permissions), and what they are. */
   uncounted?: { count: number; what: string } | null;
 }) {
-  const evaluator = report.source === "evaluator";
-  const isRuml = evaluator && report.engine === "ruml";
-  const isShacl = evaluator && !isRuml;
-  // Samples; RUML: one row per finding; SHACL: findings grouped by rule (1 row = 1 rule).
-  const items: ResultItem[] = useMemo(
-    () => (!evaluator ? demoItems : isRuml ? report.findings.map(findingItem) : groupFindingsByRule(report.findings)),
-    [evaluator, isRuml, report],
-  );
+  const isRuml = report.engine === "ruml";
+  const isShacl = !isRuml;
+  // RUML: one row per finding; SHACL: findings grouped by rule (1 row = 1 rule).
+  const items: ResultItem[] = useMemo(() => (isRuml ? report.findings.map(findingItem) : groupFindingsByRule(report.findings)), [isRuml, report]);
   const unit = isShacl ? "rules" : "results";
   const unitSingular = isShacl ? "Rule" : "Result";
 
-  const info = useMemo(() => new Map<string, RowInfo>(items.map((item) => [item.id, rowInfo(item, describe)])), [items, describe]);
+  const info = useMemo(() => new Map<string, RowInfo>(items.map((item) => [item.id, rowInfo(item, describe, placeOf)])), [items, describe, placeOf]);
   const infoOf = useCallback((id: string) => info.get(id), [info]);
   const counts = useMemo(() => countStatuses(items), [items]);
   const total = items.length;
+  const undecided = useMemo(() => undecidedRun(report.findings), [report]);
   const dims = useMemo(() => availableDims(items, infoOf), [items, infoOf]);
 
   const [filter, setFilter] = useState<Filter>(initialPlace?.filter ?? "all");
@@ -216,35 +167,33 @@ export function RuleValidationResults({
   const [sort, setSort] = useState<SortOrder>(initialPlace?.sort ?? "severity");
   const [focus, setFocus] = useState(initialPlace?.focus ?? false);
   // local review notes: nothing is sent to the backend
-  const [decisions, setDecisions] = useState<Record<string, DemoDecision>>(initialPlace?.decisions ?? {});
+  const [decisions, setDecisions] = useState<Record<string, LocalDecision>>(initialPlace?.decisions ?? {});
   const [comments, setComments] = useState<Record<string, string>>(initialPlace?.comments ?? {});
-  const [editing, setEditing] = useState(false);
-  const [draftComment, setDraftComment] = useState("");
+  const [draft, setDraft] = useState<{ id: string; text: string } | null>(null); // the comment being written, with the result it is about
 
   const [explorerOpen, setExplorerOpen] = useState(false);
   const [explorerRuleId, setExplorerRuleId] = useState<string | null>(null);
   const [explorerData, setExplorerData] = useState<TwinExplorerSnapshot | null>(null);
   const [explorerLoading, setExplorerLoading] = useState(false);
   const [explorerError, setExplorerError] = useState<string | null>(null);
-  const savedReportId = activeReportId ?? savedReports?.[0]?.validationId ?? null;
-
-  useEffect(() => { setExplorerData(null); setExplorerOpen(false); setExplorerError(null); }, [activeReportId, report]);
 
   async function openExplorer(ruleId: string | null = null) {
-    if (!savedReportId) { setExplorerError("No saved report ID available for Digital Twin Explorer."); return; }
+    if (!explorerReportId) return;
     setExplorerRuleId(ruleId); setExplorerError(null);
     if (explorerData) { setExplorerOpen(true); return; }
     setExplorerLoading(true);
-    try { setExplorerData(await getSavedValidationExplorer(savedReportId)); setExplorerOpen(true); }
+    try { setExplorerData(await getSavedValidationExplorer(explorerReportId)); setExplorerOpen(true); }
     catch (e) { setExplorerError(e instanceof Error ? e.message : String(e)); }
     finally { setExplorerLoading(false); }
   }
 
+  // an open comment belongs to its result: it is kept there when another result is selected (by a click, a filter or a search) or the page is left
+  const kept = draft && draft.text !== (comments[draft.id] ?? "") ? { ...comments, [draft.id]: draft.text } : comments;
   useEffect(() => {
-    onPlaceChange?.({ filter, selectedId, decisions, comments, query, facet, dim: dimChoice, sort, focus });
+    onPlaceChange?.({ filter, selectedId, decisions, comments: kept, query, facet, dim: dimChoice, sort, focus });
     // the callback only stores the place; it is not a reason to run again
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, selectedId, decisions, comments, query, facet, dimChoice, sort, focus]);
+  }, [filter, selectedId, decisions, comments, draft, query, facet, dimChoice, sort, focus]);
 
   const inFacet = (item: ResultItem) => !facet || groupKey(facet.dim, info.get(item.id)) === facet.key;
   const visible = useMemo(
@@ -258,11 +207,20 @@ export function RuleValidationResults({
   const index = Math.max(0, found);
   const selected = visible[index];
   useEffect(() => { if (selected && selected.id !== selectedId) setSelectedId(selected.id); }, [selected, selectedId]);
+  const editing = !!draft && draft.id === selected?.id;
+  const keepComment = () => { setComments(kept); setDraft(null); };
+  if (draft && selected && !editing) keepComment();
 
   const listRef = useRef<HTMLUListElement | null>(null);
   const detailRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>("[aria-selected='true']")?.scrollIntoView?.({ block: "nearest" });
+    // only the list scrolls to its selected row: scrollIntoView would also move the page away from its head
+    const list = listRef.current, row = list?.querySelector<HTMLElement>("[aria-selected='true']");
+    if (list && row) {
+      const at = row.getBoundingClientRect(), box = list.getBoundingClientRect();
+      if (at.top < box.top) list.scrollTop -= box.top - at.top;
+      else if (at.bottom > box.bottom) list.scrollTop += at.bottom - box.bottom;
+    }
     const top = detailRef.current?.getBoundingClientRect().top;
     if (top !== undefined && top < 0) detailRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   }, [selected?.id]);
@@ -285,30 +243,27 @@ export function RuleValidationResults({
     return () => window.removeEventListener("keydown", onKey);
   }, [focus]);
 
-  const select = (id: string) => { setSelectedId(id); setEditing(false); setDraftComment(""); };
-  const step = (direction: 1 | -1) => { const next = visible[index + direction]; if (next) select(next.id); };
-  const pickFilter = (next: Filter) => { setFilter(next); setEditing(false); };
+  const step = (direction: 1 | -1) => { const next = visible[index + direction]; if (next) setSelectedId(next.id); };
   const pickFacet = (next: Facet | null, status?: ValidationStatus) => { setFacet(next); if (status) setFilter(status); else if (next) setFilter("all"); };
   const onListKey = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); step(e.key === "ArrowDown" ? 1 : -1); }
-    if (e.key === "Home" && visible[0]) { e.preventDefault(); select(visible[0].id); }
-    if (e.key === "End" && visible.length) { e.preventDefault(); select(visible[visible.length - 1].id); }
+    if (e.key === "Home" && visible[0]) { e.preventDefault(); setSelectedId(visible[0].id); }
+    if (e.key === "End" && visible.length) { e.preventDefault(); setSelectedId(visible[visible.length - 1].id); }
   };
   const reviewed = items.filter((item) => decisions[item.id] !== undefined).length;
 
   // ── the run's context ────────────────────────────────────────────────────────────────────────────────────────────
-  const ruleCount = new Set(items.map((i) => i.finding?.ruleId ?? i.id)).size;
+  const ruleCount = new Set(items.map((i) => i.finding.ruleId)).size;
   const objectCount = new Set(report.findings.map((f) => f.provenance?.focusNodeIri).filter(Boolean)).size;
   const tiles: Tile[] = [
     { key: "all", label: `All ${unit}`, value: total,
-      detail: isShacl ? `from ${plural(report.findings.length, "twin finding")}` : isRuml ? `${plural(ruleCount, "rule")} with results · ${plural(objectCount, "twin object")}` : "Illustrative samples" },
+      detail: isShacl ? `from ${plural(report.findings.length, "finding")}` : `${plural(ruleCount, "rule")} · ${plural(objectCount, "object")}` },
     ...STATUS_ORDER.filter((s) => s !== "not_applicable" || counts.not_applicable > 0)
       .map((s) => ({ key: s, label: STATUS_META[s].label, value: counts[s], detail: total ? `${share(counts[s], total)} of ${unit}` : "—" })),
   ];
-  const engineName = isRuml ? "RUML" : isShacl ? "SHACL" : "Samples";
-  const statusLine = !evaluator ? { tone: "warn", text: "Sample results: nothing was evaluated" }
-    : isShacl ? { tone: "ok", text: report.summary ? `${plural(report.summary.totalRules, "rule")} evaluated · ${fmt(report.summary.cacheHits)} SHACL cache hits · ${fmt(report.summary.llmGenerated)} newly synthesized` : `${plural(total, "rule")} evaluated` }
-      : { tone: "ok", text: `${plural(total, "result")} reported by the engine` };
+  const engineName = isRuml ? "RUML" : "SHACL";
+  const runLine = !isShacl ? `${plural(total, "result")} reported by the engine`
+    : report.summary ? `${plural(report.summary.totalRules, "rule")} evaluated · ${plural(report.summary.cacheHits, "shape")} reused · ${fmt(report.summary.llmGenerated)} newly generated` : `${plural(total, "rule")} evaluated`;
 
   const groups = dim ? groupRows(items, dim, infoOf) : [];
   const facetChip = facet && (
@@ -319,10 +274,11 @@ export function RuleValidationResults({
 
   const detail = selected && (() => {
     const f = selected.finding;
-    const elementIds = [...new Set(f?.provenance?.elementIds ?? [])];
-    const provisions = provisionLabel && onOpenProvision
-      ? elementIds.flatMap((id) => { const label = provisionLabel(id); return label ? [{ id, label }] : []; }).slice(0, 3) : [];
-    const twinCount = selected.findings?.[0]?.provenance?.targetCount ?? 0;
+    const elementIds = [...new Set(f.provenance?.elementIds ?? [])];
+    const provisions = placeOf && onOpenProvision
+      ? elementIds.flatMap((id) => { const place = placeOf(id); return place ? [{ id, label: place.label }] : []; })
+        .filter((p, i, all) => all.findIndex((q) => q.label === p.label) === i).slice(0, 3) : []; // the parts of one provision lead to the same place
+    const twinCount = selected.findings ? twinCounts(selected.findings).checked ?? 0 : 0;
     const decision = decisions[selected.id];
     const comment = comments[selected.id];
     const shaclSteps = isShacl ? shaclWhy(selected) : null;
@@ -330,60 +286,54 @@ export function RuleValidationResults({
       <ResultDetail
         item={selected} info={info.get(selected.id)} position={found >= 0 ? index + 1 : visible.length ? index + 1 : 0} count={visible.length}
         unitSingular={unitSingular} onStep={step}
-        comparison={f && comparison ? comparison(f) : null}
-        links={{ provisions, rule: f && onOpenRule && (canOpenRule?.(f.ruleId) ?? true) ? f.ruleId : null,
-          twin: isShacl && savedReportId && twinCount > 0 ? { count: twinCount, busy: explorerLoading } : null }}
+        comparison={comparison?.(f) ?? null}
+        links={{ provisions, rule: onOpenRule && (canOpenRule?.(f.ruleId) ?? true) ? f.ruleId : null,
+          twin: isShacl && explorerReportId && twinCount > 0 ? { count: twinCount, busy: explorerLoading } : null }}
         onOpenProvision={(id) => onOpenProvision?.(id)} onOpenRule={(id) => onOpenRule?.(id)} onOpenTwin={() => void openExplorer(selected.id)}
-        evidence={f && renderDetails?.(f)}
+        evidence={isShacl ? shaclSteps && <WhyThisResult steps={shaclSteps} /> : renderDetails?.(f)}
         technical={isShacl ? (
           <>
-            {shaclSteps && <WhyThisResult steps={shaclSteps} />}
             {(selected.findings?.length ?? 0) > 0 && <ShaclEvidence findings={selected.findings!} />}
             {(() => {
               const shapeTtl = selected.findings?.find((x) => x.provenance?.shaclTurtle)?.provenance?.shaclTurtle;
               if (!shapeTtl) return null;
               return (
-                <details className="vr-code cv-advanced">
+                <details className="cv-code">
                   <summary>Generated SHACL shape <small>W3C SHACL / SHACL-SPARQL{selected.provenanceLabel ? ` · ${selected.provenanceLabel}` : ""}</small></summary>
                   <pre>{shapeTtl}</pre>
                 </details>
               );
             })()}
-            <details className="vr-code cv-advanced">
+            <details className="cv-code">
               <summary>Advanced details <small>rule, shapes, focus nodes, result paths, cache</small></summary>
               <pre>{JSON.stringify({ ruleId: selected.id, source: selected.sourceLabel, engine: selected.provenanceLabel, findingsCount: selected.findings?.length ?? 1,
                 findings: (selected.findings ?? []).map((x) => ({ id: x.id, status: x.status, focusNode: x.provenance?.focusNodeIri ?? null, resultPath: x.provenance?.resultPath ?? null,
                   shape: x.provenance?.shapeId ?? null, cache: x.provenance?.cacheStatus ?? null, targets: x.provenance?.targetCount ?? null, elements: x.provenance?.elementIds ?? [] })) }, null, 2)}</pre>
             </details>
           </>
-        ) : !f ? (
-          <div className="cv-demo-json">
-            <details className="vr-code"><summary>Rule JSON (demo)</summary><pre>{JSON.stringify(demoRuleJson(selected), null, 2)}</pre><small>Synthetic example; not the extracted Rule JSON.</small></details>
-            <details className="vr-code"><summary>Digital Twin JSON (demo)</summary><pre>{JSON.stringify(demoTwinJson(selected), null, 2)}</pre><small>Synthetic example; the uploaded file has not been evaluated.</small></details>
-          </div>
         ) : null}
         review={(
           <section className="cv-review" aria-label="Local review note">
             <div className="cv-review-bar">
-              <span className="cv-eyebrow">Your review <small>(this browser session only)</small></span>
+              <span className="cv-eyebrow">Your review <small>(kept in this browser tab only)</small></span>
               <div className="cv-review-actions">
                 <button type="button" className={`btn small cv-accept${decision === "accepted" ? " on" : ""}`} aria-pressed={decision === "accepted"}
                         onClick={() => setDecisions((d) => ({ ...d, [selected.id]: "accepted" }))}><Icon name="check" size={14} />Accept</button>
                 <button type="button" className={`btn small cv-reject${decision === "rejected" ? " on" : ""}`} aria-pressed={decision === "rejected"}
                         onClick={() => setDecisions((d) => ({ ...d, [selected.id]: "rejected" }))}><Icon name="x" size={14} />Reject</button>
                 <button type="button" className="btn small cv-edit" aria-expanded={editing}
-                        onClick={() => { setDraftComment(comments[selected.id] ?? ""); setEditing((v) => !v); }}><Icon name="edit" size={14} />Comment</button>
+                        onClick={() => setDraft(editing ? null : { id: selected.id, text: comments[selected.id] ?? "" })}><Icon name="edit" size={14} />Comment</button>
               </div>
             </div>
-            {decision && <p className="vr-local-message" role="status">{evaluator ? "Review decision" : "Demo decision"}: {decision}. This change exists only in this browser session.</p>}
-            {comment && !editing && <p className="vr-local-message">{evaluator ? "Review comment" : "Demo comment"}: {comment}</p>}
+            {decision && <p className="cv-note-local" role="status">Your note: {decision}. It is kept in this browser tab only and changes neither the result nor the rule.</p>}
+            {comment && !editing && <p className="cv-note-local">Comment: {comment}</p>}
             {editing && (
               <div className="cv-comment">
                 <label htmlFor="vr-comment" className="sr-only">Review comment</label>
-                <textarea id="vr-comment" rows={3} value={draftComment} onChange={(e) => setDraftComment(e.target.value)} placeholder="A note on this result (kept in this browser session)…" />
+                <textarea id="vr-comment" rows={3} value={draft.text} onChange={(e) => setDraft({ id: selected.id, text: e.target.value })} placeholder="A note on this result (kept in this browser tab)…" />
                 <div className="cv-review-actions">
-                  <button type="button" className="btn small primary" onClick={() => { setComments((c) => ({ ...c, [selected.id]: draftComment })); setEditing(false); }}>Keep comment locally</button>
-                  <button type="button" className="btn small" onClick={() => setEditing(false)}>Cancel</button>
+                  <button type="button" className="btn small primary" onClick={keepComment}>Keep comment</button>
+                  <button type="button" className="btn small" onClick={() => setDraft(null)}>Cancel</button>
                 </div>
               </div>
             )}
@@ -394,9 +344,9 @@ export function RuleValidationResults({
   })();
 
   return (
-    <main className="workspace vr-shell cv-shell">
+    <main className="workspace">
       {header}
-      <div className={`vr-page cv-page${focus ? " cv-focusing" : ""}`} ref={pageRef}>
+      <div className={`cv-page${focus ? " cv-focusing" : ""}`} ref={pageRef}>
         {/* the run: what was validated against what, and how (in focus mode: one line) */}
         {focus ? (
           <div className="cv-focus-bar" role="region" aria-label="Focus mode">
@@ -407,53 +357,45 @@ export function RuleValidationResults({
         ) : (
         <section className="cv-context" aria-label="Validation run">
           <div className="cv-context-head">
-            <div>
-              <p className="cv-eyebrow">Compliance Validation</p>
-              <h1>Compliance Analysis</h1>
-            </div>
+            <h1>Compliance Analysis</h1>
             <div className="cv-context-actions">
-              {isShacl && savedReports && savedReports.length > 0 && onSelectReport && (
-                <label className="cv-select">
-                  <span>Saved report</span>
-                  <select aria-label="Select saved validation report" value={activeReportId ?? savedReports[0].validationId} onChange={(e) => onSelectReport(e.target.value)}>
-                    {savedReports.map((r) => <option key={r.validationId} value={r.validationId}>{r.twinName} · {r.ruleSourceName} ({when(r.createdAt)})</option>)}
-                  </select>
-                </label>
-              )}
-              {isShacl && savedReportId && (
-                <button type="button" className="btn" disabled={explorerLoading} onClick={() => (explorerOpen ? setExplorerOpen(false) : void openExplorer(null))}>
-                  <Icon name="cube" size={16} />{explorerLoading ? "Loading Twin…" : explorerOpen ? "Back to the results" : "Explore Digital Twin"}
+              {switcher}
+              {isShacl && explorerReportId && !explorerOpen && (
+                <button type="button" className="btn" disabled={explorerLoading} onClick={() => void openExplorer(null)}>
+                  <Icon name="cube" size={16} />{explorerLoading ? "Loading Twin…" : "Explore Digital Twin"}
                 </button>
               )}
               <button type="button" className="btn" onClick={onBack}><Icon name="back" size={16} />Validation inputs</button>
             </div>
           </div>
           <dl className="cv-run">
-            <div><dt>{evaluator ? "Rule source" : "Demo legal document"}</dt><dd title={report.ruleSourceName}><Breakable text={report.ruleSourceName} />{documentName && documentName !== report.ruleSourceName && <small>from <Breakable text={documentName} /></small>}</dd></div>
-            <div><dt>Digital twin</dt><dd title={report.twinName}><Breakable text={report.twinName} /></dd></div>
+            <div><dt>Rule source</dt><dd><span className="cv-name" title={report.ruleSourceName}><Breakable text={report.ruleSourceName} /></span>{ruleOrigin && <small className="cv-name" title={ruleOrigin}><Breakable text={ruleOrigin} /></small>}</dd></div>
+            <div><dt>Digital twin</dt><dd><span className="cv-name" title={report.twinName}><Breakable text={report.twinName} /></span></dd></div>
             <div><dt>Engine</dt><dd className="cv-engine">{engineName}{isRuml && <span className="ruml-experimental">Experimental</span>}</dd></div>
             <div className="cv-run-status"><dt className="sr-only">Run status</dt>
-              <dd className={`tone-${statusLine.tone}`} role="status"><Icon name={statusLine.tone === "ok" ? "check" : "alert"} size={15} />{isShacl ? `LIVE 08C EVALUATION — ${statusLine.text}` : statusLine.text}</dd></div>
+              {undecided ? <dd className="tone-warn"><Icon name="alert" size={15} />{isRuml ? plural(total, "result") : plural(report.summary?.totalRules ?? total, "rule")}, none decided</dd>
+                : <dd className="tone-ok"><Icon name="check" size={15} />{runLine}</dd>}</div>
           </dl>
         </section>
         )}
 
-        {!evaluator && <p className="alert warn cv-demo-label" role="status">DEMO / PLACEHOLDER — All counts and findings below are illustrative. No files have been evaluated.</p>}
-        {isRuml && banner}
+        {banner}
+        {undecided && <p className="alert warn" role="note"><strong>No rule could be decided in this run.</strong> {undecided.count === report.findings.length ? `Every ${isRuml ? "result" : "finding"} gives` : `${fmt(undecided.count)} of ${plural(report.findings.length, isRuml ? "result" : "finding")} give`} the
+          same reason: {undecided.reason}</p>}
         {explorerError && <p className="alert error" role="alert">{explorerError}</p>}
 
         {explorerOpen && explorerData ? (
           <DigitalTwinExplorer snapshot={explorerData} initialRuleId={explorerRuleId} onBackToRules={() => setExplorerOpen(false)}
-            onJumpToRule={(rid) => { setFilter("all"); setFacet(null); setQuery(""); setSelectedId(rid); setExplorerOpen(false); }} />
+            placeOf={placeOf} onJumpToRule={(rid) => { setFilter("all"); setFacet(null); setQuery(""); setSelectedId(rid); setExplorerOpen(false); }} />
         ) : total === 0 ? (
           <section className="cv-empty-run" role="status">
             <Icon name="info" size={20} />
             <div><strong>No results to analyse.</strong>
-              <p className="muted">{evaluator ? "The engine reported no result for these inputs. The run details above say which rules could not be evaluated and why." : "There are no sample results."}</p></div>
+              <p className="muted">The engine reported no result for these inputs.{isRuml ? " The run details above say which rules could not be evaluated and why." : ""}</p></div>
           </section>
         ) : (
           <>
-            <ResultTiles tiles={tiles} active={filter} onPick={pickFilter} compact={focus} />
+            <ResultTiles tiles={tiles} active={filter} onPick={setFilter} compact={focus} />
 
             {!focus && (
             <section className={`cv-distribution${overviewOpen ? "" : " collapsed"}`} aria-labelledby="cv-distribution-title">
@@ -470,7 +412,7 @@ export function RuleValidationResults({
               </div>
               {overviewOpen && (
             <div className="cv-overview" id="cv-overview" role="group" aria-label="Validation overview">
-              <StatusDonut counts={counts} total={total} unit={unit} active={filter} onPick={pickFilter} />
+              <StatusDonut counts={counts} total={total} unit={unit} active={filter} onPick={setFilter} />
               <div className="cv-overview-main">
                 {dim ? <GroupBars dims={dims} dim={dim} onDim={setDim} rows={groups} unit={unit} facet={facet} onFacet={pickFacet} />
                   : <div className="cv-legend">{STATUS_ORDER.filter((s) => counts[s]).map((s) => (
@@ -478,13 +420,12 @@ export function RuleValidationResults({
                 <p className="cv-note">
                   <Icon name="info" size={14} />
                   <span>
-                    {isShacl ? `Counts of rules: each rule shows the worst status of its twin findings (${plural(report.findings.length, "finding")} in all).`
-                      : isRuml ? "Counts of results: one rule applied to one twin object. Shares are shares of these results, not a legal compliance rate."
-                        : "Counts of the illustrative samples; nothing was evaluated."}
+                    {isShacl ? `Counts of rules: each rule shows the worst status of its findings (${plural(report.findings.length, "finding")} in all).`
+                      : "Counts of results: one rule applied to one twin object. Shares are shares of these results, not a legal compliance rate."}
                     {uncounted && uncounted.count > 0 && ` ${plural(uncounted.count, uncounted.what.replace(/s$/, ""), uncounted.what)} of the run are not counted here (listed in the run details).`}
                   </span>
                 </p>
-                {evaluator && counts.not_applicable > 0 && <ResultShares total={total} count={(s) => counts[s]} unit={unit} />}
+                {counts.not_applicable > 0 && <ResultShares total={total} count={(s) => counts[s]} unit={unit} />}
               </div>
             </div>
               )}
@@ -527,27 +468,27 @@ export function RuleValidationResults({
                     {visible.map((item, n) => {
                       const d = info.get(item.id);
                       const on = item.id === selected?.id;
-                      const title = item.finding?.title ?? item.requirement;
-                      const meta = [d?.place?.label ?? item.citation, isShacl ? plural(item.findings?.length ?? 0, "finding") : d?.objectName ?? (item.finding ? null : item.property)]
+                      const title = item.finding.title;
+                      const meta = [d?.place?.label ?? item.citation, item.findings ? rowCounts(item.findings) : d?.objectName]
                         .filter(Boolean).join(" · ");
                       return (
                         <li key={item.id} id={`cv-row-${n}`} role="option" aria-selected={on} className={`cv-row cv-${item.status}${on ? " on" : ""}`}
-                            onClick={() => select(item.id)}>
+                            onClick={() => setSelectedId(item.id)}>
                           <StatusPill status={item.status} />
                           {decisions[item.id] && <span className={`cv-row-mark ${decisions[item.id]}`} title={`Locally ${decisions[item.id]}`}>{decisions[item.id] === "accepted" ? "✓" : "×"}</span>}
                           <span className="cv-row-title" title={title}>{title}</span>
-                          <span className="cv-row-meta">{meta}{item.finding && <code>{item.finding.ruleId}</code>}</span>
+                          <span className="cv-row-meta">{meta}<code>{item.finding.ruleId}</code></span>
                         </li>
                       );
                     })}
                   </ul>
                 )}
-                <p className="cv-list-foot">{reviewed > 0 ? `${fmt(reviewed)} of ${fmt(total)} reviewed in this browser session` : "↑ ↓ move through the list"}</p>
+                <p className="cv-list-foot">{reviewed > 0 ? `${fmt(reviewed)} of ${fmt(total)} marked in this browser tab` : "↑ ↓ move through the list"}</p>
               </section>
               <SplitDivider containerRef={benchRef} value={split} minPx={300} label="Resize the result list and the details"
                             onCommit={(f) => { setSplit(f); writeView({ split: f }); }} />
               <div className="cv-detail-pane" ref={detailRef}>
-                {detail ?? <div className="cv-detail cv-detail-empty">{evaluator ? "No findings in this category." : "No sample findings in this category."}</div>}
+                {detail ?? <div className="cv-detail cv-detail-empty">No result is selected.</div>}
               </div>
             </div>
           </>
@@ -557,19 +498,26 @@ export function RuleValidationResults({
   );
 }
 
-/** SHACL: every finding of the rule, one twin entity each, in a readable table (the JSON stays under the provenance). */
+/** SHACL, in the list: where a rule is violated, or how many twin objects met it; nothing when no object was checked. */
+function rowCounts(findings: ValidationFinding[]): string | null {
+  const counts = twinCounts(findings);
+  return counts.violations ? violationText(counts) : counts.checked ? `${plural(counts.checked, "object")} checked` : null;
+}
+
+/** SHACL: every finding of the rule, in a readable table (the JSON is under the advanced details). */
 function ShaclEvidence({ findings }: { findings: ValidationFinding[] }) {
   const shown = findings.slice(0, 50);
+  const counts = twinCounts(findings);
   return (
-    <details className="vr-code cv-shacl-evidence" open={findings.length <= 5}>
-      <summary>Twin evidence ({plural(findings.length, "finding")})</summary>
+    <details className="cv-code cv-shacl-evidence" open={findings.length <= 5}>
+      <summary>Twin evidence ({counts.violations ? violationText(counts) : plural(findings.length, "finding")})</summary>
       <table className="cv-table">
-        <thead><tr><th>Status</th><th>Twin element</th><th>Observed</th><th>Expected</th><th>Explanation</th></tr></thead>
+        <thead><tr><th>Status</th><th>Twin object</th><th>Observed</th><th>Expected</th><th>Explanation</th></tr></thead>
         <tbody>{shown.map((f) => (
           <tr key={f.id}>
             <td><span className={`cv-dot cv-${f.status}`} aria-hidden="true" />{STATUS_META[f.status].label}</td>
             <td><code title={f.provenance?.focusNodeIri ?? undefined}>{f.provenance?.focusNodeIri ? f.provenance.focusNodeIri.split(/[#/]/).pop() : "—"}</code></td>
-            <td>{f.observed ?? "—"}</td>
+            <td>{observedOf(f) ?? "—"}</td>
             <td>{f.expected ?? "—"}</td>
             <td className="cv-table-why">{f.explanation || "—"}</td>
           </tr>))}
@@ -591,10 +539,10 @@ export function ResultShares({ total, count, unit = "findings" }: { total: numbe
     `${pct(count("pass"), of)} compliant`, `${pct(count("fail"), of)} non-compliant`, `${pct(count("needs_data"), of)} needs review`,
   ];
   return (
-    <section className="vr-shares" aria-label="Shares of the results">
-      <p><span className="vr-shares-base">Of all {fmt(total)} {unit}</span>
+    <section className="cv-shares" aria-label="Shares of the results">
+      <p><span className="cv-shares-base">Of all {fmt(total)} {unit}</span>
         <span>{[...parts(total), `${pct(notApplicable, total)} not applicable`].join(" · ")}</span></p>
-      <p><span className="vr-shares-base">Of the {fmt(applies)} {unit} {unit === "rules" ? "that apply" : "whose rule applies"}</span>
+      <p><span className="cv-shares-base">Of the {fmt(applies)} {unit} {unit === "rules" ? "that apply" : "whose rule applies"}</span>
         <span>{parts(applies).join(" · ")}</span>
         <small>not applicable ({fmt(notApplicable)}) left out</small></p>
     </section>

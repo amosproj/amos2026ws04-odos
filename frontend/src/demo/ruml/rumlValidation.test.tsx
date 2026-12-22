@@ -159,14 +159,14 @@ afterEach(() => {
 });
 
 describe("validation engine selector", () => {
-  it("keeps SHACL as the default preview and never calls the RUML API for it", async () => {
+  it("keeps SHACL as the default and never calls the RUML API for it", async () => {
     install("available");
     await openValidation();
     expect(host.querySelector<HTMLInputElement>('input[value="shacl"]')!.checked).toBe(true);
     expect(text()).toContain("Run Validation");
     await pick("Digital twin JSON file", new File(["{}"], "school.json"));
     await click("Check Result");
-    expect(text()).toContain("DEMO / PLACEHOLDER");
+    expect(text()).toContain("No saved validation report found yet"); // no preview with sample results
     expect(ruml()).toEqual([]);
   });
 
@@ -231,6 +231,7 @@ describe("validation engine selector", () => {
     expect(text()).toContain("r-13-2 not evaluated, the converter does not support: / at /require");
     expect(text()).toContain("1 recommendation and permission results (not part of the compliance counts)");
     expect(tiles()).toEqual(["All results 3", "Non-compliant 1", "Needs review 1", "Compliant 1"]);
+    await click("Show chart");
     expect(text()).toContain("not a legal compliance rate"); // shares of results are never a compliance rate
     // the withheld finding, with its evidence
     await press(tile("Needs review"));
@@ -240,18 +241,12 @@ describe("validation engine selector", () => {
     expect(text()).toContain("UNKNOWN");
     expect(text()).toContain("doc/r-7.2.1");
     expect(text()).toContain("verified build · ruml-parser 0.3.0");
-    expect(text()).not.toContain("Rule JSON (demo)");
     await press(tile("Non-compliant"));
     expect(text()).toContain("Gap at most 500 mm");
     expect(text()).toContain("NON_COMPLIANT");
     await press(host.querySelector<HTMLElement>(".cv-accept")!);
-    expect(text()).toContain("Review decision: accepted");
+    expect(host.querySelector(".cv-accept")!.getAttribute("aria-pressed")).toBe("true");
 
-    // back on the upload, SHACL's preview is still the samples, never the RUML findings
-    await click("Validation inputs");
-    await engine("shacl");
-    await click("Check Result");
-    expect(text()).toContain("DEMO / PLACEHOLDER");
   });
 
   it("RUML: a failed run shows the engine's failure and no results", async () => {

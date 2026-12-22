@@ -1,0 +1,38 @@
+/* The Digital Twin Explorer of a SHACL result: the objects beside the selected one, in the look of the results (compliance.css). */
+.tx { display: grid; gap: 14px; }
+.tx-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }
+.tx-head h2 { font-size: 18px; }
+.tx-head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.tx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tx-tools .om-search { width: 260px; }
+.tx-tools select { max-width: 220px; height: 38px; padding: 0 10px; font-size: 13.5px; }
+.tx-bench { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.tx-list, .tx-detail { max-height: calc(100vh - var(--header-h) - 32px); overflow-y: auto; border-radius: var(--r); background: var(--panel); }
+.tx-list { display: grid; align-content: start; padding: 6px; }
+.tx-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 54px; }
+.tx-row:hover { background: var(--hover); }
+.tx-row.on { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
+.tx-row > span:first-child { display: grid; min-width: 0; }
+.tx-row strong { font-weight: 550; overflow-wrap: anywhere; }
+.tx-row small { color: var(--muted); font-size: 12.5px; }
+.tx-row .cv-pill { flex: none; }
+.tx-unchecked { flex: none; color: var(--muted); font-size: 12px; }
+.tx-detail { padding: 18px 22px; }
+.tx-detail h3 { font-size: 20px; overflow-wrap: anywhere; }
+.tx-detail h4 { margin: 20px 0 8px; font-size: 14px; }
+.tx-detail code { font-size: 12px; }
+.tx-check { margin-bottom: 8px; padding: 10px 14px; border-radius: var(--r-sm); background: var(--bg); box-shadow: inset 3px 0 0 var(--c); }
+.tx-check p { margin: 6px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.tx-check-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.tx-check-place { margin-right: auto; color: var(--muted); font-size: 13px; }
+.tx-check dl { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 6px 0 0; font-size: 13.5px; }
+.tx-check dl > div { display: flex; gap: 8px; }
+.tx-check dt { color: var(--muted); }
+.tx-check dd { margin: 0; overflow-wrap: anywhere; }
+.tx-read td { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+@media (max-width: 860px) {
+  .tx-bench { grid-template-columns: minmax(0, 1fr); }
+  .tx-list { max-height: 40vh; }
+  .tx-detail { max-height: none; padding: 14px 16px; }
+  .tx-tools .om-search, .tx-tools select { width: 100%; max-width: none; }
+}
