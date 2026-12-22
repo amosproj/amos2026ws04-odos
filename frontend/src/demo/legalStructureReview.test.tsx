@@ -65,6 +65,20 @@ it("saves an own-text correction with a comment and optimistic revision", async 
   expect(sent[0]).toMatchObject({ action: "edit", text: "Corrected legal text", comment: "OCR correction", expectedRevision: 0, sourceSha256: "a".repeat(64) });
   expect(host.querySelector(".lsr-text")?.textContent).toBe("Corrected legal text");
 });
+it("keeps an unsaved text correction when a comment on the same element is saved", async () => {
+  await fill(host.querySelector<HTMLInputElement>(".rex-name input")!, "Reviewer");
+  await click("Edit");
+  await fill(host.querySelectorAll<HTMLTextAreaElement>(".lsr-editor textarea")[0], "Corrected legal text");
+  await click("Comment");
+  await fill(host.querySelector<HTMLTextAreaElement>(".lsr-editor textarea")!, "Check the scan");
+  await click("Save comment");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ action: "comment", comment: "Check the scan" });
+  expect(host.querySelectorAll<HTMLTextAreaElement>(".lsr-editor textarea")[0].value).toBe("Corrected legal text"); // still open, still unsaved
+  await click("Save text correction");
+  expect(sent[1]).toMatchObject({ action: "edit", text: "Corrected legal text", comment: "Check the scan" });
+  expect(host.querySelector(".lsr-editor")).toBeNull();
+});
 it("requires an explanation for a rejection and keeps the element visible", async () => {
   await fill(host.querySelector<HTMLInputElement>(".rex-name input")!, "Reviewer");
   await click("Reject (1)");

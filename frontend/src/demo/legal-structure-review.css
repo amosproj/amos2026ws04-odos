@@ -29,7 +29,7 @@
 .structure-review .lsr-text { margin:10px 0; color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.65; }
 .structure-review .lsr-row-content small { color:var(--muted); overflow-wrap:anywhere; }
 .structure-review .lsr-saved-comment { padding:10px; border:1px solid var(--warn-line); border-radius:var(--r-sm); background:var(--warn-bg); color:var(--warn); white-space:pre-wrap; }
-.structure-review .lsr-editor { margin-top:12px; padding:12px; background:var(--panel); border:1px solid var(--border); border-radius:var(--r-sm); }
+.structure-review .lsr-editor { scroll-margin-top:12px; margin-top:12px; padding:12px; background:var(--panel); border:1px solid var(--info-line); border-radius:var(--r-sm); }
 .structure-review .lsr-editor label { display:block; font-size:13px; color:var(--text); margin-bottom:10px; }
 .structure-review .lsr-editor textarea { box-sizing:border-box; width:100%; margin-top:6px; padding:10px; color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:var(--r-sm); font:inherit; line-height:1.5; resize:vertical; }
 .structure-review .lsr-empty { padding:20px; color:var(--muted); }

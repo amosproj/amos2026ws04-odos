@@ -5,7 +5,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MappingProposals } from "./MappingProposals";
+import { clearDrafts, readDraft } from "../drafts";
+import { MappingProposals, type ProposalWork } from "./MappingProposals";
 import type { Candidate, Generated, Reviewed } from "./twinMappingApi";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -549,6 +550,31 @@ describe("a document with an ontology", () => {
     expect((onUse.mock.calls[0][1] as File).name).toBe("school.json");
   });
 
+  it("keeps the decisions while the panel is not on screen, also without the ontology as the twin schema", async () => {
+    await render(); // for the fake backend
+    const kept: { current: ProposalWork | null } = { current: null };
+    const show = async () => {
+      await act(async () => { root.render(<MappingProposals key="kept" rules={jobRules} twinFile={twin} schemaFile={null} jobOntology={ONTOLOGY} kept={kept} draftKey="mapping:j1" onUse={vi.fn()} />); });
+      await flush();
+    };
+    await show();
+    const asSchema = () => [...container.querySelectorAll("label")].find((l) => l.textContent?.includes("Use it as the twin schema"))!.querySelector("input")!;
+    await act(async () => { asSchema().click(); });
+    await act(async () => { button("Generate mapping proposals").click(); });
+    await flush();
+    const row = () => [...container.querySelectorAll("tr")].find((r) => r.querySelector("code")?.textContent === "cable")!;
+    await act(async () => { [...row().querySelectorAll("button")].find((x) => x.textContent === "Confirm")!.click(); });
+    expect(readDraft("mapping:j1")).toBe(true);
+
+    await act(async () => { root.render(<p>another step</p>); });
+    await show();
+    expect(asSchema().checked).toBe(false);
+    expect(row()).toBeDefined();
+    expect(Object.keys(kept.current!.decisions)).toHaveLength(1);
+    expect(readDraft("mapping:j1")).toBe(true); // the browser still asks before the tab is closed
+    clearDrafts();
+  });
+
   it("an explicit schema file wins, and another ontology format cannot be the twin schema", async () => {
     await render(ONTOLOGY, new File(["[]"], "schema.json"));
     expect(container.textContent).toContain("The twin schema file chosen above is used instead.");
@@ -589,10 +615,13 @@ describe("a document with an ontology", () => {
     expect(container.textContent).toContain("with the review by Reviewer A (1 decisions)");
     expect(container.textContent).toContain("Generate again for the current inputs");
     expect(container.textContent).toContain("1 of 3 needed facts can be read");
-    expect((container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement).value).toBe("Reviewer A");
+    // the new review is signed by the person who makes it, never by the one who made the last
+    const name = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    expect(name.value).not.toBe("Reviewer A");
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Reviewer B"); name.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { button("Apply").click(); });
     await flush();
     const sent = JSON.parse(calls.find((c) => c.url.endsWith("/review"))!.init!.body as string);
-    expect(sent).toMatchObject({ jobId: "job-1", proposalId: "p1", reviewer: "Reviewer A", decisions });
+    expect(sent).toMatchObject({ jobId: "job-1", proposalId: "p1", reviewer: "Reviewer B", decisions });
   });
 });

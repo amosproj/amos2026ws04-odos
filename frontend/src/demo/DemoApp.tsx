@@ -18,6 +18,7 @@ import { RumlFindingDetails, RumlRunSummary, rumlComparison, rumlDescribe } from
 import { rumlReport, savedFile, type RumlRunResult } from "./ruml/rumlApi";
 import { loadRunTwin, type TwinLoad } from "./ruml/twinSource";
 import { legalPlace } from "./ruml/explanation";
+import { useUnloadGuard } from "./drafts";
 import { DefinitionExtraction, newDefinitionSession, type DefinitionSession } from "./DefinitionExtraction";
 import { WorkflowNav } from "./WorkflowNav";
 import { BatchQueue, formatSize } from "./BatchQueue";
@@ -118,6 +119,7 @@ function DemoWorkspace() {
   const processAbort = useRef<AbortController | null>(null);
   // several files: uploaded one after another and processed by the backend's queue, each its own document
   const batch = useBatchQueue(useCallback(() => setRefreshKey((k) => k + 1), []));
+  useUnloadGuard(); // unsaved edits; the batch queue asks for its own uploads
 
   const pdfUrl =
   phase.kind === "done" ||

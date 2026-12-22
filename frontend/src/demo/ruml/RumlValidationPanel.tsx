@@ -2,7 +2,7 @@
 // optional twin schema to check it against), the backend's check of all inputs with the withheld mapping entries, and a
 // run with its progress. The rule source and the twin are chosen above it, on the shared validation step.
 import { useEffect, useRef, useState } from "react";
-import { MappingProposals } from "./MappingProposals";
+import { MappingProposals, type ProposalWork } from "./MappingProposals";
 import { Icon } from "../../components/Icon";
 import { readJsonFile } from "../jsonFiles";
 import { getOntologyMapping } from "../live";
@@ -22,9 +22,11 @@ export interface RumlChoice {
   runId: string | null;
   /** the planSha256 of a partial approved export the user confirmed; only ever set by the user's click */
   acknowledged: string | null;
+  /** the mapping proposals under review */
+  proposals: { current: ProposalWork | null };
 }
 
-export const newRumlChoice = (): RumlChoice => ({ mappingFile: null, schemaFile: null, ruleSet: "approved", runId: null, acknowledged: null });
+export const newRumlChoice = (): RumlChoice => ({ mappingFile: null, schemaFile: null, ruleSet: "approved", runId: null, acknowledged: null, proposals: { current: null } });
 
 type Problem = { message: string; code?: string; issues?: MappingIssue[]; exportPlan?: ExportPlan | null };
 
@@ -153,6 +155,8 @@ export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = 
   onResult: (result: RumlRunResult) => void;
 }) {
   const mappingInput = useRef<HTMLInputElement>(null);
+  // back on this step with decisions that are not applied yet: they are shown, not folded away
+  const reviewing = useRef(Object.keys(choice.proposals.current?.decisions ?? {}).length > 0 && !choice.proposals.current?.reviewed).current;
   const schemaInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<RumlApiStatus | null>(null);
   const [statusProblem, setStatusProblem] = useState<Problem | null>(null);
@@ -305,7 +309,7 @@ export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = 
       {fileProblem && <p className="alert error" role="alert">{fileProblem}</p>}
       {(() => {
         const proposals = (
-          <MappingProposals rules={source} twinFile={twinFile} schemaFile={schemaFile} jobOntology={jobOntology} saved={savedProposals}
+          <MappingProposals kept={choice.proposals} draftKey={rules && "jobId" in rules ? `mapping:${rules.jobId}` : undefined} rules={source} twinFile={twinFile} schemaFile={schemaFile} jobOntology={jobOntology} saved={savedProposals}
                             onExportRefused={exportRefused}
                             onUse={(mapping, inferred) => {
                               setMappingFile(mapping); if (inferred && !schemaFile) setSchemaFile(inferred);
@@ -313,7 +317,7 @@ export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = 
                             }} />
         );
         // with a mapping chosen, the proposals and their saved reviews stay one click away
-        return mappingFile ? <details className="ruml-proposals-again"><summary>Mapping proposals and saved reviews</summary>{proposals}</details> : proposals;
+        return mappingFile ? <details className="ruml-proposals-again" open={reviewing}><summary>Mapping proposals and saved reviews</summary>{proposals}</details> : proposals;
       })()}
 
       {checking && <p role="status">Checking rules, twin and mapping…</p>}

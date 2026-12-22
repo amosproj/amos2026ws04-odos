@@ -1,7 +1,9 @@
 // Automatic mapping proposals for users without an ontology (experimental): generate, inspect the evidence, confirm,
 // reject or correct each proposal, see which data is missing, export the mapping, and use it for a RUML run. Every
 // generated entry starts as `proposed`; only what the user confirms here is ever read by a validation.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { writeDraft } from "../drafts";
+import { useReviewerName } from "../useRuleReviews";
 import type { RumlInputs, SavedProposal, SavedState } from "./rumlApi";
 import { SavedBadge } from "./SavedValidation";
 import {
@@ -237,7 +239,20 @@ function SavedProposals({ saved, busy, onOpen }: { saved: SavedProposal[]; busy:
 
 const decisionKey = (d: Decision) => `${d.kind}:${d.name}`;
 
-export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = null, saved = [], onExportRefused, onUse }: {
+/** The proposals on screen and what the reviewer decided about them, kept with the document's other choices while another step or
+ *  document is open. `inputs` is what they were generated from: with other inputs they are not shown again. */
+export interface ProposalWork {
+  inputs: unknown[];
+  generated: Generated | null;
+  decisions: Record<string, Decision>;
+  entityChoice: Record<string, string[]>;
+  shared: boolean;
+  reviewed: Reviewed | null;
+  opened: Opened | null;
+}
+type Opened = SavedState & { reviewer: string | null; reviewedAt: string | null };
+
+export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = null, saved = [], kept, draftKey, onExportRefused, onUse }: {
   rules: RumlInputs["rules"] | null;
   twinFile: File | null;
   schemaFile: File | null;
@@ -245,35 +260,63 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
   jobOntology?: { filename: string; format: string } | null;
   /** the proposals saved with the document (only for a document's rules) */
   saved?: SavedProposal[];
+  /** holds the proposals and decisions while this panel is not on screen; changed in place */
+  kept?: { current: ProposalWork | null };
+  /** marks decisions that were not applied yet as unsaved work (drafts.ts) */
+  draftKey?: string;
   /** a partial approved export or a changed plan: the user decides (above), never this component; true when handled */
   onExportRefused?: (problem: Problem) => boolean;
   /** hands the reviewed mapping (and, when the user gave no schema, the schema the proposals used) to the RUML run */
   onUse: (mapping: File, schemaUsed: File | null) => void;
 }) {
   const [status, setStatus] = useState<TwinMappingStatus | null>(null);
-  const [generated, setGenerated] = useState<Generated | null>(null);
-  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
-  const [entityChoice, setEntityChoice] = useState<Record<string, string[]>>({});
+  const ruleKey = rules && ("jobId" in rules ? `${rules.jobId}:${rules.ruleSet}:${rules.acknowledge ?? ""}` : rules.file);
+  const [useOntology, setUseOntology] = useState((kept?.current?.inputs[3] as boolean | undefined) ?? true); // the document's ontology is the twin schema unless the user unticks it
+  const inputs = [ruleKey, twinFile, schemaFile, useOntology];
+  const same = (then: unknown[]) => then.every((x, i) => x === inputs[i]);
+  const start = useRef(kept?.current && same(kept.current.inputs) ? kept.current : null).current; // back on this step with the same inputs
+  const [generated, setGenerated] = useState<Generated | null>(start?.generated ?? null);
+  const [decisions, setDecisions] = useState<Record<string, Decision>>(start?.decisions ?? {});
+  const [entityChoice, setEntityChoice] = useState<Record<string, string[]>>(start?.entityChoice ?? {});
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [shared, setShared] = useState(false); // the reviewer declared the overlapping classes shared
-  const [reviewer, setReviewer] = useState("");
-  const [reviewed, setReviewed] = useState<Reviewed | null>(null);
+  const [shared, setShared] = useState(start?.shared ?? false); // the reviewer declared the overlapping classes shared
+  const [reviewer, setReviewer] = useReviewerName();
+  const [reviewed, setReviewed] = useState<Reviewed | null>(start?.reviewed ?? null);
   const [generation, setGeneration] = useState(0); // fact rows start afresh on new proposals
   const [assistant, setAssistant] = useState<AssistantChoice>("off");
   // a proposal reopened from the saved ones: when it was saved and whether it still fits the document's inputs
-  const [opened, setOpened] = useState<(SavedState & { reviewer: string | null; reviewedAt: string | null }) | null>(null);
+  const [opened, setOpened] = useState<Opened | null>(start?.opened ?? null);
+  const [replacing, setReplacing] = useState<{ classes?: Record<string, string[]> } | null>(null); // asks before decisions are dropped
   const usableOntology = !!jobOntology && jobOntology.format === "terminusdb" && !!rules && "jobId" in rules && !schemaFile;
-  const [useOntology, setUseOntology] = useState(true); // the document's ontology is the twin schema unless the user unticks it
   const withOntology = usableOntology && useOntology;
 
-  useEffect(() => { twinMappingStatus().then(setStatus, () => setStatus(null)); }, []);
+  useEffect(() => {
+    const left = new AbortController();
+    twinMappingStatus(left.signal).then(setStatus, () => { if (!left.signal.aborted) setStatus(null); });
+    return () => left.abort();
+  }, []);
   // new inputs make earlier proposals stale
-  useEffect(() => { setGenerated(null); setDecisions({}); setEntityChoice({}); setReviewed(null); setShared(false); setOpened(null); },
-    [rules && ("jobId" in rules ? `${rules.jobId}:${rules.ruleSet}:${rules.acknowledge ?? ""}` : rules.file), twinFile, schemaFile, withOntology]);
+  const used = useRef(inputs);
+  useEffect(() => {
+    if (same(used.current)) return;
+    used.current = inputs;
+    setGenerated(null); setDecisions({}); setEntityChoice({}); setReviewed(null); setShared(false); setOpened(null); setReplacing(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, inputs);
+  const decided = Object.keys(decisions).length;
+  const unapplied = decided > 0 && !reviewed;
+  useEffect(() => {
+    if (kept) kept.current = { inputs: used.current, generated, decisions, entityChoice, shared, reviewed, opened };
+    if (draftKey) writeDraft(draftKey, unapplied || null);
+  }, [kept, draftKey, unapplied, generated, decisions, entityChoice, shared, reviewed, opened]);
 
+  const factDecisions = Object.values(decisions).filter((d) => d.kind === "fact").length, decidedEntities = decided - factDecisions;
+  /** New proposals replace the candidates that fact decisions refer to, so those decisions are only dropped on a second click. */
+  const ask = (classes?: Record<string, string[]>) => { if (factDecisions && !reviewed) setReplacing({ classes }); else void generate(classes); };
   const generate = async (entityClasses?: Record<string, string[]>) => {
     if (!rules || !twinFile) return;
+    setReplacing(null);
     setBusy(entityClasses ? "Regenerating the fact proposals on the chosen classes…" : "Generating mapping proposals…");
     setProblem(null); setReviewed(null);
     try {
@@ -296,7 +339,7 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
       const last = s.reviews[0] ?? null;
       setGenerated({ mapping: s.mapping, proposal: s.proposal, saved: { proposalId: s.saved.proposalId } }); setGeneration((n) => n + 1);
       setDecisions(Object.fromEntries((last?.decisions ?? []).map((d) => [decisionKey(d), d])));
-      setEntityChoice({}); setReviewed(last?.reviewed ?? null); setReviewer(last?.reviewer ?? "");
+      setEntityChoice({}); setReviewed(last?.reviewed ?? null);
       setShared((last?.decisions ?? []).some((d) => d.kind === "entity" && d.decision === "correct" && !!d.sharedWith?.length));
       setOpened({ ...s.saved, reviewer: last?.reviewer ?? null, reviewedAt: last?.savedAt ?? null });
     } catch (e) { setProblem(problemOf(e)); }
@@ -373,7 +416,7 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
   return (
     <div className="tm-panel" aria-label="Mapping proposals">
       <h3>Mapping proposals <span className="ruml-experimental">Experimental</span></h3>
-      <p className="muted">No ontology? Proposals are generated from the rules and the twin: names, documentation, types, units and
+      <p className="muted">Proposals are generated from the rules and the twin: names, documentation, types, units and
         references{sem?.state === "available" ? `, with the multilingual model ${sem.model?.key}` : ""}. Nothing is confirmed
         automatically and a proposal never decides compliance: only the readings you confirm are used.</p>
       {sem && sem.state !== "available" && <p className="muted" role="status">Semantic matching: {sem.state} ({sem.reason}).</p>}
@@ -385,7 +428,7 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
               : jobOntology.format !== "terminusdb" ? `It is not a TerminusDB schema (${jobOntology.format}), so it cannot be the twin schema.` : null}</p>
       )}
       <div className="twin-actions">
-        <button className="btn" type="button" disabled={!rules || !twinFile || !!busy} onClick={() => generate()}
+        <button className="btn" type="button" disabled={!rules || !twinFile || !!busy} onClick={() => ask()}
                 title={!rules || !twinFile ? "Choose the rules and a digital twin first" : undefined}>
           {generated ? "Generate again" : "Generate mapping proposals"}</button>
         <label className="tm-assist-choice">Language-model assistant{" "}
@@ -401,6 +444,13 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
         is checked, nothing is preselected, and it never decides compliance.</p>}
       {status?.assistant && status.assistant.state !== "available" && assistant !== "off" &&
         <p className="muted" role="status">Assistant: {status.assistant.state} ({status.assistant.reason}).</p>}
+      {replacing && (
+        <div className="alert warn" role="alertdialog" aria-label="Replace the proposals?">
+          <p>New proposals drop your {factDecisions} fact decision{factDecisions === 1 ? "" : "s"}, which {factDecisions === 1 ? "is" : "are"} not applied yet. Entity decisions are kept.</p>
+          <div className="twin-actions"><button type="button" className="btn small" onClick={() => void generate(replacing.classes)}>Replace the proposals</button>
+            <button type="button" className="btn small" onClick={() => setReplacing(null)}>Keep my decisions</button></div>
+        </div>
+      )}
       {busy && <p role="status">{busy}</p>}
       {problem && <div className="alert error" role="alert"><p>{problem.message}{problem.code && <> <small>(<code>{problem.code}</code>)</small></>}</p>
         {problem.issues && problem.issues.length > 0 && <ul>{problem.issues.slice(0, 8).map((i, k) => <li key={k}><code>{i.where}</code> {i.message}</li>)}</ul>}
@@ -431,7 +481,7 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
               ? <>Applied review: {reviewed.coverage.factsReadable} of {reviewed.coverage.factsNeeded} needed facts can be read,{" "}
                   {reviewed.coverage.factsUnmapped ?? 0} confirmed as missing data,{" "}
                   {Math.max(0, reviewed.coverage.factsNeeded - reviewed.coverage.factsReadable - (reviewed.coverage.factsUnmapped ?? 0))} still open.</>
-              : <>Your decisions (not applied yet): {confirmedFacts} fact reading{confirmedFacts === 1 ? "" : "s"} confirmed, {missingFacts} marked as missing data,{" "}
+              : <>Your decisions (not applied yet): {decidedEntities > 0 && `${decidedEntities} entit${decidedEntities === 1 ? "y" : "ies"} decided, `}{confirmedFacts} fact reading{confirmedFacts === 1 ? "" : "s"} confirmed, {missingFacts} marked as missing data,{" "}
                   {rejectedFacts} rejected, {Math.max(0, facts.length - confirmedFacts - missingFacts - rejectedFacts)} undecided.</>}
           </p>
           {p.inputs.ruleSource?.coverage?.status === "partial" && <p className="alert warn" role="note"><strong>Partial rule set.</strong>{" "}
@@ -485,7 +535,7 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
           <div className="twin-actions">
             <button className="btn" type="button" disabled={!Object.keys(chosenEntities).length || !!busy || (overlap.length > 0 && !shared)}
                     title={overlap.length > 0 && !shared ? "Resolve the class chosen for several entities first" : undefined}
-                    onClick={() => generate(chosenEntities)}>
+                    onClick={() => ask(chosenEntities)}>
               Propose facts for the confirmed classes</button>
             <span className="muted">Confirm the entities first: fact proposals are searched on their classes.</span>
           </div>
@@ -519,10 +569,10 @@ export function MappingProposals({ rules, twinFile, schemaFile, jobOntology = nu
           <h4>3. Review, export and use</h4>
           <div className="twin-actions tm-review">
             <label>Reviewer <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} placeholder="Your name" aria-label="Reviewer name" /></label>
-            <button className="btn primary" type="button" disabled={!reviewer.trim() || !Object.keys(decisions).length || !!busy} onClick={review}>
-              Apply {Object.keys(decisions).length} decision{Object.keys(decisions).length === 1 ? "" : "s"}</button>
+            <button className="btn primary" type="button" disabled={!reviewer.trim() || !decided || !!busy} onClick={review}>
+              Apply {decided} decision{decided === 1 ? "" : "s"}</button>
             <span className="muted">{confirmedFacts} fact reading{confirmedFacts === 1 ? "" : "s"} confirmed so far.</span>
-            {!reviewer.trim() && Object.keys(decisions).length > 0 && (
+            {!reviewer.trim() && decided > 0 && (
               <span className="muted" role="note">Enter your name to apply: a reviewed mapping records its reviewer.</span>
             )}
           </div>
