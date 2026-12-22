@@ -74,6 +74,7 @@ const formatDate = (iso: string) => {
   return Number.isNaN(date.getTime()) ? null : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 };
 
+const LIST_LIMIT = 100; // the backend lists this many documents, the newest first
 const POLL_MS = 3000;
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -115,7 +116,7 @@ export function RecentDocuments({ refreshKey = 0, onOpen, openingId = null, open
 
   const load = useCallback((silent = false) => {
     const request = ++latest.current;
-    if (!silent) setState({ kind: "loading" });
+    if (!silent) setState((s) => (s.kind === "ready" ? s : { kind: "loading" })); // a list on screen stays until the new one is there
     listDocuments().then(
       (documents) => {
         if (request !== latest.current) return;
@@ -359,6 +360,9 @@ export function RecentDocumentsView({
           })}
         </ul>
         </>
+      )}
+      {state.kind === "ready" && state.documents.length >= LIST_LIMIT && (
+        <p className="muted small demo-limit">The list and its search cover the {LIST_LIMIT} newest documents. An older one opens with its saved address.</p>
       )}
     </section>
   );

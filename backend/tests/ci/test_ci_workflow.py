@@ -79,6 +79,15 @@ def test_the_only_job_that_may_fail_without_failing_the_run_is_the_informational
     assert set(gate.INFORMATIONAL_JOBS) == allowed
 
 
+def test_both_dependency_audits_run_whatever_the_other_one_finds():
+    """Without a condition of its own, GitHub skips a step once an earlier one has failed."""
+    steps = JOBS["dependency-security"]["steps"]
+    audits = [[i for i, step in enumerate(steps) if command in step.get("run", "")] for command in ("pip-audit -r ", "npm audit ")]
+    assert [len(found) for found in audits] == [1, 1] and audits[0] != audits[1]  # one step each
+    for (index,) in audits:
+        assert steps[index]["if"].strip("${} ") == "!cancelled()", steps[index]["name"]
+
+
 def test_the_job_graph_has_no_cycle_and_no_unknown_dependency():
     state = {}
 

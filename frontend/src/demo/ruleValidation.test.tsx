@@ -8,7 +8,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuleReviewEntry } from "./live";
-import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
+import { type RulesNav } from "./RuleExtraction";
+import { RulesPage } from "./RulesPage.testing";
 import { ruleFacets, typeCounts, toRuleItem } from "./ruleResults";
 import { ABS1, ABS2, demoResult, generation, rulesFile, status } from "./ruleTestData";
 
@@ -89,7 +90,7 @@ const open = async (nav?: { current: RulesNav | null }, pdfUrl = "blob:odos-test
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => { root.render(<RuleExtractionView result={demoResult(file)} pdfUrl={pdfUrl || undefined} onBack={() => {}} onShowInPdf={() => {}} nav={nav} />); });
+  await act(async () => { root.render(<RulesPage result={demoResult(file)} pdfUrl={pdfUrl || undefined} onBack={() => {}} onShowInPdf={() => {}} nav={nav} />); });
   await flush();
   await flush();
 };
@@ -125,19 +126,18 @@ describe("structural validity of the Rule JSON", () => {
     install({ [DEF.id]: { validity: BAD } });
     await open();
     await goTo(DEF.id);
-    expect(q(".rv-invalid")?.textContent).toContain("'means' is a required property");
-    expect(q(".rv-invalid")?.textContent).toContain("cannot be accepted yet");
+    expect(q(".r3-class.invalid")?.textContent).toContain("'means' is a required property");
+    expect(q(".r3-class.invalid")?.textContent).toContain("cannot be accepted yet");
     const buttons = qa<HTMLButtonElement>(".rex-choice");
-    expect(buttons.map((b) => [b.querySelector(".rex-choice-main")?.textContent, b.disabled])).toEqual([["Accept", true], ["Edit", false], ["Reject", false]]);
+    expect(buttons.map((b) => [b.textContent, b.disabled])).toEqual([["Accept", true], ["Edit", false], ["Reject", false]]);
     await click(buttons[0]);
     expect(calls.filter((c) => c.startsWith("POST"))).toHaveLength(0); // nothing is sent for a rule the backend would refuse
-    expect(q(".rv-title-row .rex-tag.invalid")?.textContent).toBe("Invalid Rule JSON");
+    expect(q(".rv-meta .rex-tag.invalid")?.textContent).toBe("Invalid Rule JSON");
   });
 
   it("keeps validity apart from the decision and the automatic checks: it has its own filter", async () => {
     install({ [DEF.id]: { validity: BAD } });
     await open();
-    expect(q("#rv-valid-h")?.textContent).toBe("Rule JSON validity");
     expect(countOf("Invalid Rule JSON")).toBe(1);
     expect(q(".rv-status-row.invalid .rm-dot.invalid")).not.toBeNull();
     await click(navRow("Invalid Rule JSON"));
@@ -150,13 +150,15 @@ describe("structural validity of the Rule JSON", () => {
     expect(q(".rv-exportnote.blocked")?.textContent).toContain("Export blocked: 1 accepted rule is not valid Rule JSON 3.0 within the rule set");
     await click(q(".rv-exportnote .link"));
     expect(ruleId()).toBe(DEF.id);
-    expect(q(".rv-title-row .rex-state")?.textContent).toBe("Accepted"); // the decision is untouched
+    expect(q(".rv-meta .rex-state")?.textContent).toBe("Accepted"); // the decision is untouched
   });
 
   it("says the export is ready when every accepted rule is valid", async () => {
     install({ [SIMPLE.id]: { state: "accepted" } });
     await open();
-    expect(q(".rv-exportnote.ok")?.textContent).toContain("1 accepted rule is ready to export");
+    const download = qa<HTMLButtonElement>("button").find((b) => b.textContent === "Download approved rules (1)");
+    expect(download?.disabled).toBe(false);
+    expect(q(".rv-exportnote")).toBeNull();
   });
 });
 
@@ -169,16 +171,19 @@ describe("review workspace refinements", () => {
     expect(rows.every((r) => r.querySelector(".rm-dot svg"))).toBe(true);
     expect(q(".rv-status-row.accepted .rm-dot")?.classList.contains("accepted")).toBe(true);
     expect(q(".rv-status-row.pending .rm-dot")?.classList.contains("pending")).toBe(true);
-    expect(q(".rv-status")?.textContent).toContain("Review status");
+    expect(qa('ul[aria-label="Review status"] .rv-nav-label').map((l) => l.textContent)).toEqual(["All statuses", "Pending", "Accepted", "Rejected", "Edited"]);
     expect(q("#rv-checks-h")?.textContent).toBe("Automatic checks"); // potential issues are a different thing than a decision
-    expect(q(".rv-status ul[aria-labelledby=rv-checks-h] .rv-status-row.flagged")).not.toBeNull();
+    expect(q("ul[aria-labelledby=rv-checks-h] .rv-status-row.flagged")).not.toBeNull();
   });
 
   it("tallies accepted, pending and rejected in the page header", async () => {
-    install();
+    install({ [SIMPLE.id]: { state: "accepted" }, [DEF.id]: { state: "rejected" } });
     await open();
-    expect(qa(".rv-tally .rm").map((c) => c.getAttribute("aria-label"))).toEqual(expect.arrayContaining([expect.stringMatching(/accepted$/), expect.stringMatching(/pending$/), expect.stringMatching(/rejected$/)]));
-    expect(q(".rv-doccard-name")?.getAttribute("title")).toBeTruthy(); // the full name stays available when it is cut
+    expect(q(".rv-progress-text")?.textContent).toBe("2 / 3 rules reviewed");
+    expect(q(".rv-seg")?.getAttribute("aria-valuenow")).toBe("67");
+    expect(qa(".rv-seg > span").map((part) => part.className)).toEqual(["accepted", "rejected"]);
+    expect(q(".rv-tally-rejected")?.textContent).toBe("1 rejected");
+    expect(q(".crumb-doc")?.getAttribute("title")).toBeTruthy(); // the full name stays available when it is cut
   });
 
   it("finds a rule from the sidebar and says how many rules match", async () => {
@@ -187,7 +192,7 @@ describe("review workspace refinements", () => {
     const input = q<HTMLInputElement>('input[aria-label="Find a rule by title or citation"]')!;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "zzz-no-such-rule"); input.dispatchEvent(new Event("input", { bubbles: true })); });
     await flush();
-    expect(q(".rv-side .rex-side-note")?.textContent).toMatch(/^0 of \d+ rules match$/);
+    expect(q(".rv-side-count span")?.textContent).toMatch(/^0 of \d+ match$/);
   });
 
   it("offers the next-pending-rule option beside the decision buttons", async () => {
@@ -206,7 +211,8 @@ describe("left panel: rule navigation", () => {
     install();
     await open();
     expect(q(".rv-side-head")?.textContent).toContain("Rules (3)");
-    expect(qa("nav[aria-label=\"Rule types\"] .rv-nav-row .rv-nav-label").slice(0, 6).map((l) => l.textContent)).toEqual(["All rules", "Definitions", "Obligations", "With conditions", "With exceptions", "Limits / thresholds"]);
+    expect(qa(".rv-more ul[aria-labelledby=rv-types-h] .rv-nav-label").map((l) => l.textContent)).toEqual(["All rules", "Definitions", "Obligations"]);
+    expect(qa(".rv-more ul[aria-labelledby=rv-facets-h] .rv-nav-label").map((l) => l.textContent)).toEqual(["With conditions", "With exceptions", "Limits / thresholds"]);
     expect(navRow("Prohibitions")).toBeUndefined(); // a type with no rule is not offered
     expect(countOf("Obligations")).toBe(2);
     await click(navRow("With exceptions"));
@@ -226,8 +232,8 @@ describe("left panel: rule navigation", () => {
     expect(countOf("Pending")).toBe(2);
     await click(navRow("Edited"));
     expect(ruleId()).toBe("brandabschnitt");
-    expect(q(".rv-title-row .rex-state")?.textContent).toBe("Accepted");
-    expect(q(".rv-title-row .rex-tag.edited")?.textContent).toBe("Edited");
+    expect(q(".rv-meta .rex-state")?.textContent).toBe("Accepted");
+    expect(q(".rv-meta .rex-tag.edited")?.textContent).toBe("Edited");
     expect(q(".rex-decided")?.textContent).toContain("Accepted by Alex");
     expect(q(".rex-decided")?.textContent).toContain("edited");
     await click(q("#rv-tab-json"));

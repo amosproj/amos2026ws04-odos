@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { readDraft, writeDraft } from "./drafts";
 import { HttpError, entryOf, getRuleHistory, postRuleReview, type Rejection, type RuleHistoryEvent, type RuleReviewEntry, type ReviewAction } from "./live";
 import { applyFields, editableFields, parseField, pathKey, type EditField, type Path } from "./ruleEdit";
 import { invalidIssues, type RuleItem } from "./ruleResults";
@@ -21,6 +22,23 @@ const extractionLabel = (id: string) => (Number.isNaN(Date.parse(id)) ? id : new
 type Form = null | "reject" | "edit" | "accept";
 export type EditMode = "simple" | "json";
 
+/** What a reviewer has typed for one rule and not saved. It belongs to the record it was written for: `record` is that record's
+ *  hash, so an edit of one version of a rule is never sent for another. */
+interface Work {
+  form: Form;
+  /** why it is rejected, changed, or (a scope a check cannot decide) accepted: only one of these forms is open at a time */
+  reason: string;
+  rejection: Rejection;
+  edit: { mode: EditMode; json: string; values: Record<string, string | boolean>; /** as the editor was opened */ from: string } | null;
+}
+const NO_WORK: Work = { form: null, reason: "", rejection: "extraction_error", edit: null };
+const contentOf = (edit: { json: string; values: Record<string, string | boolean> }) => JSON.stringify([edit.json, edit.values]);
+const typed = (w: Work) => !!(w.reason.trim() || (w.edit && contentOf(w.edit) !== w.edit.from));
+
+/** Where the unsaved work on a document's rules is kept (drafts.ts): with the rule and its content, so it survives an extraction
+ *  that leaves the rule as it is, and is never offered for another content. */
+export const ruleDrafts = (jobId: string, ruleId?: string, sha?: string) => `rule:${jobId}:${ruleId === undefined ? "" : `${ruleId}:${sha ?? ""}`}`;
+
 interface Options {
   jobId: string;
   rule: RuleItem;
@@ -40,13 +58,6 @@ interface Options {
 export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload, onDecided, onConflict }: Options) {
   const entry = api.kind === "ready" ? entryOf(api.data, rule.id) ?? null : null;
   const extractionId = api.kind === "ready" ? api.data.extractionId : null;
-  const [form, setForm] = useState<Form>(null);
-  const [rejectReason, setRejectReason] = useState(""); // separate from the edit's reason: one form's text never leaks into the other
-  const [editReason, setEditReason] = useState("");
-  const [acceptReason, setAcceptReason] = useState(""); // 3.0 scopes: accepting one with unresolved exclusions needs a reason
-  const [draft, setDraft] = useState("");
-  const [editMode, setEditMode] = useState<EditMode>("simple");
-  const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false); // set synchronously: a second click must not send a second event
@@ -55,10 +66,27 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
   /** Why the rule is not valid Rule JSON 3.0 within its rule set (null when it is): such a rule can be edited into shape or rejected, never newly accepted. */
   const issues = invalidIssues(rule);
 
-  // another rule, or other rules (a new extraction, a changed record): a clean form, so a draft written for one record is never sent for another
+  // unsaved work is kept while another rule, step or document is open, and comes back with the rule. A changed record starts with
+  // a clean form: what was typed for one record is never sent for another (RuleExtraction says when that dropped something)
   const ruleHash = entry?.ruleSha256 ?? null;
-  useEffect(() => { setForm(null); setRejectReason(""); setEditReason(""); setAcceptReason(""); setError(null); }, [rule.id]);
-  useEffect(() => { setForm(null); setRejectReason(""); setEditReason(""); setAcceptReason(""); }, [extractionId, ruleHash]); // the reason a conflict was reported stays visible
+  const key = ruleHash ? ruleDrafts(jobId, rule.id, ruleHash) : null;
+  const [kept, setKept] = useState<{ key: string | null; work: Work }>({ key: null, work: NO_WORK });
+  const work = kept.key === key ? kept.work : (key && readDraft<Work>(key)) || NO_WORK;
+  const current = useRef({ key, work });
+  current.current = { key, work };
+  const change = useCallback((patch: Partial<Work> | ((w: Work) => Partial<Work>)) => {
+    const at = current.current;
+    if (!at.key) return;
+    const next = { ...at.work, ...(typeof patch === "function" ? patch(at.work) : patch) };
+    current.current = { key: at.key, work: next };
+    setKept(current.current);
+    writeDraft(at.key, typed(next) ? next : null);
+  }, []);
+  useEffect(() => setError(null), [rule.id]);
+  const { form, reason, rejection, edit } = work;
+  const openForm = (next: "reject" | "accept") => { setError(null); change({ ...NO_WORK, form: next }); };
+  /** Closes the open form without saving it. */
+  const cancel = () => { setError(null); change(NO_WORK); };
 
   const send = async (action: ReviewAction, extra: { reason?: string; editedRule?: Record<string, unknown>; rejection?: Rejection } = {}) => {
     if (!entry || !extractionId || sending.current) return;
@@ -69,12 +97,10 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
     setError(null);
     try {
       const next = await postRuleReview(jobId, { ruleId: rule.id, extractionId, expectedRuleSha256: entry.ruleSha256, expectedLastEventId: entry.lastEventId, action, reviewer: name, ...extra });
+      if (key) writeDraft(key, null);
+      setKept({ key: null, work: NO_WORK });
       onEntry(rule.id, next);
       if (action === "accept" || action === "reject") onDecided?.(rule.id);
-      setForm(null);
-      setRejectReason("");
-      setEditReason("");
-      setAcceptReason("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       if (e instanceof HttpError && e.status === 409) { onConflict?.(rule.id); await onReload(); } // the rules or this rule's review changed: show the current state
@@ -86,47 +112,71 @@ export function useReviewActions({ jobId, rule, api, reviewer, onEntry, onReload
 
   /** Opens the editor: the simple form when the record has values it can change, else the JSON editor. `from`: a correction
    *  suggestion to start from (in the JSON editor), with what the system owns (id, type, sources, review) kept from the record. */
-  const openEdit = (mode: EditMode = fields.length && !issues ? "simple" : "json", from?: Record<string, unknown>) => { // a rule that is not valid usually needs the structure changed, not a value
-    const own = rule.effective;
-    const start = from ? { ...from, id: own.id, ...(own.type !== undefined ? { type: own.type } : {}), ...(own.src !== undefined ? { src: own.src } : {}),
-                           ...(own.review !== undefined ? { review: own.review } : {}) } : own;
-    if (from) mode = "json";
-    setDraft(JSON.stringify(start, null, 2));
-    setValues(Object.fromEntries(fields.map((f) => [pathKey(f.path), f.kind === "boolean" ? (f.value as boolean) : String(f.value)])));
-    setEditMode(mode);
+  const openEdit = (from?: Record<string, unknown>) => {
+    const record = rule.effective;
+    const start = from ? { ...from, id: record.id, ...(record.type !== undefined ? { type: record.type } : {}), ...(record.src !== undefined ? { src: record.src } : {}),
+                           ...(record.review !== undefined ? { review: record.review } : {}) } : record;
+    const mode: EditMode = from || !fields.length || issues ? "json" : "simple"; // a rule that is not valid usually needs the structure changed, not a value
+    const opened = { json: JSON.stringify(start, null, 2), values: Object.fromEntries(fields.map((f) => [pathKey(f.path), f.kind === "boolean" ? (f.value as boolean) : String(f.value)])) };
     setError(null);
-    setForm("edit");
+    change({ ...NO_WORK, form: "edit", edit: { mode, ...opened, from: from ? "" : contentOf(opened) } }); // a suggestion taken over is itself an unsaved change
+  };
+  /** Switches between the simple form and the JSON editor. What was changed in one is carried into the other where it can be. */
+  const switchEditor = (mode: EditMode) => {
+    if (!edit) return;
+    setError(null);
+    if (mode === "json") {
+      const { changed, error: problem } = changedFields();
+      if (problem) { setError(problem); return; }
+      // written anew even when nothing differs from the record: the JSON may still hold a value that was set back in the form
+      change({ edit: { ...edit, mode, json: JSON.stringify(applyFields(rule.effective, changed), null, 2) } });
+      return;
+    }
+    let record: unknown = null;
+    try { record = JSON.parse(edit.json); } catch { /* handled below */ }
+    const same = record && typeof record === "object" && !Array.isArray(record) ? editableFields(record as Record<string, unknown>, rule.context) : null;
+    const values = same && Object.fromEntries(same.map((f) => [pathKey(f.path), f.kind === "boolean" ? (f.value as boolean) : String(f.value)]));
+    const onlyValues = values && fields.every((f) => pathKey(f.path) in values) && same!.length === fields.length
+      && JSON.stringify(applyFields(record as Record<string, unknown>, new Map(fields.map((f) => [pathKey(f.path), { path: f.path, value: f.value }])))) === JSON.stringify(rule.effective);
+    if (!onlyValues) { setError("The Rule JSON has changes the simple form cannot show. Save them here, or cancel them first."); return; }
+    change({ edit: { ...edit, mode, values } });
+  };
+
+  /** The values changed in the simple form, each with the JSON type of its own place. */
+  const changedFields = (): { changed: Map<string, { path: Path; value: string | number | boolean }>; error?: string } => {
+    const changed = new Map<string, { path: Path; value: string | number | boolean }>();
+    for (const f of fields) {
+      const at = pathKey(f.path);
+      const parsed = parseField(f, edit?.values[at] ?? (f.kind === "boolean" ? (f.value as boolean) : String(f.value)));
+      if (!parsed.ok) return { changed, error: parsed.error };
+      if (parsed.value !== f.value) changed.set(at, { path: f.path, value: parsed.value });
+    }
+    return { changed };
   };
 
   const saveEdit = (accept = false) => {
-    if (editMode === "json") {
+    if (!edit) return;
+    const why = reason.trim() || undefined;
+    if (edit.mode === "json") {
       let parsed: unknown;
-      try { parsed = JSON.parse(draft); } catch (e) { setError(`This is not valid JSON: ${e instanceof Error ? e.message : String(e)}`); return; }
+      try { parsed = JSON.parse(edit.json); } catch (e) { setError(`This is not valid JSON: ${e instanceof Error ? e.message : String(e)}`); return; }
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { setError("The rule must be a JSON object."); return; }
-      void send(accept ? "accept" : "edit", { editedRule: parsed as Record<string, unknown>, reason: editReason.trim() || undefined });
+      void send(accept ? "accept" : "edit", { editedRule: parsed as Record<string, unknown>, reason: why });
       return;
     }
     // the simple form: each changed value is written back to its own place with its own JSON type; nothing else of the record changes
-    const changed = new Map<string, { path: Path; value: string | number | boolean }>();
-    for (const f of fields) {
-      const key = pathKey(f.path);
-      const parsed = parseField(f, values[key] ?? (f.kind === "boolean" ? (f.value as boolean) : String(f.value)));
-      if (!parsed.ok) { setError(parsed.error); return; }
-      if (parsed.value !== f.value) changed.set(key, { path: f.path, value: parsed.value });
-    }
+    const { changed, error: problem } = changedFields();
+    if (problem) { setError(problem); return; }
     if (changed.size === 0) { setError("Nothing was changed."); return; }
-    void send(accept ? "accept" : "edit", { editedRule: applyFields(rule.effective, changed), reason: editReason.trim() || undefined });
+    void send(accept ? "accept" : "edit", { editedRule: applyFields(rule.effective, changed), reason: why });
   };
 
-  const setValue = (f: EditField, v: string | boolean) => setValues((cur) => ({ ...cur, [pathKey(f.path)]: v }));
+  const setValue = (f: EditField, v: string | boolean) => change((w) => (w.edit ? { edit: { ...w.edit, values: { ...w.edit.values, [pathKey(f.path)]: v } } } : {}));
 
-  /** 3.0 scope: exclusions whose content is not expressed as logic; accepting the scope then needs the reviewer's reason. */
-  const unresolvedExclusions = entry?.kind === "scope" ? entry.unresolvedExclusions ?? [] : [];
   /** 3.0 scope: everything a check cannot decide about it (as the backend counts it): accepting it needs a reason. */
   const scopeUncertainty = entry?.kind === "scope" ? scopeUncertaintyOf(entry) : [];
 
-  return { api, rule, jobId, entry, issues, extractionId, form, setForm, rejectReason, setRejectReason, acceptReason, setAcceptReason, unresolvedExclusions, scopeUncertainty, editReason, setEditReason, draft, setDraft,
-           editMode, setEditMode, fields, values, setValue, busy, error, setError, send, openEdit, saveEdit };
+  return { api, rule, jobId, entry, issues, scopeUncertainty, form, reason, rejection, edit, fields, change, setValue, switchEditor, openForm, openEdit, cancel, saveEdit, send, busy, error, setError };
 }
 
 export type ReviewState = ReturnType<typeof useReviewActions>;

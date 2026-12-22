@@ -31,17 +31,19 @@ test("a processed document is extracted, reviewed, exported and still there afte
   await expect(page.getByRole("heading", { name: "Ontology Mapping", exact: true })).toBeVisible();
   await page.getByRole("radio", { name: /No ontology available/ }).check();
   await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
-  await page.getByRole("button", { name: "Preview Rule Extraction" }).click();
+  await page.getByRole("button", { name: "Choose what to extract" }).click();
   const preview = page.getByRole("region", { name: "Extraction preview" });
   await preview.getByLabel("Document scope").selectOption("whole");
   await preview.getByRole("button", { name: "Start paid extraction" }).click(); // answered by the fake model
 
-  // the finished extraction opens the review, at the scope that decides where the rules apply
+  // the finished extraction is announced; the review opens at the scope that decides where the rules apply
+  await expect(page.getByText("The extraction has finished")).toBeVisible();
+  await page.getByRole("button", { name: "Open Rule Review" }).click();
   await expect(page.getByRole("heading", { name: "Rule Review" })).toBeVisible();
   const decide = page.getByRole("region", { name: "Your decision" });
   await expect(decide.getByRole("heading", { name: "Is this scope correct?" })).toBeAttached();
   await decide.getByLabel("Reviewing as (your name, saved with each decision)").fill("E2E Reviewer");
-  await decide.getByLabel("Open the next pending rule after a decision").uncheck();
+  await decide.getByLabel("Then open the next pending rule").uncheck();
   const next = page.getByRole("button", { name: "Next rule" });
 
   // a rule alone cannot be exported while the scope that governs it is undecided
@@ -52,8 +54,8 @@ test("a processed document is extracted, reviewed, exported and still there afte
   // the backend's export plan says why nothing can be exported; the download stays off and the server refuses the export
   await expect(page.getByText("The accepted rule cannot be exported: it is waiting for scope s-law, which is not accepted.").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Download approved rules (0 of 1)" })).toBeDisabled();
-  const original = await page.getByRole("link", { name: /Download Rule JSON \(original\)/ }).getAttribute("href");
-  const refused = await page.request.get(original!.replace(/files\/rules\.json.*$/, "rule-reviews/approved-export"));
+  const approvedExport = `/api/jobs/${page.url().split("/documents/")[1].split("/")[0]}/rule-reviews/approved-export`;
+  const refused = await page.request.get(approvedExport);
   expect(refused.status()).toBe(422);
   expect((await refused.json()).exportPlan).toMatchObject({ status: "blocked", needsAcknowledgement: false });
 
@@ -76,7 +78,7 @@ test("a processed document is extracted, reviewed, exported and still there afte
   // the rejected rule is an exception (a derogation) of the width rule. Rejected as incorrectly extracted, the exception
   // still applies: the width rule is not exported without it, and the server refuses the export
   const plan = async () => {
-    const response = await page.request.get(original!.replace(/files\/rules\.json.*$/, "rule-reviews/approved-export"));
+    const response = await page.request.get(approvedExport);
     return { status: response.status(), body: await response.json() };
   };
   await expect(page.getByText("The accepted rule cannot be exported: it is waiting for rejected derogation (exception unresolved) x-pocket.").first()).toBeVisible();
@@ -106,17 +108,23 @@ test("a processed document is extracted, reviewed, exported and still there afte
   expect(exported.rules.map((r: { id: string; review: { status: string } }) => [r.id, r.review.status])).toEqual([["r-width", "approved"]]);
   expect(exported._generation.review.omittedDerogations).toMatchObject([{ rule: "r-width", derogation: "x-pocket", justification: "Fictional justification" }]);
 
-  // a reload forgets the page's state: the document and the decisions come back from the API and the database
+  // a reload forgets the page's state: the address leads back to the review, the decisions come from the API and the database
   await page.reload();
+  await expect(page.getByRole("heading", { name: "Rule Review" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Extracted rules" })).toContainText("2 / 2 rules reviewed");
+
+  // and from the library, through the steps
+  await page.goto("/");
   await page.getByRole("button", { name: /quirlophongesetz\.pdf/ }).first().click();
-  await page.getByRole("button", { name: "Continue to Ontology Mapping", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Continue to Compliance Validation" })).toBeVisible(); // nothing waits for a decision
+  await page.getByRole("navigation", { name: "Document workflow" }).getByRole("button", { name: /Ontology Mapping/ }).click();
   await expect(page.getByRole("heading", { name: "Ontology Mapping", exact: true })).toBeVisible();
   await page.getByRole("radio", { name: /No ontology available/ }).check();
   await page.getByRole("button", { name: "Skip and continue to Rule Extraction", exact: true }).click();
   // Explicit extraction-step navigation keeps existing rules available without running the model again.
   await page.getByRole("button", { name: "Open Rule Review", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rule Review" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Extracted rules" })).toContainText("2 / 2 reviewed");
+  await expect(page.getByRole("region", { name: "Extracted rules" })).toContainText("2 / 2 rules reviewed");
   await expect(page.getByRole("button", { name: "Download approved rules (1)" })).toBeEnabled();
 });
 

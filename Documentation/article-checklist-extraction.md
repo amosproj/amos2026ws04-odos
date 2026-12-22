@@ -17,7 +17,7 @@ The ZIP contains new/updated files, not a standalone project. Merge backend, fro
 docker compose up --build -d
 ```
 
-Open LLM Rule Extraction, then Preview Rule Extraction. Choose articles / § provisions or Whole document, review the estimate, and click Start paid extraction.
+Open LLM Rule Extraction, then "Choose what to extract". Choose articles / § provisions or Whole document, review the estimate, and click Start paid extraction.
 
 ## API
 

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { StoredDocument } from "../demo/live";
 import { ProcessingStatus } from "./ProcessingStatus";
+import { WorkflowHeader } from "./WorkflowHeader";
 import { RecentDocumentsView, canDelete, canOpen, uploadRanks, type DocumentsState } from "./RecentDocuments";
 
 type View = Parameters<typeof RecentDocumentsView>[0];
@@ -317,5 +318,15 @@ describe("processing status", () => {
     expect(renderToStaticMarkup(<ProcessingStatus stage="uploading" />)).toContain("Uploading document…");
     expect(renderToStaticMarkup(<ProcessingStatus stage="normalizing" />)).toContain("Preparing structured legal data…");
     expect(renderToStaticMarkup(<ProcessingStatus stage="completed" />)).toContain("Document processing complete.");
+  });
+});
+
+describe("the name of the open document in the header", () => {
+  const header = (name: string) => renderToStaticMarkup(<WorkflowHeader documentName={name} onHome={noop} />);
+  it("keeps the end of a long name visible: versions of one regulation often differ only there", () => {
+    const html = header("Musterbauordnung_Fassung_November_2002_v3.pdf");
+    expect(html).toContain('title="Musterbauordnung_Fassung_November_2002_v3.pdf"');
+    expect(html).toContain('<span class="crumb-start">Musterbauordnung_Fassung_November_</span><span class="crumb-end">2002_v3.pdf</span>');
+    expect(header("MBO.pdf")).not.toContain("crumb-end");
   });
 });

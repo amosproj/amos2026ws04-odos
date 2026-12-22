@@ -248,6 +248,11 @@ describe("reviewing stored mappings", () => {
     expect(button("Skip and continue")).toBeDefined();
     vi.mocked(removeOntologyMapping).mockResolvedValue(undefined);
     await click(button("Remove ontology and decisions"));
+    expect(removeOntologyMapping).not.toHaveBeenCalled(); // every decision would be lost: asked first
+    await click(button("Keep it"));
+    expect(button("Remove for good")).toBeUndefined();
+    await click(button("Remove ontology and decisions"));
+    await click(button("Remove for good"));
     expect(removeOntologyMapping).toHaveBeenCalledWith("j1");
     await vi.waitFor(() => expect(host.querySelector(".om-review")).toBeNull());
   });

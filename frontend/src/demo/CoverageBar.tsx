@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
 import { Popover } from "./Popover";
 import { NAV_SINGULAR, buckets, describeCell, summarize, summarizeCell, type Coverage, type Layers, type NavKind, type PageStats } from "./coverage";
@@ -26,8 +26,8 @@ export interface Insight {
   loading?: boolean;
 }
 
-export function DocumentInsights({ items, active, onStep }: { items: Insight[]; active: NavKind | null; onStep: (kind: NavKind, direction: 1 | -1) => void }) {
-  if (!items.length) return null;
+/** `end`: the next step of the workflow. */
+export function DocumentInsights({ items, active, onStep, end }: { items: Insight[]; active: NavKind | null; onStep: (kind: NavKind, direction: 1 | -1) => void; end?: ReactNode }) {
   return (
     <section className="insights" aria-label="Document overview">
       {items.map((it) => {
@@ -52,6 +52,7 @@ export function DocumentInsights({ items, active, onStep }: { items: Insight[]; 
           </div>
         );
       })}
+      {end && <div className="insights-end">{end}</div>}
     </section>
   );
 }

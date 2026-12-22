@@ -1,0 +1,171 @@
+/* Rule Review: the rule list, the selected rule with its decision, and its source. On a desktop the page fills the window (on a low one, the panels do) and
+   each panel scrolls on its own, so the list, the decision and the PDF are always in reach; narrower windows scroll as a page. */
+.rv { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 1920px; margin: 0 auto; padding: 18px var(--page-x) 20px; }
+.rv > .alert { margin: 0; }
+.rv .page-head { align-items: center; margin-bottom: 2px; }
+
+/* progress and export state, beside the title */
+.rv-progress-block { display: grid; gap: 4px; width: 380px; max-width: 100%; }
+.rv-progress-line { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.rv-progress-text { white-space: nowrap; color: var(--muted); }
+.rv-progress-text strong { color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; }
+.rv-seg { flex: 1; min-width: 90px; height: 6px; display: flex; border-radius: 3px; background: var(--border); overflow: hidden; }
+.rv-seg > span { height: 100%; transition: width .3s ease; }
+.rv-seg .accepted { background: var(--st-accepted); } .rv-seg .rejected { background: var(--st-rejected); }
+.rv-tally-rejected { color: var(--st-rejected); white-space: nowrap; font-size: 12.5px; }
+.rv-readiness { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; margin: 0; color: var(--muted); font-size: 12.5px; }
+.rv-readiness-n strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.rv-readiness-text { display: inline-flex; align-items: center; gap: 5px; }
+.rv-readiness.ok .rv-readiness-text { color: var(--accent-hover); }
+.rv-readiness.partial .rv-readiness-text { color: var(--warn); }
+.rv-readiness.blocked .rv-readiness-text { color: var(--danger); }
+
+/* the three panels */
+.rv-layout { display: grid; grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(340px, .82fr); gap: 14px; align-items: start; }
+.rv-side, .rv-center, .rv-context { display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r); }
+@media (min-width: 1181px) {
+  .rv-layout { height: max(480px, calc(100vh - var(--header-h) - var(--footer-h) - 28px)); grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .rv-side, .rv-center, .rv-context { min-height: 0; overflow: hidden; }
+  .rv-side { overflow: hidden auto; } /* a low window: the panel scrolls, and the list keeps a usable height */
+  .rv-card { flex: 1; min-height: 0; overflow: auto; }
+}
+@media (min-width: 1181px) and (min-height: 800px) { /* a small laptop has no room for this: there the panels fill the window once the page head is scrolled away */
+  .rv-window { height: calc(100vh - var(--footer-h)); }
+  .rv { flex: 1; min-height: 0; }
+  .rv-layout { flex: 1; height: auto; min-height: 300px; }
+}
+@media (max-width: 1180px) { /* list and rule side by side, the source below at full width */
+  .rv-layout { grid-template-columns: minmax(230px, 280px) minmax(0, 1fr); }
+  .rv-side { max-height: 82vh; }
+  .rv-context { grid-column: 1 / -1; height: 78vh; min-height: 420px; }
+}
+@media (max-width: 820px) { /* one column: the list keeps a fixed height, so the rule is one short scroll away */
+  .rv-layout { grid-template-columns: minmax(0, 1fr); }
+  .rv-side { max-height: none; }
+  .rv-side .rex-list { max-height: 38vh; }
+  .rv-context { height: 72vh; }
+}
+
+/* left: filters and the rule list */
+.rv-side { gap: 10px; padding: 12px; }
+.rv-side-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rv-side-head h2 { font-size: 16px; }
+.rv-find { flex: none; min-width: 0; height: 36px; }
+.rv-nav, .rv-states { list-style: none; margin: 0; padding: 0; }
+.rv-states { display: flex; flex-wrap: wrap; gap: 4px; }
+.rv-states .rv-nav-row { padding: 3px 8px; border-color: var(--border); border-radius: 999px; font-size: 12.5px; }
+.rv-states .rm-dot { display: none; }
+.rv-nav-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+.rv-nav-row:hover { background: var(--hover); }
+.rv-nav-row[aria-pressed="true"] { background: var(--sel); border-color: var(--info-line); font-weight: 600; }
+.rv-nav-row > .icon { color: var(--accent); }
+.rv-nav-label { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.rv-count { flex: none; margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rv-nav-row[aria-pressed="true"] .rv-count { color: var(--accent-hover); }
+.rv-status-row .rm-dot { flex: none; width: 19px; height: 19px; border-radius: 6px; }
+.rv-status-row .rm-dot.invalid { --c: var(--st-invalid); }
+.rv-more > summary { padding: 2px 4px; color: var(--accent-hover); font-size: 12.5px; cursor: pointer; }
+.rv-more > summary strong { color: var(--text); font-weight: 600; }
+.rv-more[open] { flex: none; max-height: 46%; overflow: auto; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.rv-side-h { margin: 10px 4px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.rv-side-count { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 0 4px; color: var(--muted); font-size: 12.5px; }
+.rv-side-foot { flex: none; display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
+.rv-side-foot .btn { justify-content: center; }
+
+.rex-queue { display: flex; flex-direction: column; gap: 6px; flex: 1 0 190px; min-height: 0; }
+.rex-queue-order { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; color: var(--muted); font-size: 12.5px; }
+.rex-queue-order select { padding: 2px 6px; border-radius: 6px; font-size: 12.5px; color: var(--text); }
+.rex-list { position: relative; flex: 1; min-height: 120px; margin: 0 -12px; padding: 0 12px; overflow: auto; border-top: 1px solid var(--border); }
+.rex-group-h { position: sticky; top: 0; z-index: 1; margin: 0 -4px; padding: 8px 8px 4px; background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600; }
+.rex-rule { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; width: 100%; padding: 8px 8px 8px 9px; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); border-left: 3px solid transparent; background: none; color: var(--text); text-align: left; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.rex-rule:hover { background: var(--hover); }
+.rex-rule.selected { background: var(--sel); border-left-color: var(--accent); }
+.rex-rule:focus-visible { outline-offset: -2px; }
+.rex-rule-title { grid-column: 1 / -1; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.rex-rule-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+
+/* the decision on a rule and what the checks say, as small labels */
+.rex-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.rex-rule .rex-chips { justify-content: flex-end; }
+.rex-rule .rex-tag.clear, .rex-rule .rex-tag.judgement { display: none; } /* in the list only what asks for attention */
+.rex-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.rex-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--st-pending); }
+.rex-state.accepted .rex-dot { background: var(--st-accepted); }
+.rex-state.rejected .rex-dot { background: var(--st-rejected); }
+.rex-state.reviewed .rex-dot { border: 2px solid var(--accent); background: none; }
+.rv-meta .rex-state { color: var(--st-pending); }
+.rv-meta .rex-state.accepted { color: var(--st-accepted); }
+.rv-meta .rex-state.rejected { color: var(--st-rejected); }
+.rex-tag { padding: 0 7px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font-size: 11.5px; font-weight: 500; line-height: 1.6; white-space: nowrap; }
+.rex-tag.flag, .rex-tag.stale, .rex-tag.unsaved { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+.rex-tag.edited { color: var(--st-edited); border-color: color-mix(in srgb, var(--st-edited) 45%, transparent); }
+.rex-tag.invalid { color: var(--st-invalid); border-color: color-mix(in srgb, var(--st-invalid) 50%, transparent); }
+
+/* centre: the selected rule */
+.rv-center-head { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 9px 14px; border-bottom: 1px solid var(--border); background: var(--bar); border-radius: var(--r) var(--r) 0 0; }
+.rex-pager { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rex-pager-pos { margin-left: 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rex-pager-pos small { color: var(--muted); font-weight: 400; }
+.rv-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rv-iconbtn { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); color: var(--accent-hover); cursor: pointer; }
+.rv-iconbtn:hover:not(:disabled) { border-color: var(--accent-hover); background: var(--hover); }
+.rv-iconbtn:disabled { opacity: .4; }
+.rv-card { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 0; }
+.rv-title { font-size: 17px; line-height: 1.45; text-wrap: pretty; overflow-wrap: anywhere; }
+.rv-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: -6px; }
+.rv-meta-id { color: var(--muted); font-size: 12px; }
+.rv-id { padding: 0; background: none; color: var(--muted); word-break: normal; overflow-wrap: anywhere; }
+
+/* the decision: always at the bottom edge of the card; its forms open above it */
+.rex-decide { display: contents; }
+.rv-actionbar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-direction: column; gap: 9px; margin: auto -18px 0; padding: 12px 18px 13px; border-top: 1px solid var(--border); border-radius: 0 0 var(--r) var(--r); background: var(--bar); }
+.rv-actionbar .alert { margin: 0; }
+.rex-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rex-choice { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: 15px; font-weight: 600; cursor: pointer; }
+.rex-choice:hover:not(:disabled) { border-color: var(--accent-hover); background: var(--hover); }
+.rex-choice.yes { border-color: var(--btn); background: var(--btn); color: var(--on-accent); }
+.rex-choice.yes:hover:not(:disabled) { border-color: var(--accent); }
+.rex-choice.no { border-color: var(--danger-line); color: var(--danger); }
+.rex-choice.no:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-bg); }
+.rex-choice:disabled { opacity: .45; }
+.rex-decided { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 13.5px; font-weight: 600; }
+.rex-decided.accepted { color: var(--st-accepted); }
+.rex-decided.rejected { color: var(--st-rejected); }
+.rex-decided-reason { margin: -4px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.rex-decide-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; }
+.rex-name { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.rex-name input { width: 180px; padding: 5px 9px; color: var(--text); }
+.rex-name.missing input { border-color: var(--danger); }
+.rv-auto { color: var(--muted); font-size: 13px; }
+
+.rex-form { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 12px; padding: 14px; border: 1px solid var(--info-line); border-radius: var(--r-sm); background: var(--bg); }
+.rex-form-title { margin: 0; font-weight: 600; }
+.rex-edit-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.rex-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 16px; }
+.rex-fields > .rex-small, .rex-field.wide { grid-column: 1 / -1; }
+.rex-field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 13px; }
+.rex-field input, .rex-field textarea, .rex-field select { width: 100%; background: var(--panel); color: var(--text); font-size: 14px; }
+.rex-field textarea { resize: vertical; }
+.rex-field .rex-editor { min-height: 180px; font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; }
+.rv-depnote { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+fieldset.rv-rejectkind { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); }
+fieldset.rv-rejectkind legend { padding: 0 4px; font-weight: 600; }
+fieldset.rv-rejectkind label { align-items: flex-start; }
+
+/* the backend's export plan (complete / partial / blocked) with the accepted rules it leaves out */
+.rv-exportnote { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; line-height: 1.4; }
+.rv-exportnote .icon { margin-top: 2px; }
+.rv-exportnote.ok { color: var(--muted); }
+.rv-exportnote.partial { color: var(--warn); }
+.rv-exportnote.blocked { color: var(--st-invalid); }
+div.rv-exportnote { flex-direction: column; gap: 4px; }
+div.rv-exportnote > p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+.rv-exportnote .rex-muted { font-size: 12px; }
+.rv-excluded { color: var(--text); font-size: 12px; }
+.rv-excluded summary { cursor: pointer; }
+.rv-excluded ul { max-height: 160px; margin: 4px 0; padding-left: 16px; overflow: auto; }
+@media (max-width: 760px) {
+  .rv-card { padding-inline: 14px; }
+  .rv-actionbar { margin-inline: -14px; padding-inline: 14px; }
+  .rex-name, .rex-name input { flex: 1; }
+}

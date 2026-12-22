@@ -15,11 +15,12 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["src/testSetup.ts"],
     // `npm run test:coverage` (CI). All application sources count, also files no test imports; the thresholds are floors a
     // few points under the measured values (Documentation/ci.md).
     coverage: {
       include: ["src/**/*.{ts,tsx,mjs}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/**/*TestData.ts", "src/testing.ts", "src/**/*.d.ts"],
+      exclude: ["src/**/*.test.{ts,tsx}", "src/**/*TestData.ts", "src/testing.ts", "src/testSetup.ts", "src/**/*.testing.tsx", "src/**/*.d.ts"],
       reporter: ["text", "json-summary", "lcov"],
       reportOnFailure: true,
       thresholds: { lines: 85, statements: 82, functions: 80, branches: 74 },

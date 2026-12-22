@@ -187,6 +187,7 @@ class ValidationRun(BaseModel):
     jobId: str | None = None
     twinName: str
     ruleSourceName: str
+    rulesUploaded: bool = False  # the rules came from an uploaded file; `jobId` is then only the document the run was started from
     error: str | None = None
     report: dict | None = None
 
@@ -1040,6 +1041,7 @@ def _save_validation_report(run: ValidationRun, report_dict: dict, twin_bytes: b
             "createdAt": created_at,
             "twinName": run.twinName,
             "ruleSourceName": run.ruleSourceName,
+            "rulesUploaded": run.rulesUploaded,
             "summary": report_dict.get("summary"),
             "report": report_dict,
         }
@@ -1078,6 +1080,7 @@ def _list_saved_reports() -> list[dict]:
                 "createdAt": data.get("createdAt") or "",
                 "twinName": data.get("twinName") or data["report"].get("twinName", ""),
                 "ruleSourceName": data.get("ruleSourceName") or data["report"].get("ruleSourceName", ""),
+                "rulesUploaded": bool(data.get("rulesUploaded")),
                 "summary": data.get("summary") or data["report"].get("summary"),
             }
         )
@@ -1130,7 +1133,10 @@ async def start_validation_run(
     rule_file: UploadFile | None = File(None),
     job_id: str | None = Form(None),
 ) -> dict:
-    """Start an asynchronous 08C Digital Twin compliance validation run (supports Rule JSON 2.0 and 3.0)."""
+    """Start an asynchronous 08C Digital Twin compliance validation run (supports Rule JSON 2.0 and 3.0).
+
+    The rules are the uploaded `rule_file` or, without one, the extracted rules of the document `job_id`. With a file,
+    `job_id` names the document the run was started from, so its saved report can be found (only) with that document."""
     twin_name = Path(twin_file.filename or "twin.json").name
     ext = Path(twin_name).suffix.lower()
     if ext not in _ALLOWED_TWIN_EXTENSIONS:
@@ -1178,6 +1184,7 @@ async def start_validation_run(
         jobId=job_id,
         twinName=twin_name,
         ruleSourceName=rule_source_name,
+        rulesUploaded=rule_file is not None,
     )
     with _lock:
         _validation_runs[val_id] = run

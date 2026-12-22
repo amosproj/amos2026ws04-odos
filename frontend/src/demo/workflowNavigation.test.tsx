@@ -92,7 +92,7 @@ describe("workflow navigation", () => {
   it("opens each of the five steps from the others, with the same header, and starts nothing", async () => {
     install(STORED);
     await openDocument();
-    const marker: Record<string, string> = { Document: "Back to documents", "Ontology Mapping": "Choose an ontology", "Rule Extraction": "Open Rule Review", "Rule Review": "rules reviewed", "Compliance Validation": "Digital twin data" };
+    const marker: Record<string, string> = { Document: "Artifacts", "Ontology Mapping": "Choose an ontology", "Rule Extraction": "Open Rule Review", "Rule Review": "rules reviewed", "Compliance Validation": "Drop the twin file here" };
     const labels = Object.keys(marker);
     expect(current()).toBe("Document");
     for (const from of [1, 2, 3, 4, 5] as const) {
@@ -112,7 +112,7 @@ describe("workflow navigation", () => {
   it("opens definitions from Document, keeps the stored ontology across navigation and can skip without model calls", async () => {
     install(STORED);
     await openDocument();
-    await click("Continue to Ontology Mapping");
+    await go(2);
     expect(current()).toBe("Ontology Mapping");
     await pick("Ontology file", new File(['[{"@type":"@context","@schema":"https://example.test/#"}]'], "enterprise.json"));
     await go(1);
@@ -153,7 +153,21 @@ describe("workflow navigation", () => {
     expect(text()).toContain("1 / 3 rules reviewed");
   });
 
-  it("keeps the validation files, the example results and the demo decisions, and drops results made from other files", async () => {
+  it("names the next step for the state of the document", async () => {
+    install(null);
+    await openDocument();
+    await click("Continue to Ontology Mapping"); // no rules yet: the ontology comes before the first extraction
+    expect(current()).toBe("Ontology Mapping");
+    act(() => root.unmount()); host.remove();
+    window.history.replaceState(null, "", "/");
+    install(STORED);
+    await openDocument();
+    await click("Continue to Rule Review"); // rules that still wait for a decision
+    expect(current()).toBe("Rule Review");
+    expect(writes()).toEqual([]);
+  });
+
+  it("keeps the validation files of a document between steps and after it was closed, and never invents results", async () => {
     install(STORED);
     await openDocument();
     await go(5);
@@ -163,49 +177,13 @@ describe("workflow navigation", () => {
     await go(5);
     expect(text()).toContain("school.json");
     expect(text()).toContain("other.rules.json");
-
-    await click("Check Result");
-    expect(current()).toBe("Compliance Validation");
-    expect(host.querySelector("h1")?.textContent).toBe("Compliance Analysis");
-    expect(text()).toContain("DEMO / PLACEHOLDER");
-    expect(text()).not.toContain("LH");
-    const tile = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".cv-tile .insight-main")].find((b) => b.textContent!.includes(label))!;
-    await press(tile("Non-compliant"));
-    await press(host.querySelector<HTMLElement>(".cv-accept")!);
-    for (const step of [1, 2, 3, 4] as const) {
-      await go(step);
-      await go(5);
-      expect(text()).toContain("Demo decision: accepted");
-      expect(host.querySelector(".cv-tile.active")?.textContent).toContain("Non-compliant"); // the filter is kept
-    }
-
-    await click("Validation inputs");
-    await go(1);
-    await go(5); // left on the upload: back to the upload, files still chosen
-    expect(host.querySelector("h1")?.textContent).toBe("Compliance Validation");
-    expect(text()).toContain("school.json");
-    expect(text()).toContain("Results of your last validation are still available."); // offered again, nothing re-run
-    await click("Check Result"); // same files: the same results
-    expect(text()).toContain("Demo decision: accepted");
-
-    await click("Validation inputs");
-    await pick("Digital twin JSON file", new File(["{}"], "other-school.json"));
-    expect(text()).not.toContain("Results of your last validation"); // other files: the old results are not offered
-    await click("Check Result");
-    expect(text()).toContain("other-school.json");
-    expect(text()).not.toContain("Demo decision");
-    expect(writes()).toEqual([]);
-  });
-
-  it("forgets the validation choices when the document is closed", async () => {
-    install(STORED);
-    await openDocument();
-    await go(5);
-    await pick("Digital twin JSON file", new File(["{}"], "school.json"));
+    expect(button("Check Result")).toBeUndefined(); // there is no preview with sample results
+    expect(text()).not.toContain("DEMO");
     await click("ODOS home");
     await click("Open Gesetz.pdf");
     await go(5);
-    expect(text()).not.toContain("school.json");
+    expect(text()).toContain("school.json"); // choices belong to the document, not to the visit
+    expect(writes()).toEqual([]);
   });
 
   it("without rules, Rule Review and Compliance Validation are disabled and nothing is started", async () => {
@@ -238,7 +216,7 @@ describe("workflow navigation", () => {
     install(STORED);
     await openDocument();
     await go(3);
-    await click("Preview Rule Extraction");
+    await click("Extract more or again");
     expect(text()).toContain("Start a new extraction?");
     await go(4); // leaving drops the question
     await go(3);

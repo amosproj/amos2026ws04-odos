@@ -25,16 +25,16 @@ interface Loaded {
  *  displayed rule, because a new extraction keeps the IDs. It is reloaded when `shownId` changes. */
 export function useRuleReviews(jobId: string | undefined, shownId: string | null) {
   const [loaded, setLoaded] = useState<Loaded>({ forId: shownId, api: jobId ? { kind: "loading" } : { kind: "unavailable", reason: null } });
-  const alive = useRef(true);
-  const latest = useRef(0); // an older answer never overwrites a newer one
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const latest = useRef<AbortController | null>(null); // a new request, or leaving the page, ends the one before: an older answer never overwrites a newer one
+  useEffect(() => () => latest.current?.abort(), []);
 
   const reload = useCallback(async () => {
-    const n = ++latest.current;
-    const settle = (api: ReviewApi) => { if (alive.current && n === latest.current) setLoaded({ forId: shownId, api }); };
+    latest.current?.abort();
+    const { signal } = latest.current = new AbortController();
+    const settle = (api: ReviewApi) => { if (!signal.aborted) setLoaded({ forId: shownId, api }); };
     if (!jobId) { settle({ kind: "unavailable", reason: null }); return; }
     try {
-      settle({ kind: "ready", data: await getRuleReviews(jobId) });
+      settle({ kind: "ready", data: await getRuleReviews(jobId, signal) });
     } catch (e) {
       settle({ kind: "unavailable", reason: reasonOf(e) });
     }

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ValidationFinding } from "../RuleValidationResults";
 import {
   agreesWith, availableDims, citationParagraph, countStatuses, findingItem, groupFindingsByRule, groupRows, matchesQuery, rowInfo, share, sortItems,
-  thresholdOf, thresholdScale, type ResultItem, type RowInfo,
+  thresholdOf, thresholdScale, type ResultItem, type RowInfo, observedOf,
 } from "./model";
 
 const finding = (id: string, ruleId: string, status: ValidationFinding["status"], extra: Partial<ValidationFinding> = {}): ValidationFinding => ({
@@ -48,12 +48,26 @@ describe("rows and counts", () => {
   it("SHACL: one row per rule with the worst status of its findings, the findings kept", () => {
     const rows = groupFindingsByRule([finding("a", "r1", "pass"), finding("b", "r1", "fail", { observed: "2.5 m" }), finding("c", "r2", "not_applicable")]);
     expect(rows.map((r) => [r.id, r.status, r.findings!.length])).toEqual([["r1", "fail", 2], ["r2", "not_applicable", 1]]);
-    expect(rows[0].value).toBe("2.5 m");
+    expect(rows.map((r) => r.observed)).toEqual(["2.5 m", null]);
   });
 
   it("RUML: one row per finding, its status unchanged", () => {
     const f = finding("ruml:r1:o1", "r1", "needs_data", { provenance: { focusNodeIri: "Room/o1" } });
-    expect(findingItem(f)).toMatchObject({ id: "ruml:r1:o1", status: "needs_data", property: "Room/o1", finding: f });
+    expect(findingItem(f)).toMatchObject({ id: "ruml:r1:o1", status: "needs_data", observed: null, finding: f });
+  });
+
+  it("a finding whose value is the checked object itself reports no value", () => {
+    const at = { focusNodeIri: "https://twin/Room/1" };
+    expect(observedOf({ observed: "https://twin/Room/1", provenance: at })).toBeNull();
+    expect(observedOf({ observed: "2.5 m", provenance: at })).toBe("2.5 m");
+    expect(observedOf({ observed: "", provenance: at })).toBeNull();
+  });
+
+  it("SHACL: a rule with several findings on one twin object counts that object once", () => {
+    const at = (id: string, node: string, targetCount?: number) => finding(id, "r1", "fail", { explanation: "no handrail", provenance: { focusNodeIri: node, targetCount } });
+    const [row] = groupFindingsByRule([at("a", "Flight/1", 12), at("b", "Flight/1", 12), at("c", "Flight/2", 12)]);
+    expect(row).toMatchObject({ observed: null, explanation: "3 findings on 2 objects. Example: no handrail" });
+    expect(groupFindingsByRule([finding("a", "r1", "fail", { explanation: "no handrail" }), finding("b", "r1", "fail")])[0].explanation).toBe("2 findings. Example: no handrail"); // they name no object
   });
 });
 

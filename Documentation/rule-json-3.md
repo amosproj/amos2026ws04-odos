@@ -706,7 +706,7 @@ Four selections (one held out), three repetitions of 3.0 with up to three calls,
 ### Testing locally with Docker
 
 1. Run `docker compose up -d --build backend frontend`.
-2. For a single part, open Rule Extraction → Preview Rule Extraction → "Choose articles / § provisions" and tick one entry. A document without articles or § sections, such as the technical standard, offers its top-level clauses and annexes.
+2. For a single part, open Rule Extraction → "Choose what to extract" → "Choose articles / § provisions" and tick one entry. A document without articles or § sections, such as the technical standard, offers its top-level clauses and annexes.
 3. Check that the preview shows prompt version 17. The preview is free; only "Start paid extraction" calls Bedrock.
 4. A job extracted as Rule JSON 2.0 shows that its rules must be extracted again (§6).
 

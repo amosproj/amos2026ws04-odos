@@ -4,17 +4,19 @@ import type { WorkflowStep } from "../components/WorkflowSteps";
 import { useReviewCompletion } from "./WorkflowProgress";
 import { attentionText, updateCauses } from "./ontologyMapping";
 import { WorkflowNav, stepsWithoutRules } from "./WorkflowNav";
+import { PageHead } from "./PageHead";
 import type { DemoResult } from "./fixtures";
 import {
-  ExtractionWaitError, HttpError, UnreachableError, downloadApprovedRules, entryOf, extractionActive, getRuleExtraction, loadRules, previewRuleExtraction, startRuleExtraction, stopRuleExtraction, watchRuleExtraction,
+  ExtractionWaitError, HttpError, UnreachableError, downloadApprovedRules, entryOf, extractionActive, getRuleExtraction, loadRules, previewRuleExtraction, startRuleExtraction, stopRuleExtraction, watchRuleExtraction, RULE_STEPS, ruleStep,
   type RuleExtractionStatus, type RuleExtractionPreview,
 } from "./live";
-import type { DocElement } from "../types";
 import type { RuleReviewEntry } from "./live";
-import { useReviewActions } from "./ReviewControls";
+import { ruleDrafts, useReviewActions } from "./ReviewControls";
+import { citations } from "./citation";
+import { clearDrafts, useDrafts } from "./drafts";
 import { RuleQueue } from "./RuleQueue";
 import { ExtractionStatusPanel } from "./ExtractionStatus";
-import { Dialog, MoreMenu, PartialExportConfirm, ReviewMain, ReviewSidebar, STATUS_LABEL, ScopeWarning, ValidationFooter, ValidationHeader, reviewProgress } from "./RuleReview";
+import { MoreMenu, PartialExportConfirm, ReviewHead, ReviewMain, ReviewSidebar, STATUS_LABEL, ScopeWarning, reviewProgress } from "./RuleReview";
 import { RuleContextPanel, type ContextTab } from "./RuleContext";
 import { planHighlights, type SourceHighlight } from "./sourceMap";
 import type { HighlightGroup } from "../components/PdfViewer";
@@ -25,6 +27,7 @@ import {
 } from "./ruleResults";
 import { useReviewerName, useRuleReviews, type ReviewApi } from "./useRuleReviews";
 import "./rule-extraction.css";
+import "./rule-review.css";
 
 /** A job whose rules.json is Rule JSON 2.0 (extracted before 3.0): shown instead of its rules. Nothing is deleted or migrated. */
 export const LEGACY_RULES = "The rules of this job were extracted as Rule JSON 2.0, which ODOS no longer reads. Extract the rules again to review them in Rule JSON 3.0. The earlier result file and its review decisions are kept on the server as they are; they are not carried over to the new extraction.";
@@ -34,7 +37,7 @@ export const LEGACY_RULES = "The rules of this job were extracted as Rule JSON 2
 interface Explained { message: string; hint: string; retry: boolean }
 const UNAVAILABLE: Explained = { message: "Finding rules is not available right now.", hint: "Please ask your administrator to check the ODOS setup, then try again.", retry: true };
 const BUSY: Explained = { message: "The rule-finding service is busy or did not answer in time.", hint: "Nothing was saved. Please try again in a few minutes.", retry: true };
-const TOO_LARGE: Explained = { message: "This document is too large to find all of its rules in one go.", hint: "Nothing was saved. Please try again; if it keeps happening, contact your administrator.", retry: true };
+const TOO_LARGE: Explained = { message: "The selected text is too large for the model.", hint: "Nothing was saved. Start again with fewer articles, § provisions or annexes; the same selection would fail again.", retry: true };
 const EXPLAINED: Record<string, Explained> = {
   not_configured: UNAVAILABLE, bedrock_auth: UNAVAILABLE,
   bedrock_throttled: BUSY, bedrock_unavailable: BUSY, bedrock_timeout: BUSY, bedrock_error: BUSY, bedrock_request: BUSY, model_response: BUSY,
@@ -64,7 +67,8 @@ type Stage =
   | { kind: "active"; status: RuleExtractionStatus }
   | { kind: "waiting"; error: ExtractionWaitError }
   | { kind: "failed"; code?: string; status?: number }
-  | { kind: "results"; notice?: string };
+  /** `finished`: the run ended while this page was open */
+  | { kind: "results"; notice?: string; finished?: boolean };
 
 /** Where the reviewer was on the results: kept by the app while the page is left for Document Review ("Show in PDF") and restored
  *  when it is opened again. Only for the same job; nothing is requested to restore it. */
@@ -87,14 +91,11 @@ interface Props {
   result: DemoResult;
   /** The original PDF (object URL held by the app), shown beside the rules. Absent: the PDF panel says so. */
   pdfUrl?: string;
-  onBack: () => void;
-  onContinueToValidation?: () => void;
-  onDefinitions?: () => void;
-  /** The workflow step the page opens on. `extraction` shows the extraction itself even when rules are already stored;
-   *  by default stored rules are shown for review. */
-  initialView?: "extraction" | "review";
-  /** The ODOS logo: back to the document workspace (falls back to `onBack`). */
-  onHome?: () => void;
+  /** The workflow step shown: `extraction` shows the extraction itself even when rules are already stored, `review` the stored rules. */
+  view: "extraction" | "review";
+  /** Opens a workflow step; `view` follows for the two steps of this page. */
+  onStep: (step: WorkflowStep) => void;
+  onHome: () => void;
   /** Back to Document Review with this Legal JSON element selected and highlighted in the PDF. */
   onShowInPdf?: (elementId: string) => void;
   /** The job's `rules.json` as just loaded from the backend (after an extraction), so the rest of the app shows the same rules. */
@@ -106,12 +107,12 @@ interface Props {
 /** LLM Rule Extraction & Review: starts the backend's Amazon Bedrock extraction for the processed document, shows its
  *  progress as the backend reports it and then the Rule JSON it stored. Nothing on this page is simulated: a stored
  *  `rules.json` is shown at once without a request to the model, and an extraction only starts on an explicit click. */
-export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf, onRulesLoaded, nav, onContinueToValidation, onDefinitions, initialView = "review" }: Props) {
+export function RuleExtractionView({ result, pdfUrl, view, onStep, onHome, onShowInPdf, onRulesLoaded, nav }: Props) {
   const live = result.live;
   const [stored, setStored] = useState<unknown>(live?.ruleJson ?? null); // the job's rules.json: from opening, or loaded after an extraction
   const results = useMemo(() => toRuleResults(stored), [stored]);
   const [stage, setStage] = useState<Stage>(results ? { kind: "results" } : live ? { kind: "checking" } : { kind: "ready" });
-  const [view, setView] = useState(initialView);
+  const onBack = () => onStep("document");
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -146,7 +147,7 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
         return;
       }
       rulesLoaded(rules);
-      setStage({ kind: "results", notice: final.stopRequested ? final.message ?? "Stopped; partial results saved." : undefined });
+      setStage({ kind: "results", finished: true, notice: final.stopRequested ? final.message ?? "Stopped; partial results saved." : undefined });
     } catch (e) {
       if (ctrl.signal.aborted) return;
       if (e instanceof ExtractionWaitError) setStage({ kind: "waiting", error: e });
@@ -205,7 +206,6 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
   const start = async (maxModelCalls: 1 | 3, articleIds: string[] | null) => {
     if (!live || starting.current) return;
     starting.current = true;
-    setView("review"); // a run started here ends on its results
     setPreviewOpen(false);
     setConfirmRestart(false);
     setStage({ kind: "active", status: { status: "queued" } });
@@ -237,30 +237,37 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
     }
   };
 
-  const showStored = () => { setView("review"); setStage({ kind: "results" }); };
+  const showStored = () => { setStage({ kind: "results" }); onStep("review"); };
   const step: WorkflowStep = stage.kind === "results" && view === "review" ? "review" : "extraction";
   const unavailable = {
     ...stepsWithoutRules(hasStored),
-    ...(onDefinitions ? {} : { definitions: "Ontology Mapping is not available here" }),
     ...(stage.kind === "active" ? { review: "Available when the running extraction has ended" } : {}),
-    ...(onContinueToValidation ? {} : { validation: "Compliance Validation is not available here" }),
   };
   /** Moves between the workflow steps. It only changes what is shown: nothing here starts, stops or repeats an extraction. */
   const goToStep = (next: WorkflowStep) => {
-    if (next === "document") return onBack();
-    if (next === "definitions") return onDefinitions?.();
-    if (next === "validation") return onContinueToValidation?.();
     setPreviewOpen(false);
     setConfirmRestart(false);
-    setView(next);
     if (next === "review" && hasStored && stage.kind !== "results") setStage({ kind: "results" });
+    onStep(next);
   };
 
+  const header = <WorkflowNav documentId={live?.jobId} documentName={result.filename ?? result.title} documentTitle={result.title} current={step} hasRules={hasStored} unavailable={unavailable} onStep={goToStep} onHome={onHome} />;
+  if (stage.kind === "results" && results && !results.legacy && view === "review" && !previewOpen) {
+    return (
+      <main className="workspace rv-window">
+        {header}
+        <ResultsPanel result={result} results={results} notice={stage.notice} confirmRestart={confirmRestart} canRestart={!!live}
+                      onAskRestart={() => setConfirmRestart(true)} onCancelRestart={() => setConfirmRestart(false)} onRestart={() => { setConfirmRestart(false); setPreviewOpen(true); }} onShowInPdf={onShowInPdf}
+                      onReloadRules={reloadRules} nav={nav} pdfUrl={pdfUrl} onContinueToValidation={() => onStep("validation")}
+                      ruleDownload={live && stored !== null ? live.ruleDownload : undefined} />
+      </main>
+    );
+  }
   return (
     <main className="workspace rex">
-      <WorkflowNav documentId={live?.jobId ?? result.filename} current={step} hasRules={hasStored} unavailable={unavailable} onStep={goToStep} onHome={onHome ?? onBack} />
+      {header}
 
-      <div className="rex-body">
+      <div className="page-body rex-body">
         {previewOpen && live && (
           <ExtractionPreview jobId={live.jobId} onCancel={() => setPreviewOpen(false)}
                              onStart={(calls, articleIds) => void start(calls, articleIds)} />
@@ -270,7 +277,7 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
           {stage.kind === "ready" && !previewOpen && <StartPanel result={result} notice={stage.notice} onStart={() => setPreviewOpen(true)} />}
           {stage.kind === "results" && results && view === "extraction" && !previewOpen && (
             <>
-              <StartPanel result={result} notice={stage.notice} extracted={results.items.length} onOpenReview={() => goToStep("review")} onStart={() => setConfirmRestart(true)} />
+              <StartPanel result={result} notice={stage.notice} finished={stage.finished} extracted={results.items.length} onOpenReview={() => goToStep("review")} onStart={() => setConfirmRestart(true)} />
               {confirmRestart && <RestartConfirm onConfirm={() => { setConfirmRestart(false); setPreviewOpen(true); }} onCancel={() => setConfirmRestart(false)} />}
             </>
           )}
@@ -297,12 +304,6 @@ export function RuleExtractionView({ result, pdfUrl, onBack, onHome, onShowInPdf
               {live && <button type="button" className="btn primary" onClick={() => setPreviewOpen(true)}><Icon name="refresh" size={16} />Extract the rules again</button>}
               <button type="button" className="btn" onClick={onBack}><Icon name="back" size={16} />Back to Document</button>
             </StatusPanel>
-          )}
-          {stage.kind === "results" && results && !results.legacy && view === "review" && (
-            <ResultsPanel result={result} results={results} notice={stage.notice} confirmRestart={confirmRestart} canRestart={!!live}
-                          onAskRestart={() => setConfirmRestart(true)} onCancelRestart={() => setConfirmRestart(false)} onRestart={() => { setConfirmRestart(false); setPreviewOpen(true); }} onShowInPdf={onShowInPdf}
-                          onReloadRules={reloadRules} nav={nav} pdfUrl={pdfUrl} onBack={onBack} onContinueToValidation={onContinueToValidation}
-                          ruleDownload={live && stored !== null ? live.ruleDownload : undefined} />
           )}
         </div>
       </div>
@@ -360,9 +361,10 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
   const label = (article: { type: string; number: string; title: string }) =>
     `${[PROVISION_LABEL[article.type] ?? "§", article.number].filter(Boolean).join(" ")}${article.title ? ` — ${article.title}` : ""}`;
   return (
-    <section className="rex-panel rex-start rex-preview" aria-label="Extraction preview">
-      <h2>Extraction preview</h2>
-      <p className="rex-note">This preview does not call the LLM. Extraction uses the reduced applicability input V2.</p>
+    <section className="rex-preview" aria-label="Extraction preview">
+      <PageHead title="Choose what to extract" lead="This preview is free: nothing is sent to the language model until you start the extraction." />
+      <div className="rex-preview-grid">
+      <div className="rex-panel">
       <label htmlFor="rex-scope">Document scope</label>
       <select id="rex-scope" value={mode} onChange={event => {
         invalidate(); setMode(event.target.value as "selected" | "whole");
@@ -397,14 +399,17 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
         </div>
         <p className="rex-note">Only checked provisions are extraction targets. Separate requests are used when needed. Direct references may be included as context. Choose up to 100, or use Whole document.</p>
       </fieldset>}
-      {mode === "whole" && <p className="rex-note">Process the whole V2 document using its normal chunks. Accepted rules and manual edits are kept, and protected parts are skipped.</p>}
-      <label htmlFor="rex-call-limit">LLM calls</label>
+      {mode === "whole" && <p className="rex-note">The whole document is processed. Accepted rules and manual edits are kept, and the provisions they come from are skipped.</p>}
+      <label htmlFor="rex-call-limit">Model calls for each part of the text</label>
       <select id="rex-call-limit" value={calls} onChange={event => {
         invalidate(); setCalls(Number(event.target.value) as 1 | 3);
       }}>
-        <option value={1}>1 call - checks without a model</option>
-        <option value={3}>Up to 3 calls - source check and one correction</option>
+        <option value={1}>1 call: checked without a model</option>
+        <option value={3}>Up to 3 calls: with a source check and one correction</option>
       </select>
+      </div>
+      <div className="rex-panel rex-preview-run">
+      <h2>This extraction</h2>
       {!preview && !error && <p role="status">Preparing preview…</p>}
       {error && <p className="alert error" role="alert">{error}</p>}
       {ready && <>
@@ -413,7 +418,7 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
           {preview.promptVersion && <div><dt>Prompt version</dt><dd>{preview.promptVersion}</dd></div>}
           <div><dt>Estimated initial input tokens</dt><dd>{format(preview.estimatedInitialInputTokens)}</dd></div>
           <div><dt>Previous rules kept</dt><dd>{format(preview.preservedRules ?? 0)}</dd></div>
-          <div><dt>Protected targets skipped</dt><dd>{format(preview.protectedChunksSkipped ?? 0)}</dd></div>
+          <div><dt>Parts skipped (already reviewed)</dt><dd>{format(preview.protectedChunksSkipped ?? 0)}</dd></div>
           <div><dt>Output token ceiling for this run</dt><dd>{format(preview.maximumOutputTokens)}</dd></div>
           <div><dt>Accepted ontology mappings</dt><dd>{ontologyMappingsText(preview.ontologyContext, format)}</dd></div>
         </dl>
@@ -438,56 +443,60 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
                 onClick={() => onStart(calls, mode === "selected" ? selected : null)}>Start paid extraction</button>
         <button className="btn" type="button" onClick={onCancel}>Cancel</button>
       </div>
+      </div>
+      </div>
     </section>
   );
 }
 
 /** The extraction step. `extracted`: rules are already stored, so reviewing them comes first and a new run asks for confirmation. */
-function StartPanel({ result, notice, extracted, onOpenReview, onStart }: { result: DemoResult; notice?: string; extracted?: number; onOpenReview?: () => void; onStart: () => void }) {
-  const filename = result.filename ?? result.title;
-  const pages = result.model.source.num_pages;
+function StartPanel({ result, notice, finished, extracted, onOpenReview, onStart }: { result: DemoResult; notice?: string; finished?: boolean; extracted?: number; onOpenReview?: () => void; onStart: () => void }) {
   const legal = result.live?.legal;
   const legalReady = !!legal && Array.isArray(legal.structure) && legal.structure.length > 0;
+  const stored = extracted !== undefined;
   return (
-    <section className="rex-panel rex-start" aria-label="Start rule extraction">
-      <div className="rex-card-head">
-        <Icon name="sparkle" size={20} />
-        <div>
-          <p className="rex-card-title">Find Rules</p>
-          <p className="rex-card-sub">Find requirements and rules in your document.</p>
+    <>
+      <PageHead title="Rule Extraction" lead="A language model drafts the rules of this document from its recognized text. A person then reviews every draft." />
+      <section className="rex-panel rex-start" aria-label="Start rule extraction">
+        {stored ? (
+          <div className="rex-stored" role="status">
+            <Icon name="check" size={20} />
+            <div>
+              <strong>{finished ? "The extraction has finished" : "This document has extracted rules"}</strong>
+              <p>{extracted} extracted {extracted === 1 ? "rule is" : "rules are"} stored for this document{finished ? " and wait for review." : "."}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="rex-stored">
+            <Icon name="sparkle" size={20} />
+            <div>
+              <strong>No rules have been extracted yet</strong>
+              <p>{legalReady ? `The recognized text of ${result.model.source.num_pages} page${result.model.source.num_pages === 1 ? "" : "s"} is ready. You choose the provisions and see the size of the request before anything is sent.` : legal ? "No legal structure was recognized in this document, so there is nothing to extract rules from." : "The recognized text of this document is not available, so rules cannot be extracted from it."}</p>
+            </div>
+          </div>
+        )}
+        {notice && <div className="alert warn" role="status"><Icon name="info" size={14} />{notice}</div>}
+        <div className="rex-actions">
+          {onOpenReview && <button type="button" className="btn primary" onClick={onOpenReview}>Open Rule Review<Icon name="chevron-right" size={16} /></button>}
+          <button type="button" className={`btn${onOpenReview ? "" : " primary"}`} onClick={onStart} disabled={!legalReady}>
+            <Icon name="sparkle" size={16} />{stored ? "Extract more or again" : "Choose what to extract"}
+          </button>
         </div>
-      </div>
-      <dl className="rex-facts">
-        <div><dt>Document</dt><dd title={filename}>{filename}</dd></div>
-        <div><dt>Pages</dt><dd>{pages}</dd></div>
-        <div>
-          <dt>Document ready</dt>
-          <dd>{legalReady ? <span className="rex-status ok"><Icon name="check" size={12} />Ready</span> : <span className="rex-status review">{legal ? "No structure to extract from" : "Not available"}</span>}</dd>
-        </div>
-      </dl>
-      {notice && <div className="alert warn" role="status"><Icon name="info" size={14} />{notice}</div>}
-      <p className="rex-note"><Icon name="info" size={14} />The reduced V2 input is split into chunks and sent to Amazon Bedrock. You can preview the size and choose the correction limit before starting this paid extraction. The result is a set of drafts that a person has to review.</p>
-      {extracted !== undefined && <p className="rex-note" role="status"><Icon name="check" size={14} />{extracted} extracted {extracted === 1 ? "rule is" : "rules are"} stored for this document.</p>}
-      <div className="rex-actions">
-        {onOpenReview && <button type="button" className="btn primary rex-start-btn" onClick={onOpenReview}>Open Rule Review<Icon name="chevron-right" size={16} /></button>}
-        <button type="button" className={`btn rex-start-btn${onOpenReview ? "" : " primary"}`} onClick={onStart} disabled={!legalReady}>
-          <Icon name="sparkle" size={18} />Preview Rule Extraction
-        </button>
-      </div>
-      {!result.live && <p className="rex-note"><Icon name="info" size={14} />This document was not processed by the ODOS backend, so rules cannot be extracted from it.</p>}
-    </section>
+        <p className="rex-note"><Icon name="info" size={14} />The preview is free. The extraction itself sends the chosen text to Amazon Bedrock and is charged.</p>
+      </section>
+    </>
   );
 }
 
+const STEP_NOTE = ["The text is divided into requests for the language model.", "The language model reads the text and drafts the rules.", "The drafts are checked against Rule JSON and their sources."];
 const seconds = (ms: number) => Math.max(0, Math.round(ms / 1000));
 const clock = (total: number) => {
   const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), sec = total % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 };
 
-/** The backend reports only queued / running, so the indicator is indeterminate and the numbers shown are the ones that are
- *  real: the status as the backend states it and the time since it accepted (queued) or started (running) the extraction.
- *  No stage or percentage is shown because none is reported. */
+/** What the server reports about a running extraction: its stage and since when it runs. It counts nothing, so the bar is
+ *  indeterminate and no percentage is shown. */
 function ProgressPanel({ status, onCancel, confirmCancel, onConfirmCancel, onDismissCancel }: {
   status: RuleExtractionStatus;
   onCancel?: () => void;
@@ -504,32 +513,32 @@ function ProgressPanel({ status, onCancel, confirmCancel, onConfirmCancel, onDis
     const t = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, []);
+  const step = queued ? -1 : ruleStep(status);
+  const message = stopping ? "Stopping: requests that were already sent are still finished." : queued ? "Waiting on the server; the extraction starts shortly." : STEP_NOTE[step] ?? "";
   return (
-    <section className="rex-panel rex-progress" aria-label="AI Rule Extraction in Progress" aria-busy="true">
+    <section className="rex-panel rex-progress" aria-label="Rule extraction in progress" aria-busy="true">
       <div className="rex-progress-head">
-        <span className="rex-orb" aria-hidden="true"><Icon name="sparkle" size={22} /></span>
+        <span className="spinner" aria-hidden="true" />
         <div>
-          <h3 className="rex-progress-title">AI Rule Extraction in Progress</h3>
-          <p className="rex-card-sub">
-            {stopping
-              ? "Stopping — waiting for the current model request to finish before the extraction ends."
-              : queued
-              ? "Your request is queued on the server and will start shortly."
-              : "The document's Legal JSON has been sent to the language model, which drafts the rules. Large documents can take several minutes."}
-          </p>
+          <h1 className="rex-progress-title">{stopping ? "Stopping the extraction" : queued ? "Rule extraction is queued" : "Rules are being extracted"}</h1>
+          <p className="rex-card-sub" role="status">{message}</p>
         </div>
+        <dl className="rex-progress-facts">
+          <div><dt>Elapsed</dt><dd className="rex-elapsed">{known ? clock(seconds(now - since)) : "—"}</dd></div>
+          {known && <div><dt>{queued ? "Requested" : "Started"}</dt><dd>{new Date(since).toLocaleTimeString()}</dd></div>}
+        </dl>
       </div>
-      <div className="rex-indeterminate" role="progressbar" aria-label="AI rule extraction in progress, duration unknown"><span /><span /></div>
-      <dl className="rex-progress-facts">
-        <div>
-          <dt>Status</dt>
-          <dd><span className="rex-pulse" aria-hidden="true" />{stopping ? "Stopping…" : queued ? "Queued" : "Running"}</dd>
-        </div>
-        <div><dt>Elapsed</dt><dd className="rex-elapsed">{known ? clock(seconds(now - since)) : "—"}</dd></div>
-        {known && <div><dt>{queued ? "Requested" : "Started"}</dt><dd>{new Date(since).toLocaleTimeString()}</dd></div>}
-      </dl>
-      <span className="sr-only" role="status">Extraction status: {stopping ? "stopping" : queued ? "queued" : "running"}.</span>
-      <p className="rex-note"><Icon name="info" size={14} />The server reports only whether the extraction is queued or running, so no percentage or processing stage is shown. You can leave this page; the extraction keeps running on the server and is picked up again when you return.</p>
+      {!stopping && (
+        <ol className="rex-stages" aria-label="Stages of the extraction">
+          {RULE_STEPS.map((label, i) => (
+            <li key={label} className={i < step ? "done" : i === step ? "current" : ""} aria-current={i === step ? "step" : undefined}>
+              <span aria-hidden="true">{i < step ? <Icon name="check" size={13} /> : i + 1}</span>{label}
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="rex-indeterminate" role="progressbar" aria-label="Rule extraction in progress, duration unknown"><span /><span /></div>
+      <p className="rex-note"><Icon name="info" size={14} />Large documents can take several minutes. You can leave this page: the extraction keeps running on the server and is picked up again when you return.</p>
       {!stopping && onCancel && (
         <div className="rex-actions">
           <button type="button" className="btn" onClick={onCancel}><Icon name="x" size={16} />Stop extraction</button>
@@ -583,11 +592,11 @@ function RestartConfirm({ onConfirm, onCancel }: { onConfirm: () => void; onCanc
 
 // ── results ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onAskRestart, onCancelRestart, onRestart, onShowInPdf, onReloadRules, nav, pdfUrl, onBack, onContinueToValidation, ruleDownload }: {
+function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onAskRestart, onCancelRestart, onRestart, onShowInPdf, onReloadRules, nav, pdfUrl, onContinueToValidation, ruleDownload }: {
   result: DemoResult; results: RuleResults; notice?: string; confirmRestart: boolean; canRestart: boolean;
   onAskRestart: () => void; onCancelRestart: () => void; onRestart: () => void; onShowInPdf?: (elementId: string) => void;
   onReloadRules: () => Promise<void>; nav?: MutableRefObject<RulesNav | null>;
-  pdfUrl?: string; onBack: () => void; onContinueToValidation?: () => void; ruleDownload?: { href: string; name: string };
+  pdfUrl?: string; onContinueToValidation?: () => void; ruleDownload?: { href: string; name: string };
 }) {
   const jobId = result.live?.jobId;
   const saved = nav?.current && nav.current.jobId === jobId ? nav.current : null; // the place this reviewer left (same job only)
@@ -595,7 +604,6 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
   const [search, setSearch] = useState(saved?.search ?? "");
   const [order, setOrder] = useState<QueueOrder>(saved?.order ?? "flagged"); // rules with a potential issue first
   const [advance, setAdvance] = useState(saved?.advance ?? true);
-  const [overview, setOverview] = useState(false);
   const [category, setCategory] = useState<RuleCategory>(saved?.category ?? "all");
   const [tab, setTab] = useState<ContextTab>(saved?.tab ?? "pdf");
   const [page, setPage] = useState(1); // the PDF panel's page
@@ -605,7 +613,7 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
   const [pinned, setPinned] = useState<string | null>(null);
   const select = useCallback((id: string) => { setPinned(null); setSelectedId(id); }, []);
   /** Opens a rule the current one names (3.0): kept on screen even when the filters would hide it. */
-  const openRule = useCallback((id: string) => { setSearch(""); setPinned(id); setSelectedId(id); setOverview(false); }, []);
+  const openRule = useCallback((id: string) => { setSearch(""); setPinned(id); setSelectedId(id); }, []);
   const [exportState, setExportState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const [confirmPartial, setConfirmPartial] = useState(false); // an export that leaves out accepted rules is confirmed first
   // the review state is bound to the extraction of the rules on screen (`_generation.generatedAt`), never to rule IDs alone
@@ -620,7 +628,21 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
   const ov = useMemo(() => overviewOf(view), [view]);
   useReviewCompletion(jobId ?? result.filename ?? "preview", api.kind === "ready" ? view.items.length > 0 && api.data.counts.pending === 0 : undefined);
   const elements = useMemo(() => new Map(result.model.elements.map((e) => [e.id, e])), [result.model]);
-  const provisionById = useMemo(() => new Map(view.items.map((r) => [r.id, provisionOf(r, elements)])), [view.items, elements]);
+  const places = useMemo(() => {
+    const cite = citations(result.model.elements);
+    return new Map(view.items.map((r) => [r.id, { label: r.sources.map((x) => cite(x.elementId)?.label).find(Boolean) ?? r.id, provision: provisionOf(r, elements)?.label ?? null }]));
+  }, [view.items, elements, result.model]);
+  const placeOf = useCallback((r: RuleItem) => places.get(r.id) ?? { label: r.id, provision: null }, [places]);
+  // what was typed for a rule and not saved. Text typed for a rule that is gone or has another content now cannot be kept: that is said
+  const kept = useDrafts();
+  const unsaved = useCallback((id: string) => !!jobId && kept(ruleDrafts(jobId, id)), [kept, jobId]);
+  const [dropped, setDropped] = useState(0);
+  useEffect(() => {
+    if (!jobId || api.kind !== "ready") return;
+    const current = new Set([...results.scopes, ...results.items].map((r) => ruleDrafts(jobId, r.id, entryOf(api.data, r.id)?.ruleSha256)));
+    const lost = clearDrafts(ruleDrafts(jobId), current).length;
+    if (lost) setDropped((n) => n + lost);
+  }, [jobId, api, results]);
 
   const reviewedCount = view.items.filter(isReviewed).length;
   const filters: ReviewFilter[] = api.kind === "ready" ? ["all", "pending", "accepted", "rejected", "edited", "flagged", "assess", "clear", "invalid"]
@@ -654,7 +676,7 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
   // ← and → go to the previous and next rule, unless the reviewer is typing or a dialog is open
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (overview || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       const t = e.target as HTMLElement | null;
       if (t?.closest?.("input, textarea, select, [contenteditable], [role='dialog'], [role='menu']")) return;
@@ -663,7 +685,7 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move, overview]);
+  }, [move]);
 
   /** After an accepted or rejected decision: on to the next rule that still waits for one (when the reviewer wants that). */
   const onDecided = (ruleId: string) => {
@@ -682,7 +704,6 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
   // the PDF panel follows the selected rule: every passage it cites, highlighted by what it means and outlined by the rule's review
   // state, starting on the first page of its primary passage. The viewer stays mounted, so the document is not loaded again; a rule
   // that names no passage of this document leaves the page where it is.
-  const numPages = result.model.source.num_pages;
   const plan = useMemo(() => (selected ? planHighlights(selected, result.model) : []), [selected, result.model]);
   const showSource = useCallback((elementId: string) => {
     const h = plan.find((x) => x.elementId === elementId);
@@ -732,18 +753,16 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
   };
 
   const countOf = (f: ReviewFilter) => view.items.filter((r) => matchesFilter(r, f) && matchesCategory(r, category)).length;
-  const countAll = (f: ReviewFilter) => view.items.filter((r) => matchesFilter(r, f)).length;
   const categoryLabel = category === "all" ? null : category.startsWith("type:") ? category.slice(5).replace(/_/g, " ") : category.slice(4);
   const scope = activeFilter !== "all" || search.trim() || categoryLabel
     ? [categoryLabel, activeFilter !== "all" ? STATUS_LABEL[activeFilter] : null, search.trim() ? `“${search.trim()}”` : null].filter(Boolean).join(", ") : null;
-  const filename = result.filename ?? result.title;
   const progress = reviewProgress(ov, api);
   const onFilter = (f: ReviewFilter) => { setPinned(null); setFilter(f); };
   const onCategory = (c: RuleCategory) => { setPinned(null); setCategory(c); };
 
   return (
-    <section className="rex-results rv" aria-label="Extracted rules">
-      <ValidationHeader filename={filename} numPages={numPages} total={ov.total} decided={progress.decided} tally={api.kind === "ready" ? { accepted: ov.accepted, pending: ov.pending, rejected: ov.rejected } : null} exportPlan={api.kind === "ready" ? api.data.export : undefined} />
+    <section className="rv" aria-label="Extracted rules">
+      <ReviewHead total={ov.total} loading={api.kind === "loading"} progress={progress} tally={api.kind === "ready" ? { accepted: ov.accepted, pending: ov.pending, rejected: ov.rejected } : null} exportPlan={api.kind === "ready" ? api.data.export : undefined} onContinue={onContinueToValidation} />
       {confirmRestart && <RestartConfirm onConfirm={onRestart} onCancel={onCancelRestart} />}
       {confirmPartial && api.kind === "ready" && api.data.export?.status === "partial" && !api.data.export.outdated && (
         <PartialExportConfirm plan={api.data.export} onConfirm={(sha) => void download(sha)} onCancel={() => setConfirmPartial(false)} />
@@ -751,9 +770,15 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
       {exportState.error && <div className="alert error" role="alert">The approved rules were not downloaded: {exportState.error}{ov.invalid > 0 && <> <button type="button" className="btn small" onClick={() => { setPinned(null); setFilter("invalid"); }}>Show the invalid rules</button></>}</div>}
       {api.kind === "stale" && !api.unidentified && <StaleBanner onReload={onReloadRules} />}
       {notice && <div className="alert warn" role="status"><Icon name="info" size={14} />{notice}</div>}
+      {dropped > 0 && (
+        <p className="alert warn" role="status"><Icon name="alert" size={14} />
+          Unsaved text for {dropped} {dropped === 1 ? "rule was removed, because the rule has" : "rules was removed, because the rules have"} changed since it was typed.{" "}
+          <button type="button" className="link" onClick={() => setDropped(0)}>Dismiss</button>
+        </p>
+      )}
       <ExtractionStatusPanel generation={results.generation} rejected={results.autoRejected}
                              setIssues={api.kind === "ready" ? api.data.setIssues ?? [] : []} />
-      <ScopeWarning api={api} onReview={() => { setFilter("all"); setSearch(""); onCategory("type:scope"); setOverview(false); }} />
+      <ScopeWarning api={api} onReview={() => { setFilter("all"); setSearch(""); onCategory("type:scope"); }} />
       {results.skipped > 0 && <div className="alert warn" role="status"><Icon name="info" size={14} />{results.skipped} {results.skipped === 1 ? "entry of the rule set is not a Rule JSON 3.0 rule" : "entries of the rule set are not Rule JSON 3.0 rules"} and cannot be shown.</div>}
 
       {ov.total === 0 ? (
@@ -761,39 +786,33 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
           <Icon name="info" size={20} /><span>{results.generation?.status && !results.generation.status.complete ? "No rules were kept: the extraction is incomplete (see above)." : "The extraction completed but produced no rules for this document."}</span>
         </div>
       ) : (
-        <div className="rex-layout rv-layout">
+        <div className="rv-layout">
           <ReviewSidebar ov={ov} api={api} items={view.items} category={category} onCategory={onCategory} filters={filters} filter={activeFilter} onFilter={onFilter} countOf={countOf}
-                         onOverview={() => setOverview(true)} search={search} onSearch={(q) => { setPinned(null); setSearch(q); }} shown={sequence.length} exporting={exportState.busy} onDownload={() => void download()} ruleDownload={ruleDownload}
+                         search={search} onSearch={(q) => { setPinned(null); setSearch(q); }} shown={sequence.length} exporting={exportState.busy} onDownload={() => void download()}
                          menu={(
                            <MoreMenu>
-                             {(close) => (
+                             {(close) => <>
+                               {ruleDownload && <a role="menuitem" href={ruleDownload.href} download={ruleDownload.name} onClick={() => close()} title="The extracted rules.json as stored, without review decisions"><Icon name="download" size={14} />Download original Rule JSON</a>}
                                <button type="button" role="menuitem" disabled={!canRestart || confirmRestart} onClick={() => { close(); onAskRestart(); }}
                                        title={canRestart ? "Run the extraction again (paid request, asks for confirmation)" : "Needs the ODOS backend"}>
                                  <Icon name="refresh" size={14} />Restart Extraction
                                </button>
-                             )}
+                             </>}
                            </MoreMenu>
-                         )} />
+                         )}>
+            <RuleQueue items={sequence} selectedId={selected?.id ?? null} onSelect={select} order={order} onOrder={setOrder} placeOf={placeOf} unsaved={unsaved} />
+          </ReviewSidebar>
           {selected ? (
             <RuleView key={selected.id} rule={selected} position={position} count={sequence.length} scope={scope} onPrevious={() => move(-1)} onNext={() => move(1)}
-                      elements={elements} numPages={numPages} onShowInPdf={onShowInPdf} onGoToSource={goToSource} jobId={jobId} api={api} reviewer={reviewer} onReviewer={setReviewer} advance={advance} onAdvance={api.kind === "ready" ? setAdvance : undefined}
+                      unsaved={unsaved(selected.id)} onShowInPdf={onShowInPdf} onGoToSource={goToSource} jobId={jobId} api={api} reviewer={reviewer} onReviewer={setReviewer} advance={advance} onAdvance={api.kind === "ready" ? setAdvance : undefined}
                       onEntry={setEntry} onReload={reload} onDecided={onDecided} onConflict={setPinned} highlights={plan} onSelectRule={openRule} />
           ) : (
-            <div className="rex-main rex-empty-detail" role="status">
+            <div className="rv-center rex-empty-detail" role="status">
               <Icon name="info" size={20} /><span>No rules match the chosen filter. <button type="button" className="btn small" onClick={() => { setFilter("all"); setCategory("all"); setSearch(""); }}>Show all rules</button></span>
             </div>
           )}
           <RuleContextPanel tab={tab} onTab={setTab} pdfUrl={pdfUrl} page={page} onPage={setPage} groups={groups} plan={plan} mark={mark} rule={selected} exceptionIds={excIds} />
         </div>
-      )}
-      <ValidationFooter decided={progress.decided} total={progress.total} percent={progress.percent} onBack={onBack} onContinue={onContinueToValidation} />
-
-      {overview && (
-        <Dialog title="Rule list" onClose={() => setOverview(false)} className="wide">
-          <RuleQueue items={sequence} selectedId={selected?.id ?? null} onSelect={(id) => { select(id); setOverview(false); }} filters={filters} activeFilter={activeFilter}
-                     onFilter={onFilter} countOf={countAll} search={search} onSearch={(q) => { setPinned(null); setSearch(q); }}
-                     order={order} onOrder={setOrder} advance={advance} onAdvance={setAdvance} canAdvance={api.kind === "ready"} provisionOf={(r) => provisionById.get(r.id) ?? null} />
-        </Dialog>
       )}
     </section>
   );
@@ -802,7 +821,7 @@ function ResultsPanel({ result, results, notice, confirmRestart, canRestart, onA
 /** One rule on screen: its review state (the hook belongs to the rule, so nothing typed for one rule reaches another). */
 function RuleView({ rule, jobId, api, reviewer, onEntry, onReload, onDecided, onConflict, ...card }: {
   rule: RuleItem; position: number; count: number; scope: string | null; onPrevious: () => void; onNext: () => void;
-  elements: Map<string, DocElement>; numPages: number; onShowInPdf?: (elementId: string) => void; onGoToSource?: (elementId: string) => void;
+  unsaved?: boolean; onShowInPdf?: (elementId: string) => void; onGoToSource?: (elementId: string) => void;
   highlights: SourceHighlight[]; onSelectRule?: (id: string) => void;
   jobId: string | undefined; api: ReviewApi; reviewer: string; onReviewer: (name: string) => void; advance?: boolean; onAdvance?: (on: boolean) => void;
   onEntry: (ruleId: string, entry: RuleReviewEntry) => void; onReload: () => Promise<void>; onDecided: (ruleId: string) => void; onConflict: (ruleId: string) => void;
