@@ -17,7 +17,7 @@ The workflows are in `.github/workflows/`. `ci.yml` runs on pushes and pull requ
 | Docker Build | `docker compose config`, backend and frontend images | |
 | Docker Compose Smoke Test | starts the stack, checks API, database connection and frontend (after Docker Build) | |
 | SBOM Validation | `sbom.spdx.json` exists and has the SPDX 2.3 structure | |
-| Dependency Security | `pip-audit`, `npm audit` (reported, does not block) | |
+| Dependency Security | `pip-audit`, `npm audit` (reported, does not block); one finding is excluded until 2 January 2027, see `security-cve-2026-137940.md` | |
 
 The two backend jobs install Python through the composite action `.github/actions/setup-backend`.
 
