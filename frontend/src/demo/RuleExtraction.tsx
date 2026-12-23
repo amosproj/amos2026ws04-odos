@@ -37,10 +37,11 @@ export const LEGACY_RULES = "The rules of this job were extracted as Rule JSON 2
 interface Explained { message: string; hint: string; retry: boolean }
 const UNAVAILABLE: Explained = { message: "Finding rules is not available right now.", hint: "Please ask your administrator to check the ODOS setup, then try again.", retry: true };
 const BUSY: Explained = { message: "The rule-finding service is busy or did not answer in time.", hint: "Nothing was saved. Please try again in a few minutes.", retry: true };
+const QUOTA: Explained = { message: "The daily limit of the rule-finding service is used up.", hint: "Nothing was saved. Trying again in a few minutes will not help; please try again later or tomorrow.", retry: true };
 const TOO_LARGE: Explained = { message: "The selected text is too large for the model.", hint: "Nothing was saved. Start again with fewer articles, § provisions or annexes; the same selection would fail again.", retry: true };
 const EXPLAINED: Record<string, Explained> = {
   not_configured: UNAVAILABLE, bedrock_auth: UNAVAILABLE,
-  bedrock_throttled: BUSY, bedrock_unavailable: BUSY, bedrock_timeout: BUSY, bedrock_error: BUSY, bedrock_request: BUSY, model_response: BUSY,
+  bedrock_quota: QUOTA, bedrock_throttled: BUSY, bedrock_unavailable: BUSY, bedrock_timeout: BUSY, bedrock_error: BUSY, bedrock_request: BUSY, model_response: BUSY,
   too_large: TOO_LARGE, output_truncated: TOO_LARGE,
   malformed_output: { message: "Something went wrong while reading the results.", hint: "No rules were saved. Please try again.", retry: true },
   nothing_to_extract: { message: "There are no rules to find in this document.", hint: "ODOS only checks the parts of a document that contain requirements in its scope, and this document has none.", retry: false },

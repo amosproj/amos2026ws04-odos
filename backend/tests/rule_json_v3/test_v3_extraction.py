@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from odos.llm.bedrock import BedrockConfig, BedrockResponse, BedrockThrottledError
+from odos.llm.bedrock import BedrockConfig, BedrockQuotaError, BedrockResponse, BedrockThrottledError
 from odos.llm.chunking.chunk_planner import plan_chunks
 from odos.rule_json import model, review
 from odos.llm.extraction import prompt, verification
@@ -140,14 +140,18 @@ def test_merge_is_independent_of_the_order_of_its_input():
         assert merge(shuffled) == reference
 
 
-def test_a_failed_part_makes_the_extraction_incomplete():
+@pytest.mark.parametrize("error, action", [(BedrockThrottledError("throttled"), "Retry this target"),
+                                           (BedrockQuotaError("used up"), "daily token quota of Amazon Bedrock is used up")])
+def test_a_failed_part_makes_the_extraction_incomplete_and_says_what_to_do(error, action):
     answers = answers_by_part()
-    answers["doc/c-7"] = BedrockThrottledError("throttled")
+    answers["doc/c-7"] = error
     result = extract_document(LEGAL, client=Fake(answers), max_workers=1)
     assert result.report["outcome"] == "incomplete"
     assert result.generation["extractionStatus"]["complete"] is False
     assert result.generation["extractionStatus"]["failed"] == 1
     assert not any(model.within(model.primary_elements(r)[0], "doc/c-7") for r in result.rules)
+    part = next(p for p in result.generation["extractionStatus"]["parts"] if p["targetId"] == "doc/c-7")
+    assert action in part["actionRequired"]
 
 
 def test_an_unreadable_answer_is_kept_and_corrected_once_with_three_calls():

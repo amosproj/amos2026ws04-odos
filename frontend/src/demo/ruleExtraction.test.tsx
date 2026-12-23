@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ResultView } from "./DemoApp";
+import { explainFailure } from "./RuleExtraction";
 import { RulesPage } from "./RulesPage.testing";
 import type { RuleExtractionStatus } from "./live";
 import { ABS1, ABS2, LEGACY_RULES_FILE, NESTED, RULE_DOOR, RULE_FIRE, STORED, demoResult, rule, rulesFile, status } from "./ruleTestData";
@@ -197,6 +198,12 @@ describe("before an extraction", () => {
     await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     expect(text()).toContain("The last attempt to find rules did not work. Finding rules is not available right now.");
     expect(button("Choose what to extract")).not.toBeUndefined();
+  });
+
+  it("does not send the user back in a few minutes when the daily limit is used up", () => {
+    expect(explainFailure("bedrock_quota")).toMatchObject({ message: "The daily limit of the rule-finding service is used up.", retry: true });
+    expect(explainFailure("bedrock_quota").hint).toContain("try again later or tomorrow");
+    expect(explainFailure("bedrock_throttled").hint).toContain("in a few minutes");
   });
 });
 

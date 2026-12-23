@@ -776,7 +776,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
         except Exception as error:  # noqa: BLE001 - each part is isolated; the others must finish
             failure = error
             entry.update({"status": "failed", "response": "request_failed", "errorType": type(error).__name__,
-                          "actionRequired": RESPONSE_ACTIONS["request_failed"]})
+                          "actionRequired": RESPONSE_ACTIONS.get(type(error).__name__, RESPONSE_ACTIONS["request_failed"])})
         entry["finishedAt"] = datetime.now(timezone.utc).isoformat()
         entry["elapsedSeconds"] = round(time.perf_counter() - started, 4)
         return entry, part, rejected, failure

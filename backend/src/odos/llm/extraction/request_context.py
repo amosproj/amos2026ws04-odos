@@ -45,6 +45,7 @@ RESPONSE_ACTIONS = {  # what to do about a part whose answer is not complete (`C
                  "again.",
     "not_sent": "The request would exceed the model's context window and was not sent. Select a smaller part.",
     "request_failed": "Retry this target; its extraction has not completed.",
+    "BedrockQuotaError": "The daily token quota of Amazon Bedrock is used up: extract this part again later or tomorrow.",
 }
 
 

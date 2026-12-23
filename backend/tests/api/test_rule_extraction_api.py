@@ -17,7 +17,7 @@ import odos.api
 import odos.rule_extraction_jobs as rx
 from odos.api import app
 from odos.artifact_names import RULE_JSON
-from odos.llm.bedrock import BedrockConfig, BedrockError, BedrockRequestError, BedrockResponse, BedrockThrottledError, BedrockUnavailableError
+from odos.llm.bedrock import BedrockConfig, BedrockError, BedrockQuotaError, BedrockRequestError, BedrockResponse, BedrockThrottledError, BedrockUnavailableError
 from odos.pipeline import Outcome
 from odos.llm.extraction import verification
 
@@ -229,6 +229,15 @@ def check_a_failed_extraction_reports_the_aws_facts_but_no_content(client, job_i
 
 def test_a_bedrock_failure_is_a_failed_status_with_a_fixed_message_and_the_old_rules_stay(api, monkeypatch):
     check_a_bedrock_failure_is_reported_without_the_error_text(*api, monkeypatch)
+
+
+def test_a_used_up_daily_quota_is_not_reported_as_a_busy_service(api, monkeypatch):
+    client, job_id = api
+    use(monkeypatch, FakeBedrock(BedrockQuotaError("Bedrock ThrottlingException: Too many tokens per day, please wait before trying again.")))
+    start(client, job_id)
+    failed = wait_for_extraction(client, job_id)
+    assert (failed["status"], failed["errorCode"]) == ("failed", "bedrock_quota")
+    assert failed["message"] == "The daily token quota of Amazon Bedrock is used up. Try again later or tomorrow."
 
 
 def test_a_failed_extraction_reports_the_aws_facts_in_status_and_log_but_no_content(api, monkeypatch, caplog):

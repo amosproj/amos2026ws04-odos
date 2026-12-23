@@ -93,6 +93,10 @@ class BedrockThrottledError(BedrockError):
     """Rate or quota limit, still hit after all retries."""
 
 
+class BedrockQuotaError(BedrockThrottledError):
+    """The tokens of the account for the day are used up: another attempt in a few minutes meets the same limit."""
+
+
 class BedrockTimeoutError(BedrockError):
     """No (complete) answer within the connect/read timeout, still failing after all retries."""
 
@@ -359,7 +363,7 @@ class BedrockClient:
         if code in _AUTH_CODES or status in (401, 403):
             return BedrockAuthError(f"{text} (check {API_KEY_ENV}, the key's expiry, and that the model is enabled for it)", code=code)
         if code in _THROTTLE_CODES or (status == 429 and code not in _UNAVAILABLE_CODES):
-            return BedrockThrottledError(text, code=code)
+            return (BedrockQuotaError if "per day" in message.lower() else BedrockThrottledError)(text, code=code)
         if code == "ModelTimeoutException" or status == 408:
             return BedrockTimeoutError(text, code=code)
         if code in _UNAVAILABLE_CODES or (status or 0) >= 500:
