@@ -1169,7 +1169,8 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
     cited = [_citations(r) for r in ruleset.get("rules", []) if isinstance(r, dict)]
     cited += [[s for node, _ in walk(scope_entry) if "src" in node for s in sources(node["src"])]
               for scope_entry in ruleset.get("scopes", []) or [] if isinstance(scope_entry, dict)]
-    candidates = [_candidate_citations(c.get("candidate")) for c in rejected or [] if isinstance(c, dict)]
+    # a candidate set aside because it states another part's text ("context") does not hold that text: its own part decides
+    candidates = [_candidate_citations(c.get("candidate")) for c in rejected or [] if isinstance(c, dict) and c.get("kind") != "context"]
     result = record_coverage(cited, source, candidates)
     # 3.0 only (2026-12-04): operative statements the shared wording patterns do not count as normative
     pattern = OPERATIVE.get((legal.get("language") or "").split("-")[0].lower())

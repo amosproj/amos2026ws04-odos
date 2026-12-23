@@ -264,6 +264,7 @@
    "invalid": 0,
    "rejected": 0,
    "scopesRejected": 0,
+   "setAside": 0,
    "flagged": 0,
    "repaired": 0,
    "classes": {

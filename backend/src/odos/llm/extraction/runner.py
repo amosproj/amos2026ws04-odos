@@ -181,11 +181,13 @@ def _reading(record: dict) -> None:
 
 
 def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: set[str],
-             known: Vocabulary | None = None) -> tuple[Part, list[dict], dict]:
+             known: Vocabulary | None = None, elsewhere: set[str] | frozenset = frozenset()) -> tuple[Part, list[dict], dict]:
     """The model's answer for one part as a `Part`: each rule schema-checked on its own (a rule that is not valid 3.0
     is kept out of the rule set, with its reasons, for the reviewer), declarations checked likewise, `review.status`
     and `review.origin` set by the system. What is written in a wrong form and leaves no doubt about what it says is
-    repaired (`odos.llm.extraction.recovery`; `known`: the names declared elsewhere), and `notes.repairs` lists it."""
+    repaired (`odos.llm.extraction.recovery`; `known`: the names declared elsewhere), and `notes.repairs` lists it.
+    `elsewhere`: the elements of the document outside the part. What is given as context is no text to extract from: a
+    rule whose wording stands only there is set aside with its reason (`kind` "context"), and so is such a scope."""
     data = data if isinstance(data, dict) else {}
     originals = list(rules)
     data, rules, renaming = answer_names.normalise(data, list(rules))
@@ -225,8 +227,13 @@ def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: s
             rejected.append({"index": index, "id": rule.get("id") if isinstance(rule.get("id"), str) else None,
                              "reasons": reasons[:6], "candidate": raw, "part": key})
             continue
-        if not any(primary_like(rule, s) and s.element in target_ids for s, _ in model.all_sources(rule)):
+        wording = {s.element for s, _ in model.all_sources(rule) if primary_like(rule, s)}
+        if not wording & target_ids:
             notes["contextOnlyRules"].append(rule["id"])
+            if background := sorted(wording & elsewhere):
+                rejected.append({"index": index, "id": rule["id"], "kind": "context", "candidate": raw, "part": key, "reasons": [
+                    f"it states {', '.join(background[:3])}, which this part was only given as background: the part that holds this text extracts it"]})
+                continue
         kept.append(rule)
     declarations = {}
     # a declaration and its name, as the rule set's schema has them (a fact is entity.property: "abschrift_verlangt"
@@ -350,6 +357,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
         raise DocumentTooLargeError(f"Target {chunk.id} plus its context exceeds the configured context window.")
     target_structure = request.target_document["structure"]
     target_ids = {n["id"] for n in walk(target_structure)}
+    elsewhere = {n["id"] for n in walk(legal["structure"])} - target_ids
     header = document_header(legal)
     scope = _part_scope(chunk)
     exclude = list(getattr(chunk, "exclude", None) or [])
@@ -408,7 +416,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
             repairs = parsed.repairs
             if parsed.answer_objects > 1:
                 entry["answerObjects"] = parsed.answer_objects  # a draft and a revised answer: the last one was read
-            part, rejected, notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, vocabulary)
+            part, rejected, notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, vocabulary, elsewhere)
             if response.truncated:
                 raise ValueError("Model response reached its output token limit")
             state, incomplete = ("repaired" if repairs else "complete" if _usable(parsed.rules, parsed.data) else "empty"), False
@@ -419,7 +427,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                 repairs = error.repairs
                 if error.salvaged and accept_partial and not part.rules:
                     # the declarations and scopes complete before the defect stay with the records that use them
-                    part, rejected, notes = finalize(error.salvaged_data, error.salvaged, chunk.id, order, target_ids, vocabulary)
+                    part, rejected, notes = finalize(error.salvaged_data, error.salvaged, chunk.id, order, target_ids, vocabulary, elsewhere)
                     entry["recoveredRecords"] = len(error.salvaged)
                     entry["recoveredDeclarations"] = sorted(k for k in error.salvaged_data if k in ("entities", "facts", "scopes"))
             incomplete = True
@@ -496,7 +504,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                 if response.truncated:
                     raise ValueError("Model response reached its output token limit")
                 declared = Vocabulary({**vocabulary.entities, **part.entities}, {**vocabulary.facts, **part.facts})
-                patch, patch_rejected, patch_notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, declared)
+                patch, patch_rejected, patch_notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, declared, elsewhere)
                 declined = parsed.data.get("unchanged") if isinstance(parsed.data, dict) and isinstance(parsed.data.get("unchanged"), list) else []
                 if parsed.repairs:
                     entry["quoteRepairs"] = parsed.repairs
@@ -561,7 +569,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                    "inputTokens": sum(r.input_tokens for r in responses), "outputTokens": sum(r.output_tokens for r in responses),
                    "cacheReadTokens": sum(r.cache_read_tokens for r in responses),
                    "cacheWriteTokens": sum(r.cache_write_tokens for r in responses),
-                   "rulesRejected": sum(r.get("kind") != "scope" for r in rejected),
+                   "rulesRejected": sum(r.get("kind") is None for r in rejected),
                    "scopesRejected": sum(r.get("kind") == "scope" for r in rejected), "notes": notes, "verification": verification_report,
                    "correction": correction_report,
                    "invalidLogic": sum(f["category"] == "invalid_logic" for f in part_findings)})
@@ -629,7 +637,7 @@ def _status_of_rules(status: dict, chunks: list, origin: dict, invalid: list[str
     by_id = {c.id: c for c in chunks}
     for part in status["parts"]:
         chunk = by_id.get(part["targetId"])
-        part["rulesRejected"] = sum(r.get("part") == part["targetId"] and r.get("kind") != "scope" for r in rejected)
+        part["rulesRejected"] = sum(r.get("part") == part["targetId"] and r.get("kind") is None for r in rejected)
         part["scopesRejected"] = sum(r.get("part") == part["targetId"] and r.get("kind") == "scope" for r in rejected)
         part["rulesInvalid"] = sum(origin.get(r) == part["targetId"] for r in invalid)
         part["uncitedNormative"] = sum(inside(e["id"], chunk) for e in cov.get("uncitedNormative", [])) if chunk else 0
@@ -652,7 +660,7 @@ def _status_of_rules(status: dict, chunks: list, origin: dict, invalid: list[str
             notes.append(f"{part['rulesInvalid']} rule(s) were kept with invalid logic and cannot be accepted until edited.")
         if notes:
             part["notice"] = " ".join(notes)
-    status["rejected"] = sum(r.get("kind") != "scope" for r in rejected)
+    status["rejected"] = sum(r.get("kind") is None for r in rejected)
     status["scopesRejected"] = sum(r.get("kind") == "scope" for r in rejected)
     status["invalid"] = len(invalid)
     status["withUncitedNormativeText"] = sum(bool(p["uncitedNormative"]) for p in status["parts"])
@@ -882,7 +890,8 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     entries = [finished[i][0] for i in range(len(chunks))]
     parts = [finished[i][1] for i in range(len(chunks)) if finished[i][1] is not None]
     rejected = [r for i in range(len(chunks)) for r in finished[i][2]]
-    rejected_rules = [r for r in rejected if r.get("kind") != "scope"]  # rejected scope declarations are counted apart
+    # counted apart: rejected scope declarations, and rules set aside because they state text of another part
+    rejected_rules, set_aside = ([r for r in rejected if r.get("kind") == kind] for kind in (None, "context"))
     errors = [finished[i][3] for i in range(len(chunks)) if finished[i][3] is not None]
     if errors and len(errors) == sum(e["status"] not in ("not_applicable", "superseded") for e in entries):
         raise errors[0]
@@ -1015,10 +1024,10 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                   "entitiesDeclaredBySystem": merged.implied,
                   # corrections of what a rule or scope states that were not taken over: for the reviewer to decide
                   "correctionSuggestions": suggestions,
-                  "counts": {"proposed": len(merged.rules) + len(rejected_rules) + len(consolidated), "consolidated": len(consolidated),
+                  "counts": {"proposed": len(merged.rules) + len(rejected_rules) + len(set_aside) + len(consolidated), "consolidated": len(consolidated),
                              "accepted": len(merged.rules) - len(invalid),
                              "retained": len(merged.rules), "invalid": len(invalid), "rejected": len(rejected_rules),
-                             "scopesRejected": len(rejected) - len(rejected_rules),
+                             "scopesRejected": len(rejected) - len(rejected_rules) - len(set_aside), "setAside": len(set_aside),
                              "flagged": len(flagged), "repaired": corrections["applied"],
                              "classes": classification.class_counts(classes)},
                   "modelOutput": {"requests": calls, "parse": "workflow", "partial": partial,
