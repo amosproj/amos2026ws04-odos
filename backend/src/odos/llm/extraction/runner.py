@@ -46,7 +46,7 @@ from uuid import uuid4
 
 from odos.llm.bedrock import API_KEY_ENV, BedrockClient, BedrockContextLimitError, BedrockError
 from odos.llm.extraction.request_context import (
-    RESPONSE_ACTIONS, ExtractionStopped, _chunk_status, extraction_status, prepare_chunk,
+    RESPONSE_ACTIONS, ExtractionStopped, _chunk_status, document_terms, extraction_status, prepare_chunk,
 )
 from odos.llm.chunking.chunk_planner import Budget, Index, describe, plan_units, planned_input, split_target, units
 from odos.llm.chunking.chunk_planner import source_coverage as planned_coverage_of
@@ -329,14 +329,14 @@ def _usable(parsed_rules: list, data) -> bool:
 
 def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: int = 0, max_model_calls: int = 1,
                  accept_partial: bool = False, should_stop=None, on_stage=None, on_request=None,
-                 ontology=None) -> tuple[Part, list, dict]:
+                 ontology=None, terms=None) -> tuple[Part, list, dict]:
     """Extract one part. Returns the part, its rejected candidates and its report (with every raw answer).
 
     `max_model_calls` 1: the extraction and the deterministic checks. 3: also the source check and one correction
     request (see the module docstring); fewer requests are sent when there is nothing to check or to correct."""
     if max_model_calls not in (1, 3):
         raise ValueError("max_model_calls must be 1 or 3")
-    request, findings = prepare_chunk(legal, chunk, client.config, ontology=ontology)  # target and context; size check below
+    request, findings = prepare_chunk(legal, chunk, client.config, ontology=ontology, terms=terms)  # target and context; size check below
     request = replace(request, user=prompt.user_message(request.user))  # the 3.0 header line: the answer format
     vocabulary_text = vocabulary.prompt_text()
     system = prompt.system_prompt(legal, vocabulary_text, ontology_note=bool(ontology))
@@ -551,11 +551,10 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
 
 
 # ── the document ──────────────────────────────────────────────────────────────────────────────────────────────────────
-def defining_parts(legal: dict, chunks: list) -> list[int]:
-    """Positions of the parts that contain definitions of the document's terms (a definitions provision or
-    `definition` elements: "Begriffe", "Begriffsbestimmungen", "Definitions", "Terms and definitions")."""
-    from odos.llm.extraction.request_context import defined_terms
-    defining = {element for _, element, _ in defined_terms(legal)}
+def defining_parts(chunks: list, terms: list) -> list[int]:
+    """Positions of the parts that define terms for the whole document in a definitions provision or terminology entries
+    ("Begriffe", "Begriffsbestimmungen", "Definitions", "Terms and definitions")."""
+    defining = {t.anchor for t in terms if t.dedicated and t.governs is None and t.category == "definition"}
     return [i for i, chunk in enumerate(chunks)
             if defining & {n["id"] for n in walk(chunk.target.get("structure", []))}]
 
@@ -719,7 +718,7 @@ def link_citations(rules: list, legal: dict) -> list[dict]:
 def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabulary: Vocabulary | None = None,
                      runs_dir: Path | None = None, accept_partial: bool = False, max_workers: int | None = None,
                      max_model_calls: int = 1, planned_chunks=None, should_stop=None, on_stage=None,
-                     on_request=None, budget: Budget | None = None, recover: bool = True, ontology=None) -> ExtractionResult:
+                     on_request=None, budget: Budget | None = None, recover: bool = True, ontology=None, terms=None) -> ExtractionResult:
     """Extract the document's parts concurrently and merge them into one Rule JSON 3.0 rule set. `budget`: the planning
     budget (default: from the client's answer limit); `recover`: divide and extract again a part cut off at a token limit."""
     if type(max_model_calls) is not int or max_model_calls not in (1, 3):
@@ -728,6 +727,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     client = client or BedrockClient()
     vocabulary = vocabulary or Vocabulary()
     budget = budget or Budget.of(client.config)
+    terms = document_terms(legal_json) if terms is None else terms
     scoped, selected = planned_input(legal_json, element_ids)
     if planned_chunks is not None:
         chunks = list(planned_chunks)
@@ -765,7 +765,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                 part, rejected, report = extract_part(legal_json, chunk, client=client, vocabulary=vocabulary, order=position,
                                                       max_model_calls=max_model_calls, accept_partial=accept_partial,
                                                       should_stop=should_stop, on_stage=on_stage, on_request=on_request,
-                                                      ontology=ontology)
+                                                      ontology=ontology, terms=terms)
             except NotApplicableError:
                 entry.update({"status": "not_applicable", "ruleCount": None,
                               "reason": "Removed by LLM input reduction and applicability filtering; nothing was sent."})
@@ -807,7 +807,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
 
     finished: dict[int, tuple] = {}
     # the parts that define the document's terms go first; the names they declare are the vocabulary of the others
-    waves = defining_parts(legal_json, chunks)
+    waves = defining_parts(chunks, terms)
     waves = [waves, [i for i in range(len(chunks)) if i not in waves]] if waves and len(waves) < len(chunks) else [list(range(len(chunks)))]
     given = vocabulary
     wave_report: list[dict] = []

@@ -57,7 +57,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from odos.ontology_mapping import store
-from odos.ontology_mapping.llm_context import MEANING_UNCERTAINTY, _defined_by, _definitions, _same_name, applicable_entries
+from odos.ontology_mapping.llm_context import MEANING_UNCERTAINTY, _defined_by, _same_name, applicable_entries, stored_definitions
 from odos.ontology_mapping.model import Decision, Ontology
 
 FORMAT, VERSION = "odos-rule-alignment", "0.2"  # 0.2 adds `ruleSet` and `mappingSetId` to 0.1; the contract is in Documentation/ontology-mapping.md, section 9
@@ -261,7 +261,7 @@ def alignment_for(directory: Path, rules: dict) -> dict | None:
     if state is None or ontology is None:
         return None
     decisions = [Decision.model_validate(d) for d in state.get("decisions", [])]
-    definitions, definitions_state = _definitions(Path(directory))
+    definitions, definitions_state = stored_definitions(Path(directory))
     accepted = [d for d in decisions if d.status == "accepted"]
     entries = applicable_entries(accepted, ontology, definitions) if definitions is not None else []
     result = align(rules, entries, ontology, decisions, mapping_set_id=state["mappingSetId"])

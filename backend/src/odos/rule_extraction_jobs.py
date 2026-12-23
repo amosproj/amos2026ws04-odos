@@ -44,7 +44,7 @@ from odos.llm.bedrock import (
 )
 from odos.llm.errors import DocumentTooLargeError, ExtractionCancelled, InvalidScopeError, NotApplicableError
 from odos.llm.extraction.results import ExtractionResult, write_rules_json
-from odos.llm.extraction.request_context import check_document_request, prepare_chunk
+from odos.llm.extraction.request_context import check_document_request, document_terms, prepare_chunk
 from odos.llm.chunking.chunk_planner import Budget
 from odos.llm.extraction import prompt
 from odos.rule_json.schemas import VERSION as RULE_JSON_VERSION, file_version
@@ -290,12 +290,15 @@ def plan_request(legal, request, directory=None, budget=None):
         chunks, skipped, eligible = document_targets(scoped, selected, previous, reviews, budget)
         if not chunks and not skipped:
             raise HTTPException(422, "The requested parts are not part of this document.", headers=_code("invalid_scope"))
-    from odos.ontology_mapping.llm_context import load as load_mappings
+    from odos.ontology_mapping.llm_context import load as load_mappings, stored_definitions
+    definitions = stored_definitions(directory)[0] if directory is not None else None
     return {"chunks": chunks, "previous": previous, "reviews": reviews, "skipped": skipped, "replaced": replaced,
             "eligible": eligible, "sampleArticles": sample_articles, "availableArticles": available_articles,
             "budget": budget, "scoped": scoped,
             # reviewer-approved ontology mappings that still apply (None without an uploaded ontology)
-            "ontology": load_mappings(directory)}
+            "ontology": load_mappings(directory),
+            # the terms the document defines (its current Definitions JSON), for the definitions each part is given
+            "terms": document_terms(legal, definitions)}
 
 
 def preview_request(legal: dict, request: RuleExtractionRequest, directory=None) -> dict:
@@ -313,9 +316,9 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
             planned = {"kind": chunk.kind, "estimatedOutputTokens": chunk.estimate.get("outputTokens"),
                        **({"overBudget": chunk.over_budget} if chunk.over_budget else {})}
             try:
-                prepared, found = prepare_chunk(legal, chunk, config, system, ontology=ontology)
-                sent = [f for f in found if f.get("context") == "ontology" and f["status"] == "included"]
-                planned["ontologyMappings"] = len(sent)
+                prepared, found = prepare_chunk(legal, chunk, config, system, ontology=ontology, terms=context["terms"])
+                sent = [f["context"] for f in found if f.get("context") in ("ontology", "definition") and f["status"] == "included"]
+                planned["ontologyMappings"], planned["definitions"] = sent.count("ontology"), sent.count("definition")
                 estimate = estimate_tokens(system) + estimate_tokens(prompt.user_message(prepared.user))
                 details.append({"elementId": chunk.id, "estimatedInputTokens": estimate, "ready": True, **planned})
             except DocumentTooLargeError:
@@ -369,13 +372,13 @@ def check_request(legal: dict, request: RuleExtractionRequest) -> None:
             check_document_request(legal, config, request.elementIds, prompt.system_prompt(legal, _vocabulary(None).prompt_text()))
         else:
             chunks = request._context["chunks"]
-            ontology = cast(dict, request._context).get("ontology")
+            ontology, terms = (cast(dict, request._context).get(k) for k in ("ontology", "terms"))
             system = prompt.system_prompt(legal, _vocabulary(request._context).prompt_text(), ontology_note=bool(ontology))
             ready = 0
             oversized = []
             for chunk in chunks:
                 try:
-                    prepare_chunk(legal, chunk, config, system, ontology=ontology)
+                    prepare_chunk(legal, chunk, config, system, ontology=ontology, terms=terms)
                     ready += 1
                 except DocumentTooLargeError as error:
                     oversized.append(error)
@@ -455,7 +458,7 @@ def _extract(directory: Path, legal: dict, request: RuleExtractionRequest, conte
                               planned_chunks=context["chunks"], should_stop=stopped, budget=context.get("budget"),
                               runs_dir=directory / "extraction-runs", max_model_calls=request.maxModelCalls,
                               accept_partial=os.environ.get("ODOS_RULE_EXTRACTION_ACCEPT_PARTIAL") == "1",
-                              on_stage=on_stage, on_request=on_request, ontology=ontology)
+                              on_stage=on_stage, on_request=on_request, ontology=ontology, terms=context.get("terms"))
     if context["previous"]:
         snapshot = directory / "extraction-runs" / result.generation["runId"]
         write_report(context["previous"], snapshot / "previous-rules.json")

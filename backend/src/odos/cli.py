@@ -222,7 +222,7 @@ def run_extract_rules(args) -> int:
     from odos.artifact_names import RULE_JSON
     from odos.llm.bedrock import BedrockClient, BedrockConfig, BedrockError, load_bedrock_env
     from odos.llm.chunking.chunk_planner import plan_chunks
-    from odos.llm.extraction.request_context import prepare_chunk
+    from odos.llm.extraction.request_context import document_terms, prepare_chunk
     from odos.llm.model_output import default_runs_dir
     from odos.llm.errors import RuleExtractionError
     from odos.llm.chunking.scope import estimate_tokens
@@ -248,7 +248,8 @@ def run_extract_rules(args) -> int:
             from odos.llm.extraction.runner import MAX_RECOVERY_TARGETS
             budget = Budget.of(config)
             _, chunks = plan_chunks(legal, args.element_id, budget)
-            requests = [prepare_chunk(legal, chunk, config, system)[0] for chunk in chunks]
+            terms = document_terms(legal)
+            requests = [prepare_chunk(legal, chunk, config, system, terms=terms)[0] for chunk in chunks]
             print(f"scope:      {', '.join(args.element_id) if args.element_id else 'document'}")
             print(f"chunks:     {len(chunks)} targets within an estimated answer of {budget.output_tokens:,} tokens "
                   f"({sum(bool(c.over_budget) for c in chunks)} over it, not divisible), up to 4 concurrent workers")

@@ -23,13 +23,13 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from odos.definitions.usage import Wording, names_and_symbols
 from odos.ontology_mapping import store
 from odos.ontology_mapping.model import Decision, Ontology
-from odos.ontology_mapping.text import STOPWORDS, fold, tokens
+from odos.ontology_mapping.text import tokens
 
 log = logging.getLogger("odos.ontology_mapping")
 
@@ -64,7 +64,7 @@ class OntologyContext:
                 "contextTokenBudget": ONTOLOGY_CONTEXT_TOKEN_BUDGET}
 
 
-def _definitions(directory: Path) -> tuple[dict | None, str]:
+def stored_definitions(directory: Path) -> tuple[dict | None, str]:
     """The stored definitions while they are current for the effective Legal JSON; never extracts (no write)."""
     from odos.artifact_names import DEFINITIONS_JSON
     from odos.definitions import artifacts
@@ -100,7 +100,7 @@ def load(directory: Path | None) -> OntologyContext | None:
     for d in decisions:
         if d.status != "accepted":
             excluded[d.status] = excluded.get(d.status, 0) + 1
-    definitions, definitions_state = _definitions(directory)
+    definitions, definitions_state = stored_definitions(directory)
     if definitions is None:
         if accepted:
             excluded["definitions_not_current"] = len(accepted)
@@ -136,11 +136,11 @@ def applicable_entries(accepted: list[Decision], ontology: Ontology, definitions
         if not mappings:
             continue
         term = definition["term"]
+        names, symbols = names_and_symbols(definition)
         entries.append({"definitionId": definition["id"], "term": term["original"],
-                        "names": [n for n in dict.fromkeys([term["original"], term.get("citationForm"), *term.get("aliases", [])]) if n],
+                        "names": list(names),
                         # the names that are formula symbols: looked for as written ("h", not "H" or "hat"); never sent
-                        "symbols": sorted({*([term["original"]] if definition.get("category") == "symbol" else []),
-                                           *(g["text"] for g in term.get("designations") or [] if g.get("type") == "symbol")}),
+                        "symbols": sorted(symbols),
                         "elementId": definition["provenance"]["anchorElementId"],
                         "elementIds": definition["provenance"].get("elementIds", []),
                         "citation": definition["provenance"].get("citation"),
@@ -158,29 +158,6 @@ def _cut(text: str | None, limit: int) -> str | None:
     return text[: limit - 1].rstrip() + "…"
 
 
-def _pattern(term: str) -> re.Pattern:
-    words = [re.escape(w) + r"\w{0,3}" for w in term.split()]
-    return re.compile(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", re.IGNORECASE)
-
-
-_OPERATOR = r"[=+·×*/<>≤≥^]"
-
-
-def _symbol_pattern(symbol: str) -> re.Pattern:
-    """A formula symbol as a word of its own, written exactly as it is defined: "die Steigung h muss", "2 h + a", not
-    "H", "hat", a unit after a number ("24 h"), a list marker ("a)") or an abbreviation ("z. B."). A symbol that reads
-    like a function word ("a", "in") counts only next to an operator ("a = 260 mm")."""
-    s = re.escape(symbol)
-    if fold(symbol) in STOPWORDS:
-        return re.compile(rf"{_OPERATOR}\s*{s}(?![\w)])|(?<![\w.]){s}\s*{_OPERATOR}")
-    return re.compile(rf"(?<![\w.])(?<!\d)(?<!\d\s){s}(?![\w)]|\.\s?[^\W\d_])")
-
-
-def _used(entry: dict, wording: str) -> bool:
-    """Whether the wording uses one of the entry's names: a term in any inflection, a symbol as written."""
-    symbols = set(entry.get("symbols") or ())
-    return any(_symbol_pattern(n).search(wording) if n in symbols else len(n) >= 2 and _pattern(n).search(wording) for n in entry["names"])
-
 
 def select(context: OntologyContext | None, wording: str, framing: set[str], target_ids: set[str], supplied_ids: set[str],
            estimate_tokens) -> tuple[list[dict], list[dict]]:
@@ -189,10 +166,10 @@ def select(context: OntologyContext | None, wording: str, framing: set[str], tar
     context) is referenced by its element, not repeated."""
     if not context:
         return [], []
-    items, findings, used = [], [], 0
+    items, findings, used, passage = [], [], 0, Wording(wording)
     for entry in context.entries:  # type: ignore[union-attr]
         defines_here = bool(set(entry["elementIds"] or [entry["elementId"]]) & target_ids)
-        used_here = _used(entry, wording)
+        used_here = passage.uses(entry["names"], entry.get("symbols") or ())
         if not (defines_here or used_here):
             continue
         governs = entry["scope"].get("governsElementId")
@@ -249,8 +226,8 @@ def _defined_by(rule: dict, entries: list[dict]) -> list[dict]:
     named = [e for e in cited if _same_name(rule["defines"], e["names"])]
     if named:
         return named
-    text = rule.get("text") if isinstance(rule.get("text"), str) else ""
-    return [e for e in cited if any(_pattern(n).search(text) for n in e["names"] if len(n) >= 2)]
+    text = Wording(rule["text"] if isinstance(rule.get("text"), str) else "")
+    return [e for e in cited if text.uses(e["names"], e.get("symbols") or ())]
 
 
 def _refusal(entry: dict, exact: list[dict]) -> str | None:
