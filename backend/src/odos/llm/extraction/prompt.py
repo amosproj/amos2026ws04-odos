@@ -304,6 +304,7 @@ EXAMPLE_2 = {
 
 
 ANSWER_FORMAT = "ANSWER FORMAT: the one JSON object only; first character {, last character }."
+VOCABULARY_HEADER = "VOCABULARY (names already in use; reuse them for the same meaning):\n"
 # the first line of the user message (the input follows on the next line)
 USER_HEADER = ("Extract only the target provision from this input. Reply with ONE JSON object and nothing else "
                "(first character {, last character }):")
@@ -330,7 +331,7 @@ def system_prompt(legal_json: dict | None, vocabulary_text: str = "", ontology_n
     if language in LANGUAGE_NOTES:
         parts.append(LANGUAGE_NOTES[language])
     parts.append(PROFILE_NOTES.get(profile_for(legal_json).name, PROFILE_NOTES["generic"]))
-    parts.append("VOCABULARY (names already in use; reuse them for the same meaning):\n" + (vocabulary_text or "(none yet)"))
+    parts.append(VOCABULARY_HEADER + (vocabulary_text or "(none yet)"))
     parts.append("EXAMPLES (invented, not from the input):\n" + json.dumps(EXAMPLE, ensure_ascii=False, separators=(",", ":"))
                  + "\n" + json.dumps(EXAMPLE_2, ensure_ascii=False, separators=(",", ":")))
     parts.append(CONTEXT_NOTE)
@@ -339,6 +340,13 @@ def system_prompt(legal_json: dict | None, vocabulary_text: str = "", ontology_n
         parts.append(SYSTEM_NOTE)
     parts.append(ANSWER_FORMAT)
     return "\n\n".join(parts)
+
+
+def shared_length(system: str) -> int:
+    """How much of a system prompt is the same for every document of a language and profile: all before the vocabulary
+    (the whole prompt of the source check). `BedrockClient.converse` caches that part on its own."""
+    at = system.find(VOCABULARY_HEADER)
+    return at if at >= 0 else len(system)
 
 
 JSON_REPAIR = ("Your answer could not be read as one JSON answer ({error}). Reply again with the COMPLETE answer as ONE valid JSON "

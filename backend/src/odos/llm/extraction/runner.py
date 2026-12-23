@@ -358,7 +358,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
             on_request()
         entry = {"round": len(report["rounds"]) + 1, "mode": mode}
         try:
-            response = client.converse(system_text, user, history=history or None)
+            response = client.converse(system_text, user, history=history or None, cache_until=prompt.shared_length(system_text))
         except BedrockError as error:
             if not responses:
                 raise
@@ -368,6 +368,8 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
         responses.append(response)
         entry.update({"rawResponse": response.text, "inputTokens": response.input_tokens,
                       "outputTokens": response.output_tokens, "stopReason": response.stop_reason})
+        if response.cache_read_tokens or response.cache_write_tokens:  # parts of the input tokens, at other prices
+            entry.update({"cacheReadTokens": response.cache_read_tokens, "cacheWriteTokens": response.cache_write_tokens})
         report["rounds"].append(entry)
         return response, entry
 
@@ -518,6 +520,8 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                    "modelCalls": len(responses), "feedbackRounds": sum(m in ("json_repair", "correction") for m in modes),
                    "verificationCalls": modes.count("verify"),
                    "inputTokens": sum(r.input_tokens for r in responses), "outputTokens": sum(r.output_tokens for r in responses),
+                   "cacheReadTokens": sum(r.cache_read_tokens for r in responses),
+                   "cacheWriteTokens": sum(r.cache_write_tokens for r in responses),
                    "rulesRejected": sum(r.get("kind") != "scope" for r in rejected),
                    "scopesRejected": sum(r.get("kind") == "scope" for r in rejected), "notes": notes, "verification": verification_report,
                    "correction": correction_report,
@@ -904,6 +908,8 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     suggestions = correction_suggestions(entries, merged, ruleset)
     tokens_in = sum(e.get("report", {}).get("inputTokens", 0) for e in entries)
     tokens_out = sum(e.get("report", {}).get("outputTokens", 0) for e in entries)
+    # what of the input was read from and written to the prompt cache (AWS bills both at other prices than plain input)
+    cache = {k: sum(e.get("report", {}).get(k, 0) for e in entries) for k in ("cacheReadTokens", "cacheWriteTokens")}
     vocabulary_tokens = estimate_tokens(vocabulary.prompt_text())
     integration = {"plannedChunks": planned_targets, "completedChunks": sum(e["status"] == "completed" for e in entries),
                    "failedChunks": [e["targetId"] for e in entries if e["status"] == "failed"],
@@ -948,7 +954,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
               "promptVersion": prompt.PROMPT_VERSION, "maxModelCallsPerChunk": max_model_calls, "workflowVersion": WORKFLOW_VERSION,
               "plan": plan, "sourceCoverage": source_coverage,
               "chunks": entries, "integration": integration, "validation": report_v.to_json(), "partial": partial,
-              "outcome": outcome, "modelCalls": calls, "inputTokens": tokens_in, "outputTokens": tokens_out,
+              "outcome": outcome, "modelCalls": calls, "inputTokens": tokens_in, "outputTokens": tokens_out, **cache,
               "sourceCheck": source_check, "corrections": corrections,
               "vocabulary": {"sources": vocabulary.sources, "entities": len(vocabulary.entities), "facts": len(vocabulary.facts),
                              "estimatedTokensPerRequest": vocabulary_tokens, "waves": wave_report},
@@ -962,7 +968,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                   "documentId": legal_json.get("id"), "scope": element_ids or "document", "runId": run_id,
                   "generatedAt": datetime.now(timezone.utc).isoformat(), "promptVersion": prompt.PROMPT_VERSION,
                   "profile": profile_for(legal_json).name, "inputTokens": tokens_in, "outputTokens": tokens_out,
-                  "workflow": workflow, "coverage": cov, "rulesWithIssues": [{"id": r} for r in invalid],
+                  **cache, "workflow": workflow, "coverage": cov, "rulesWithIssues": [{"id": r} for r in invalid],
                   "consolidated": [{k: c[k] for k in ("rule", "restatement", "sources")} for c in consolidated],
                   "entitiesDeclaredBySystem": merged.implied,
                   # corrections that would change what a rule or scope states: for the reviewer, never applied

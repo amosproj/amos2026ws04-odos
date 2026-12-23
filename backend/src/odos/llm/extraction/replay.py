@@ -80,7 +80,8 @@ class StoredAnswers:
         answer = rounds[self.round]
         self.round += 1
         return BedrockResponse(answer["rawResponse"], answer.get("stopReason") or "end_turn", answer.get("inputTokens", 0),
-                               answer.get("outputTokens", 0), None, self.config.model_id)
+                               answer.get("outputTokens", 0), None, self.config.model_id,
+                               answer.get("cacheReadTokens", 0), answer.get("cacheWriteTokens", 0))
 
 
 def _texts(structure) -> set[tuple] | None:

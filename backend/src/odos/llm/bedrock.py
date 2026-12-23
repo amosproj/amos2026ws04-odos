@@ -15,6 +15,12 @@ cover the longest answer the limit allows: unless ``ODOS_BEDROCK_READ_TIMEOUT_SE
 divided by `SLOWEST_OUTPUT_TOKENS_PER_SECOND` (at least 600 s; AWS's own inference timeout for Claude 4 models is 60
 minutes). TCP keep-alive is on, so a NAT gateway or VPC endpoint (350 s idle timeout) does not drop the silent
 connection where the operating system sends keep-alive packets early enough.
+
+Prompt caching: a request that names how much of its system prompt other requests share (``cache_until``) marks that part
+and the whole system prompt with a cache point. AWS then bills a repeated prefix at its cache-read price for five minutes
+and does not count it towards the token quotas. The text the model reads is the same with and without it. A model or
+region that refuses cache points is asked again without them, and the client sends none from then on;
+``ODOS_BEDROCK_PROMPT_CACHE=off`` turns them off.
 """
 
 from __future__ import annotations
@@ -199,6 +205,7 @@ class BedrockConfig:
     read_timeout: float = 1_280.0  # seconds: max_tokens / SLOWEST_OUTPUT_TOKENS_PER_SECOND (a long answer arrives complete)
     max_attempts: int = 3  # total attempts per request, including the first
     context_tokens: int = 1_000_000  # the model's context window (AWS model card for Claude Sonnet 4.6)
+    prompt_cache: bool = True  # mark the shared part of a system prompt for Bedrock's prompt cache
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> BedrockConfig:
@@ -230,6 +237,7 @@ class BedrockConfig:
             read_timeout=number("ODOS_BEDROCK_READ_TIMEOUT_SECONDS", read_timeout_for(max_tokens), float, 1.0),
             max_attempts=number("ODOS_BEDROCK_MAX_ATTEMPTS", d.max_attempts, int, 1),
             context_tokens=number("ODOS_BEDROCK_CONTEXT_TOKENS", d.context_tokens, int, 1),
+            prompt_cache=text("ODOS_BEDROCK_PROMPT_CACHE", "on").lower() not in ("off", "false", "no", "0"),
         )
 
 
@@ -240,10 +248,12 @@ class BedrockConfig:
 class BedrockResponse:
     text: str
     stop_reason: str  # end_turn, stop_sequence, max_tokens, ...
-    input_tokens: int
+    input_tokens: int  # all of the input, also what was read from or written to the prompt cache
     output_tokens: int
     latency_ms: int | None
     model_id: str
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
     @property
     def truncated(self) -> bool:
@@ -259,6 +269,7 @@ _AUTH_CODES = {"AccessDeniedException", "UnrecognizedClientException", "ExpiredT
 _THROTTLE_CODES = {"ThrottlingException", "ServiceQuotaExceededException", "TooManyRequestsException"}
 _UNAVAILABLE_CODES = {"ServiceUnavailableException", "InternalServerException", "ModelErrorException", "ModelNotReadyException"}
 _FAILED_STOPS = {"content_filtered", "guardrail_intervened"}
+_CACHE_POINT = {"cachePoint": {"type": "default"}}
 TRUNCATED_STOPS = {"max_tokens", "model_context_window_exceeded"}  # the answer stops at a limit, not at its end
 # a conservative output speed (third-party measurements of Claude Sonnet 4.6 report about 47 to 95 tokens per second)
 SLOWEST_OUTPUT_TOKENS_PER_SECOND = 25
@@ -277,6 +288,7 @@ class BedrockClient:
         self.config = config or BedrockConfig.from_env(environ)
         self._environ = os.environ if environ is None else environ
         self._client = client
+        self._prompt_cache = self.config.prompt_cache  # off once the model has refused a cache point
 
     @property
     def client(self) -> Any:
@@ -301,14 +313,17 @@ class BedrockClient:
         return boto3.client(SERVICE, config=boto_config)
 
     def converse(self, system: str, user: str, *, max_tokens: int | None = None, temperature: float | None = None,
-                 history: list[tuple[str, str]] | None = None) -> BedrockResponse:
+                 history: list[tuple[str, str]] | None = None, cache_until: int | None = None) -> BedrockResponse:
         """One request: `history` are earlier (role, text) turns before the user message `user` (roles alternate,
-        starting with "user"). Raises `BedrockError` (never a boto exception)."""
+        starting with "user"). `cache_until`: how many characters of `system` other requests share (see the module
+        text; None: nothing is cached). Raises `BedrockError` (never a boto exception)."""
         cfg = self.config
         messages = [{"role": role, "content": [{"text": text}]} for role, text in history or []]
+        cached = self._prompt_cache and cache_until is not None
         request = {
             "modelId": cfg.model_id,
-            "system": [{"text": system}],
+            "system": [block for text in (system[:cache_until], system[cache_until:]) if text.strip()
+                       for block in ({"text": text}, _CACHE_POINT)] if cached else [{"text": system}],
             "messages": [*messages, {"role": "user", "content": [{"text": user}]}],
             "inferenceConfig": {
                 "maxTokens": max_tokens or cfg.max_tokens,
@@ -320,6 +335,10 @@ class BedrockClient:
         except BedrockError:
             raise
         except ClientError as e:
+            if cached and "cach" in str(e).lower():  # "… did not allow prompt caching": the same request without it
+                self._prompt_cache = False
+                log.warning("bedrock model=%s refuses prompt caching; requests are sent without it", cfg.model_id)
+                return self.converse(system, user, max_tokens=max_tokens, temperature=temperature, history=history)
             raise self._map_client_error(e) from None
         except (ReadTimeoutError, ConnectTimeoutError) as e:
             raise BedrockTimeoutError(
@@ -337,8 +356,8 @@ class BedrockClient:
         except BotoCoreError as e:  # e.g. NoRegionError, ParamValidationError: the request could not even be built
             raise BedrockRequestError(self._redact(f"Bedrock request failed: {e}"), cause=type(e).__name__) from None
         response = self._parse(raw)
-        log.info("bedrock converse model=%s stop=%s in=%s out=%s latency_ms=%s", response.model_id, response.stop_reason,
-                 response.input_tokens, response.output_tokens, response.latency_ms)
+        log.info("bedrock converse model=%s stop=%s in=%s (cached %s) out=%s latency_ms=%s", response.model_id, response.stop_reason,
+                 response.input_tokens, response.cache_read_tokens, response.output_tokens, response.latency_ms)
         return response
 
     # -- helpers -----------------------------------------------------------------------------------------------------
@@ -392,11 +411,15 @@ class BedrockClient:
             raise BedrockResponseError(f"Bedrock stopped the answer (stopReason={stop_reason}).", code=stop_reason)
         if not text.strip():
             raise BedrockResponseError(f"Bedrock returned no text (stopReason={stop_reason}).")
+        # Converse counts in `inputTokens` only what was neither read from nor written to the cache
+        read, written = int(usage.get("cacheReadInputTokens") or 0), int(usage.get("cacheWriteInputTokens") or 0)
         return BedrockResponse(
             text=text,
             stop_reason=str(stop_reason),
-            input_tokens=int(usage.get("inputTokens") or 0),
+            input_tokens=int(usage.get("inputTokens") or 0) + read + written,
             output_tokens=int(usage.get("outputTokens") or 0),
             latency_ms=(raw.get("metrics") or {}).get("latencyMs"),
             model_id=self.config.model_id,
+            cache_read_tokens=read,
+            cache_write_tokens=written,
         )

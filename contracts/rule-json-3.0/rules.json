@@ -155,6 +155,8 @@
   "profile": "german_legislation",
   "inputTokens": 900,
   "outputTokens": 400,
+  "cacheReadTokens": 0,
+  "cacheWriteTokens": 0,
   "workflow": {
    "outcome": "completed",
    "modelCalls": 1,
