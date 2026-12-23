@@ -39,6 +39,8 @@ Findings (`potential_issue` unless noted: a person or a correction request decid
 * `qualifier_not_in_logic`: the wording qualifies an object the logic names ("einen objektspezifischen Nachweis", "a
   calibrated scale"), and neither the logic nor a quoted condition holds the qualifier: the rule accepts every such
   object, also one the qualifier excludes;
+* `value_not_stated` (`source_mismatch`): the logic holds a number that no text the rule cites or refers to states: made
+  up, or taken from another provision without naming it;
 * `temporal_condition_missing`: the cited wording limits the rule or scope in time ("bis zum 31. Dezember 2020",
   "ab dem 1. Januar 2025", "until 31 December 2020"), and no condition of the logic holds that date.
 
@@ -52,6 +54,7 @@ from __future__ import annotations
 import re
 
 from odos.rule_json.model import all_sources, is_a, sources, walk
+from odos.rule_json.source_text import Quantity, stated_values
 
 _CHARS = str.maketrans({"„": '"', "“": '"', "”": '"', "«": '"', "»": '"', "‚": "'", "‘": "'", "’": "'",
                         " ": " ", " ": " ", " ": " ", "–": "-", "—": "-", "‑": "-",
@@ -147,6 +150,7 @@ class Wording:
                 units[unit].append(s["id"])
         self.document = norm(" ¶ ".join(self._own(n) for n in self.nodes.values()))
         self.language = str(legal.get("language") or "").split("-")[0].lower()
+        self._values: dict[str, tuple[set[float], list[Quantity], bool]] = {}
 
     @staticmethod
     def _own(node: dict) -> str:
@@ -216,6 +220,18 @@ class Wording:
                 out.append(text)
             current = self.parent.get(current)
         return out
+
+    def values(self, element: str) -> tuple[set[float], list[Quantity], bool]:
+        """The numbers written in an element, in the items under it and in the words that introduce it, and whether all of
+        them could be read (`stated_values`)."""
+        if element not in self._values:
+            texts, below = self.introductions(element), [self.nodes[element]]
+            while below:
+                node = below.pop()
+                texts += [str(x) for x in (node.get("number"), node.get("title"), self._own(node)) if x]
+                below += [n for n in node.get("children") or [] if isinstance(n, dict)]
+            self._values[element] = stated_values(" ¶ ".join(texts), self.language)
+        return self._values[element]
 
     def cited(self, holder: dict, roles: tuple[str, ...] | None = None, introductions: bool = True) -> str:
         """Everything `holder` (a rule or scope) cites, normalised: its own `src` and the `src` of its nodes."""
@@ -747,6 +763,9 @@ def check(v, wording: Wording) -> None:
     for rule in requirements:
         for key, _, _ in wording.units([source for source in sources(rule.get("src")) if source.role == "primary"]):
             primary_units.setdefault(key, []).append(rule)
+    for rule in v.rules:
+        v._rule = rule
+        _values(v, rule, wording)
     for rule in requirements:
         v._rule = rule
         text = wording.cited(rule)
@@ -765,6 +784,29 @@ def check(v, wording: Wording) -> None:
     for index, scope in enumerate(v.rs.get("scopes", []) or []):
         if isinstance(scope, dict):
             _scope(v, scope, index, wording)
+
+
+def _values(v, rule: dict, wording: Wording) -> None:
+    """Every number of the logic must stand in what the rule cites or refers to (`references`): as it is, in another unit,
+    as what is added to the whole ("um 10 % überschreiten": 1.1) or as the whole number next to it ("mehr als zwei": at
+    least 3). 0, 1 and 2 also stand for "kein", "ein" and "mehrere", and a period ("P14D") may be written in another unit
+    ("zwei Wochen"). Nothing is reported when the text writes a number in a form that is not read ("zweihundert")."""
+    from odos.rule_json.validate import _matches, logic_numbers
+    numbers = [(abs(n), unit) for n, unit in logic_numbers(rule, durations=False) if abs(n) not in (0, 1, 2)]
+    named = [source.element for source, _ in all_sources(rule)] + [r.get("element") for r in rule.get("references") or [] if isinstance(r, dict)]
+    cited = {element for element in named if isinstance(element, str)} & wording.nodes.keys()
+    if not numbers or not cited:
+        return
+    texts = [wording.values(element) for element in cited]
+
+    def stated(value: float, unit: str | None) -> bool:
+        forms = {value, value * 100, abs(value - 1) * 100} | ({value - 1, value + 1} if unit is None and value == int(value) else set())
+        return any(any(Quantity(n, "").matches(forms) for n in written) or any(_matches(q, [(value, unit)]) for q in quantities)
+                   for written, quantities, _ in texts)
+    foreign = [f"{value:g}{f' {unit}' if unit else ''}" for value, unit in numbers if not stated(value, unit)]
+    if foreign and all(read for _, _, read in texts):
+        v.add("source_mismatch", "value_not_stated", f"the logic holds {', '.join(dict.fromkeys(foreign))}, which the cited text does "
+              "not state: cite the provision the value comes from, or correct the value")
 
 
 def _reading(v, holder: dict, reading, text: str, wording: Wording, kinds: tuple[str, ...], path: tuple = (), context: str = "",

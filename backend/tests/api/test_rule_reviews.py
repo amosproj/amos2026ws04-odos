@@ -24,7 +24,7 @@ from odos.rule_json.schemas import rule_validator
 # "Garagen sind zulässig." read as a duty: the checks flag the modality (a potential issue, not invalid Rule JSON)
 RULE2 = {"id": "par-6-abs-2", "type": "requirement", "modality": "must", "subject": "building", "text": "Garagen sind zulässig.",
          "src": [{"element": "doc/par-6/abs-2", "sentence": "doc/par-6/abs-2/satz-1"}],
-         "require": {"op": "<=", "args": [{"fact": "building.distance_to_boundary"}, {"value": 30, "unit": "m"}]}}
+         "require": {"op": "known", "args": [{"fact": "building.distance_to_boundary"}]}}
 ID1, ID2 = "par-6-abs-1", "par-6-abs-2"
 NONE_DECIDED = {"pending": 2, "accepted": 0, "rejected": 0, "edited": 0, "stale": 0}
 
@@ -257,6 +257,12 @@ def test_save_and_accept_validates_and_stores_the_edit_in_one_event(reviewed):
     exported = reviewed.client.get(f"{reviewed.url}/approved-export").json()
     assert value(exported["rules"][0]) == 4
     assert reviewed.unchanged()
+
+
+def test_an_edit_to_a_number_the_text_does_not_state_is_flagged(reviewed):
+    entry = reviewed.post(action="edit", editedRule=edited(reviewed, **{"require.args.1.value": 4})).json()
+    assert entry["verification"] == "flagged" and "value_not_stated" in [f["code"] for f in entry["findings"]]
+    assert reviewed.post(action="accept").status_code == 201  # the reviewer decides
 
 
 def test_an_edit_recomputes_the_automated_findings(reviewed):

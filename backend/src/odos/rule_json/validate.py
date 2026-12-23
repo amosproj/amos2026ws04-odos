@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from odos.rule_json import completeness, fidelity, list_coverage, semantics
+from odos.rule_json import completeness, fidelity, list_coverage, semantics, statement_coverage
 from odos.rule_json import units as U
 from odos.rule_json.model import (
     LEAVES, ParentOf, Source, Targets, all_sources, default_parent, derived_facts, fact_of, facts_used, governing_scopes, is_a, lineage,
@@ -945,7 +945,8 @@ class Validator:
                 self.add("source_mismatch", "uncited_normative", f"possibly missing {label} (list item {entry['id'].rsplit('/', 1)[-1]}), "
                          f"no rule cites it: {entry['text'][:120]}", rule=None, element=element)
                 continue
-            self.add("source_mismatch", "uncited_normative", f"normative text no rule cites: {entry['text'][:120]}", rule=None, element=element)
+            self.add("source_mismatch", "uncited_normative", ("statement no rule makes, in a passage cited for another one: "
+                     if entry.get("statement") else "normative text no rule cites: ") + entry["text"][:240], rule=None, element=element)
         held, index = set(), completeness.Index(legal)
         for entry in self.report.coverage.get("uncitedExplained", []):
             if entry.get("listItem") and entry.get("reason") == "cited_only_by_rejected":
@@ -1038,8 +1039,9 @@ def _interval(req):
     return None
 
 
-def logic_numbers(rule: dict) -> list[tuple[float, str | None]]:
-    """Every number of a rule's logic with its unit (table values included), as written."""
+def logic_numbers(rule: dict, durations: bool = True) -> list[tuple[float, str | None]]:
+    """Every number of a rule's logic with its unit (table values included), as written; `durations`: also those of a
+    period ("P14D"), which a text may write in another unit."""
     out: list[tuple[float, str | None]] = []
     body = {k: v for k, v in rule.items() if k in ("when", "require", "exceptions", "means")}
 
@@ -1066,10 +1068,10 @@ def logic_numbers(rule: dict) -> list[tuple[float, str | None]]:
             for k, v in x.items():
                 if k not in ("table", "src", "id", "text", "reason"):
                     visit(v, unit)
-                if k == "duration" and isinstance(v, str):
+                if durations and k == "duration" and isinstance(v, str):
                     out.extend((float(n), None) for n in re.findall(r"\d+(?:\.\d+)?", v))
             for k in ("within", "for"):
-                if isinstance(x.get(k), str):
+                if durations and isinstance(x.get(k), str):
                     out.extend((float(n), None) for n in re.findall(r"\d+(?:\.\d+)?", x[k]))
     visit(body)
     return out
@@ -1143,7 +1145,9 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
     candidate holds it), `referenced` (a table or formula a rule cites as reference or context, so its values are
     used, or text a rule cites with role `reference` as completing it), `definition_used` (a definition rules cite with role `definition`), `declared` (a table of symbols whose
     rows are declared facts), `reference_list` (a table that lists provisions of the document) and `possibility`
-    (a technical standard's "kann"/"can": no rule)."""
+    (a technical standard's "kann"/"can": no rule), `introduction` (the beginning of a sentence that other elements
+    continue: list items, each of which is looked at by itself, or text a rule cites). An entry with `statement` is one
+    statement of a passage that is cited for another one (`statement_coverage`)."""
     from odos.rule_json.document_profiles import profile_for
     from odos.rule_json.source_text import NORMATIVE_WORDING, SourceText, coverage as record_coverage
     source = SourceText.of(legal, scope, exclude)
@@ -1196,9 +1200,13 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
             if rows and sum(bool(REFERENCE_CELL.match(r[0])) for r in rows) * 2 >= len(rows):
                 return "reference_list"
         pattern = NORMATIVE_WORDING.get(language)
-        if standard and pattern and POSSIBILITY.search(source.text_of(unit)) \
-                and not re.search(pattern, POSSIBILITY.sub(" ", source.text_of(unit)), re.I):
+        text = entry["text"] if entry.get("statement") else source.text_of(unit)
+        if standard and pattern and POSSIBILITY.search(text) and not re.search(pattern, POSSIBILITY.sub(" ", text), re.I):
             return "possibility"
+        # the items of a list are looked at one by one; other text completes the sentence when a rule cites it
+        if not entry.get("statement") and statement_coverage.unfinished(text) and any(
+                e in reached or index.nodes[e].get("type") in list_coverage.LIST_TYPES for e in continuing.get(source.element_of(unit), ())):
+            return "introduction"
         return "possibly_missing"
 
     # list items (2026-12-05): a list read as one sentence is not cited as a whole by a record that cites one item;
@@ -1209,11 +1217,24 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
     items = list_coverage.coverage(legal, source, cited, candidates, defining_elements=defining, applying_elements=applying)
     result["uncitedNormative"] = [e for e in result["uncitedNormative"] if e["id"] not in items["sentences"]] + items["uncited"]
     result["listItems"] = items["summary"]
+    # what completes a sentence that an element leaves open: the elements in it, and the items of a list after it
+    continuing: dict[str, list[str]] = {}
+    for item, introduction in list_coverage.introducing(legal.get("structure")).items():
+        if item in index.nodes:
+            continuing.setdefault(str(introduction.get("id")), []).append(item)
+    for element, above in index.parent.items():
+        if above:
+            continuing.setdefault(above, []).append(element)
+    # a passage of several statements is cited as soon as one of them has a rule: the others are looked at one by one
+    records = [r for r in [*ruleset.get("rules", []), *(ruleset.get("scopes") or [])] if isinstance(r, dict)]
+    result["uncitedNormative"] += statement_coverage.unstated(ruleset, source, records, continuing.keys())
+    reached = {above for citations in cited for c in citations if c.role == "primary" for above in index.line(c.element)}
     for entry in result["uncitedNormative"]:
         entry["reason"] = entry.get("reason") or reason(entry)
     result["uncitedExplained"] = [e for e in result["uncitedNormative"] if e["reason"] != "possibly_missing"]
     result["uncitedNormative"] = [e for e in result["uncitedNormative"] if e["reason"] == "possibly_missing"]
     return result
+
 
 
 def evaluability(rule: dict, ruleset: dict | None = None) -> dict:

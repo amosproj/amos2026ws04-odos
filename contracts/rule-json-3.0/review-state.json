@@ -92,6 +92,13 @@
      "message": "the cited wording states '900 mm', which no logic of the rule contains",
      "path": "",
      "element": "doc/par-1/abs-2"
+    },
+    {
+     "category": "source_mismatch",
+     "code": "value_not_stated",
+     "message": "the logic holds 950 mm, which the cited text does not state: cite the provision the value comes from, or correct the value",
+     "path": "",
+     "element": "doc/par-1/abs-2"
     }
    ],
    "classification": "potential_issues",
@@ -101,6 +108,14 @@
      "category": "source_mismatch",
      "code": "source_value_missing",
      "message": "the cited wording states '900 mm', which no logic of the rule contains",
+     "path": "",
+     "element": "doc/par-1/abs-2"
+    },
+    {
+     "concern": "potential_issue",
+     "category": "source_mismatch",
+     "code": "value_not_stated",
+     "message": "the logic holds 950 mm, which the cited text does not state: cite the provision the value comes from, or correct the value",
      "path": "",
      "element": "doc/par-1/abs-2"
     }
@@ -185,7 +200,7 @@
    "invalid": 0
   },
   "concerns": {
-   "potential_issue": 1,
+   "potential_issue": 2,
    "judgement": 0,
    "assumption": 0,
    "missing_context": 0,

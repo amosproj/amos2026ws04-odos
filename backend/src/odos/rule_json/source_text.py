@@ -33,13 +33,38 @@ NUMBER_WORDS = {
            "sechzehn": 16, "siebzehn": 17, "achtzehn": 18, "neunzehn": 19, "zwanzig": 20, "vierundzwanzig": 24, "dreißig": 30,
            "vierzig": 40, "achtundvierzig": 48, "fünfzig": 50, "sechzig": 60, "siebzig": 70, "achtzig": 80, "neunzig": 90, "hundert": 100},
     "en": {"one": 1, "a": 1, "an": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
-            "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
-            "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "twenty-four": 24, "thirty": 30, "forty": 40,
-            "forty-eight": 48, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100},
+           "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+           "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "twenty-four": 24, "thirty": 30, "forty": 40,
+           "forty-eight": 48, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100},
+}
+# what multiplies the number before it, and words for a period, as the quantity they mean (for `stated_values`)
+MULTIPLES = {
+    "de": {"tausend": 1e3, "million": 1e6, "millionen": 1e6, "mio": 1e6, "milliarde": 1e9, "milliarden": 1e9, "mrd": 1e9},
+    "en": {"thousand": 1e3, "million": 1e6, "billion": 1e9},
+}
+PERIODS = {
+    "de": {"halbjähr": (6, "month"), "vierteljähr": (3, "month"), "jähr": (12, "month"), "monatlich": (1, "month"), "wöchentlich": (7, "d"),
+           "täglich": (1, "d")},
+    "en": {"half-year": (6, "month"), "quarterly": (3, "month"), "annual": (12, "month"), "yearly": (12, "month"), "monthly": (1, "month"),
+           "weekly": (7, "d"), "daily": (1, "d")},
 }
 FRACTIONS = {
     "de": {"hälfte": 1 / 2, "drittel": 1 / 3, "viertel": 1 / 4, "fünftel": 1 / 5, "zehntel": 1 / 10},
     "en": {"half": 1 / 2, "third": 1 / 3, "thirds": 1 / 3, "quarter": 1 / 4, "quarters": 1 / 4, "fifth": 1 / 5, "tenth": 1 / 10},
+}
+# "ab dem dritten Geschoss", "from the third storey": the number a rule compares with
+ORDINALS = {
+    "de": (r"e[nmrs]?", {"dritt": 3, "viert": 4, "fünft": 5, "sechst": 6, "siebt": 7, "siebent": 7, "acht": 8, "neunt": 9, "zehnt": 10}),
+    "en": ("", {"third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10}),
+}
+# a number in a form that is not read: a compound number word ("zweihundert", "twenty-five"), one with a half
+# ("eineinhalb", "two and a half", "2½"), a ratio ("1:20")
+_UNREAD_FIGURES = r"[¼½¾⅓⅔]|(?<![\d.,])\d{1,2}\s?:\s?\d{1,3}(?!\d)"
+UNREAD = {
+    "de": re.compile(_UNREAD_FIGURES + r"|\b\w*(?:hundert|tausend|und(?:zwanzig|dreißig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig))\w*|"
+                     r"\b(?:\w+einhalb|anderthalb|halbe[nrs]?|\w+(?:viertel|drittel))\b", re.I),
+    "en": re.compile(_UNREAD_FIGURES + r"|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[\s-](?:one|two|three|four|five|six|seven|eight|nine)\b|"
+                     r"\b\w+\s+(?:hundred|dozen)\b|\band\s+a\s+(?:half|quarter)\b|\bfortnight\w*", re.I),
 }
 MONTHS = {
     "de": ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"],
@@ -164,6 +189,31 @@ def quantities(text: str, language: str | None, sections: frozenset[str] = froze
         if value is not None and not _section_reference(text, m, lang, sections):
             add(m, value)
     return found
+
+
+def stated_values(text: str, language: str | None) -> tuple[set[float], list[Quantity], bool]:
+    """Every number `text` writes, read generously, its quantities, and whether it writes none in a form that is not read
+    (`UNREAD`, or the number words of another language): for the question whether a number stands in the text at all, not
+    for what the text requires. Counted are number words also as a part of a word ("dreimal", "vierzehntägig"), ordinals,
+    fractions ("1/8") and what they are added to or taken from, the whole numbers of a range ("1 bis 5"), multiples
+    ("2 Millionen") and periods ("halbjährlich": 6 months)."""
+    lang = _language(language)
+    words = "|".join(sorted(NUMBER_WORDS.get(lang, {}), key=len, reverse=True))
+    number = rf"{_DIGITS}" + (rf"|\b(?:{words})" if words else "")
+    found = quantities(text, language)
+    numbers = {q.value for q in found} | {v for m in re.finditer(number, text, re.I) if (v := _to_number(m.group(0), lang)) is not None}
+    numbers |= {int(a) / int(b) for a, b in re.findall(r"(?<![\d/])(\d{1,3})/(\d{1,3})(?![\d/])", text) if int(b)}
+    numbers |= {1 + sign * q.value for q in found if not q.unit and q.value < 1 for sign in (1, -1)  # "um ein Viertel größer": 1.25
+                if re.search(rf"\b(?:um|by)\s+(?:\w+\s+){{0,2}}{re.escape(q.text)}", text, re.I)}
+    for first, last in re.findall(r"(?<![\d.,])(\d{1,2})\s*(?:bis|to|–|-)\s*(\d{1,2})(?![\d.,]*\d)", text):
+        numbers |= {float(n) for n in range(int(first), int(last) + 1)}
+    for m in re.finditer(rf"({number})\s*({'|'.join(MULTIPLES.get(lang, {})) or '(?!)'})\b", text, re.I):
+        if (value := _to_number(m.group(1), lang)) is not None:
+            numbers.add(value * MULTIPLES[lang][m.group(2).lower()])
+    ending, ordinals = ORDINALS.get(lang, ("", {}))
+    numbers |= {float(n) for stem, n in ordinals.items() if re.search(rf"\b{stem}{ending}\b", text, re.I)}
+    periods = [Quantity(float(n), word, unit) for word, (n, unit) in PERIODS.get(lang, {}).items() if word in text.lower()]
+    return numbers, found + periods, lang in UNREAD and all(m.group(0).lower() in NUMBER_WORDS[lang] for m in UNREAD[lang].finditer(text))
 
 
 _SENTENCE = re.compile(r"(?<=[.;!?])\s+(?=[A-ZÄÖÜ„“(])")
