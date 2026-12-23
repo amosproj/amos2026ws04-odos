@@ -120,7 +120,7 @@ def test_the_parts_merge_back_into_the_handwritten_rule_set():
     assert data["facts"] == {k: v for k, v in SPEC["facts"].items() if k in data["facts"]}
     assert result.report["validation"]["counts"]["invalid_logic"] == 0
     assert result.generation["extractionStatus"]["complete"] is True
-    assert result.generation["promptVersion"] == prompt.PROMPT_VERSION == "19"
+    assert result.generation["promptVersion"] == prompt.PROMPT_VERSION == "20"
     assert all("rawResponse" in r for c in result.report["chunks"] for r in c["report"]["rounds"])
 
 
@@ -332,4 +332,6 @@ def test_the_system_prompt_stays_within_its_budget():
     # 26,720 characters (about 8.9k estimated tokens) at prompt 15; the retired 2.0 prompt had about 13.7k estimated tokens
     # 27,806 characters at prompt 18 (four instructions added after the live comparison of 2026-12-12)
     # 28,069 characters at prompt 19 (the `args` requirement of the schema shown again, one sentence on aggregates)
-    assert len(prompt.system_prompt(LEGAL)) < 28_200
+    # 30,823 characters at prompt 20 (what the graded comparison of 2026-12-23 showed to be read wrongly); this part of the
+    # prompt is the same for every request of a document and read from the provider's cache after the first one
+    assert len(prompt.system_prompt(LEGAL)) < 31_000
