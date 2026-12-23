@@ -48,8 +48,9 @@ export interface AutoRejected {
   reasons: string[];
   /** The part of the document whose answer proposed it (3.0). */
   part?: string;
-  /** "scope": a scope declaration the schema rejected (where the document applies or does not apply), not a rule. */
-  kind?: "scope";
+  /** "scope": a scope declaration the schema rejected (where the document applies or does not apply), not a rule. "context": a
+   *  rule about text its part was only given as background; the part that holds the text extracts it. */
+  kind?: "scope" | "context";
 }
 
 /** A passage worded as a rule that no rule cites. A list item is one of its own (`listItem`), named by what it states. */
@@ -62,6 +63,8 @@ export interface UncitedPassage {
   listItem?: boolean;
   /** "cited_only_by_rejected": a candidate the schema rejected cites it (a list item), so it is not in the rule set either. */
   reason?: string;
+  /** Rules do cite the passage, but none of them says this statement of it (`text`). */
+  statement?: boolean;
 }
 
 export interface RuleResults {
@@ -85,7 +88,8 @@ function uncitedOf(coverage: Record<string, unknown> | null): UncitedPassage[] |
   const passage = (u: unknown): UncitedPassage[] => {
     const x = record(u);
     return x && str(x.id) ? [{ id: str(x.id)!, text: str(x.text) ?? "", ...(str(x.kind) ? { kind: str(x.kind) } : {}),
-                                ...(x.listItem === true ? { listItem: true } : {}), ...(str(x.reason) ? { reason: str(x.reason) } : {}) }] : [];
+                                ...(x.listItem === true ? { listItem: true } : {}), ...(str(x.reason) ? { reason: str(x.reason) } : {}),
+                                ...(x.statement === true ? { statement: true } : {}) }] : [];
   };
   const held = Array.isArray(coverage.uncitedExplained)
     ? coverage.uncitedExplained.flatMap(passage).filter((u) => u.listItem && u.reason === "cited_only_by_rejected") : [];
@@ -115,10 +119,18 @@ export interface RuleGeneration {
    *  became of the corrections asked for. Absent when the run did neither. */
   followUp?: { partsChecked: number; grounded: number; dropped: number; open: number;
                requested: number; applied: number; rejected: number; declined: number;
+               /** of the applied corrections: repairs of how a record is written, records that now state something else than in
+                *  the first answer (each says so in an open question), and records written beside them for a passage or scope
+                *  nothing stated. Null for a file from before they were told apart. */
+               kinds: { technical: number; changed: number; added: number } | null;
                /** semantic corrections kept as suggestions for the reviewer (none of them is in force) */
                suggested: number;
-               /** parts whose second reading was asked for but could not be used (answer unreadable, request failed) */
-               failed: number };
+               /** parts whose second reading (`failed`) or correction was asked for but could not be used (answer unreadable, request failed) */
+               failed: number; correctionFailed: number };
+  /** 3.0, an extraction of a document that already had rules: what became of them. */
+  merge?: { kept: number; repeated: number; replaced: number; notFound: string[];
+            /** what the new extraction read differently from a rule somebody decided on (the rule stays; this is not in the rule set) */
+            otherReadings: Array<{ id: string; text: string; record: Record<string, unknown> }> };
 }
 
 /** `_generation.extractionStatus`: the extraction itself, not the advisory checks of single rules. */
@@ -304,7 +316,7 @@ export function toRuleResults(data: unknown): RuleResults | null {
     scopes,
     skipped: Math.max(0, raw - items.length),
     autoRejected: rejected.flatMap((r) => { const x = record(r); return x ? [{ id: str(x.id) ?? "(no id)", reasons: strings(x.reasons), ...(str(x.part) ? { part: str(x.part) } : {}),
-      ...(x.kind === "scope" ? { kind: "scope" as const } : {}) }] : []; }),
+      ...(x.kind === "scope" || x.kind === "context" ? { kind: x.kind } : {}) }] : []; }),
     generation: gen ? {
       modelId: str(gen.modelId), promptVersion: str(gen.promptVersion), generatedAt: str(gen.generatedAt), proposed,
       repaired: typeof counts?.repaired === "number" ? counts.repaired : undefined,
@@ -316,6 +328,7 @@ export function toRuleResults(data: unknown): RuleResults | null {
         : undefined,
       impliedEntities: Array.isArray(gen.entitiesDeclaredBySystem) ? strings(gen.entitiesDeclaredBySystem) : undefined,
       followUp: followUpOf(gen.workflow),
+      merge: mergeOf(gen.incremental),
     } : null,
   };
 }
@@ -327,8 +340,26 @@ function followUpOf(value: unknown): RuleGeneration["followUp"] {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   const result = { partsChecked: n(check?.partsChecked), grounded: n(check?.grounded), dropped: n(check?.dropped), open: n(check?.open),
                    requested: n(corrections?.requested), applied: n(corrections?.applied), rejected: n(corrections?.rejected),
-                   declined: n(corrections?.declined), suggested: n(corrections?.suggested), failed: n(check?.failed) };
+                   declined: n(corrections?.declined), suggested: n(corrections?.suggested), failed: n(check?.failed),
+                   correctionFailed: n(corrections?.failed),
+                   kinds: typeof corrections?.technical === "number"
+                     ? { technical: corrections.technical, changed: n(corrections.changed), added: n(corrections.added) } : null };
   return result.partsChecked || result.requested || result.failed ? result : undefined;
+}
+
+/** `_generation.incremental`; undefined for a first extraction and for files from before drafts were replaced. */
+function mergeOf(value: unknown): RuleGeneration["merge"] {
+  const x = record(value);
+  if (!x || !Array.isArray(x.draftsReplaced)) return undefined;
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+  return {
+    kept: typeof x.previousRulesRetained === "number" ? x.previousRulesRetained : 0, repeated: count(x.alreadyStated), replaced: x.draftsReplaced.length,
+    notFound: strings(x.draftsNotFoundAgain),
+    otherReadings: (Array.isArray(x.otherReadings) ? x.otherReadings : []).flatMap((o) => {
+      const reading = record(o), read = record(reading?.record);
+      return reading && read && str(reading.id) ? [{ id: str(reading.id)!, text: str(read.text) ?? "", record: read }] : [];
+    }),
+  };
 }
 
 function statusOf(value: unknown): ExtractionStatus | undefined {
@@ -465,7 +496,7 @@ export function overviewOf(results: RuleResults): Overview {
     judgement: items.filter(needsJudgement).length,
     clear: items.filter((r) => r.reviewClass === "no_issues").length,
     invalid: items.filter((r) => invalidIssues(r) !== null).length,
-    autoRejected: results.autoRejected.filter((r) => r.kind !== "scope").length,
+    autoRejected: results.autoRejected.filter((r) => !r.kind).length,
   };
 }
 

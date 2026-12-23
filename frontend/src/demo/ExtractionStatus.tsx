@@ -35,25 +35,26 @@ function UncitedList({ uncited: all }: { uncited: UncitedPassage[] }) {
                  ...(held.length ? [`${held.length} held only by a rejected candidate`] : [])];
   const kindOf = (u: UncitedPassage) => KIND_LABEL.find(([kind]) => kind === u.kind)?.[1] ?? "requirement";
   return (
-    <Item tone="review" icon="search" label="Uncited normative text" title="Passages worded as a rule but cited by no rule" count={all.length}>
-      <p>{all.length} passage{all.length === 1 ? " is" : "s are"} worded as a rule but cited by no rule
+    <Item tone="review" icon="search" label="Uncited normative text" title="Passages worded as a rule that no rule states" count={all.length}>
+      <p>{all.length} passage{all.length === 1 ? " is" : "s are"} worded as a rule but stated by no rule
         {(groups.length > 0 || held.length > 0) && <> ({parts.join(", ")})</>}. Check whether a requirement is missing: detected here, {all.length === 1 ? "it is" : "they are"} not extracted.</p>
       {groups.map((g) => (
         <div key={g.kind} aria-label={`Missing ${g.many}`}>
           <p><strong>Possibly missing {g.many}</strong> (list items no rule cites)</p>
-          <ul>{g.entries.map((u) => <li key={u.id}><code>{u.id}</code> {u.text}</li>)}</ul>
+          <ul>{g.entries.map((u, i) => <li key={`${u.id}-${i}`}><code>{u.id}</code> {u.text}</li>)}</ul>
         </div>
       ))}
       {held.length > 0 && (
         <div aria-label="Held only by a rejected candidate">
           <p><strong>Held only by a rejected candidate</strong> (list items no accepted rule or scope cites; the rejected candidate is listed with its reasons)</p>
-          <ul>{held.map((u) => <li key={u.id}><code>{u.id}</code> {kindOf(u)}: {u.text}</li>)}</ul>
+          <ul>{held.map((u, i) => <li key={`${u.id}-${i}`}><code>{u.id}</code> {kindOf(u)}: {u.text}</li>)}</ul>
         </div>
       )}
       {passages.length > 0 && (
         <div aria-label="Other uncited passages">
           {groups.length > 0 && <p><strong>Other passages</strong></p>}
-          <ul>{passages.slice(0, MAX_LISTED).map((u) => <li key={u.id}><code>{u.id}</code> {u.text}</li>)}</ul>
+          <ul>{passages.slice(0, MAX_LISTED).map((u, i) => (
+            <li key={`${u.id}-${i}`}><code>{u.id}</code> {u.text}{u.statement && <em> (the passage is cited, but no rule states this)</em>}</li>))}</ul>
           {passages.length > MAX_LISTED && <p>and {passages.length - MAX_LISTED} more (see the extraction report).</p>}
         </div>
       )}
@@ -101,7 +102,8 @@ export function ExtractionStatusPanel({ generation, rejected: candidates = [], s
   generation: RuleGeneration | null; rejected?: AutoRejected[]; setIssues?: string[];
 }) {
   const rejectedScopes = candidates.filter((r) => r.kind === "scope");
-  const rejected = candidates.filter((r) => r.kind !== "scope");
+  const rejected = candidates.filter((r) => !r.kind);
+  const setAside = candidates.filter((r) => r.kind === "context");
   const status = generation?.status;
   const parts = status?.parts ?? [];
   const lost = status ? lostParts(status) : [];
@@ -111,15 +113,26 @@ export function ExtractionStatusPanel({ generation, rejected: candidates = [], s
   const folded = generation?.consolidated ?? [];
   const implied = generation?.impliedEntities ?? [];
   const followUp = generation?.followUp;
+  const merge = generation?.merge;
   const label = (id: string | undefined) => parts.find((p) => p.targetId === id)?.label ?? id;
   const scopeMissing = status?.scopeMissing ?? [];
   const unselectedScope = status?.applicabilityNotSelected ?? [];
   const unchecked = parts.filter((p) => p.sourceCheck === "unreadable" || p.sourceCheck === "not_sent");
-  if (!lost.length && !scopeMissing.length && !unselectedScope.length && !repaired.length && !uncited.length && !rejected.length && !rejectedScopes.length && !setIssues.length && !folded.length && !implied.length && !followUp) return null;
+  if (!lost.length && !scopeMissing.length && !unselectedScope.length && !repaired.length && !uncited.length && !rejected.length && !rejectedScopes.length && !setAside.length && !setIssues.length && !folded.length && !implied.length && !followUp && !merge) return null;
 
-  // a second reading that changed something is information for the reviewer (suggestions wait for a decision); one that only
-  // repaired how records are written, or found nothing to correct, is a successful technical step
-  const followUpOk = !!followUp && followUp.suggested === 0 && followUp.failed === 0;
+  // a second request that changed something, was refused or failed is information for the reviewer (suggestions wait for a
+  // decision); one that only repaired how records are written, or found nothing to correct, is a successful technical step
+  const kinds = followUp?.kinds;
+  const rewritten = kinds ? kinds.changed + kinds.added : 0; // records whose content comes from the second request
+  const repairs = kinds?.technical ?? 0;
+  const untold = followUp && !kinds ? followUp.applied : 0; // an older file does not say of which kind they were
+  const followUpOk = !!followUp && !followUp.suggested && !followUp.failed && !followUp.correctionFailed && !followUp.rejected && !rewritten && !untold;
+  const became = followUp ? [
+    [repairs, plural(repairs, "technical repair")], [untold, `${plural(untold, "correction")} applied`],
+    [kinds?.changed, `${kinds?.changed} corrected`], [kinds?.added, `${kinds?.added} added`],
+    [followUp.suggested, `${plural(followUp.suggested, "correction")} kept as ${followUp.suggested === 1 ? "a suggestion" : "suggestions"} for review`],
+    [followUp.rejected, `${plural(followUp.rejected, "correction")} rejected`], [followUp.declined, `${followUp.declined} left unchanged`],
+  ].flatMap(([n, text]) => (n ? [text as string] : [])) : [];
   const chips: Array<{ tone: Tone; text: string; icon?: IconName }> = [
     ...(lost.length ? [{ tone: "block" as const, text: `${plural(lost.length, "part")} incomplete` }] : []),
     ...(scopeMissing.length ? [{ tone: "block" as const, text: `${plural(scopeMissing.length, "provision")} without scope` }] : []),
@@ -128,20 +141,25 @@ export function ExtractionStatusPanel({ generation, rejected: candidates = [], s
     ...(rejected.length ? [{ tone: "review" as const, icon: "ban" as const, text: plural(rejected.length, "excluded candidate") }] : []),
     ...(rejectedScopes.length ? [{ tone: "review" as const, icon: "ban" as const, text: plural(rejectedScopes.length, "excluded scope declaration") }] : []),
     ...(uncited.length ? [{ tone: "review" as const, icon: "search" as const, text: plural(uncited.length, "uncited passage") }] : []),
+    ...(rewritten > 0 ? [{ tone: "info" as const, icon: "edit" as const, text: `${plural(rewritten, "rule")} corrected or added by a second request` }] : []),
+    ...(untold > 0 ? [{ tone: "info" as const, icon: "edit" as const, text: `${plural(untold, "correction")} applied` }] : []),
     ...(followUp && followUp.suggested > 0 ? [{ tone: "info" as const, icon: "edit" as const, text: plural(followUp.suggested, "correction suggestion") }] : []),
     ...(followUp && followUp.failed > 0 ? [{ tone: "info" as const, icon: "refresh" as const, text: `source re-check failed for ${plural(followUp.failed, "part")}` }] : []),
+    ...(followUp && followUp.correctionFailed > 0 ? [{ tone: "info" as const, icon: "refresh" as const, text: `correction failed for ${plural(followUp.correctionFailed, "part")}` }] : []),
     ...(folded.length ? [{ tone: "info" as const, icon: "branch" as const, text: plural(folded.length, "folded restatement") }] : []),
+    ...(setAside.length ? [{ tone: "info" as const, icon: "ban" as const, text: `${plural(setAside.length, "rule")} of other passages set aside` }] : []),
     ...(implied.length ? [{ tone: "info" as const, icon: "braces" as const, text: plural(implied.length, "implied object type") }] : []),
-    ...(followUp && followUp.applied > 0 ? [{ tone: "ok" as const, text: plural(followUp.applied, "technical repair") }] : []),
+    ...(merge ? [{ tone: "info" as const, icon: "refresh" as const, text: "merged with earlier rules" }] : []),
+    ...(repairs > 0 ? [{ tone: "ok" as const, text: plural(repairs, "technical repair") }] : []),
     ...(repaired.length ? [{ tone: "ok" as const, text: `quotation marks repaired in ${plural(repaired.length, "part")}` }] : []),
   ];
   const blocking = chips.some((c) => c.tone === "block");
-  const hasDetails = unselectedScope.length + rejected.length + rejectedScopes.length + uncited.length + folded.length + implied.length + repaired.length + empty.length > 0 || !!followUp;
+  const hasDetails = unselectedScope.length + rejected.length + rejectedScopes.length + uncited.length + setAside.length + folded.length + implied.length + repaired.length + empty.length > 0 || !!followUp || !!merge;
 
   const followUpItem = followUp && (
     <details className={`xd-item ${followUpOk ? "ok" : "info"}`} aria-label="Source check and corrections">
       <summary><Icon name={followUpOk ? "check" : "edit"} size={14} />{followUp.requested > 0
-        ? <>{followUp.requested} record{followUp.requested === 1 ? " was" : "s were"} sent back to the model: {followUp.applied} technical repair{followUp.applied === 1 ? "" : "s"} applied, {followUp.suggested} correction{followUp.suggested === 1 ? "" : "s"} kept as suggestion{followUp.suggested === 1 ? "" : "s"} for review.</>
+        ? <>The model was asked again about {plural(followUp.requested, "rule or passage", "rules or passages")}: {became.join(", ") || "the request failed, so the first answer stands"}.</>
         : followUp.partsChecked > 0
           ? <>A model read the source a second time for {followUp.partsChecked} part{followUp.partsChecked === 1 ? "" : "s"}; no correction was needed.</>
           : <>The second reading of the source could not be used; the rules were checked only by the deterministic checks.</>}</summary>
@@ -152,12 +170,15 @@ export function ExtractionStatusPanel({ generation, rejected: candidates = [], s
           {followUp.failed > 0 && <li>The second reading could not be used for {followUp.failed} part{followUp.failed === 1 ? "" : "s"}
             {unchecked.length > 0 && <> ({unchecked.map((p) => p.label).join(", ")})</>}: {followUp.failed === 1 ? "its" : "their"} rules were checked only by the
             deterministic checks.</li>}
-          {followUp.requested > 0 && <li>Corrections: {followUp.applied} applied as technical repairs, {followUp.suggested} kept as suggestions,
-            {" "}{followUp.rejected} rejected (not valid Rule JSON, a new problem, part of the requirement lost, or a finding only hidden),
-            {" "}{followUp.declined} returned unchanged by the model.</li>}
+          {followUp.correctionFailed > 0 && <li>The correction could not be used for {plural(followUp.correctionFailed, "part")} (the request failed, or its
+            answer was not readable): {followUp.correctionFailed === 1 ? "its" : "their"} rules stand as first extracted, with their findings.</li>}
+          {followUp.rejected > 0 && <li>A correction is rejected when it is not valid Rule JSON, brings a new problem, loses part of the requirement
+            or only hides the finding. The first version stays, with its findings.</li>}
         </ul>
-        <p>A correction is applied by itself only when it repairs how a record is written and leaves what it states unchanged. A correction of
-          its meaning (subject, scope, modality, conditions, exceptions, values, relations or the requirement) is shown as a suggestion on the
+        <p>A correction is applied by itself when it repairs how a record is written, when the first version could not be evaluated or a check
+          found that its logic says something else than its wording, or when it only adds what the wording also states. A rule whose content
+          changed that way says so in its open questions, and the extraction report keeps its first version. Every other correction of the
+          meaning (subject, scope, modality, conditions, exceptions, values, relations or the requirement) is shown as a suggestion on the
           record, which stays as extracted with its findings. Neither the second reading nor a correction confirms a rule: review each rule
           against its source as usual.</p>
       </div>
@@ -233,8 +254,21 @@ export function ExtractionStatusPanel({ generation, rejected: candidates = [], s
             )}
             {uncited.length > 0 && <UncitedList uncited={uncited} />}
 
-            {(folded.length > 0 || implied.length > 0 || (followUp && !followUpOk)) && <h3 className="xd-gh info">{TONE_LABEL.info}</h3>}
+            {(folded.length > 0 || setAside.length > 0 || implied.length > 0 || merge || (followUp && !followUpOk)) && <h3 className="xd-gh info">{TONE_LABEL.info}</h3>}
             {followUp && !followUpOk && followUpItem}
+            {merge && (
+              <Item tone="info" icon="refresh" label="Merged with earlier rules" title="Merged with the rules of the earlier extraction">
+                <p>{plural(merge.kept, "earlier rule")} kept as {merge.kept === 1 ? "it was" : "they were"}, {plural(merge.replaced, "unreviewed draft")} replaced by
+                  {merge.replaced === 1 ? " its" : " their"} new version, {merge.repeated} of the new candidates already stated by an earlier rule. A rule somebody accepted, rejected or edited is never changed.</p>
+                {merge.notFound.length > 0 && <p>Not found again, although the passage was read: {listOf(merge.notFound)}. Check that the text really makes these statements.</p>}
+                {merge.otherReadings.length > 0 && <>
+                  <p>{merge.otherReadings.length === 1 ? "One reviewed rule was" : `${merge.otherReadings.length} reviewed rules were`} read differently this time. The reviewed version stays in force; compare them if in doubt:</p>
+                  {merge.otherReadings.map((o, i) => (
+                    <details key={`${o.id}-${i}`}><summary><code>{o.id}</code> {o.text}</summary><pre className="rv-suggestion-json">{JSON.stringify(o.record, null, 2)}</pre></details>
+                  ))}
+                </>}
+              </Item>
+            )}
             {folded.length > 0 && (
               <Item tone="info" icon="branch" label="Folded restatements" title="Restated requirements folded into the rule they repeat" count={folded.length}>
                 <p>{folded.length} candidate rule{folded.length === 1 ? "" : "s"} only restated a requirement {folded.length === 1 ? "it cites and was" : "they cite and were"} folded into it.</p>
@@ -242,6 +276,15 @@ export function ExtractionStatusPanel({ generation, rejected: candidates = [], s
                   <li key={f.restatement}><code>{f.restatement}</code> into <code>{f.rule}</code>{f.sources.length > 0 && <>, which now also cites {f.sources.map((s) => <code key={s}>{s}</code>).reduce<React.ReactNode[]>((all, x, i) => (i ? [...all, ", ", x] : [x]), [])}</>}</li>
                 ))}</ul>
                 <p>Same modality, condition, requirement and object, and nothing added: one requirement stated in two places. The extraction report keeps each candidate as the model wrote it.</p>
+              </Item>
+            )}
+            {setAside.length > 0 && (
+              <Item tone="info" icon="ban" label="Rules of other passages" title="Rules set aside: they state text given only as background" count={setAside.length}>
+                <ul>{setAside.map((r, i) => (
+                  <li key={`${r.id}-${i}`}><code>{r.id}</code>{r.part && <> in <strong>{label(r.part)}</strong></>}: {r.reasons.join("; ")}</li>
+                ))}</ul>
+                <p>A passage gives its rules where it is extracted itself: in this run if it was selected, otherwise in a run that selects it.
+                  The result file keeps each candidate as the model wrote it.</p>
               </Item>
             )}
             {implied.length > 0 && (

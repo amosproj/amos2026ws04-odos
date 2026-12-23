@@ -8,7 +8,7 @@ import { PageHead } from "./PageHead";
 import type { DemoResult } from "./fixtures";
 import {
   ExtractionWaitError, HttpError, UnreachableError, downloadApprovedRules, entryOf, extractionActive, getRuleExtraction, loadRules, previewRuleExtraction, startRuleExtraction, stopRuleExtraction, watchRuleExtraction, RULE_STEPS, ruleStep,
-  type RuleExtractionStatus, type RuleExtractionPreview,
+  type ModelCalls, type RuleExtractionStatus, type RuleExtractionPreview,
 } from "./live";
 import type { RuleReviewEntry } from "./live";
 import { ruleDrafts, useReviewActions } from "./ReviewControls";
@@ -204,7 +204,7 @@ export function RuleExtractionView({ result, pdfUrl, view, onStep, onHome, onSho
     rulesLoaded(rules);
   }, [live, rulesLoaded]);
 
-  const start = async (maxModelCalls: 1 | 3, articleIds: string[] | null) => {
+  const start = async (maxModelCalls: ModelCalls, articleIds: string[] | null) => {
     if (!live || starting.current) return;
     starting.current = true;
     setPreviewOpen(false);
@@ -331,9 +331,9 @@ export function ontologyMappingsText(context: RuleExtractionPreview["ontologyCon
 }
 
 function ExtractionPreview({ jobId, onCancel, onStart }: {
-  jobId: string; onCancel: () => void; onStart: (calls: 1 | 3, articleIds: string[] | null) => void;
+  jobId: string; onCancel: () => void; onStart: (calls: ModelCalls, articleIds: string[] | null) => void;
 }) {
-  const [calls, setCalls] = useState<1 | 3>(1);
+  const [calls, setCalls] = useState<ModelCalls>(2);
   const [mode, setMode] = useState<"selected" | "whole">("selected");
   const [selected, setSelected] = useState<string[]>([]);
   const [available, setAvailable] = useState<NonNullable<RuleExtractionPreview["availableArticles"]>>([]);
@@ -400,12 +400,13 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
         </div>
         <p className="rex-note">Only checked provisions are extraction targets. Separate requests are used when needed. Direct references may be included as context. Choose up to 100, or use Whole document.</p>
       </fieldset>}
-      {mode === "whole" && <p className="rex-note">The whole document is processed. Accepted rules and manual edits are kept, and the provisions they come from are skipped.</p>}
+      {mode === "whole" && <p className="rex-note">The whole document is processed. Accepted and edited rules are kept, and a provision that has only such rules is skipped.</p>}
       <label htmlFor="rex-call-limit">Model calls for each part of the text</label>
       <select id="rex-call-limit" value={calls} onChange={event => {
-        invalidate(); setCalls(Number(event.target.value) as 1 | 3);
+        invalidate(); setCalls(Number(event.target.value) as ModelCalls);
       }}>
         <option value={1}>1 call: checked without a model</option>
+        <option value={2}>Up to 2 calls (recommended): one correction where a check finds a clear problem or a missing rule</option>
         <option value={3}>Up to 3 calls: with a source check and one correction</option>
       </select>
       </div>
@@ -418,9 +419,11 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
           <div><dt>Model</dt><dd>{preview.modelId}</dd></div>
           {preview.promptVersion && <div><dt>Prompt version</dt><dd>{preview.promptVersion}</dd></div>}
           <div><dt>Estimated initial input tokens</dt><dd>{format(preview.estimatedInitialInputTokens)}</dd></div>
-          <div><dt>Previous rules kept</dt><dd>{format(preview.preservedRules ?? 0)}</dd></div>
+          <div><dt>Reviewed rules kept as they are</dt><dd>{format(preview.decidedRules ?? 0)}</dd></div>
+          <div><dt>Unreviewed drafts it may replace</dt><dd>{format(preview.replaceableDrafts ?? 0)}</dd></div>
           <div><dt>Parts skipped (already reviewed)</dt><dd>{format(preview.protectedChunksSkipped ?? 0)}</dd></div>
-          <div><dt>Output token ceiling for this run</dt><dd>{format(preview.maximumOutputTokens)}</dd></div>
+          <div><dt>Output token ceiling for this run</dt><dd>{format(preview.maximumOutputTokens)}{(preview.worstCaseOutputTokens ?? 0) > preview.maximumOutputTokens
+            && <small> (up to {format(preview.worstCaseOutputTokens!)} if parts are cut off and read again in smaller ones)</small>}</dd></div>
           <div><dt>Accepted ontology mappings</dt><dd>{ontologyMappingsText(preview.ontologyContext, format)}</dd></div>
         </dl>
         {!!preview.ontologyUpdate?.attention.length && <div className="alert warn rex-mapping-update" role="status">
@@ -435,7 +438,7 @@ function ExtractionPreview({ jobId, onCancel, onStart }: {
         <p className="rex-note">{preview.estimateNote}</p>
         {preview.blockedChunks > 0 && <p className="alert warn" role="status">Some selected text exceeds the model input limit and cannot be extracted in this run.</p>}
         {preview.replacedRules && <p className="alert warn" role="status">The saved {preview.replacedRules.rules} rules were extracted as Rule JSON {preview.replacedRules.ruleJsonVersion}, which ODOS no longer reads. This run replaces them: a copy of their file is kept on the server, and their review decisions stay in the history of the earlier extraction without being carried over.</p>}
-        <p className="rex-note">Starting extraction incurs Bedrock usage charges. {preview.replacedRules ? "" : "Previous rules and manual edits are kept; "}{preview.replacedRules ? "New" : "new"} candidates require human review.</p>
+        <p className="rex-note">Starting extraction incurs Bedrock usage charges. {!preview.replacedRules && !!preview.preservedRules && "Rules somebody accepted, rejected or edited stay as they are; a draft nobody decided on is replaced where this run states the same requirement again. "}New candidates require human review.</p>
       </>}
       {mode === "selected" && !selected.length && <p role="status">Check at least one article, § provision or annex to start.</p>}
       {ready && !preview.canStart && (mode === "whole" || selected.length > 0) && <p role="status">This selection cannot be processed. Check protected provisions or choose a different scope.</p>}

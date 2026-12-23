@@ -69,24 +69,72 @@ describe("the extraction status", () => {
     expect(host.querySelector('[aria-label="Entities declared by the system"]')?.textContent).toContain("oeffnung");
   });
 
+  const nothing = { partsChecked: 0, grounded: 0, dropped: 0, open: 0, requested: 0, applied: 0, suggested: 0, rejected: 0, declined: 0, failed: 0, correctionFailed: 0,
+                    kinds: { technical: 0, changed: 0, added: 0 } };
+
   it("says what the second reading and the corrections did, and that neither confirms a rule", () => {
-    const followUp = { partsChecked: 2, grounded: 3, dropped: 1, open: 1, requested: 5, applied: 1, suggested: 2, rejected: 1, declined: 1, failed: 0 };
+    const followUp = { ...nothing, partsChecked: 2, grounded: 3, dropped: 1, open: 1, requested: 7, applied: 3, suggested: 2, rejected: 1, declined: 1, kinds: { technical: 1, changed: 1, added: 1 } };
     const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, followUp }} />);
     const block = host.querySelector('[aria-label="Source check and corrections"]')!;
-    expect(block.querySelector("summary")?.textContent).toBe("5 records were sent back to the model: 1 technical repair applied, 2 corrections kept as suggestions for review.");
+    expect(block.querySelector("summary")?.textContent).toBe("The model was asked again about 7 rules or passages: 1 technical repair, 1 corrected, 1 added, 2 corrections kept as suggestions for review, 1 correction rejected, 1 left unchanged.");
     expect(block.textContent).toContain("3 claims tied to a passage, 1 dropped as not tied to the source, 1 left on its rule as a question.");
-    expect(block.textContent).toContain("1 applied as technical repairs, 2 kept as suggestions, 1 rejected (not valid Rule JSON, a new problem, part of the requirement lost, or a finding only hidden), 1 returned unchanged");
-    expect(block.textContent).toContain("A correction of its meaning (subject, scope, modality, conditions, exceptions, values, relations or the requirement) is shown as a suggestion");
+    expect(block.textContent).toContain("A correction is rejected when it is not valid Rule JSON, brings a new problem, loses part of the requirement or only hides the finding.");
+    expect(block.textContent).toContain("Every other correction of the meaning (subject, scope, modality, conditions, exceptions, values, relations or the requirement) is shown as a suggestion");
     expect(block.textContent).toContain("Neither the second reading nor a correction confirms a rule");
     expect(block.textContent).not.toMatch(/verified|confirmed as/i);
     const quiet = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] },
-      followUp: { ...followUp, requested: 0, applied: 0, suggested: 0, rejected: 0, declined: 0 } }} />);
+      followUp: { ...nothing, partsChecked: 2 } }} />);
     expect(quiet.querySelector('[aria-label="Source check and corrections"] > summary')?.textContent).toBe("A model read the source a second time for 2 parts; no correction was needed.");
+  });
+
+  it("does not call a rule whose content was corrected or added a successful technical repair", () => {
+    const followUp = { ...nothing, requested: 5, applied: 5, kinds: { technical: 1, changed: 2, added: 1 } }; // the added rule states two passages
+    const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, followUp }} />);
+    expect([...host.querySelectorAll(".xd-chip")].map((c) => [c.className.replace("xd-chip ", ""), c.textContent]))
+      .toEqual([["info", "3 rules corrected or added by a second request"], ["ok", "1 technical repair"]]);
+    const block = host.querySelector('[aria-label="Source check and corrections"]')!;
+    expect(block.className).toContain("info");
+    expect(block.textContent).toContain("A rule whose content changed that way says so in its open questions, and the extraction report keeps its first version.");
+    // a file from before the kinds were counted: nothing is claimed about what its corrections were
+    const old = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, followUp: { ...nothing, requested: 2, applied: 2, kinds: null } }} />);
+    expect([...old.querySelectorAll(".xd-chip")].map((c) => c.textContent)).toEqual(["2 corrections applied"]);
+    expect(old.textContent).not.toMatch(/technical repair(?!s how)/);
+  });
+
+  it("says that a second request failed instead of reporting that nothing had to be corrected", () => {
+    const followUp = { ...nothing, requested: 3, correctionFailed: 1 };
+    const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, followUp }} />);
+    expect([...host.querySelectorAll(".xd-chip")].map((c) => [c.className.replace("xd-chip ", ""), c.textContent])).toEqual([["info", "correction failed for 1 part"]]);
+    const block = host.querySelector('[aria-label="Source check and corrections"]')!;
+    expect(block.className).toContain("info");
+    expect(block.querySelector("summary")?.textContent).toBe("The model was asked again about 3 rules or passages: the request failed, so the first answer stands.");
+    expect(block.textContent).toContain("The correction could not be used for 1 part (the request failed, or its answer was not readable): its rules stand as first extracted, with their findings.");
+  });
+
+  it("says what a repeated extraction did with the earlier rules and shows how a reviewed one was read this time", () => {
+    const merge = { kept: 5, repeated: 3, replaced: 2, notFound: ["r-4"], otherReadings: [{ id: "r-1", text: "Türen müssen 90 cm breit sein.", record: { id: "r-1x", modality: "must" } }] };
+    const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, merge }} />);
+    const block = host.querySelector('[aria-label="Merged with earlier rules"]')!;
+    expect(block.textContent).toContain("5 earlier rules kept as they were, 2 unreviewed drafts replaced by their new version, 3 of the new candidates already stated by an earlier rule.");
+    expect(block.textContent).toContain("Not found again, although the passage was read: r-4.");
+    expect(block.textContent).toContain("One reviewed rule was read differently this time. The reviewed version stays in force");
+    expect(block.querySelector("details pre")?.textContent).toContain('"modality": "must"');
+    const plain = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, merge: { ...merge, notFound: [], otherReadings: [] } }} />);
+    expect(plain.querySelector('[aria-label="Merged with earlier rules"]')!.textContent).not.toMatch(/Not found again|read differently/);
+  });
+
+  it("tells a statement left out of a cited passage from a passage nothing cites", () => {
+    const uncitedNormative = [{ id: "doc/c-2/p-1", text: "Pictograms should be preferred.", statement: true }, { id: "doc/c-2/p-1", text: "Labels shall be yellow.", statement: true },
+                              { id: "doc/c-2/p-2", text: "Signs shall be lit." }];
+    const list = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, uncitedNormative }} />).querySelector('[aria-label="Uncited normative text"]')!;
+    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "doc/c-2/p-1 Pictograms should be preferred. (the passage is cited, but no rule states this)",
+      "doc/c-2/p-1 Labels shall be yellow. (the passage is cited, but no rule states this)", "doc/c-2/p-2 Signs shall be lit."]);
   });
 
   it("names a missing scope and a second reading that could not be used", () => {
     const unread = { ...part, targetId: "doc/art-4", label: "Art. 4", sourceCheck: "unreadable" };
-    const followUp = { partsChecked: 1, grounded: 0, dropped: 0, open: 0, requested: 0, applied: 0, suggested: 0, rejected: 0, declined: 0, failed: 1 };
+    const followUp = { ...nothing, partsChecked: 1, failed: 1 };
     const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part, unread], scopeMissing: ["doc/art-1"] }, followUp }} />);
     const missing = host.querySelector('[aria-label="Missing scope"]')!;
     expect(missing.textContent).toContain("No scope was extracted for doc/art-1");
@@ -118,7 +166,7 @@ describe("the extraction status", () => {
 
   it("keeps blocking errors visible, apart from warnings, information and successful repairs", () => {
     const repaired = { ...part, targetId: "doc/c-3", label: "3 Maße", response: "repaired", quoteRepairs: 2 };
-    const followUp = { partsChecked: 1, grounded: 1, dropped: 0, open: 0, requested: 3, applied: 3, suggested: 0, rejected: 0, declined: 0, failed: 0 };
+    const followUp = { ...nothing, partsChecked: 1, grounded: 1, requested: 3, applied: 3, kinds: { technical: 3, changed: 0, added: 0 } };
     const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part, repaired], scopeMissing: ["doc/art-1"] }, followUp, uncitedNormative: [{ id: "doc/c-2/c-2_1", text: "Die Stufe muss breit sein." }] }}
                                                rejected={[{ id: "r-9", reasons: ["x"] }]} setIssues={["/entities: bad"]} />);
     const chips = [...host.querySelectorAll(".xd-chip")].map((c) => [c.className.replace("xd-chip ", ""), c.textContent]);

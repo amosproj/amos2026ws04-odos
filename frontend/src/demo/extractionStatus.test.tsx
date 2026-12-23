@@ -56,7 +56,7 @@ describe("extraction status", () => {
   it("lists uncited passages worded as a rule, and says that citation is no proof of completeness", () => {
     const html = render(file([part("doc/c-1", "1 Prüfmaße", "completed", "complete", { ruleCount: 1 })],
                              [{ id: "doc/c-1/c-1_2", text: "Der Handlauf sollte 990 mm hoch sein." }]));
-    expect(html).toContain("1 passage is worded as a rule but cited by no rule");
+    expect(html).toContain("1 passage is worded as a rule but stated by no rule");
     expect(html).toContain("doc/c-1/c-1_2");
     expect(html).toContain("no proof either");
   });
@@ -79,7 +79,7 @@ describe("extraction status", () => {
     const g = toRuleResults(data)!.generation!;
     expect(g.uncitedNormative!.map((u) => u.id)).toEqual([...items.map((u) => u.id), "doc/art-3/para-2/pt-a"]);
     const html = render(data);
-    expect(html).toContain("6 passages are worded as a rule but cited by no rule (3 definitions, 1 obligation, 1 other passage, 1 held only by a rejected candidate)");
+    expect(html).toContain("6 passages are worded as a rule but stated by no rule (3 definitions, 1 obligation, 1 other passage, 1 held only by a rejected candidate)");
     expect(html).toContain("detected here, they are not extracted");
     expect(html).toContain("Possibly missing definitions");
     expect(html).toContain("Possibly missing obligations");
@@ -93,7 +93,7 @@ describe("extraction status", () => {
   it("lists every missing definition of a long list, not only the first eight", () => {
     const items = Array.from({ length: 24 }, (_, i) => ({ id: `doc/chp-1/art-2/pt-${i + 7}`, text: `„Begriff ${i + 7}“ …`, kind: "definition", listItem: true }));
     const html = render(file([part("doc/chp-1/art-2", "Art. 2", "completed", "complete", { ruleCount: 8 })], items));
-    expect(html).toContain("24 passages are worded as a rule but cited by no rule (24 definitions)");
+    expect(html).toContain("24 passages are worded as a rule but stated by no rule (24 definitions)");
     expect(html).toContain("doc/chp-1/art-2/pt-30");
     expect(html).not.toContain("more (see the extraction report)");
   });
@@ -112,6 +112,20 @@ describe("extraction status", () => {
     expect(html).toContain("where the document applies or does not apply, as stated there, is missing");
     expect(html).toContain("<code>s-1.3</code> in <strong>§ 1</strong>: (record): unexpected property &#x27;review&#x27;");
     expect(html).toContain("1 candidate rule was rejected as not valid Rule JSON 3.0");
+    expect(html).not.toContain("set aside");
     expect(html.match(/s-1\.3/g)!.length).toBe(1);  // not listed as a rejected rule as well
+  });
+
+  it("lists a rule about text given only as background as information, not as a missing requirement", () => {
+    const data = { ...file([part("doc/par-5", "§ 5", "completed", "complete")]), rules: [] };
+    (data._generation as Record<string, unknown>).rulesRejected = [
+      { index: 1, id: "r-2", kind: "context", part: "doc/par-5", reasons: ["it states doc/par-2/abs-1, which this part was only given as background"] },
+    ];
+    const results = toRuleResults(data)!;
+    expect(overviewOf(results).autoRejected).toBe(0);
+    const html = renderToStaticMarkup(<ExtractionStatusPanel generation={results.generation} rejected={results.autoRejected} />);
+    expect(html).toContain("1 rule of other passages set aside");
+    expect(html).toContain("<code>r-2</code> in <strong>§ 5</strong>: it states doc/par-2/abs-1");
+    expect(html).not.toContain("rejected as not valid");
   });
 });

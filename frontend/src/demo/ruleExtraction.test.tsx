@@ -208,13 +208,14 @@ describe("before an extraction", () => {
 });
 
 describe("extraction preview", () => {
-  it("defaults to one call, allows three, and keeps call details hidden", async () => {
+  it("starts with up to two calls, allows one or three, and keeps call details hidden", async () => {
     installBackend();
     await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
     await click(button("Choose what to extract"));
     expect(posts()).toEqual([]);
-    expect(q<HTMLSelectElement>("#rex-call-limit")?.value).toBe("1");
-    expect([...q<HTMLSelectElement>("#rex-call-limit")!.options].map(o => o.textContent)).toEqual(["1 call: checked without a model", "Up to 3 calls: with a source check and one correction"]);
+    expect(q<HTMLSelectElement>("#rex-call-limit")?.value).toBe("2");
+    expect([...q<HTMLSelectElement>("#rex-call-limit")!.options].map(o => o.textContent)).toEqual(["1 call: checked without a model",
+      "Up to 2 calls (recommended): one correction where a check finds a clear problem or a missing rule", "Up to 3 calls: with a source check and one correction"]);
     expect(text()).not.toContain("Maximum workflow calls");
     expect(text()).not.toContain("Output token ceiling per call");
     expect(button("Start paid extraction")?.disabled).toBe(true);
@@ -243,7 +244,24 @@ describe("extraction preview", () => {
     expect(q(".rex-article-picker")).toBeNull();
     await click(button("Start paid extraction"));
     const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith("/rule-extraction") && init?.method === "POST");
-    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ maxModelCalls: 1, articleIds: null });
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ maxModelCalls: 2, articleIds: null });
+  });
+
+  it("says what stays and what a repeated extraction may replace, and sends the chosen number of calls", async () => {
+    installBackend({ preview: { preservedRules: 12, decidedRules: 5, replaceableDrafts: 4, worstCaseOutputTokens: 544000 } });
+    await mount(<RulesPage start="extraction" result={demoResult()} onBack={() => {}} />);
+    await click(button("Choose what to extract"));
+    await click(q('input[type="checkbox"]'));
+    const facts = Object.fromEntries([...document.querySelectorAll(".rex-facts > div")].map(d => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
+    expect(facts).toMatchObject({ "Reviewed rules kept as they are": "5", "Unreviewed drafts it may replace": "4",
+                                  "Output token ceiling for this run": "64,000 (up to 544,000 if parts are cut off and read again in smaller ones)" });
+    expect(text()).toContain("Rules somebody accepted, rejected or edited stay as they are; a draft nobody decided on is replaced where this run states the same requirement again. New candidates require human review.");
+    const calls = q<HTMLSelectElement>("#rex-call-limit")!;
+    await act(async () => { calls.value = "1"; calls.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    await click(button("Start paid extraction"));
+    const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith("/rule-extraction") && init?.method === "POST");
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ maxModelCalls: 1, articleIds: ["doc/article-1"] });
   });
 
   it("cancel leaves the extraction unstarted", async () => {
@@ -278,10 +296,10 @@ describe("Rule JSON 3.0 runs", () => {
     expect(text()).toContain("Prompt version15");
     expect(text()).toContain("saved 64 rules were extracted as Rule JSON 2.0, which ODOS no longer reads");
     expect(text()).toContain("without being carried over");
-    expect(text()).not.toContain("Previous rules and manual edits are kept; new candidates");
+    expect(text()).not.toContain("stay as they are; a draft nobody decided on");
     await click(button("Start paid extraction"));
     const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith("/rule-extraction") && init?.method === "POST");
-    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ maxModelCalls: 1, articleIds: ["doc/article-1"] });
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ maxModelCalls: 2, articleIds: ["doc/article-1"] });
   });
 });
 
