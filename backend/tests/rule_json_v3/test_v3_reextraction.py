@@ -13,7 +13,10 @@ import pytest
 
 from odos.llm.extraction.incremental import NOT_FOUND, merge_previous
 from odos.llm.extraction.results import ExtractionResult
+from odos.llm.extraction.vocabulary import Part, Vocabulary, merge
+from odos.rule_json.model import walk
 from odos.rule_json.review import scope_key, sha256
+from odos.rule_json.validate import validate
 
 from .records import ENTITIES, document, f, op, q, quantity, yes_no
 
@@ -352,3 +355,31 @@ def test_a_decision_on_a_scope_is_carried_and_its_other_reading_only_listed():
     result = again(ruleset(THICK, scopes=[SHOWS]), THICK, scopes=[narrower], scope_decisions={scope_key("s-1"): decided(SHOWS)})
     assert result.header["scopes"] == [SHOWS] and result.generation["carriedReviews"][scope_key("s-1")]["state"] == "accepted"
     assert [(o["id"], o["kind"]) for o in result.generation["incremental"]["otherReadings"]] == [("s-1", "scope")]
+
+
+# ── the names of the second run ───────────────────────────────────────────────────────────────────────────────────────
+KNOWN = Vocabulary({"kiste": {"label": "Kiste"}, "bauteil": {"label": "Bauteil"}, "deckel": {"label": "Deckel", "is": "bauteil"}, "griff": {"label": "Griff"}},
+                   {"kiste.deckel": {"label": "Deckel", "type": "collection", "items": "deckel"}, **quantity("bauteil.masse", "Masse", "kg")})
+
+
+def every(over, limit, fact="$item.gewicht", **more):
+    return {"op": "all", "over": over, **more, "args": [op("<=", f(fact), q(limit, "kg"))]}
+
+
+@pytest.mark.parametrize("written, expected", [
+    (every("kiste.deckel", 5, "$d.gewicht", **{"as": "$d"}), {"$d.masse"}),
+    (every("kiste.deckel", 5), {"$item.masse"}),
+    (op("<=", f("kiste.hauptdeckel.gewicht"), q(5, "kg")), {"kiste.hauptdeckel.masse"}),  # through a relation
+    # the same variable for the parts of another collection, whose fact keeps its name
+    (op("and", every("kiste.deckel", 5), every("kiste.griffe", 1)), {"$item.masse", "$item.gewicht"}),
+])
+def test_a_fact_that_gets_its_known_name_is_renamed_where_it_is_read_through_a_variable_or_a_relation(written, expected):
+    """The second run calls the mass of the lid `gewicht`; a rule that still read the old name would be invalid."""
+    facts = {"kiste.deckel": KNOWN.facts["kiste.deckel"], "kiste.hauptdeckel": {"label": "Hauptdeckel", "type": "relation", "items": "deckel"},
+             "kiste.griffe": {"label": "Griffe", "type": "collection", "items": "griff"}, **quantity("bauteil.gewicht", "Masse", "kg"),
+             **quantity("griff.gewicht", "Gewicht des Griffs", "kg")}
+    merged = merge([Part("p", 1, dict(KNOWN.entities), facts, [], [rule("r-1", 1, subject="kiste", require=written)])], KNOWN)
+    read = {n["fact"] for n, _ in walk(merged.rules[0]["require"]) if "fact" in n}
+    assert read == expected and "bauteil.masse" in merged.facts and "bauteil.gewicht" not in merged.facts
+    found = validate({"schemaVersion": "3.0", "document": ruleset()["document"], "entities": merged.entities, "facts": merged.facts, "rules": merged.rules}, LEGAL)
+    assert "undeclared_fact" not in {x["code"] for x in found.findings}

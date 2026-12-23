@@ -144,8 +144,9 @@ class Merged:
         """A correction kept for the reviewer in the names of this rule set (`unified`), for its record `target`."""
         from odos.llm.extraction.answer_names import Renaming
 
-        names = Renaming(*({n: u["into"] for u in self.unified if u["kind"] == kind for n in u["names"] if n != u["into"]}
-                           for kind in ("entity", "fact")))
+        entity_map, fact_map = ({n: u["into"] for u in self.unified if u["kind"] == kind for n in u["names"] if n != u["into"]}
+                                for kind in ("entity", "fact"))
+        names = Renaming(entity_map, fact_map, self.entities, self.facts)
         declared = suggestion.get("declarations") or {}
         return {**suggestion, "target": target, "record": {**names.rewrite(suggestion["record"], top=True), "id": target},
                 "declarations": {"entities": {names.entity(n): names.rewrite(d) for n, d in (declared.get("entities") or {}).items()},
@@ -409,9 +410,17 @@ def unify(parts: list[Part], vocabulary: Vocabulary) -> tuple[list[Part], list[d
                 unified.append({"kind": "fact", "label": label, "names": sorted(names), "into": keep})
     if not entity_map and not fact_map:
         return parts, unified
-    after = Renaming(entity_map, fact_map)
+    kinds: dict[str, dict] = {}
+    for name, by_part in entities.items():
+        for decl in by_part.values():
+            if isinstance(decl, dict) and isinstance(decl.get("is"), str):
+                kinds[entity_map.get(name, name)] = {"is": entity_map.get(decl["is"], decl["is"])}
+    declared_by = {key: {fact_map.get(n, n): by_part[key] for n, by_part in facts.items() if key in by_part}
+                   for key in [VOCABULARY, *(p.key for p in parts)]}
     out = []
     for part in parts:
+        # what a relation or collection leads to is read from the part's own declarations, then from the vocabulary's
+        after = Renaming(entity_map, fact_map, kinds, {**declared_by[VOCABULARY], **declared_by[part.key]})
         new_entities: dict = {}
         for name, decl in sorted(part.entities.items()):
             new_entities.setdefault(after.entity(name), after.rewrite(decl))
