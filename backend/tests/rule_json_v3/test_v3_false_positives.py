@@ -217,6 +217,24 @@ def test_two_kinds_of_objects_that_each_hold_the_other_are_no_part_and_whole():
     assert "part_without_whole" not in codes([WHOLE, part("Jede Stufe der Treppe muss trittsicher sein.")], "r-p", facts=facts)
 
 
+def test_the_one_who_must_act_for_an_object_is_no_whole_of_it():
+    facts = {**FACTS, "betreiber.treppen": {"label": "Treppen des Betreibers", "type": "collection", "items": "treppe"},
+             "betreiber.pruefbuch": {"label": "Prüfbuch wird geführt", "type": "boolean"}}
+    book = req("r-w", ["doc/art-1/para-1"], "betreiber", {"fact": "betreiber.pruefbuch"}, "Der Betreiber muss ein Prüfbuch führen.", {"modal": "muss"})
+    stair = req("r-p", ["doc/art-1/para-2"], "treppe", {"fact": "treppe.handlauf"}, "Der Betreiber muss Treppen mit einem Handlauf versehen.", {"modal": "muss"})
+    assert "part_without_whole" in codes([book, stair], "r-p", facts=facts)
+    assert "part_without_whole" not in codes([book, {**stair, "actor": "Betreiber"}], "r-p", facts=facts)
+
+
+@pytest.mark.parametrize("actor, expected", [
+    ("Betreiber", True), ("die Betreiber", True), ("Betreiber der Anlage", True), ("Eigentümer oder Betreiber", True), ("betreiber", True),
+    ("Anlagenbetreiber", False), ("Beauftragter des Betreibers", False), (None, False), ("", False)])
+def test_who_must_act_is_read_from_the_name_of_the_actor_not_from_what_they_belong_to(actor, expected):
+    assert semantics.is_actor({"betreiber": {"label": "Betreiber"}}, "betreiber", actor) is expected
+    assert not semantics.is_actor({"anlage": {"label": "Anlage"}}, "anlage", "Betreiber der Anlage")
+    assert not semantics.is_actor({"plant": {"label": "plant"}}, "plant", "plant operator") and semantics.is_actor({"operator": {}}, "operator", "the operators of the plant")
+
+
 # ── wording patterns and values ───────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("text, alternative", [
     ("Die Nutzung der Treppe muss im Brandfall ausreichend lang möglich sein.", False),

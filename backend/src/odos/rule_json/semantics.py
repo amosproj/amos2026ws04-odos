@@ -37,10 +37,11 @@ import re
 from collections.abc import Iterator
 from typing import NamedTuple
 
+from odos.rule_json.fidelity import norm
 from odos.rule_json.list_coverage import LIST_TYPES
 from odos.rule_json.model import (
-    OPPOSITE, TURNED, all_sources, as_list, derived_facts, lineage, primary_elements, related, scope_exceptions, scope_parts, scope_reaches,
-    scope_relations, scope_restricts, sources, unlinked_requirements, walk,
+    OPPOSITE, TURNED, all_sources, as_dict, as_list, derived_facts, lineage, primary_elements, related, scope_exceptions, scope_parts,
+    scope_reaches, scope_relations, scope_restricts, sources, unlinked_requirements, walk,
 )
 from odos.rule_json.source_units import to_base
 
@@ -360,17 +361,28 @@ def _quantifier(v, rule: dict, language: str) -> None:
             return
 
 
+def is_actor(entities: dict, name: str, actor) -> bool:
+    """Whether the entity `name` is the one who must act, as a rule names them ("Hersteller", "the manufacturers",
+    "Hersteller oder Einführer"). Not what they belong to: the plant in "Betreiber der Anlage" and in "plant operator"."""
+    names = {norm(as_dict(entities.get(name)).get("label")), name.replace("_", " ")} - {""}
+    return re.search(rf"(?:^|[,/]|\b(?:und|oder|and|or)\b)\s*(?:(?:der|die|das|jede[rs]?|the|an?|each|every)\s+)?"
+                     rf"(?:{'|'.join(map(re.escape, names))})(?:e?[nrs])?"
+                     r"(?=$|[,/]|\s+(?:und|oder|and|or|der|des|eine[rs]|von|of|for|für|in)\b)", norm(actor)) is not None
+
+
 def _part_without_whole(v, rule: dict, requirements: list[dict]) -> None:
     """A rule about a part beside rules about the whole in the same provision. It holds for every such part; that is
     wrong only where a part may belong to something else: when the rule's own wording speaks of the parts of the whole
     ("jedes Druckgerät der Baugruppe", "bei Baugruppen …"), or when the part is a part of several kinds of whole (steps
-    of a stair and of a ladder). A part that only one kind of whole has needs no `all` over the whole."""
+    of a stair and of a ladder). A part that only one kind of whole has needs no `all` over the whole. The one who must
+    act for an object (`actor`) is no whole of it: "the lender keeps the test report of the bicycle"."""
     subject = rule.get("subject")
     # parts, not associations: two kinds of objects that each hold the other (a lift its shaft, a shaft its lifts) are neither
     linked = {decl.get("items") for name, decl in v.facts.items() if isinstance(decl, dict) and name.split(".", 1)[0] == subject}
     wholes = sorted({name.split(".", 1)[0] for name, decl in v.facts.items() if isinstance(decl, dict)
                      and decl.get("type") == "collection" and decl.get("items") == subject
                      and name.split(".", 1)[0] != subject} - linked)
+    wholes = [w for w in wholes if not is_actor(v.entities, w, rule.get("actor"))]
     if not wholes:
         return
     roots = {"/".join(e.split("/")[:2]) for e in primary_elements(rule)}

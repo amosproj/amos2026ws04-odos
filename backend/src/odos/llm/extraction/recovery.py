@@ -40,6 +40,7 @@ from odos.llm.extraction.answer_names import NAME, Renaming, ascii_text
 from odos.rule_json import model, schemas
 from odos.rule_json.completeness import implies
 from odos.rule_json.fidelity import MODALS, conjuncts, modal_readings, norm
+from odos.rule_json.semantics import is_actor
 
 # what the format holds as a list (`args` of an operation, `exceptions` of a rule, …); `src` is a list only on a record
 LISTS = {"args", "exceptions", "scopes", "references", "unless", "except", "cases", "states", "ambiguities", "notes"}
@@ -297,7 +298,7 @@ def about_the_object_read(rules: list[dict], entities: dict, facts: dict) -> lis
                 or rule["id"] in referred or model.rules_referenced(rule):
             continue
         thing = objects.pop()
-        if _is_actor(entities, person, actor) and not model.related(entities, person, thing) and not _linked(entities, facts, person, thing):
+        if is_actor(entities, person, actor) and not model.related(entities, person, thing) and not _linked(entities, facts, person, thing):
             rule["subject"] = thing
             done.append(_reported("actor_as_subject", thing, [rule],
                                   f"The answer names {actor!r} as the one who must act and as what the rule is about, but every fact it "
@@ -308,11 +309,6 @@ def about_the_object_read(rules: list[dict], entities: dict, facts: dict) -> lis
 
 def _label(entities: dict, name: str) -> str:
     return str(model.as_dict(entities.get(name)).get("label") or name.replace("_", " "))
-
-
-def _is_actor(entities: dict, person: str, actor: str) -> bool:
-    """Whether the duty holder is the entity `person` ("Hersteller", "the manufacturers")."""
-    return re.search(rf"\b{re.escape(norm(_label(entities, person)))}(?:e?[nrs])?\b", norm(actor)) is not None
 
 
 def _linked(entities: dict, facts: dict, a: str, b: str) -> bool:
