@@ -111,6 +111,26 @@ def test_a_draft_nobody_decided_on_is_replaced_under_its_id_and_references_follo
     assert result.generation["incremental"]["draftsReplaced"] == [{"id": "r-1-1", "by": "r-1-9"}]
 
 
+HIGH = {**MATS, "require": f("matte.hoch_genug")}  # the same sentence, read as a yes/no fact
+HIGH_FACTS = {**FACTS, **yes_no(("matte.hoch_genug", "mindestens 30 cm hoch"))}
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_one_statement_in_the_same_words_is_the_same_whatever_facts_a_run_chooses(accepted):
+    result = again(ruleset(MATS), HIGH, facts=HIGH_FACTS, decisions={"r-2": decided(MATS)} if accepted else {})
+    changes = result.generation["incremental"]
+    assert ids(result) == ["r-2"] and by_id(result)["r-2"]["require"] == (MATS if accepted else HIGH)["require"]
+    assert [x["id"] for x in changes["otherReadings" if accepted else "draftsReplaced"]] == ["r-2"]
+
+
+def test_the_same_words_decide_nothing_when_two_rules_of_a_run_share_them():
+    """Both drafts copy the sentence as their text: which of the two the new rule states again is not known."""
+    soft = {**MATS, "id": "r-2b", "require": f("matte.weich")}
+    facts = {**HIGH_FACTS, **yes_no(("matte.weich", "weich"))}
+    result = again(ruleset(MATS, soft, facts=facts), HIGH, facts=facts)
+    assert result.generation["incremental"]["draftsReplaced"] == [] and len(ids(result)) == 3
+
+
 LOG = rule("r-1-1", 1, subject="halle", require={"action": "Prüfbuch führen", "id": "pruefbuch"})
 REPORT = rule("r-1-2", 1, subject="halle", require={"action": "Unfälle der Behörde melden", "id": "melden"})
 THIN = rule("r-1-3", 1, subject="seil", require=op("<=", f("seil.dicke"), q(12, "mm")))
@@ -167,6 +187,12 @@ def test_a_version_that_states_less_does_not_replace_the_draft():
     # ... unless a rule that stays refers to it
     depending = {**MATS, "when": {"rule": "r-1-2", "is": "met"}}
     assert "r-1-2" in ids(again(ruleset(THICK, SOUND, depending), {**both, "id": "r-1-9"}, decisions={"r-2": decided(depending)}))
+
+
+def test_a_draft_that_also_reads_a_fact_nobody_declared_gives_way_to_the_version_without_it():
+    broken = {**MATS, "require": op("and", MATS["require"], f("matte.nicht_deklariert"))}
+    result = again(ruleset(broken), {**MATS, "id": "r-2-x"})
+    assert ids(result) == ["r-2"] and by_id(result)["r-2"]["require"] == MATS["require"]
 
 
 def test_a_definition_without_a_meaning_adds_nothing_to_one_that_states_it():

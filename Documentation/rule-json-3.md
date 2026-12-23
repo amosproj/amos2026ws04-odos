@@ -384,7 +384,7 @@ Specific to Rule JSON 3.0:
   | is another reading of a rule rejected as wrongly extracted | added |
   | is a requirement of its own, also from the same sentence | added |
 
-  - Two records are readings of one statement when neither cites a passage the other does not and both are about the same facts. Where two runs named these facts differently, both must have the same number, or stand alone at that passage, and not be worded as two different things. Each previous rule has at most one new version.
+  - Two records are readings of one statement when neither cites a passage the other does not and both are about the same facts. One statement in the same words is also one statement when the two runs read it with different facts; this does not hold for a text that joins several statements, or that another rule of the same run copies. Where two runs named the facts differently, both must have the same number, or stand alone at that passage, and not be worded as two different things. Each previous rule has at most one new version.
   - Rules and scopes a person accepted, rejected or edited keep their record, ID, declarations and decision. Decisions are carried with the dependency hash they were made on (see §5); one that had lapsed stays recorded as lapsed.
   - A previous draft the new run did not find again stays: a requirement is not lost to the variation between two runs. It gets a note when the run did read its passage (a part whose request failed did not: `coverage.notRead`), and loses it when a later run finds the rule again.
   - A correction kept as a suggestion follows its rule into the new rule set; one for a rule that was replaced or put aside goes with it.

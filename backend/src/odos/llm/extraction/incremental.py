@@ -15,8 +15,9 @@ work stay valid. Everything else is kept or added:
 | a requirement of its own, also from the same sentence | added |
 
 Two records are readings of one statement when neither states a passage that the other does not and they are about the same
-facts; where the runs have no name in common for these, when both have the same number or stand alone there and are not
-worded as two different things or acts (`_Reading.same_statement`). Each previous record has at most one new version.
+facts, or say one thing in the same words; where the runs have no name in common for the facts, when both have the same
+number or stand alone there and are not worded as two different things or acts (`_Reading.same_statement`). Each previous
+record has at most one new version.
 
 A previous draft the new run did not find again stays (a requirement is never lost to the variation between two runs) and
 says so in its notes when the run did read its passage. The complete previous rule set is stored with the run
@@ -30,6 +31,7 @@ that lapsed before stays recorded as lapsed."""
 from __future__ import annotations
 
 import copy
+import re
 from collections import Counter, defaultdict
 from collections.abc import Callable
 
@@ -45,6 +47,10 @@ STATEMENT = ("require", "means", "effect", "governs", "unless")  # where a recor
 # two records of one passage whose texts share fewer of their words than this are worded as two different things (two
 # readings of one statement shared at least 24 % in 50 graded runs, two statements under one number at most 6 %)
 ALIKE = 0.2
+# Two texts that share this many of their words are one wording. It is one statement, whatever facts the two runs chose for
+# it, unless it joins several ("… are 8 mm thick and undamaged"), of which each run may have found another one.
+SAME = 0.9
+JOINED = re.compile(r";|\b(?:und|sowie|noch|als auch|bzw|beziehungsweise|and|nor|as well as|respectively)\b", re.IGNORECASE)
 
 
 def passages(record: dict) -> frozenset:
@@ -123,11 +129,12 @@ class _Reading:
         self.body = {k: effective[k] for k in keys if k in effective}
         self.subjects = _subjects(self.body, read_facts(self.body, run.ruleset), effective.get("modality") in ("must_not", "should_not"))
         self.named = {name for name, _ in self.subjects} & run.both
-        self.words = _roots(effective.get("text"))
+        self.words, self.joined = _roots(effective.get("text")), JOINED.search(str(effective.get("text"))) is not None
         self.acts = _roots(" ".join(str(n[k]) for n, _ in model.walk(self.body) for k in ("action", "evidence") if k in n))
         self.governs = frozenset(model.scope_parts(effective)) if "governs" in effective else None
         self.changes = run.changed_by(effective.get("target"))
         self.alone = False  # the only record of its kind that states exactly these passages in its run
+        self.own_wording = False  # its text is one statement, and no other record of its passage in its run is worded like it
 
     def same_passage(self, other: _Reading) -> bool:
         """Neither states a passage that the other does not: two items of a list are two statements, although both
@@ -147,6 +154,8 @@ class _Reading:
             return False
         if self.term or self.subjects & other.subjects:
             return True
+        if self.own_wording and other.own_wording and self.alike(other) >= SAME:
+            return True
         if self.named or other.named:
             return False  # both runs have a name for what one of them is about, and the other is not about it
         if self.acts and other.acts and not _shares(self.acts, other.acts):
@@ -164,8 +173,14 @@ def _share(a, b) -> float:
 def _readings(records: list[dict], run: _Run, edits: dict[str, dict | None]) -> list[_Reading]:
     out = [_Reading(r, run, n, edits.get(str(r.get("id")))) for n, r in enumerate(records)]
     count = Counter((r.kind, r.passages) for r in out)
+    of: dict[str, list[_Reading]] = defaultdict(list)
+    for reading in out:
+        for element in {e for e, _ in reading.passages}:
+            of[element].append(reading)
     for reading in out:
         reading.alone = count[reading.kind, reading.passages] == 1
+        reading.own_wording = bool(reading.words) and not reading.joined and all(
+            reading.alike(r) < SAME for e, _ in reading.passages for r in of[e] if r is not reading and r.kind == reading.kind)
     return out
 
 
@@ -198,9 +213,10 @@ def _pairs(previous: list[_Reading], candidates: list[_Reading]) -> dict[int, _R
 def _says_less(draft: _Reading, new: list[_Reading], facts: dict) -> bool:
     """True if the new records of the draft's passage (`new`) leave out something it states: then it stays beside its new
     version. Not when they hold wording, an act or a record, or a fact the document did not have before (`facts`: those it
-    had), which may be the same thing in another form or under another name; nor for a relation that is only walked along."""
+    had), which may be the same thing in another form or under another name; nor for a relation that is only walked along
+    or a fact nobody declared, which states nothing."""
     said = set().union(set(), *(c.subjects for c in new))
-    left_out = {name for name, limit in draft.subjects - said if limit or model.as_dict(facts.get(name)).get("type") != "relation"}
+    left_out = {name for name, limit in draft.subjects - said if name in facts and (limit or facts[name].get("type") != "relation")}
     return bool(left_out) and all(name in facts for name, _ in said) and not any(
         leaf in node for c in new for node, _ in model.walk(c.body) for leaf in model.LEAVES)
 
