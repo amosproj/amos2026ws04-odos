@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     rules.add_argument("legal_json", type=Path, help="document.json (Custom Legal JSON 2.0)")
     rules.add_argument("-o", "--output", type=Path, default=None, help="default: rules.json next to the input")
     rules.add_argument("--element-id", action="append", default=None, metavar="ID", help="only this element with its subtree (repeatable); default: the whole document")  # fmt: skip
-    rules.add_argument("--max-model-calls", type=int, choices=(1, 3), default=1, help="maximum calls per chunk, including the initial response (default: 1)")
+    rules.add_argument("--max-model-calls", type=int, choices=(1, 2, 3), default=1, help="maximum calls per chunk: 1 the extraction (default), 2 also a correction where a check finds an error in the logic, 3 also a source check")
     rules.add_argument("--dry-run", action="store_true", help="show the scope and the estimated size, do not call Bedrock")
     rules.add_argument("--accept-partial", action="store_true",
                        help="if the answer is still not valid JSON after the allowed retry, use the complete records before the defect (marked partial)")

@@ -300,10 +300,10 @@ def test_unreadable_answers_are_preserved_and_repaired_at_most_once(api, monkeyp
 
 def test_a_malformed_first_answer_and_a_valid_correction_complete(api, monkeypatch):
     client, job_id = api
-    use(monkeypatch, FakeBedrock(answer(text="Here: {not json"), answer(RULE)))
+    use(monkeypatch, FakeBedrock(answer(text="Here: {not json"), answer(RULE), answer()))
     start(client, job_id, {"maxModelCalls": 3})
     done = wait_for_extraction(client, job_id)
-    # the answer, its repair and the source check of the repaired rule
+    # the answer, its repair and the question for the statement of Absatz 2, which no rule makes
     assert done["status"] == "completed" and done["modelOutput"] == {"requests": 3, "parse": "workflow", "partial": False}
 
 
@@ -466,7 +466,7 @@ def test_api_defaults_to_one_call_and_can_keep_invalid_candidates_without_retry(
     assert done["workflow"]["maxModelCallsPerChunk"] == 1
 
 
-@pytest.mark.parametrize("limit", [0, 2, 4, True, "3", 1.0])
+@pytest.mark.parametrize("limit", [0, 4, True, "3", 1.0])
 def test_preview_and_start_reject_invalid_call_limits(api, limit):
     client, job_id = api
     assert start(client, job_id, {"maxModelCalls": limit}).status_code == 422

@@ -88,7 +88,7 @@ class RuleExtractionRequest(BaseModel):
 
     model_config = {"extra": "forbid"}
     elementIds: list[str] | None = Field(default=None, min_length=1, max_length=MAX_ELEMENT_IDS)
-    maxModelCalls: Literal[1, 3] = 1
+    maxModelCalls: Literal[1, 2, 3] = 1
     articleIds: list[str] | None = Field(default=None, max_length=MAX_ELEMENT_IDS)
     sampleChunks: Literal[1, 3] | None = None
     sampleSeed: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
@@ -98,11 +98,10 @@ class RuleExtractionRequest(BaseModel):
 
     @field_validator("maxModelCalls", "sampleChunks", mode="before")
     @classmethod
-    def valid_call_limit(cls, value):
-        if value is None:
-            return value
-        if type(value) is not int or value not in (1, 3):
-            raise ValueError("maxModelCalls must be the integer 1 or 3")
+    def valid_call_limit(cls, value, info):
+        allowed = (1, 3) if info.field_name == "sampleChunks" else (1, 2, 3)
+        if value is not None and (type(value) is not int or value not in allowed):
+            raise ValueError(f"{info.field_name} must be one of the integers {', '.join(map(str, allowed))}")
         return value
 
 
@@ -112,7 +111,7 @@ class RuleExtraction(BaseModel):
 
     status: Literal["queued", "running", "completed", "failed", "cancelled"]
     scope: list[str] | Literal["document"] = "document"
-    maxModelCalls: Literal[1, 3] | None = None  # unknown for status files from earlier versions
+    maxModelCalls: Literal[1, 2, 3] | None = None  # unknown for status files from earlier versions
     stopRequested: bool = False
     sampleChunks: Literal[1, 3] | None = None
     requestedAt: str

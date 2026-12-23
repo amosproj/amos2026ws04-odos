@@ -66,7 +66,8 @@ def response(body, stop="end_turn") -> BedrockResponse:
 class Fake:
     """Answers each part with `answers[part]` (a list is consumed in order, one item per extraction or correction
     request); `delay` scrambles the order in which parallel parts finish. A source check is answered with `checks`
-    (per part; default: nothing found), so it does not consume an answer of the part."""
+    (per part; default: nothing found), so it does not consume an answer of the part. A correction nobody prepared an
+    answer for (the handwritten rule set leaves passages of its document without a rule) gets an empty patch."""
 
     def __init__(self, answers, delay=None, checks=None):
         self.config = BedrockConfig()
@@ -88,7 +89,9 @@ class Fake:
         if verify:
             return response(self.checks.get(target, {"findings": []}))
         answer = self.answers[target]
-        if isinstance(answer, list):
+        if kind == "correction" and not (isinstance(answer, list) and answer):
+            answer = {"rules": [], "unchanged": []}
+        elif isinstance(answer, list):
             answer = answer.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -182,7 +185,7 @@ def test_invalid_logic_is_sent_back_once_and_the_valid_correction_replaces_it():
     answers["doc/c-6"] = [broken, answers["doc/c-6"]]
     fake = Fake(answers)
     result = extract_document(LEGAL, client=fake, max_workers=1, max_model_calls=3)
-    feedback = [r for r in fake.requests if r["history"]]
+    feedback = [r for r in fake.requests if r["history"] and r["target"] == "doc/c-6"]
     assert len(feedback) == 1 and "r-6.1.1" in feedback[0]["user"]
     # the first version could not be evaluated (an empty interval): the valid correction replaces it and says so
     good = next(r for r in answers_by_part()["doc/c-6"]["rules"] if r["id"] == "r-6.1.1")
@@ -192,6 +195,17 @@ def test_invalid_logic_is_sent_back_once_and_the_valid_correction_replaces_it():
     outcome = next(o for c in result.report["chunks"] for o in (c["report"].get("correction") or {}).get("outcomes", []) if o["target"] == "r-6.1.1")
     assert outcome["outcome"] == "applied" and outcome["replaced"]["require"] == rule["require"]
     assert result.report["validation"]["counts"]["invalid_logic"] == 0
+
+
+def test_the_handwritten_rules_are_never_asked_for_again_only_the_passages_they_leave_out():
+    """With a second call allowed, no part is asked about a rule that is right; those with uncited requirements are asked
+    for them, the others not at all."""
+    fake = Fake(answers_by_part())
+    result = extract_document(LEGAL, client=fake, max_workers=1, max_model_calls=2)
+    asked = [r["target"] for r in fake.requests if r["kind"] == "correction"]
+    left_out = {c["targetId"] for c in result.report["chunks"] if any(e["id"].startswith(c["targetId"]) for e in result.generation["coverage"]["uncitedNormative"])}
+    assert sorted(asked) == sorted(left_out) and 0 < len(asked) < len(result.report["chunks"])
+    assert {o["kind"] for c in result.report["chunks"] for o in c["report"]["correction"]["outcomes"]} == {"statement_missing"}
 
 
 def test_a_rule_that_is_not_valid_3_0_is_rejected_with_its_reasons_and_kept_for_the_reviewer():

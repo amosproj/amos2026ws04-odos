@@ -3,7 +3,7 @@
 It builds on what is not specific to the rule format: the document's parts and their context (`plan_chunks`, `prepare_chunk`: cross-references, incoming exceptions, scope and
 definition context, the LLM Input Builder), Bedrock, quotation-mark repair, raw-answer reports and the per-part status.
 
-Per part, with a budget of one or three model requests (`extract_part`):
+Per part, with a budget of one, two or three model requests (`extract_part`):
 
 1. **Extraction** (always): the 3.0 system prompt and the shared vocabulary. The answer quotes, per rule, the words it
    read (`reading`) before the logic; its two write forms (`forbid`, `exists`) are turned into plain 3.0 here.
@@ -11,9 +11,10 @@ Per part, with a budget of one or three model requests (`extract_part`):
    (`odos.rule_json.validate`, with the Legal JSON, restricted to the part).
 3. **Source check** (budget three): an independent request that reads the part's source against its rules and returns
    defects with quotes (`odos.llm.extraction.verification`). Only grounded findings count, and only as claims.
-4. **Correction** (budget three, only if 2. or 3. found something): one request that returns a patch for the named
+4. **Correction** (budget two or three, only if a check found something): one request that returns a patch for the named
    rules and scopes; a corrected record replaces the original only if it passes the guards
-   (`odos.llm.extraction.correction`). Every other rule stays exactly as extracted.
+   (`odos.llm.extraction.correction`). Every other rule stays exactly as extracted. With a budget of two it names only
+   what shows an error in the logic itself (`correction.DECISIVE`) and passages no rule states.
 
 An unreadable first answer costs one request of the budget (a repair request); the source check is then skipped in
 favour of the correction when deterministic problems exist. Every raw answer is kept in the part's report
@@ -65,7 +66,10 @@ from odos.llm.extraction.vocabulary import Merged, Part, Vocabulary, consolidate
 
 log = logging.getLogger("odos.llm.extraction.runner")
 
-WORKFLOW_VERSION = 4  # 4: one planner within an answer budget, bounded recovery, the executed plan stored (2026-12-09)
+# 4: one planner within an answer budget, bounded recovery, the executed plan stored (2026-12-09)
+# 5: safe repairs of the answer (`recovery`), a budget of two requests, a cached system prompt (2026-12-23)
+WORKFLOW_VERSION = 5
+CALL_BUDGETS = (1, 2, 3)  # model requests per part, see the module docstring
 MAX_PARALLEL_PARTS = 4
 # bounded recovery: at most this many replacement targets per run, one level (a replacement is never divided again);
 # each costs up to `max_model_calls` requests
@@ -332,10 +336,11 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                  ontology=None, terms=None) -> tuple[Part, list, dict]:
     """Extract one part. Returns the part, its rejected candidates and its report (with every raw answer).
 
-    `max_model_calls` 1: the extraction and the deterministic checks. 3: also the source check and one correction
-    request (see the module docstring); fewer requests are sent when there is nothing to check or to correct."""
-    if max_model_calls not in (1, 3):
-        raise ValueError("max_model_calls must be 1 or 3")
+    `max_model_calls` 1: the extraction and the deterministic checks. 2: also one correction where a check found an
+    error in the logic. 3: also the source check, and a correction of what either found (see the module docstring);
+    fewer requests are sent when there is nothing to check or to correct."""
+    if max_model_calls not in CALL_BUDGETS:
+        raise ValueError("max_model_calls must be 1, 2 or 3")
     request, findings = prepare_chunk(legal, chunk, client.config, ontology=ontology, terms=terms)  # target and context; size check below
     request = replace(request, user=prompt.user_message(request.user))  # the 3.0 header line: the answer format
     vocabulary_text = vocabulary.prompt_text()
@@ -443,17 +448,19 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
     outside = {r.get("id") for r in ruleset["rules"] if any(not _owns(chunk, s.element) for s, _ in model.all_sources(r))}
     requested = correction.problems(part_findings, rejected, ruleset, cites_other_parts=outside)
     report["rounds"][-1]["problems"] = [f"{p['kind']} {p['target']} {p['path']}: [{p['code']}] {p['message']}" for p in requested]
+    requested = correction.to_send(requested, max_model_calls)
 
     # 3. source check: only with a request left for the correction it may ask for, or when nothing else needs one
     checks = []
     remaining = max_model_calls - len(responses)
     usable = bool(part.rules or part.scopes) and not incomplete
     # what became of the source check, always stated: performed, unreadable (asked, answer not usable), not_sent
-    # (asked for, but stopped or failed), skipped (no request left, or nothing usable to check), not_planned (one call)
-    verification_report = {"performed": False, "status": "not_planned" if max_model_calls == 1 else "skipped",
-                           "reason": "one call per part: no source check" if max_model_calls == 1 else
+    # (asked for, but stopped or failed), skipped (no request left, or nothing usable to check), not_planned (budget below three)
+    planned = max_model_calls == 3
+    verification_report = {"performed": False, "status": "skipped" if planned else "not_planned",
+                           "reason": f"at most {max_model_calls} call(s) per part: no source check" if not planned else
                            "no usable rules to check" if not usable else "the repair of an unreadable answer used the request"}
-    if usable and (remaining >= 2 or (remaining == 1 and not requested)):
+    if planned and usable and (remaining >= 2 or (remaining == 1 and not requested)):
         user = verification.request(target_structure, ruleset)
         response, entry = ask("verify", user, system_text=verification.SYSTEM)
         if response is None:
@@ -473,12 +480,12 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                                        "meaning": "Claims of a model about rules it read against the source. A grounded finding "
                                                   "quotes the source; it is checked by the correction or by the reviewer. No "
                                                   "finding does not confirm a rule."}
-            requested = correction.problems(part_findings, rejected, ruleset, checks, outside)
+            requested = correction.to_send(correction.problems(part_findings, rejected, ruleset, checks, outside), max_model_calls)
 
     # 4. correction: a patch for the named records, taken only where it passes the guards
     outcomes: list[dict] = []
-    # a missing scope is asked for also when the part has nothing else (an applicability provision read as no rule)
-    if requested and (part.rules or part.scopes or rejected or any(p["kind"] == "scope_missing" for p in requested)) \
+    # a missing scope or statement is asked for also when the part has nothing else (its provision was read as no rule)
+    if requested and (part.rules or part.scopes or rejected or any(p["kind"] in ("scope_missing", "statement_missing") for p in requested)) \
             and len(responses) < max_model_calls and not incomplete:
         user = prompt.CORRECTION.format(problems=correction.problem_lines(requested))
         response, entry = ask("correction", user, [("user", request.user), ("assistant", first_answer.text)])
@@ -508,6 +515,10 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
             except (OutputParseError, ValueError) as error:
                 entry["parseError"] = str(error)
                 outcomes = [{"target": None, "kind": "reply", "outcome": "rejected", "reason": f"the correction could not be read: {error}"}]
+            except Exception as error:  # the first answer is valid and paid for: an error in weighing its correction never costs it
+                log.exception("the correction of %s could not be applied", chunk.id)
+                outcomes = [{"target": None, "kind": "reply", "outcome": "rejected",
+                             "reason": f"the correction could not be applied ({type(error).__name__}); the first answer is kept"}]
             entry["outcomes"] = outcomes
             part_findings, ruleset = check(part)
 
@@ -528,10 +539,18 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
     rejected += [{"index": None, "id": d.get("name"), "kind": "scope", "reasons": d.get("reasons", []),
                   "candidate": d.get("candidate"), "part": chunk.id}
                  for d in notes.get("declarationsRejected", []) if d.get("kind") == "scopes" and d.get("name") not in kept_scopes]
+    asked = [r for r in report["rounds"] if r["mode"] == "correction"]
     taken = [o for o in outcomes if o["outcome"] == "applied"]
-    correction_report = {"requested": len({(p["kind"], p["target"]) for p in requested}) if outcomes else 0,
+    correction_report = {"requested": len({(p["kind"], p["target"]) for p in requested}) if asked else 0,
+                         # the request failed, or its answer could not be used: the first answer stands as it is
+                         "failed": int(any("requestFailed" in r for r in asked) or any(o["kind"] == "reply" for o in outcomes)),
                          "applied": len(taken), "suggested": sum(o["outcome"] == "suggested" for o in outcomes),
-                         "rejected": sum(o["outcome"] == "rejected" for o in outcomes),
+                         # of the applied ones: records whose form was repaired, records that now state something else,
+                         # and records written beside them (one may state several passages)
+                         "technical": sum(bool(o.get("technical")) for o in taken),
+                         "changed": sum(bool(o.get("changes")) for o in taken),
+                         "added": len({r for o in taken for r in o.get("rules") or []}) + len({o["scope"] for o in taken if o.get("scope")}),
+                         "rejected": sum(o["outcome"] == "rejected" and o["kind"] != "reply" for o in outcomes),
                          "declined": sum(o["outcome"] in ("declined", "not_returned") for o in outcomes),
                          "outcomes": outcomes}
     modes = [r["mode"] for r in report["rounds"] if "rawResponse" in r]
@@ -720,9 +739,10 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                      max_model_calls: int = 1, planned_chunks=None, should_stop=None, on_stage=None,
                      on_request=None, budget: Budget | None = None, recover: bool = True, ontology=None, terms=None) -> ExtractionResult:
     """Extract the document's parts concurrently and merge them into one Rule JSON 3.0 rule set. `budget`: the planning
-    budget (default: from the client's answer limit); `recover`: divide and extract again a part cut off at a token limit."""
-    if type(max_model_calls) is not int or max_model_calls not in (1, 3):
-        raise ValueError("max_model_calls must be 1 or 3")
+    budget (default: from the client's answer limit); `recover`: divide and extract again a part cut off at a token limit;
+    `terms`: the document's defined terms (default: `document_terms` of the Legal JSON)."""
+    if type(max_model_calls) is not int or max_model_calls not in CALL_BUDGETS:
+        raise ValueError("max_model_calls must be 1, 2 or 3")
     began = time.perf_counter()
     client = client or BedrockClient()
     vocabulary = vocabulary or Vocabulary()
@@ -923,7 +943,8 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                     "open": sum(v.get("open", 0) for v in verified),
                     "meaning": "A second reading of the source by a model. Its grounded findings were sent to the correction or "
                                "stand on their rules as questions for the reviewer; none is a verdict, and no finding confirms a rule."}
-    corrections = {k: sum(c.get(k, 0) for c in corrected) for k in ("requested", "applied", "suggested", "rejected", "declined")}
+    corrections = {k: sum(c.get(k, 0) for c in corrected)
+                   for k in ("requested", "failed", "applied", "technical", "changed", "added", "suggested", "rejected", "declined")}
     suggestions = correction_suggestions(entries, merged, ruleset)
     tokens_in = sum(e.get("report", {}).get("inputTokens", 0) for e in entries)
     tokens_out = sum(e.get("report", {}).get("outputTokens", 0) for e in entries)
@@ -957,7 +978,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     timing = {"extractionSeconds": round(merge_started - submitted, 4), "mergeSeconds": round(time.perf_counter() - merge_started, 4),
               "totalSeconds": round(time.perf_counter() - began, 4)}
     workflow = {"outcome": outcome, "modelCalls": calls, "schemaValid": not any(f["code"] == "schema" for f in report_v.findings),
-                "maxModelCallsPerChunk": max_model_calls, "maxFeedbackRoundsPerChunk": 1 if max_model_calls == 3 else 0,
+                "maxModelCallsPerChunk": max_model_calls, "maxFeedbackRoundsPerChunk": 1 if max_model_calls > 1 else 0,
                 "sourceCheck": source_check, "corrections": corrections,
                 "stopped": bool(should_stop and should_stop()), "workflowVersion": WORKFLOW_VERSION, "ruleJsonVersion": "3.0",
                 "strategy": "definitions_first" if len(waves) > 1 else "parallel_provisions", "maxWorkers": workers,
@@ -992,7 +1013,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                   **cache, "workflow": workflow, "coverage": cov, "rulesWithIssues": [{"id": r} for r in invalid],
                   "consolidated": [{k: c[k] for k in ("rule", "restatement", "sources")} for c in consolidated],
                   "entitiesDeclaredBySystem": merged.implied,
-                  # corrections that would change what a rule or scope states: for the reviewer, never applied
+                  # corrections of what a rule or scope states that were not taken over: for the reviewer to decide
                   "correctionSuggestions": suggestions,
                   "counts": {"proposed": len(merged.rules) + len(rejected_rules) + len(consolidated), "consolidated": len(consolidated),
                              "accepted": len(merged.rules) - len(invalid),

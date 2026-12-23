@@ -355,7 +355,8 @@ JSON_REPAIR = ("Your answer could not be read as one JSON answer ({error}). Repl
                'Escape every double quote inside a string as \\".')
 
 CORRECTION_HEADER = "CORRECT THE RECORDS LISTED BELOW"
-CORRECTION = (CORRECTION_HEADER + ". Checks of your answer found these problems. `rule` / `scope` and the path locate each. "
+CORRECTION = (CORRECTION_HEADER + ". Checks of your answer found these problems. `rule` / `scope` and the path locate each; "
+              "`passage` names text of the target that no rule states. "
               "[check] and [schema] problems come from deterministic checks; [source check] ones from a second reading of the "
               "source, which can be wrong.\n{problems}\n\n"
               "Problems marked \"unconfirmed\" come from word patterns that no second reading confirmed and are often false "
@@ -363,8 +364,8 @@ CORRECTION = (CORRECTION_HEADER + ". Checks of your answer found these problems.
               "The wording of the source is the only authority. Reply with ONE JSON object "
               '{{"entities":{{}},"facts":{{}},"scopes":[],"rules":[],"unchanged":[]}} and nothing else (first character {{, last '
               "character }}; no explanation before or after it: a reason belongs in `unchanged`):\n"
-              "- It contains ONLY the rules and scopes listed above (and a scope the problems say is missing), each complete and under its own id, and only the entities "
-              "and facts you ADD. Every other rule stays as it is: do not repeat it. Never change a name that is already "
+              "- It contains ONLY the rules and scopes listed above, each complete and under its own id, what the problems say is "
+              "missing or needs a rule of its own, each under a NEW id, and only the entities and facts you ADD. Every other rule stays as it is: do not repeat it. Never change a name that is already "
               "declared; declare a new one.\n"
               "- For each record, read its cited sentence again to its end, write `reading` first, then the logic. Correct "
               "what the problem names and keep everything else of the record: its sources, values, conditions and exceptions.\n"
@@ -378,6 +379,11 @@ CORRECTION = (CORRECTION_HEADER + ". Checks of your answer found these problems.
               "- A requirement that another rule of its provision replaces where it is not met gets that case as an exception "
               "(`when`: the case, effect `replace`, `require`: what must hold instead). A word that says which kind of the "
               "demanded object is meant is a yes/no fact or class of that object in `require`.\n"
+              "- For a `passage`, write the rule or definition it states as in your answer, with the passage as its primary source; one "
+              "that states nothing of its own (it only introduces, explains or repeats) goes into `unchanged` as "
+              '{{"passage": id, "reason": …}}.\n'
+              "- What the text adds to the requirement for a case (\"on request also …\") is a rule of its own with the case as `when`: "
+              "write it and take it out of the rule that lists it as an exception.\n"
               "- An exception releases objects by what they are, never by their not meeting the requirement: \"… genügt nicht\", "
               "\"… erfüllt diese Anforderung nicht\" or \"does not satisfy this requirement\" confirms the requirement and is no exception.\n"
               "- If a problem is wrong because the record already says what the wording says, leave the record out and add "

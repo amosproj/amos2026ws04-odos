@@ -1,11 +1,12 @@
 """The conservative correction policy of Rule JSON 3.0 (`odos.llm.extraction.correction`) and the false positives the final
 replay of 2026-12-04 left open, on invented records of the fictional boat-house ordinance of `test_v3_fidelity`.
 
-A correction is applied by itself only when it is a technical repair: what the record states is the same (subject,
-actor, scope, modality, conditions, exceptions, thresholds, relations and the requirement), only how it is written or
-quoted changes. Every other correction, an additive one too, is kept as a suggestion for the reviewer and the original
-record stays with its findings. A correction that only rewrites the documentation of a semantic finding hides it and is
-rejected; a correction that is not valid Rule JSON 3.0 is rejected with its reasons."""
+A technical repair is applied: what the record states is the same (subject, actor, scope, modality, conditions,
+exceptions, thresholds, relations and the requirement), only how it is written or quoted changes. So is an addition that
+a confirmed problem asked for, marked for the reviewer. A correction that restates a sound record otherwise is kept as a
+suggestion and the original stays with its findings. A correction that only rewrites the documentation of a semantic
+finding hides it and is rejected; a correction that is not valid Rule JSON 3.0 is rejected with its reasons. (Records
+that could not be evaluated, or that a check shows to be wrong: `test_v3_second_call`.)"""
 
 from __future__ import annotations
 

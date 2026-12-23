@@ -155,7 +155,7 @@ def reprocess(report: dict, legal_json: dict, generation: dict | None = None) ->
                            region=first.get("region") or generation.get("region") or BedrockConfig.region)
     calls = report.get("maxModelCallsPerChunk", 1)
     client = StoredAnswers(report, config)
-    from odos.llm.extraction.runner import extract_document
+    from odos.llm.extraction.runner import CALL_BUDGETS, extract_document
     from odos.llm.extraction.vocabulary import Vocabulary
     given = report.get("vocabularyDeclarations") or {}
     vocabulary = Vocabulary(given.get("entities") or {}, given.get("facts") or {}, ["stored run"])
@@ -163,7 +163,7 @@ def reprocess(report: dict, legal_json: dict, generation: dict | None = None) ->
     scope = report.get("scope")
     result = extract_document(legal_json, client=client, max_workers=1, vocabulary=vocabulary, budget=budget,
                               element_ids=scope if isinstance(scope, list) else None,
-                              max_model_calls=calls if calls in (1, 3) else 1, planned_chunks=planned)
+                              max_model_calls=calls if calls in CALL_BUDGETS else 1, planned_chunks=planned)
     if client.mismatch:
         raise StoredRunMismatch(client.mismatch)
     version = first.get("promptVersion") or generation.get("promptVersion")
