@@ -15,7 +15,7 @@ from odos.llm.extraction.incremental import NOT_FOUND, merge_previous
 from odos.llm.extraction.results import ExtractionResult
 from odos.llm.extraction.vocabulary import Part, Vocabulary, merge
 from odos.rule_json.model import walk
-from odos.rule_json.review import scope_key, sha256
+from odos.rule_json.review import dependency_sha256, scope_dependency_sha256, scope_key, sha256
 from odos.rule_json.validate import validate
 
 from .records import ENTITIES, document, f, op, q, quantity, yes_no
@@ -409,3 +409,114 @@ def test_a_fact_that_gets_its_known_name_is_renamed_where_it_is_read_through_a_v
     assert read == expected and "bauteil.masse" in merged.facts and "bauteil.gewicht" not in merged.facts
     found = validate({"schemaVersion": "3.0", "document": ruleset()["document"], "entities": merged.entities, "facts": merged.facts, "rules": merged.rules}, LEGAL)
     assert "undeclared_fact" not in {x["code"] for x in found.findings}
+
+
+# ── one name declared in two ways ─────────────────────────────────────────────────────────────────────────────────────
+def classes(*values):
+    return {"label": "Klasse", "type": "enum", "values": list(values)}
+
+
+def is_class(value):
+    return op("==", f("seil.klasse"), value)
+
+
+def two_runs(known, first, declared, second, **options):
+    """A rule on ropes of each run that reads `seil.klasse`, declared as `known` in the first run and as `declared` in the second."""
+    first, second = rule("r-1", 1, subject="seil", require=first), rule("r-2", 2, subject="seil", require=second)
+    result = again(ruleset(first, facts={**FACTS, "seil.klasse": known}), second, facts={**FACTS, "seil.klasse": declared},
+                   decisions={"r-1": decided(first)} if options.pop("accepted", False) else {}, **options)
+    return result, by_id(result)["r-2"]["require"], [c for c in result.generation["incremental"]["vocabularyConflicts"] if c["name"] == "seil.klasse"]
+
+
+YES_NO, LOAD = {"label": "Klasse", "type": "boolean"}, {"label": "Klasse", "type": "quantity", "unit": "kN"}
+
+
+@pytest.mark.parametrize("known, first, declared, second, expected", [
+    (YES_NO, f("seil.klasse"), LOAD, op(">=", f("seil.klasse"), q(22, "kN")), op(">=", f("seil.klasse_2"), q(22, "kN"))),
+    (classes("1", "2"), is_class("1"), classes("Klasse 1", "Klasse 2"), is_class("Klasse 2"), op("==", f("seil.klasse_2"), "Klasse 2")),  # two scales
+    (LOAD, op(">=", f("seil.klasse"), q(22, "kN")), {"label": "Klasse", "type": "number"}, op(">=", f("seil.klasse"), 3), op(">=", f("seil.klasse_2"), 3)),
+])
+@pytest.mark.parametrize("accepted", [True, False])
+def test_a_fact_whose_rules_cannot_be_read_with_the_known_declaration_gets_a_name_of_its_own(known, first, declared, second, expected, accepted):
+    """Under the common name the new rule would be invalid, and the declaration of the first rule must not change."""
+    result, require, conflicts = two_runs(known, first, declared, second, accepted=accepted)
+    assert require == expected and by_id(result)["r-1"]["require"] == first and not result.generation["counts"]["invalid"]
+    assert result.header["facts"]["seil.klasse"] == known and result.header["facts"]["seil.klasse_2"] == declared
+    assert [v["name"] for c in conflicts for v in c["variants"]] == ["seil.klasse_2"]
+    assert "seil.klasse_2" in by_id(result)["r-2"]["review"]["ambiguities"][0]["text"]
+    third = again({**result.header, "rules": result.rules, "_generation": result.generation}, rule("r-9", 3, subject="seil", require=second),
+                  facts={**FACTS, "seil.klasse": declared})
+    assert by_id(third)["r-9"]["require"] == expected  # a third run that declares it so means the same second fact
+
+
+def test_a_second_fact_the_run_itself_declares_keeps_its_name():
+    first, load = rule("r-1", 1, subject="seil", require=f("seil.klasse")), {**LOAD, "label": "Bruchlast"}
+    second = rule("r-2", 2, subject="seil", require=op("and", op(">=", f("seil.klasse"), q(22, "kN")), op(">=", f("seil.klasse_2"), q(9, "kN"))))
+    result = again(ruleset(first, facts={**FACTS, "seil.klasse": YES_NO}), second, facts={**FACTS, "seil.klasse": LOAD, "seil.klasse_2": load})
+    assert [c["args"][0]["fact"] for c in by_id(result)["r-2"]["require"]["args"]] == ["seil.klasse_3", "seil.klasse_2"]
+    assert result.header["facts"]["seil.klasse_2"] == load and result.header["facts"]["seil.klasse_3"] == LOAD
+
+
+def test_a_definition_of_a_fact_declared_in_another_way_gets_the_name_too():
+    first = rule("r-1", 1, subject="seil", require=f("seil.klasse"))
+    second = {"id": "d-2", "type": "definition", "src": ["doc/par-1/abs-2"], "text": TEXTS[1], "defines": "seil.klasse",
+              "means": op("*", f("seil.dicke"), 2), "review": {"status": "draft"}}
+    result = again(ruleset(first, facts={**FACTS, "seil.klasse": YES_NO}), second, facts={**FACTS, "seil.klasse": {**LOAD, "unit": "mm"}})
+    definition = by_id(result)["d-2"]
+    assert definition["defines"] == "seil.klasse_2" and "kept as seil.klasse_2" in str(definition["review"]["ambiguities"])
+    assert result.generation["counts"]["invalid"] == 0
+
+
+def test_a_difference_every_rule_can_be_read_with_needs_no_second_name():
+    result, require, conflicts = two_runs(LOAD, op(">=", f("seil.klasse"), q(22, "kN")), {**LOAD, "unit": "N"}, op("<=", f("seil.klasse"), q(30000, "N")))
+    assert require["args"][0] == f("seil.klasse") and "seil.klasse_2" not in result.header["facts"] and conflicts[0]["fields"] == ["unit"]
+
+
+def test_lists_with_a_value_in_common_are_one_scale_unless_a_decision_depends_on_the_list():
+    known, declared = classes("A", "B"), classes("B", "C")
+    result, require, conflicts = two_runs(known, is_class("A"), declared, is_class("C"))
+    assert require == is_class("C") and result.header["facts"]["seil.klasse"]["values"] == ["A", "B", "C"] and not conflicts
+    result, require, _ = two_runs(known, is_class("A"), declared, is_class("C"), accepted=True)
+    assert require == op("==", f("seil.klasse_2"), "C") and result.header["facts"]["seil.klasse"] == known
+    assert not result.generation["counts"]["invalid"]
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_the_supertype_a_second_run_adds_is_kept_unless_a_decision_depends_on_the_entity(accepted):
+    """Without it, a rule on ropes that reads a fact of all equipment is invalid."""
+    before, equipment = ruleset(THICK), {"ausruestung": {"label": "Ausrüstung"}, "seil": {"label": "Seil", "is": "ausruestung"}}
+    tested = rule("r-2", 2, subject="seil", require=f("ausruestung.geprueft"))
+    result = ExtractionResult(rules=[tested], generation={"runId": "a" * 32, "coverage": {"scope": ["doc/par-1/abs-2"]}, "counts": {}}, report={}, header={
+        "entities": equipment, "facts": yes_no(("ausruestung.geprueft", "geprüft"))})
+    merge_previous(result, before, {"extractionId": "first", "rules": {"r-1-1": decided(THICK)} if accepted else {}}, LEGAL)
+    assert result.header["entities"]["seil"] == ({"label": "Seil"} if accepted else equipment["seil"])
+    assert result.generation["rulesWithIssues"] == ([{"id": "r-2"}] if accepted else [])
+
+
+def test_no_decision_lapses_because_a_second_run_declares_more():
+    """Where a term is defined and which other classes there are changes nothing an accepted rule or scope says."""
+    graded = {**FACTS, "seil.klasse": classes("A", "B"), "matte.klasse": classes("A", "B")}
+    first = rule("r-1", 1, subject="seil", require=is_class("A"))
+    before = ruleset(first, facts=graded, scopes=[SHOWS])
+    defined = {name: {**d, "src": "doc/par-1/abs-3"} for name, d in {**graded, "matte.klasse": classes("A", "B", "C")}.items()}
+    result = again(before, MATS, rule("r-5", 2, subject="matte", require=op("==", f("matte.klasse"), "C")), facts=defined,
+                   decisions={"r-1": decided(first)}, scope_decisions={scope_key("s-1"): decided(SHOWS)})
+    after = {**result.header, "rules": result.rules}
+    assert dependency_sha256(after, "r-1") == dependency_sha256(before, "r-1")
+    assert scope_dependency_sha256(after, "s-1") == scope_dependency_sha256(before, "s-1")
+    assert after["facts"]["matte.klasse"]["values"] == ["A", "B", "C"] and after["facts"]["matte.hoehe"]["src"]  # nobody decided on these
+
+
+def test_a_suggestion_reads_the_fact_under_the_name_its_rule_reads_it():
+    heavier = rule("r-2", 2, subject="seil", require=op(">=", f("seil.klasse"), q(30, "kN")))
+    result, require, _ = two_runs(YES_NO, f("seil.klasse"), LOAD, op(">=", f("seil.klasse"), q(22, "kN")), correctionSuggestions=[suggestion(heavier)])
+    assert result.generation["correctionSuggestions"][0]["record"]["require"]["args"][0] == require["args"][0] == f("seil.klasse_2")
+
+
+def test_which_part_of_a_run_keeps_the_name_does_not_depend_on_their_order():
+    lengths = [Part(key, i, {"seil": ENTITIES["seil"]}, {"seil.klasse": LOAD}, [], [rule(f"r-{key}", 1, subject="seil", require=op(">=", f("seil.klasse"), q(n, "kN")))])
+               for i, (key, n) in enumerate((("a", 22), ("b", 30)))]
+    flag = Part("c", 2, {"seil": ENTITIES["seil"]}, {"seil.klasse": YES_NO}, [], [rule("r-c", 2, subject="seil", require=f("seil.klasse"))])
+    results = [merge(parts) for parts in ([*lengths, flag], [flag, *lengths])]
+    turned = merge([Part(p.key, 9 - p.order, p.entities, p.facts, [], p.rules) for p in [*lengths, flag]])
+    assert {next(r for r in m.rules if r["id"] == "r-c")["require"]["fact"] for m in [*results, turned]} == {"seil.klasse_2"}

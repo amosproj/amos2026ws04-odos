@@ -11,6 +11,9 @@ canonical JSON order), never on position. It never merges two names:
 - the same name declared with a different type, unit, value set, item entity, supertype or concept is a conflict:
   one declaration is kept (by the rule above), every variant is reported, and each rule of a part that declared a losing
   variant gets a review ambiguity (`about: "term"`);
+- a fact whose rules cannot be read with the declaration that is kept is another fact: it gets a name of its own (`_apart`);
+- what a declaration leaves out and another one adds is no conflict: a supertype and further values of an enum are added,
+  but never to a declaration that a person's decision depends on (`Vocabulary.fixed`);
 - different names that may mean the same (same label, symbol or concept) are reported as possible synonyms only;
 - names of the vocabulary are never changed, so IDs stay stable across runs.
 
@@ -70,6 +73,7 @@ class Vocabulary:
     facts: dict = field(default_factory=dict)
     sources: list[str] = field(default_factory=list)  # where it came from (for the report)
     guessed: set[str] = field(default_factory=set)  # facts no answer declared (see `Part`)
+    fixed: set[str] = field(default_factory=set)  # names whose declaration a decision depends on: it stays word for word
 
     @classmethod
     def from_rulesets(cls, *rulesets: tuple[str, dict | None]) -> Vocabulary:
@@ -139,13 +143,16 @@ class Merged:
     relations_as_sets: list = field(default_factory=list)  # relations the rules only count or quantify: collections
     listed_values: list = field(default_factory=list)  # compared values written as the kept enum lists them
     guessed: set = field(default_factory=set)  # facts no part and no vocabulary declared: declared by the system
+    apart: dict = field(default_factory=dict)  # part -> {name it declared: name of its own} (`_apart`)
 
     def follow(self, suggestion: dict, target: str) -> dict:
-        """A correction kept for the reviewer in the names of this rule set (`unified`), for its record `target`."""
+        """A correction kept for the reviewer in the names of this rule set (`unified`, `apart`), for its record `target`."""
         from odos.llm.extraction.answer_names import Renaming
 
         entity_map, fact_map = ({n: u["into"] for u in self.unified if u["kind"] == kind for n in u["names"] if n != u["into"]}
                                 for kind in ("entity", "fact"))
+        for part in [self.origin[target]] if target in self.origin else self.apart:
+            fact_map.update(self.apart.get(part, {}))
         names = Renaming(entity_map, fact_map, self.entities, self.facts)
         declared = suggestion.get("declarations") or {}
         return {**suggestion, "target": target, "record": {**names.rewrite(suggestion["record"], top=True), "id": target},
@@ -181,9 +188,10 @@ def _ancestors(declarations):
 
 
 def _choose(name: str, variants: dict[str, dict], keys: tuple[str, ...], vocabulary: dict, kind: str,
-            conflicts: list, above=None) -> tuple[dict, set[str]]:
+            conflicts: list, above=None, fixed: bool = False) -> tuple[dict, set[str]]:
     """The declaration kept for `name` and the parts whose declaration means something else (`above`: `_agrees`). A
-    declaration whose unit is none makes every rule on the fact invalid: it gives way to any other."""
+    declaration whose unit is none makes every rule on the fact invalid: it gives way to any other. The one kept gains what
+    the others add without contradicting it (where the term is defined, the supertype of an entity), unless it is `fixed`."""
     meanings = {part: _semantic(decl, keys) for part, decl in sorted(variants.items())}
     usable = any(not no_unit(decl) for decl in variants.values())
     given = None if usable and no_unit(vocabulary.get(name)) else vocabulary.get(name)
@@ -198,8 +206,13 @@ def _choose(name: str, variants: dict[str, dict], keys: tuple[str, ...], vocabul
         reason = "majority" if len(ranked) == 1 or support[ranked[0]] > support[ranked[1]] else "canonical order"
     exact = [decl for part, decl in variants.items() if canonical(meanings[part]) == canonical(kept)]
     # the vocabulary's own label and source stay: IDs and their wording are stable
-    chosen = copy.deepcopy({**(min(exact, key=canonical) if exact else {}), **(given or {})})
+    chosen = copy.deepcopy(given) if fixed and given else copy.deepcopy({**(min(exact, key=canonical) if exact else {}), **(given or {})})
     losers = {part for part, meaning in meanings.items() if not _agrees(kept, meaning, above)}
+    if above and "is" not in chosen and not fixed:  # without it a rule could not read the facts of the supertype
+        told = {m["is"] for m in meanings.values() if "is" in m and m["is"] != name and name not in above(m["is"])}
+        told = {t for t in told if not any(t in above(other) for other in told)}
+        if len(told) == 1:
+            chosen["is"] = told.pop()
     if losers:
         by_meaning: dict[str, list[str]] = defaultdict(list)
         for part, meaning in meanings.items():
@@ -443,12 +456,131 @@ def _declared_goes_first(parts: list[Part], vocabulary: Vocabulary) -> tuple[lis
                 guessed=vocabulary.guessed - declared)
 
 
+def _is_enum(decl) -> bool:
+    return isinstance(decl, dict) and decl.get("type") == "enum" and isinstance(decl.get("values"), list)
+
+
+def _all_values(lists: list[list]) -> list:
+    """The values of several lists, each once (1 and "1" are one), in the order given."""
+    by_text: dict[str, object] = {}
+    for value in (v for values in lists for v in values):
+        by_text.setdefault(value_text(value), value)
+    return list(by_text.values())
+
+
+def _one_scale(parts: list[Part], vocabulary: Vocabulary) -> tuple[list[Part], Vocabulary, list[dict]]:
+    """Lists of values declared under one name that have a value in common are one scale, of which each answer lists what its
+    own text compares ("2" to "5", where another one also has "1a" and "1b"): the declaration gets them all, the
+    vocabulary's first. Not one that a decision depends on. Lists without a common value stay as they are."""
+    lists: dict[str, list[list]] = defaultdict(list)
+    for facts in [*(p.facts for p in parts), vocabulary.facts]:
+        for name, decl in facts.items():
+            if _is_enum(decl) and name not in vocabulary.fixed:
+                lists[name].append(decl["values"])
+    scales, shared = {}, []
+    for name, found in sorted(lists.items()):
+        known = (vocabulary.facts.get(name) or {}).get("values")
+        found.sort(key=lambda v: (v != known, -len(v), [str(x) for x in v]))
+        scale = [found[0]]
+        while more := [v for v in found if v not in scale and {*map(value_text, v)} & {*map(value_text, _all_values(scale))}]:
+            scale += more
+        values = _all_values(scale)
+        if any(len(_all_values([v])) < len(values) for v in scale):
+            scales[name] = values
+            shared.append({"facts": [name], "values": values, "widened": [name]})
+
+    def widened(facts: dict) -> dict:
+        return {n: {**d, "values": scales[n]} if n in scales and _is_enum(d) and {*map(value_text, d["values"])} <= {*map(value_text, scales[n])} else d
+                for n, d in facts.items()}
+    if not scales:
+        return parts, vocabulary, []
+    return [replace(p, facts=widened(p.facts)) for p in parts], replace(vocabulary, facts=widened(vocabulary.facts)), shared
+
+
+def _apart(parts: list[Part], vocabulary: Vocabulary, conflicts: list) -> tuple[list[Part], dict[str, dict[str, str]]]:
+    """One name for two facts: the rules of a part that declares it differently cannot be read with the declaration that is
+    kept (a length where that one says yes or no, the values of another scale). The part's fact gets a name of its own,
+    `<name>_2`, with an open point on each rule that names it; under the common name these rules were invalid. A difference
+    every rule can be read with (mm and m) needs none and is only reported (`_choose`)."""
+    from odos.rule_json.validate import validate
+
+    all_entities = {**{n: d for p in parts for n, d in p.entities.items()}, **vocabulary.entities}
+    all_facts = {**{n: d for p in parts for n, d in p.facts.items()}, **vocabulary.facts}
+    readings: dict[str, list[tuple[dict, set[str]]]] = {}
+
+    def broken(records: list[dict], entities: dict, facts: dict) -> set[tuple]:
+        rules, scopes = (copy.deepcopy([r for r in records if ("type" in r) is is_rule]) for is_rule in (True, False))
+        listed_values(rules, scopes, entities, facts)
+        found = validate({"schemaVersion": "3.0", "document": {}, "entities": entities, "facts": facts, "rules": rules, "scopes": scopes}).findings
+        return {(f["code"], f.get("rule"), str(f.get("path"))) for f in found if f["category"] == "invalid_logic"}
+
+    def readable(part: Part, name: str, kept: dict) -> bool:
+        """Whether the declaration that is kept makes no record of the part invalid that is valid with its own."""
+        entities, facts = {**all_entities, **part.entities}, {**all_facts, **part.facts}
+        if part.key not in readings:
+            readings[part.key] = [(r, _facts_named(r, {"entities": entities, "facts": facts}))
+                                  for r in [*part.rules, *part.scopes] if isinstance(r, dict)]
+        readers = [r for r, named in readings[part.key] if name in named]
+        # what these records name and the relations that lead to it: all declarations of a large document would take seconds
+        consulted = set().union(*(named for _, named in readings[part.key] if name in named))
+        facts = {n: d for n, d in facts.items() if n in consulted or isinstance(d, dict) and "items" in d}
+        return not readers or not broken(readers, entities, {**facts, name: kept}) - broken(readers, entities, facts)
+
+    taken = {n: (canonical(_semantic(d, FACT_KEYS)), normalise_label(d.get("label"))) for n, d in all_facts.items() if isinstance(d, dict)}
+    own: dict[str, dict[str, str]] = defaultdict(dict)
+    for name in sorted(n for n in taken if any(n in p.facts for p in parts)):
+        variants = {p.key: p.facts[name] for p in parts if isinstance(p.facts.get(name), dict)}
+        kept = _choose(name, variants, FACT_KEYS, vocabulary.facts, "fact", [])[0]
+        known = {canonical(_semantic(d, FACT_KEYS)) for d in (kept, vocabulary.facts.get(name)) if isinstance(d, dict)}
+        others: dict[str, list[str]] = defaultdict(list)
+        for part in parts:
+            if part.key in variants and (said := canonical(_semantic(variants[part.key], FACT_KEYS))) not in known and not readable(part, name, kept):
+                others[said].append(part.key)
+        for said, keys in sorted(others.items()):
+            fact = said, normalise_label(variants[keys[0]].get("label"))
+            declared = {n for p in parts if p.key in keys for n in p.facts}  # a `<name>_2` of the part itself is yet another fact
+            new = next(n for n in (f"{name}_{i}" for i in range(2, len(taken) + 3)) if n not in taken or taken[n] == fact and n not in declared)
+            taken[new], meaning, other = fact, _semantic(kept, FACT_KEYS), json.loads(said)
+            conflicts.append({"kind": "fact", "name": name, "fields": sorted(k for k in FACT_KEYS if other.get(k) != meaning.get(k)), "kept": meaning,
+                              "reason": "own name", "variants": [{"declaration": other, "parts": keys, "name": new}]})
+            for key in keys:
+                own[key][name] = new
+    return [_with_own_names(p, own[p.key], all_entities, all_facts) if p.key in own else p for p in parts], dict(own)
+
+
+def _facts_named(record: dict, declared: dict) -> set[str]:
+    """The facts a record reads, and the one a definition defines."""
+    from odos.rule_json.review import read_facts
+
+    return read_facts(model.stated(record), declared) | ({record["defines"]} if isinstance(record.get("defines"), str) else set())
+
+
+def _with_own_names(part: Part, own: dict[str, str], entities: dict, facts: dict) -> Part:
+    """The part with the names `_apart` gives its facts, and an open point on each rule that names one."""
+    from odos.llm.extraction.answer_names import Renaming
+
+    mine = {own.get(n, n): d for n, d in part.facts.items()}
+    declared = {"entities": {**entities, **part.entities}, "facts": {**facts, **mine}}
+    names = Renaming({}, own, **declared)
+    rules = [names.rewrite(r, top=True) for r in part.rules]
+    for rule in rules:
+        named = _facts_named(rule, declared) if isinstance(rule, dict) else set()
+        for name, new in sorted(own.items()):
+            if new in named:
+                open_point(rule, f"{name} is declared in another way in this rule set, and this rule cannot be read with that declaration. "
+                                 f"The fact it means is kept as {new}. Check whether both are the same: then one of them is enough.")
+    return replace(part, facts=mine, rules=rules, scopes=[names.rewrite(s, top=True) for s in part.scopes])
+
+
 def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
     vocabulary = vocabulary or Vocabulary()
     parts = sorted(parts, key=lambda p: (p.order, p.key))
     parts, unified = unify(parts, vocabulary)
     parts, vocabulary = _declared_goes_first(parts, vocabulary)
-    renamed, conflicts = [], []
+    renamed: list[dict] = []
+    conflicts: list[dict] = []
+    parts, vocabulary, one_scale = _one_scale(parts, vocabulary)
+    parts, apart = _apart(parts, vocabulary, conflicts)
 
     # IDs first: a rule or scope ID that two parts use for different content is made unique (references follow)
     rule_map = _unique_ids([(p.key, r) for p in parts for r in p.rules if isinstance(r, dict)], "rule", renamed)
@@ -493,7 +625,7 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
         above = _ancestors([(n, d) for n, by_part in declared.items() for d in by_part.values()]
                            + list(vocabulary.entities.items())) if kind == "entity" else None
         for name in sorted(declared):
-            target[name], lost = _choose(name, declared[name], keys, vocab, kind, conflicts, above)
+            target[name], lost = _choose(name, declared[name], keys, vocab, kind, conflicts, above, name in vocabulary.fixed)
             if lost:
                 losers[f"{kind}:{name}"] = lost
 
@@ -528,7 +660,7 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
     from_vocabulary += _vocabulary_for_paths(rules_out, scopes_out, entities, facts, vocabulary)
     implied_relations = _declare_read_relations(rules_out, scopes_out, entities, facts)
     sets = _relations_read_as_sets(rules_out, scopes_out, entities, facts, set(vocabulary.facts))
-    shared_values = _share_enum_values(facts)
+    shared_values = one_scale + _share_enum_values(facts, vocabulary.fixed)
     listed = listed_values(rules_out, scopes_out, entities, facts)
 
     # a rule of a part whose declaration lost a conflict needs review
@@ -538,7 +670,7 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
         names |= {f"entity:{e}" for e in model.lineage(entities, rule.get("subject"))}
         for key in sorted(n for n in names if part in losers.get(n, ())):
             kind, name = key.split(":", 1)
-            conflict = next(c for c in conflicts if c["kind"] == kind and c["name"] == name)
+            conflict = next(c for c in conflicts if c["kind"] == kind and c["name"] == name and c["reason"] != "own name")
             review = rule.setdefault("review", {})
             review.setdefault("ambiguities", []).append(
                 {"about": "term", "text": f"This part declared {kind} {name} differently ({', '.join(conflict['fields'])}); "
@@ -562,7 +694,7 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
                   unified=unified, origin={r.get("id"): rule_part[id(r)] for r in rules_out if isinstance(r.get("id"), str)},
                   implied=implied, resolved=resolved, implied_relations=implied_relations, shared_values=shared_values,
                   relations_as_sets=sets, listed_values=listed,
-                  guessed=guessed)
+                  guessed=guessed, apart=apart)
 
 
 def _vocabulary_for_paths(rules: list, scopes: list, entities: dict, facts: dict, vocabulary: Vocabulary) -> list[str]:
@@ -700,24 +832,20 @@ def _relations_read_as_sets(rules: list, scopes: list, entities: dict, facts: di
     return changed
 
 
-def _share_enum_values(facts: dict) -> list[dict]:
+def _share_enum_values(facts: dict, fixed: set[str]) -> list[dict]:
     """Enums of one term share their values. Parts declare an enum with the values their own text compares ("T3" where
     another part lists "T1", "T2", "T3"); a twin value the list lacks could then never be read. Facts with the same
     property name and the same label (the document's term) get the union of the lists, longest first. Which values are
-    admissible changes, no rule does."""
+    admissible changes, no rule does; a list that a decision depends on (`fixed`) stays."""
     groups: dict[tuple[str, str], list[str]] = defaultdict(list)
     for name, decl in facts.items():
-        if isinstance(decl, dict) and decl.get("type") == "enum" and isinstance(decl.get("values"), list) and normalise_label(decl.get("label")):
+        if _is_enum(decl) and normalise_label(decl.get("label")):
             groups[(name.rsplit(".", 1)[1], normalise_label(decl.get("label")))].append(name)
     shared = []
     for (_, _), names in sorted(groups.items()):
-        lists = sorted((facts[n]["values"] for n in names), key=lambda v: (-len(v), [str(x) for x in v]))
-        by_text: dict[str, object] = {}
-        for value in (v for values in lists for v in values):
-            by_text.setdefault(value_text(value), value)
-        union = list(by_text.values())
-        missing = {n: [v for v in union if value_text(v) not in map(value_text, facts[n]["values"])] for n in names}
-        widened = sorted(n for n in names if missing[n])
+        union = _all_values(sorted((facts[n]["values"] for n in names), key=lambda v: (-len(v), [str(x) for x in v])))
+        missing = {n: [v for v in union if value_text(v) not in map(value_text, facts[n]["values"])] for n in set(names) - fixed}
+        widened = sorted(n for n, values in missing.items() if values)
         if len(names) > 1 and widened:
             for n in widened:
                 facts[n] = {**facts[n], "values": [*facts[n]["values"], *missing[n]]}

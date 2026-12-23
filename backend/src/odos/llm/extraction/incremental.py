@@ -24,9 +24,10 @@ says so in its notes when the run did read its passage. The complete previous ru
 (`previous-rules.json`), and `_generation.incremental` lists every rule that was replaced, repeated or put aside.
 
 A decision is carried into the new revision with the dependency hash it was made on. Whether it is still in force is
-decided again on the new rule set (`odos.rule_reviews`): if the new candidates change what an accepted rule depends on
-(a new derogation of it, a different declaration of a fact it reads), the acceptance is shown as stale, not carried. One
-that lapsed before stays recorded as lapsed."""
+decided again on the new rule set (`odos.rule_reviews`): if the new candidates add something an accepted rule depends on
+(a derogation that covers it or a further rule under it, a definition of a fact it reads, a further relation to an object
+it reads), the acceptance is shown as stale, not carried. The declarations it was made on stay as they are. One that
+lapsed before stays recorded as lapsed."""
 
 from __future__ import annotations
 
@@ -34,12 +35,13 @@ import copy
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable
+from dataclasses import replace
 
 from odos.llm.extraction import vocabulary as vocab
 from odos.rule_json import classification, model
 from odos.rule_json.completeness import not_selected
 from odos.rule_json.fidelity import _roots, _shares
-from odos.rule_json.review import Context, closure, effective_ruleset, read_facts, scope_key, scopes_by_id, sha256, suggestions
+from odos.rule_json.review import Context, closure, effective_ruleset, read_facts, scope_declarations, scope_key, scopes_by_id, sha256, suggestions
 from odos.rule_json.statement import statement
 from odos.rule_json.validate import coverage, validate
 
@@ -369,17 +371,20 @@ def _suggestions(previous: dict, result, rules: _Merge, scopes: _Merge, merged: 
     return list(out.values())
 
 
-def _still_needed(previous: dict, rules: _Merge, scopes: _Merge, edits: dict[str, dict]) -> tuple[dict, dict]:
+def _still_needed(previous: dict, rules: _Merge, scopes: _Merge, edits: dict[str, dict], decided: set[str]) -> vocab.Vocabulary:
     """The previous declarations without those only replaced drafts needed: the new run declares its own names for what
     it states instead, and an outdated declaration of the same name must not overrule them. What a kept record needs is
-    what its decision is bound to (`review.closure`), for the record itself and for the version a reviewer made of it."""
+    what its decision is bound to (`review.closure`), for the record itself and for the version a reviewer made of it. What
+    a decision is bound to (`decided`: the review keys) is fixed: a changed declaration would make the decision lapse."""
     kept = {**previous, "rules": rules.kept, "scopes": scopes.kept}
-    needed_facts, needed, named = set(), set(), set()
+    needed_facts, needed, named, fixed = set(), set(), set(), set()
     for version in (kept, effective_ruleset(kept, edits)):
         context = Context(version)
         closures = [closure(version, r["id"], context=context) for r in version["rules"] if isinstance(r.get("id"), str)]
         needed_facts |= set().union(set(), *(c.facts for c in closures), *(read_facts(s, version) for s in version["scopes"]))
         needed |= set().union(set(), *(c.entities for c in closures))
+        fixed |= set().union(set(), *(c.facts | c.entities for c in closures if c.rule in decided),
+                             *(names for s in version["scopes"] if scope_key(str(s.get("id"))) in decided for names in scope_declarations(version, s)))
         named |= {r.get(k) for r in [*version["rules"], *version["scopes"]] for k in ("subject", "actor", "defines")}
     known = effective_ruleset(previous, edits)  # with what an edit took over from a suggestion
     gone = [r for r in [*previous.get("rules", []), *(previous.get("scopes") or [])]
@@ -390,7 +395,8 @@ def _still_needed(previous: dict, rules: _Merge, scopes: _Merge, edits: dict[str
     named |= {n.split(".", 1)[0] for n in declared} | {d.get("items") for d in declared.values() if isinstance(d, dict)}
     needed |= set().union(set(), *(model.lineage(entities, n) for n in named if isinstance(n, str)))
     orphans = {r.get(k) for r in gone for k in ("subject", "actor", "defines")} | {n.split(".", 1)[0] for n in dropped}
-    return {n: d for n, d in entities.items() if n in needed or n not in orphans}, declared
+    entities = {n: d for n, d in entities.items() if n in needed or n not in orphans}
+    return replace(vocab.Vocabulary.from_rulesets(("previous", {"entities": entities, "facts": declared})), fixed=fixed)
 
 
 def _carried(entry: dict | None, record: dict, extraction: str | None) -> dict | None:
@@ -421,13 +427,11 @@ def merge_previous(result, previous: dict, reviews: dict, legal: dict | None = N
     lost = _note_not_found(rules, result.generation.get("coverage") or {})
 
     edits = {key: e["effectiveRule"] for key, e in {**decisions, **scope_decisions}.items() if isinstance(e.get("effectiveRule"), dict)}
-    entities, facts = _still_needed(previous, rules, scopes, edits)
-    known = vocab.Vocabulary.from_rulesets(("previous", {"entities": entities, "facts": facts}))
-    merged = vocab.merge([vocab.Part("previous", 0, entities, facts, scopes.kept, []),
-                          vocab.Part("revision", 1, after["entities"], after["facts"], scopes.added, rules.added)], known)
-
     carry = {key: entry for key, record in [*((r.get("id"), r) for r in rules.kept), *((scope_key(s["id"]), s) for s in scopes.kept)]
              if (entry := _carried({**decisions, **scope_decisions}.get(key), record, (reviews or {}).get("extractionId")))}
+    known = _still_needed(previous, rules, scopes, edits, {str(key) for key in carry})
+    merged = vocab.merge([vocab.Part("previous", 0, known.entities, known.facts, scopes.kept, []),
+                          vocab.Part("revision", 1, after["entities"], after["facts"], scopes.added, rules.added)], known)
 
     result.rules = rules.kept + merged.rules
     result.header = {**result.header, "entities": merged.entities, "facts": merged.facts}

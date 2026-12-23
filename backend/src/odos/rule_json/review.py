@@ -111,15 +111,20 @@ def unresolved_exclusions(scope: dict) -> list[int]:
             if any("unresolved" in n for n, _ in model.walk({"u": u}))]
 
 
+def scope_declarations(ruleset: dict, scope: dict) -> tuple[set[str], set[str]]:
+    """The facts and entities a decision on a scope depends on."""
+    read = read_facts({k: v for k, v in scope.items() if k != "text"}, ruleset)
+    owners = {n.split(".", 1)[0] for n in read} | ({scope["subject"]} if isinstance(scope.get("subject"), str) else set())
+    return read, set().union(set(), *(set(model.lineage(ruleset.get("entities", {}) or {}, e)) for e in owners))
+
+
 def scope_dependency_sha256(ruleset: dict, scope_id: str) -> str:
     """The hash a decision on a scope is bound to: the scope (without `text`) and the declarations of the facts and
     entities it reads."""
     scope = scopes_by_id(ruleset).get(scope_id) or {}
     facts = ruleset.get("facts", {}) or {}
     entities = ruleset.get("entities", {}) or {}
-    read = read_facts({k: v for k, v in scope.items() if k != "text"}, ruleset)
-    owners = {n.split(".", 1)[0] for n in read} | ({scope["subject"]} if isinstance(scope.get("subject"), str) else set())
-    lineage = set().union(set(), *(set(model.lineage(entities, e)) for e in owners))
+    read, lineage = scope_declarations(ruleset, scope)
     return sha256({"version": HASH_VERSION, "scope": {k: v for k, v in scope.items() if k != "text"},
                    "facts": {n: facts.get(n) for n in sorted(read)}, "entities": {e: entities.get(e) for e in sorted(lineage)}})
 
