@@ -212,6 +212,11 @@ def test_a_part_the_wording_ties_to_its_whole_or_a_part_of_several_kinds_of_whol
     assert "part_without_whole" in codes([WHOLE, part("Stufen müssen trittsicher sein.")], "r-p", facts=facts)
 
 
+def test_two_kinds_of_objects_that_each_hold_the_other_are_no_part_and_whole():
+    facts = {**FACTS, "stufe.treppen": {"label": "Treppen, zu denen die Stufe gehört", "type": "collection", "items": "treppe"}}
+    assert "part_without_whole" not in codes([WHOLE, part("Jede Stufe der Treppe muss trittsicher sein.")], "r-p", facts=facts)
+
+
 # ── wording patterns and values ───────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("text, alternative", [
     ("Die Nutzung der Treppe muss im Brandfall ausreichend lang möglich sein.", False),

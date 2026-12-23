@@ -286,6 +286,14 @@ def together(a, b, facts: dict) -> str:
     return "yes"
 
 
+def implies(a, b, negated: bool = False) -> bool:
+    """Whether condition `b` (`negated`: its opposite) holds in every case in which `a` holds, by the logic alone. False
+    when `a` never holds, and when the cases are too many to compare."""
+    cases, against = [c for c in dnf(a) if _consistent(c)], dnf(b, negate=not negated)
+    return bool(cases) and max(len(cases), len(against)) < MAX_DISJUNCTS \
+        and not any(_consistent(x + y) for x, y in product(cases, against))
+
+
 # ── logic checks ────────────────────────────────────────────────────────────────────────────────────────────────────
 def _same_state(a, b, facts: dict) -> bool:
     """Whether two expressions state the same thing: the same expression, or two yes/no facts of one object whose names

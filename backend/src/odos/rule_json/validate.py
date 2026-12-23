@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from odos.rule_json import completeness, fidelity, list_coverage, semantics, statement_coverage
+from odos.rule_json import completeness, fidelity, list_coverage, meaning, semantics, statement_coverage
 from odos.rule_json import units as U
 from odos.rule_json.model import (
     LEAVES, ParentOf, Source, Targets, all_sources, default_parent, derived_facts, fact_of, facts_used, governing_scopes, is_a, lineage,
@@ -188,8 +188,8 @@ class Validator:
                     self.add("invalid_logic", "fact_of_other_entity",
                              f"fact {name} belongs to {owner}, which is neither the subject {subject}, a type of it, nor reached through a relation: "
                              f"declare the relation the text names or presupposes between them (a fact of {subject} with type relation and "
-                             f"items {owner}) and read the fact through it ({subject}.<relation>.{'.'.join(name.split('.')[1:])}), or make "
-                             f"{owner} the subject when the requirement is about it", path, node=node)
+                             f"items {owner}) and read the fact through it ({subject}.<relation>.{'.'.join(name.split('.')[1:])}). Only when the "
+                             f"rule demands something of the {owner} itself, make {owner} the subject", path, node=node)
         if not parts[0].startswith("$") and len(rest) > 1 and name in self.facts:
             self.used.add(name)  # declared as written (a dotted name such as machine.control_system.safe)
             return name, self.facts[name]
@@ -502,6 +502,7 @@ class Validator:
         self._duplicates_and_conflicts()
         semantics.check(self)
         completeness.logic(self)
+        meaning.check(self)
         if self.legal:
             self._sources()
         self._one_finding_per_value()
@@ -527,7 +528,9 @@ class Validator:
             if isinstance(rule.get("require"), bool) and rule.get("modality") != "may":
                 self.add("invalid_logic", "constant_requirement",
                          "the requirement is a constant: nothing is checked. State what is required (a comparison, evidence, "
-                         "an action, a judgement), or keep the wording as `unresolved`.", ("require",))
+                         "an action, a judgement), or keep the wording as `unresolved`."
+                         + (" The wording allows something only in the case that `when` holds: that case is what is required."
+                            if "when" in rule and semantics.RESTRICTED.search(str(rule.get("text"))) else ""), ("require",))
             self.expect_bool(rule.get("when"), ("when",), subject, {})
             for i, e in enumerate(rule.get("exceptions", [])):
                 self._exception(rule, e, ("exceptions", i))
@@ -578,7 +581,9 @@ class Validator:
         declared = self.fact_type(name, ("defines",), None, None, {})
         if not self.compatible(kind, declared):
             self.add("invalid_logic", "definition_type", f"{name} is declared as {decl.get('type')} {decl.get('unit', '')}".rstrip()
-                     + f" but defined as a {kind.kind} value{' of ' + U.describe(kind.dim) if kind.kind == 'num' else ''}", ("means",))
+                     + f" but defined as a {kind.kind} value{' of ' + U.describe(kind.dim) if kind.kind == 'num' else ''}"
+                     + (". A class given value by value is one definition: `means` {\"cases\": [{\"when\": the criteria, \"then\": the "
+                        "value}, …]}, all its values together" if decl.get("type") == "enum" and kind.kind == "bool" else ""), ("means",))
         if name in facts_used(rule["means"]):
             self.add("invalid_logic", "cycle", f"{name} is defined in terms of itself", ("means",))
 
@@ -605,8 +610,11 @@ class Validator:
             self.add("invalid_logic", "missing_require", f"{e.get('effect')} exception without its own requirement", path, node=e)
         if e.get("effect") in ("not_applicable", "review") and "require" in e:
             self.add("invalid_logic", "unused_require", f"{e.get('effect')} exception carries a requirement that is never used", path, node=e)
-        if e.get("effect") == "not_applicable" and "when" in rule and _same(e.get("when"), rule.get("when")):
-            self.add("invalid_logic", "self_disabling", "exception condition equals the rule's own condition: the rule disables itself", path, node=e)
+        if e.get("effect") == "not_applicable" and "when" in rule and (
+                _same(e.get("when"), rule["when"])
+                or e.get("when") is not True and not e.get("exceptions") and completeness.implies(rule["when"], e.get("when"))):
+            self.add("invalid_logic", "self_disabling", "the exception holds in every case the rule applies to: the rule disables itself. Its "
+                     "condition belongs to the exception only.", path, node=e)
         if e.get("effect") == "alternative" and _same(e.get("require"), rule.get("require")):
             self.add("potential_issue", "same_alternative", "alternative requirement is identical to the main requirement", path, node=e)
         if e.get("effect") == "review":
@@ -871,7 +879,9 @@ class Validator:
                     nodes[n["id"]] = n
                     parent[n["id"]] = above
                     visit(n.get("children"), n["id"])
-        visit(legal.get("structure"))
+        structure = legal.get("structure")
+        visit(structure)
+        introducing = list_coverage.introducing(structure)
         # a sentence is a sentence of the element it stands in and of every element around that one: the text after
         # a list is an element of its own inside the Absatz whose sentences it continues
         sentence_elements: dict[str, set[str]] = {}
@@ -906,6 +916,7 @@ class Validator:
                     self.add("potential_issue", "informative_primary", f"cites informative {nodes[s.element].get('type')} {s.element} as its wording", element=s.element)
             if rule.get("type") == "definition":
                 self._definition_values(rule, source, language, cited_by, numbers_of)
+                meaning.rest_of_cases(self, rule, [source.text_of(u) for u in sorted(source.units_cited(_citations(rule)))], lang)
             if rule.get("type") != "requirement":
                 continue
             cited = cited_by[id(rule)]
@@ -920,6 +931,9 @@ class Validator:
             semantics.condition_as_requirement(self, rule, cited, source, nodes, lang)
             semantics.inverted_limit(self, rule, cited, source, lang)
             semantics.condition_not_in_logic(self, rule, cited, source, lang)
+            meaning.exceptions_of_parts(self, rule, nodes)
+            meaning.examples(self, rule, introducing)
+            meaning.limit_boundary(self, rule, cited, source, lang)
             # a sentence several rules share: each holds its part of the values ("h mindestens …, a mindestens …")
             shared = [(cited_by[id(r)] & cited, numbers_of[id(r)]) for r in requirements if r is not rule and cited_by[id(r)] & cited]
             missing = [q.text for q in stated_quantities(text, language, source) if not _matches(q, values)
@@ -934,6 +948,7 @@ class Validator:
                 if modality in ("should", "should_not") and re.search(binding, text, re.I) and not re.search(recommend, text, re.I):
                     self.add("potential_issue", "modality_wording", "the wording is binding, the modality a recommendation")
         self._rule = None
+        meaning.neighbours(self, parent, source, lang)
         fidelity.check(self, fidelity.wording_of(legal))
         completeness.check_sources(self, legal)
         self.report.coverage = coverage(self.rs, legal, self.scope, rejected=self.rejected, exclude=self.exclude)

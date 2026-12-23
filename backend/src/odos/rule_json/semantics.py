@@ -34,11 +34,15 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
+from typing import NamedTuple
 
+from odos.rule_json.list_coverage import LIST_TYPES
 from odos.rule_json.model import (
-    all_sources, derived_facts, lineage, primary_elements, related, scope_exceptions, scope_parts, scope_reaches, scope_relations,
-    scope_restricts, sources, unlinked_requirements, walk,
+    OPPOSITE, TURNED, all_sources, as_list, derived_facts, lineage, primary_elements, related, scope_exceptions, scope_parts, scope_reaches,
+    scope_relations, scope_restricts, sources, unlinked_requirements, walk,
 )
+from odos.rule_json.source_units import to_base
 
 QUANTIFIER = {
     "de": re.compile(r"\b(?i:jede[rsnm]?|alle[nrs]?|sämtliche[nrs]?)\s+(?:[a-zäöüß][\w-]*\s+){0,2}([A-ZÄÖÜ][\w-]*)"),
@@ -65,7 +69,6 @@ OPENING = {
     "en": re.compile(r"^\W*(?:if|provided\s+that|where|when)\b", re.I),
 }
 CLAUSE_END = re.compile(r"[;:]|[.!?](?:\s|$)|,\s")
-LIST_ITEM_TYPES = frozenset({"number", "letter", "point", "subpoint", "item", "list_item", "indent"})
 NEGATION = re.compile(r"\b(?:nicht|kein\w*|not|no|never)\b", re.I)
 AGGREGATES = {"all", "any", "none", "count", "sum", "min", "max"}  # each aggregate states "every …" of its collection
 _ENDING = re.compile(r"(?:en|er|es|n|s|e)$")
@@ -363,9 +366,11 @@ def _part_without_whole(v, rule: dict, requirements: list[dict]) -> None:
     ("jedes Druckgerät der Baugruppe", "bei Baugruppen …"), or when the part is a part of several kinds of whole (steps
     of a stair and of a ladder). A part that only one kind of whole has needs no `all` over the whole."""
     subject = rule.get("subject")
+    # parts, not associations: two kinds of objects that each hold the other (a lift its shaft, a shaft its lifts) are neither
+    linked = {decl.get("items") for name, decl in v.facts.items() if isinstance(decl, dict) and name.split(".", 1)[0] == subject}
     wholes = sorted({name.split(".", 1)[0] for name, decl in v.facts.items() if isinstance(decl, dict)
-                     and decl.get("type") == "collection" and decl.get("items") == subject  # parts, not associations
-                     and name.split(".", 1)[0] != subject})
+                     and decl.get("type") == "collection" and decl.get("items") == subject
+                     and name.split(".", 1)[0] != subject} - linked)
     if not wholes:
         return
     roots = {"/".join(e.split("/")[:2]) for e in primary_elements(rule)}
@@ -441,7 +446,7 @@ def list_items(v, holder: dict, body, nodes: dict, path: tuple, rule=...) -> Non
     def check(cited: list[str], logic, where: tuple) -> None:
         lists: dict[str, set[str]] = {}
         for element in cited:
-            if (nodes.get(element) or {}).get("type") in LIST_ITEM_TYPES:
+            if (nodes.get(element) or {}).get("type") in LIST_TYPES:
                 lists.setdefault(element.rsplit("/", 1)[0], set()).add(element)
         items = max((len(group) for group in lists.values()), default=0)
         count, unresolved = _conditions(logic)
@@ -479,7 +484,7 @@ def condition_as_requirement(v, rule: dict, cited: set[str], source, nodes: dict
     for unit in sorted(cited):
         text = source.text_of(unit)
         element = source.element_of(unit)
-        parent = (nodes.get(element.rsplit("/", 1)[0]) or {}).get("text") if (nodes.get(element) or {}).get("type") in LIST_ITEM_TYPES else None
+        parent = (nodes.get(element.rsplit("/", 1)[0]) or {}).get("text") if (nodes.get(element) or {}).get("type") in LIST_TYPES else None
         # a list whose introduction ends with the conjunction ("…, wenn sie"): every item is a condition
         introduced = bool(parent and re.search(pattern.pattern + r"(?:\s+[\w-]+){0,3}\s*[:,]?\s*$", parent, re.I))
         for q in stated_quantities(text, language, source):
@@ -507,57 +512,126 @@ def condition_not_in_logic(v, rule: dict, cited: set[str], source, language: str
         return
     if any(isinstance(a, dict) and a.get("about") == "condition" for a in (rule.get("review") or {}).get("ambiguities") or []):
         return
-    texts = [str(rule.get("text") or ""), *(source.text_of(u) for u in sorted(cited))]
-    opening = next((t for t in texts if pattern.search(t)), None)
+    own = str(rule.get("text") or "")
+    opening = next((t for t in [own, *(_own_part(source.text_of(u), own) for u in sorted(cited))] if pattern.search(t)), None)
     if opening:
         v.add("potential_issue", "condition_not_in_logic",
               f"the sentence opens with a condition ({opening[:70]!r}…), but the rule has no `when`: it would apply in "
               "every case. State the condition as `when`, or as `unresolved` when it cannot be expressed.", ("when",))
 
 
-# the wording of a limit, by the side it permits: a maximum permits up to it, a minimum from it
+def _own_part(sentence: str, text: str) -> str:
+    """The part of a sentence of several duties ("Wenn A, muss B; C darf nicht …") that a rule's own text restates: a
+    condition governs the part it opens."""
+    from odos.rule_json.fidelity import _roots
+    parts, words = [p for p in sentence.split(";") if p.strip()], _roots(text)
+    return max(parts, key=lambda p: len(_roots(p) & words)) if len(parts) > 1 and words else sentence
+
+
+# the wording of a limit by the side it permits (a maximum permits its value and less, a minimum its value and more): what
+# stands before the value ("höchstens 15 m", "bis zu einer Höhe von 15 m") and what stands after it ("15 m … nicht überschreiten")
+_OF = {"de": r"(?:\s+(?:ein\w*|der|die|das)\s+(?:[^\W\d]+\s+){1,3}von)?", "en": r"(?:\s+(?:an?|the)\s+(?:[^\W\d]+\s+){1,3}of)?"}
+_BETWEEN = r"(?:[^\W\d]+\s+){0,3}"
 LIMIT = {
-    "de": {"max": re.compile(r"\b(?:höchstens|maximal|nicht\s+mehr\s+als|bis\s+zu|nicht\s+überschreiten|überschreiten\s+nicht)\b", re.I),
-           "min": re.compile(r"\b(?:mindestens|wenigstens|nicht\s+weniger\s+als|nicht\s+unterschreiten|unterschreiten\s+nicht)\b", re.I)},
-    "en": {"max": re.compile(r"\b(?:at\s+most|not\s+more\s+than|no\s+more\s+than|not\s+exceed(?:ing)?|up\s+to|a\s+maximum\s+of)\b", re.I),
-           "min": re.compile(r"\b(?:at\s+least|not\s+less\s+than|no\s+less\s+than|a\s+minimum\s+of)\b", re.I)},
+    "de": {"max": (r"(?:höchstens|maximal|bis\s+zu|nicht\s+über|überschreiten\s+nicht|"
+                   r"nicht\s+(?:mehr|größer|höher|länger|breiter|tiefer|schwerer|später)\s+als)" + _OF["de"],
+                   _BETWEEN + r"nicht\s+über(?:schreiten|steigen|schritten)"),
+           "min": (r"(?:mindestens|wenigstens|nicht\s+unter|unterschreiten\s+nicht|"
+                   r"nicht\s+(?:weniger|kleiner|niedriger|kürzer|schmaler|leichter|früher)\s+als)" + _OF["de"],
+                   _BETWEEN + r"nicht\s+unterschr(?:eiten|itten)")},
+    "en": {"max": (r"(?:at\s+most|up\s+to|a\s+maximum\s+of|not\s+exceed(?:ing)?|not\s+(?:be\s+)?(?:above|over)|"
+                   r"(?:not|no)\s+(?:be\s+)?(?:more|greater|higher|longer|wider|deeper|heavier|later)\s+than)" + _OF["en"],
+                   _BETWEEN + r"not\s+be\s+exceeded"),
+           "min": (r"(?:at\s+least|a\s+minimum\s+of|not\s+(?:be\s+)?(?:below|under)|"
+                   r"(?:not|no)\s+(?:be\s+)?(?:less|fewer|smaller|lower|shorter|narrower|lighter|earlier)\s+than)" + _OF["en"], r"(?!)")},
 }
 # the side a comparison of a value with a literal states: fact <= literal states the maximum side
 PERMITTED_SIDE = {"<=": "max", "<": "max", ">=": "min", ">": "min"}
-FLIPPED = {"<=": ">=", "<": ">", ">=": "<=", ">": "<"}
+# what a thing must stand ("loads up to 5 kN"): the end of a range, no maximum of what is measured of the thing
+RANGE = re.compile(r"(?:bis|up\s+to|a\s+maximum)\b", re.I)
+
+
+class Beside(NamedTuple):
+    """Words that stand next to a quantity: the pattern they match, and both in the text."""
+    key: str
+    wording: str
+    start: int
+    stop: int
+
+
+def beside(text: str, quantity: str, patterns: dict[str, tuple[str, str]]) -> list[Beside | None]:
+    """For each mention of a quantity in a text, which of the `patterns` ({key: (what stands before it, what stands after
+    it)}) stands directly next to it, or None."""
+    out: list[Beside | None] = []
+    at = text.find(quantity)
+    while at >= 0:
+        end, found = at + len(quantity), None
+        for key, (pre, post) in patterns.items():
+            before, after = re.search(rf"\b(?:{pre})\s+$", text[max(0, at - 80):at], re.I), re.match(rf"\s*(?:{post})\b", text[end:end + 80], re.I)
+            if before or after:
+                start, stop = at - len(before.group(0)) if before else at, end + len(after.group(0)) if after else end
+                found = Beside(key, text[start:stop], start, stop)
+                break
+        out.append(found)
+        at = text.find(quantity, end)
+    return out
+
+
+def with_literal(node: dict) -> tuple[str, float, str | None] | None:
+    """(operator, value, unit) of a comparison of something with a number, as read with the number on its right side."""
+    from odos.rule_json.validate import _number
+    op, args = node.get("op"), as_list(node.get("args"))
+    literals = [i for i, a in enumerate(args) if _number(a) or isinstance(a, dict) and _number(a.get("value")) and "fact" not in a]
+    if op not in PERMITTED_SIDE or len(args) != 2 or len(literals) != 1:
+        return None
+    value = args[literals[0]]
+    op = op if literals[0] == 1 else TURNED[op]
+    return (op, float(value), None) if _number(value) else (op, float(value["value"]), value.get("unit"))
+
+
+def states(quantity, value: float, unit: str | None) -> bool:
+    """Whether a quantity of the wording is the number of a comparison. A number without a unit is a count or a share, no
+    quantity with a unit ("Seile von 5 m Länge … an mindestens 5 Stellen")."""
+    from odos.rule_json.validate import _matches
+    counted = unit is None and quantity.unit is not None and (to_base(1, quantity.unit) or ("",))[0] != "ratio"
+    return not counted and _matches(quantity, [(value, unit)])
+
+
+def _demanded(node, negated: bool, path: tuple = ()) -> Iterator[tuple[dict, tuple]]:
+    """The comparisons that must each hold for an expression to hold (`negated`: for its opposite), as they then read, with
+    their paths. Not those that decide only together with something else: the condition in "every part of at least 5 m is
+    marked" demands no length."""
+    op, args = (node.get("op"), as_list(node.get("args"))) if isinstance(node, dict) else (None, [])
+    if op in PERMITTED_SIDE:
+        yield {**node, "op": OPPOSITE[op]} if negated else node, path
+    elif op in ("not", "none") or op in ("all", "any", "or" if negated else "and"):
+        for i, arg in enumerate(args):
+            yield from _demanded(arg, negated != (op in ("not", "none")), (*path, "args", i))
 
 
 def inverted_limit(v, rule: dict, cited: set[str], source, language: str) -> None:
-    """A prohibition whose forbidden state is the side of a limit its wording permits. Only a comparison of a value with
-    a literal that the cited wording states inside the same clause as a maximum or minimum phrase is reported."""
+    """A rule on the other side of a limit than its wording: a prohibition of what a maximum permits ("höchstens 15 m" as
+    `must_not` of `<= 15`), or a duty to exceed it ("darf 15 m nicht überschreiten" as `must` of `> 15`). Reported is only
+    a comparison with a value next to which the cited wording has the words of a maximum or minimum."""
     from odos.rule_json.source_text import stated_quantities
-    from odos.rule_json.validate import _matches, _number
-    patterns = LIMIT.get(language)
-    if not patterns or rule.get("modality") not in PROHIBITIONS:
+    patterns, modality = LIMIT.get(language), rule.get("modality")
+    if not patterns or modality not in (*PROHIBITIONS, "must", "should"):
         return
     texts = [source.text_of(u) for u in sorted(cited)]
     for body, path in _requirements_of(rule):
-        for node, where in walk(body):
-            op, args = node.get("op"), node.get("args")
-            if op not in PERMITTED_SIDE or not isinstance(args, list) or len(args) != 2:
+        # what an alternative demands suffices, also in a prohibition
+        forbids = modality in PROHIBITIONS and not (path[0] == "exceptions" and rule["exceptions"][path[1]].get("effect") == "alternative")
+        for node, where in _demanded(body, forbids):
+            op, value, unit = with_literal(node) or (None, 0.0, None)
+            if op is None:
                 continue
-            literal = [i for i, a in enumerate(args) if _number(a) or (isinstance(a, dict) and _number(a.get("value")) and "fact" not in a)]
-            if len(literal) != 1:
-                continue
-            side = PERMITTED_SIDE[op if literal[0] == 1 else FLIPPED[op]]
-            value = args[literal[0]]
-            numbers = [(float(value), None)] if _number(value) else [(float(value["value"]), value.get("unit"))]
-            for text in texts:
-                for q in stated_quantities(text, language, source):
-                    if not _matches(q, numbers):
-                        continue
-                    at = text.find(q.text)
-                    start = max((m.end() for m in CLAUSE_END.finditer(text[:at])), default=0)
-                    end = next((at + len(q.text) + m.start() for m in CLAUSE_END.finditer(text[at + len(q.text):])), len(text))
-                    if patterns[side].search(text[start:end]):
-                        v.add("potential_issue", "inverted_limit",
-                              f"the wording states {q.text!r} as a {'maximum' if side == 'max' else 'minimum'}, which is the "
-                              f"permitted side, but this {rule['modality']} forbids it: the forbidden state of a "
-                              f"{'maximum is above' if side == 'max' else 'minimum is below'} the value (or write the limit as `must`).",
-                              (*path, *where))
-                        return
+            side = PERMITTED_SIDE[op]
+            stated = [hit for text in texts for q in stated_quantities(text, language, source) if states(q, value, unit)
+                      for hit in beside(text, q.text, patterns)]
+            if stated and all(hit and hit.key != side and (forbids or not RANGE.match(hit.wording)) for hit in stated):
+                limit, wording = "maximum" if side == "min" else "minimum", next(hit.wording for hit in stated if hit)
+                v.add("potential_issue", "inverted_limit",
+                      f"the wording states the value as a {limit} ({wording!r}), and this {modality} {'forbids' if forbids else 'demands'} the "
+                      f"wrong side of it: what a {limit} permits is `{'<=' if limit == 'maximum' else '>='}` (as `must`), what it forbids is "
+                      f"`{'>' if limit == 'maximum' else '<'}` (as `must_not`).", (*path, *where))
+                return
