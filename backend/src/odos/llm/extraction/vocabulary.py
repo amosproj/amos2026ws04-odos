@@ -140,6 +140,17 @@ class Merged:
     listed_values: list = field(default_factory=list)  # compared values written as the kept enum lists them
     guessed: set = field(default_factory=set)  # facts no part and no vocabulary declared: declared by the system
 
+    def follow(self, suggestion: dict, target: str) -> dict:
+        """A correction kept for the reviewer in the names of this rule set (`unified`), for its record `target`."""
+        from odos.llm.extraction.answer_names import Renaming
+
+        names = Renaming(*({n: u["into"] for u in self.unified if u["kind"] == kind for n in u["names"] if n != u["into"]}
+                           for kind in ("entity", "fact")))
+        declared = suggestion.get("declarations") or {}
+        return {**suggestion, "target": target, "record": {**names.rewrite(suggestion["record"], top=True), "id": target},
+                "declarations": {"entities": {names.entity(n): names.rewrite(d) for n, d in (declared.get("entities") or {}).items()},
+                                 "facts": {names.fact(n): names.rewrite(d) for n, d in (declared.get("facts") or {}).items()}}}
+
 
 def _agrees(a: dict, b: dict, above=None) -> bool:
     """Two meanings agree unless they state different values for the same key: one that leaves a key out (no

@@ -155,6 +155,8 @@ def test_a_failed_part_makes_the_extraction_incomplete_and_says_what_to_do(error
     assert not any(model.within(model.primary_elements(r)[0], "doc/c-7") for r in result.rules)
     part = next(p for p in result.generation["extractionStatus"]["parts"] if p["targetId"] == "doc/c-7")
     assert action in part["actionRequired"]
+    unread = result.generation["coverage"]["notRead"]  # what nobody may call "read and not found"
+    assert unread and all(model.within(e, "doc/c-7") for e in unread)
 
 
 def test_an_unreadable_answer_is_kept_and_corrected_once_with_three_calls():

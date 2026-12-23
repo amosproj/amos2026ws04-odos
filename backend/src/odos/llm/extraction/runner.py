@@ -606,8 +606,8 @@ def coverage_scope(element_ids, chunks: list) -> list[str] | None:
 
 
 def correction_suggestions(entries: list[dict], merged: Merged, ruleset: dict) -> list[dict]:
-    """The corrections each part kept as suggestions, under the IDs the merged rule set gives their records (a record
-    the merge consolidated away has none)."""
+    """The corrections each part kept as suggestions, under the IDs and names the merged rule set gives their records (a
+    record the merge consolidated away has none)."""
     renamed = {(r.get("kind"), r.get("part"), r.get("from")): r.get("to") for r in merged.renamed}
     rules = {r.get("id") for r in ruleset.get("rules", []) if isinstance(r, dict)}
     scopes = {s.get("id") for s in ruleset.get("scopes", []) or [] if isinstance(s, dict)}
@@ -620,11 +620,9 @@ def correction_suggestions(entries: list[dict], merged: Merged, ruleset: dict) -
             target = renamed.get((o["kind"], part, o["target"]), o["target"])
             if target not in (rules if o["kind"] == "rule" else scopes):
                 continue
-            record = copy.deepcopy(o["suggestion"])
-            record["id"] = target
-            out.append({"kind": o["kind"], "target": target, "part": part, "problems": o.get("problems", []),
-                        "resolves": o.get("resolved", []), "changes": o.get("changes", []), "reason": o.get("reason"),
-                        "record": record, "declarations": o.get("declarations") or {"entities": {}, "facts": {}}})
+            out.append(merged.follow({"kind": o["kind"], "target": target, "part": part, "problems": o.get("problems", []),
+                                      "resolves": o.get("resolved", []), "changes": o.get("changes", []), "reason": o.get("reason"),
+                                      "record": o["suggestion"], "declarations": o.get("declarations")}, target))
     return out
 
 
@@ -708,8 +706,9 @@ def _recover(scoped: dict, chunks: list, finished: dict, divided: list, budget: 
     return added
 
 
-def _processed_coverage(scoped: dict, chunks: list, entries: list[dict]) -> dict:
-    """Which planned text elements a target with a complete answer owns (not: which of them a rule represents)."""
+def _processed_coverage(scoped: dict, chunks: list, entries: list[dict]) -> tuple[dict, list[str]]:
+    """Which planned text elements a target with a complete answer owns (not: which of them a rule represents), and
+    all others."""
     index = Index(scoped)
     texts = index.text_elements()
     planned, processed = set(), set()
@@ -723,7 +722,7 @@ def _processed_coverage(scoped: dict, chunks: list, entries: list[dict]) -> dict
     missing = index.sorted(planned - processed)
     return {"textElements": len(processed), "of": len(planned),
             "ratio": round(len(processed) / len(planned), 4) if planned else None,
-            "notProcessedCount": len(missing), "notProcessed": missing[:50]}
+            "notProcessedCount": len(missing), "notProcessed": missing[:50]}, missing
 
 
 def link_citations(rules: list, legal: dict) -> list[dict]:
@@ -927,7 +926,9 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
         status["applicabilityNotSelected"] = unselected
     # a superseded part's answer is not used: its text was extracted again (`recovery`)
     used = [e for e in entries if e["status"] != "superseded"]
-    processed = _processed_coverage(scoped, chunks, entries)
+    processed, unread = _processed_coverage(scoped, chunks, entries)
+    if unread:
+        cov["notRead"] = unread
     planned_coverage = plan["sourceCoverage"]
     source_coverage = {"planned": planned_coverage, "processed": processed, "semanticCompletenessVerified": False,
                        "meaning": "planned: every text element of the planned input is owned by exactly one target; "

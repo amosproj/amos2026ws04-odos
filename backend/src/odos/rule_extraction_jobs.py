@@ -326,8 +326,10 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
         raise HTTPException(422, "The selected element IDs are not part of the reduced V2 input.") from None
     except BedrockConfigError:
         raise HTTPException(503, "Amazon Bedrock model settings are not configured correctly.") from None
+    from odos.llm.extraction.incremental import outlook
     from odos.llm.extraction.runner import MAX_RECOVERY_TARGETS
     ready = sum(d["ready"] for d in details)
+    before = outlook(context["previous"], context["reviews"], lambda element: any(c.owns(element) for c in chunks))
     # worst case: the bounded recovery divides cut-off parts into at most MAX_RECOVERY_TARGETS more targets per run
     recovery_calls = (MAX_RECOVERY_TARGETS if chunks else 0) * request.maxModelCalls
     replaced = context.get("replaced")
@@ -343,6 +345,7 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
             "selectedArticleIds": [a["id"] for a in context.get("sampleArticles", [])],
             "protectedChunksSkipped": len(context["skipped"]),
             "eligibleChunks": context["eligible"], "preservedRules": len(context["previous"].get("rules", [])), "readyChunks": ready,
+            "decidedRules": before["decided"], "replaceableDrafts": before["drafts"],
             "blockedChunks": len(chunks) - ready, "canStart": ready > 0,
             "maxModelCalls": request.maxModelCalls, "maximumModelCalls": ready * request.maxModelCalls,
             "estimatedInitialInputTokens": sum(d["estimatedInputTokens"] or 0 for d in details),
