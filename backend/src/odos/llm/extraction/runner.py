@@ -57,7 +57,7 @@ from odos.llm.extraction.results import ExtractionResult, write_report
 from odos.llm.inputs.common import walk
 from odos.llm.chunking.scope import estimate_tokens
 from odos.rule_json import classification
-from odos.llm.extraction import correction, answer_names, prompt, verification
+from odos.llm.extraction import correction, answer_names, prompt, recovery, verification
 from odos.rule_json import fidelity, model, schemas
 from odos.rule_json.completeness import exclusive_class_as_condition, not_selected
 from odos.rule_json.validate import coverage, validate
@@ -176,28 +176,43 @@ def _reading(record: dict) -> None:
         record.pop("reading")
 
 
-def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: set[str]) -> tuple[Part, list[dict], dict]:
+def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: set[str],
+             known: Vocabulary | None = None) -> tuple[Part, list[dict], dict]:
     """The model's answer for one part as a `Part`: each rule schema-checked on its own (a rule that is not valid 3.0
     is kept out of the rule set, with its reasons, for the reviewer), declarations checked likewise, `review.status`
-    and `review.origin` set by the system. Nothing is renamed or repaired here."""
+    and `review.origin` set by the system. What is written in a wrong form and leaves no doubt about what it says is
+    repaired (`odos.llm.extraction.recovery`; `known`: the names declared elsewhere), and `notes.repairs` lists it."""
     data = data if isinstance(data, dict) else {}
     originals = list(rules)
     data, rules, renaming = answer_names.normalise(data, list(rules))
+    data, rules, qualified = recovery.qualify_facts(data, rules)
+    renaming["renamed"] += [*qualified, *recovery.unique_ids(rules)]
     rejected, notes = [], {"declarationsRejected": [], "contextOnlyRules": [], "contextOnlyScopes": [],
                            "identifiersNormalised": renaming["renamed"], "identifierCollisions": renaming["collisions"],
-                           "singleOperandGroups": [], "writeForms": {}}
+                           "singleOperandGroups": [], "writeForms": {}, "repairs": []}
+
+    def prepared(record: dict) -> dict:
+        """A copy of a rule or scope with its form repaired and its write forms in plain 3.0. A value of a wrong type
+        (a list where a name must stand) can stop that: the record then stays as written, for the schema check to name it."""
+        out = copy.deepcopy(record)
+        try:
+            repairs, forms = recovery.repair_form(out), write_forms(out)
+            _reading(out)
+        except (TypeError, AttributeError, KeyError, ValueError):
+            return copy.deepcopy(record)
+        notes["repairs"] += [{"kind": kind, "records": [out.get("id")]} for kind in dict.fromkeys(repairs)]
+        for form in forms:
+            notes["writeForms"][form] = notes["writeForms"].get(form, 0) + 1
+        return out
+
     kept = []
     validator = schemas.rule_validator()
     for index, (raw, rule) in enumerate(zip(originals, rules)):
         if not isinstance(raw, dict):
             rejected.append({"index": index, "id": None, "reasons": ["not a JSON object"], "candidate": raw})
             continue
-        rule = copy.deepcopy(rule)
-        for form in write_forms(rule):
-            notes["writeForms"][form] = notes["writeForms"].get(form, 0) + 1
-        _reading(rule)
-        review = rule.get("review") if isinstance(rule.get("review"), dict) else {}
-        rule["review"] = {**{k: v for k, v in review.items() if k not in ("status", "origin")}, "status": "draft", "origin": "llm"}
+        rule = prepared(rule)
+        rule["review"] = {**{k: v for k, v in model.as_dict(rule.get("review")).items() if k not in ("status", "origin")}, "status": "draft", "origin": "llm"}
         if _single_operand_groups(rule):
             notes["singleOperandGroups"].append(rule.get("id"))
         errors = sorted(validator.iter_errors(rule), key=lambda e: [str(p) for p in e.absolute_path])
@@ -227,13 +242,11 @@ def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: s
     scopes = []
     for scope in data.get("scopes") or [] if isinstance(data.get("scopes"), list) else []:
         if isinstance(scope, dict):
-            scope = copy.deepcopy(scope)
-            for form in write_forms(scope):
-                notes["writeForms"][form] = notes["writeForms"].get(form, 0) + 1
-            _reading(scope)
+            scope = prepared(scope)
         errors = list(scope_validator.iter_errors(scope)) if isinstance(scope, dict) else []
         if not isinstance(scope, dict) or errors:
-            notes["declarationsRejected"].append({"kind": "scopes", "name": scope.get("id") if isinstance(scope, dict) else None,
+            name = scope.get("id") if isinstance(scope, dict) else None
+            notes["declarationsRejected"].append({"kind": "scopes", "name": name if isinstance(name, str) else None,
                                                   "reasons": list(dict.fromkeys(schemas.describe_schema_error(e) for e in errors))[:4]
                                                   if errors else ["not a JSON object"], "candidate": scope})
         elif not any(s.role == "primary" and s.element in target_ids for s in model.sources(scope.get("src"))):
@@ -241,7 +254,12 @@ def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: s
             notes["contextOnlyScopes"].append(scope)
         else:
             scopes.append(scope)
-    return Part(key, order, declarations["entities"], declarations["facts"], scopes, kept), rejected, notes
+    known = known or Vocabulary()
+    uses = recovery.repair_uses(kept, scopes, declarations["entities"], declarations["facts"], (known.entities, known.facts))
+    notes["repairs"] += [*uses, *recovery.about_the_object_read(kept, {**known.entities, **declarations["entities"]},
+                                                                {**known.facts, **declarations["facts"]})]
+    return Part(key, order, declarations["entities"], declarations["facts"], scopes, kept,
+                {u["fact"] for u in uses if u["kind"] == "condition_declared"}), rejected, notes
 
 
 def primary_like(rule: dict, source) -> bool:
@@ -249,7 +267,8 @@ def primary_like(rule: dict, source) -> bool:
     return source.role == "primary" or (rule.get("type") == "definition" and source.role == "definition")
 
 
-_CITABLE = {"op", "lookup", "cases", "evidence", "action"}  # expression forms the schema lets carry `src`
+# what of a group its only operand takes over, and the expression forms the schema lets carry it
+_CARRIED = {"src": {"op", "lookup", "cases", "evidence", "action"}, "id": {"op", "evidence", "action", "judgement", "unresolved"}}
 
 
 def _single_operand_groups(rule: dict) -> int:
@@ -266,13 +285,14 @@ def _single_operand_groups(rule: dict) -> int:
         if not isinstance(node, dict):
             return node
         if node.get("op") in ("and", "or") and isinstance(node.get("args"), list) and len(node["args"]) == 1 \
-                and set(node) <= {"op", "args", "src"}:
+                and set(node) <= {"op", "args", "src", "id"}:
             found += 1
             only = visit(node["args"][0])
-            # the group's citation stays on what it is read as, where that form may carry one (a bare fact may not:
-            # the rule's own `src` still cites the element)
-            if "src" in node and isinstance(only, dict) and "src" not in only and _CITABLE & set(only):
-                only = {**only, "src": node["src"]}
+            # the group's citation and ID stay on what it is read as, where that form may carry them (a bare fact may
+            # not: the rule's own `src` still cites the element)
+            for key, forms in _CARRIED.items():
+                if key in node and isinstance(only, dict) and key not in only and forms & set(only):
+                    only = {**only, key: node[key]}
             return only
         return {k: visit(v) if k not in ("src", "text", "review") else v for k, v in node.items()}
 
@@ -280,9 +300,8 @@ def _single_operand_groups(rule: dict) -> int:
         if key in rule:
             rule[key] = visit(rule[key])
     if found:
-        rule["review"].setdefault("ambiguities", []).append(
-            {"about": "condition", "text": f"The model wrote {found} AND/OR group(s) with a single operand; each is read as "
-                                            "that operand. Check whether the text names a further alternative or condition."})
+        recovery.open_point(rule, f"The model wrote {found} AND/OR group(s) with a single operand; each is read as that operand. "
+                                  "Check whether the text names a further alternative or condition.", "condition")
     return found
 
 
@@ -384,7 +403,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
             repairs = parsed.repairs
             if parsed.answer_objects > 1:
                 entry["answerObjects"] = parsed.answer_objects  # a draft and a revised answer: the last one was read
-            part, rejected, notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids)
+            part, rejected, notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, vocabulary)
             if response.truncated:
                 raise ValueError("Model response reached its output token limit")
             state, incomplete = ("repaired" if repairs else "complete" if _usable(parsed.rules, parsed.data) else "empty"), False
@@ -395,7 +414,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                 repairs = error.repairs
                 if error.salvaged and accept_partial and not part.rules:
                     # the declarations and scopes complete before the defect stay with the records that use them
-                    part, rejected, notes = finalize(error.salvaged_data, error.salvaged, chunk.id, order, target_ids)
+                    part, rejected, notes = finalize(error.salvaged_data, error.salvaged, chunk.id, order, target_ids, vocabulary)
                     entry["recoveredRecords"] = len(error.salvaged)
                     entry["recoveredDeclarations"] = sorted(k for k in error.salvaged_data if k in ("entities", "facts", "scopes"))
             incomplete = True
@@ -469,7 +488,8 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                 parsed = parse_model_output(response.text)
                 if response.truncated:
                     raise ValueError("Model response reached its output token limit")
-                patch, patch_rejected, patch_notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids)
+                declared = Vocabulary({**vocabulary.entities, **part.entities}, {**vocabulary.facts, **part.facts})
+                patch, patch_rejected, patch_notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, declared)
                 declined = parsed.data.get("unchanged") if isinstance(parsed.data, dict) and isinstance(parsed.data.get("unchanged"), list) else []
                 if parsed.repairs:
                     entry["quoteRepairs"] = parsed.repairs
@@ -547,7 +567,7 @@ def _wave_vocabulary(given: Vocabulary, parts: list[Part], keys: list[str]) -> V
         return given
     merged = merge(parts, given)
     return Vocabulary({**merged.entities, **given.entities}, {**merged.facts, **given.facts},
-                      [*given.sources, *(f"definitions of {k}" for k in keys)])
+                      [*given.sources, *(f"definitions of {k}" for k in keys)], merged.guessed - given.facts.keys())
 
 
 def coverage_scope(element_ids, chunks: list) -> list[str] | None:
@@ -622,7 +642,7 @@ def _status_of_rules(status: dict, chunks: list, origin: dict, invalid: list[str
 
 
 
-def _recover(scoped: dict, chunks: list, finished: dict, recovery: list, budget: Budget, should_stop=None) -> list[int]:
+def _recover(scoped: dict, chunks: list, finished: dict, divided: list, budget: Budget, should_stop=None) -> list[int]:
     """Replace each part whose answer reached a token limit, or whose request did not fit, by the smaller targets of
     `split_target`, within `MAX_RECOVERY_TARGETS` for the run. The part's entry stays, `superseded`, without its rules:
     a cut-off answer is never used. Returns the positions of the new targets (appended to `chunks`). One level only:
@@ -657,8 +677,8 @@ def _recover(scoped: dict, chunks: list, finished: dict, recovery: list, budget:
                       "notice": f"Not used: {why}. Its text was divided and extracted again in {len(ids)} smaller targets."})
         entry.pop("actionRequired", None)
         finished[position] = (entry, None, [], None)
-        recovery.append({"targetId": chunks[position].id, "reason": "truncated" if cut else entry.get("errorType"),
-                         "replacedBy": ids})
+        divided.append({"targetId": chunks[position].id, "reason": "truncated" if cut else entry.get("errorType"),
+                        "replacedBy": ids})
     return added
 
 
@@ -758,7 +778,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                 entry["actionRequired"] = RESPONSE_ACTIONS[report["response"]]
             notices = []
             if report.get("quoteRepairs"):
-                notices.append(f"{report['quoteRepairs']} quotation mark(s) in the model's answer were repaired locally; "
+                notices.append(f"{report['quoteRepairs']} quotation mark(s) or bracket(s) in the model's answer were repaired locally; "
                                "review the rules of this part.")
             check_state = (report.get("verification") or {}).get("status")
             entry["sourceCheck"] = check_state
@@ -791,7 +811,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     waves = [waves, [i for i in range(len(chunks)) if i not in waves]] if waves and len(waves) < len(chunks) else [list(range(len(chunks)))]
     given = vocabulary
     wave_report: list[dict] = []
-    recovery: list[dict] = []
+    divided: list[dict] = []
     replacing: list[int] = []
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="rule3-part") as pool:
 
@@ -820,7 +840,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                 "entities": len(vocabulary.entities), "facts": len(vocabulary.facts), "sources": list(vocabulary.sources)}})
             run_parts(positions, vocabulary)
         # bounded recovery: a part cut off at a token limit is divided and extracted again, once
-        replacing = _recover(scoped, chunks, finished, recovery, budget, should_stop) if recover else []
+        replacing = _recover(scoped, chunks, finished, divided, budget, should_stop) if recover else []
         if replacing:
             wave_report.append({"parts": [chunks[i].id for i in replacing], "recovery": True, "vocabulary": {
                 "entities": len(vocabulary.entities), "facts": len(vocabulary.facts), "sources": list(vocabulary.sources)}})
@@ -833,7 +853,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                     entry["plan"] = chunks[position].plan_entry()
                 finished[position] = (entry, None, [], None)
         # a replacement names the part it replaces (also when it was stopped): a reprocessing makes it again
-        of = {target: item["targetId"] for item in recovery for target in item["replacedBy"]}
+        of = {target: item["targetId"] for item in divided for target in item["replacedBy"]}
         for position in replacing:
             finished[position][0]["recoveryOf"] = of[chunks[position].id]
             if finished[position][0].get("response") == "truncated":  # one level: a replacement is not divided again
@@ -914,7 +934,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                    "failedChunks": [e["targetId"] for e in entries if e["status"] == "failed"],
                    "stoppedChunks": [e["targetId"] for e in entries if e["status"] == "stopped"],
                    "partialChunks": [e["targetId"] for e in used if e.get("partial")],
-                   "recovery": {"limit": MAX_RECOVERY_TARGETS, "targets": len(chunks) - planned_targets, "parts": recovery,
+                   "recovery": {"limit": MAX_RECOVERY_TARGETS, "targets": len(chunks) - planned_targets, "parts": divided,
                                 "notPossible": [{"targetId": e["targetId"], "reason": e["recovery"]["reason"]} for e in entries
                                                 if (e.get("recovery") or {}).get("status") == "not_possible"]},
                    "sourceCoverage": source_coverage,
@@ -927,6 +947,8 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
                    "declarationsFromVocabulary": merged.from_vocabulary, "entitiesDeclaredBySystem": merged.implied,
                    "relationsDeclaredBySystem": merged.implied_relations, "enumValuesShared": merged.shared_values,
                    "relationsReadAsSets": merged.relations_as_sets, "scopeClassesAsConditions": scopes_as_condition,
+                   "answerRepairs": [*({"part": e["targetId"], **n} for e in entries
+                                       for n in e.get("report", {}).get("notes", {}).get("repairs", [])), *merged.listed_values],
                    "ruleReferencesResolved": merged.resolved,
                    "consolidatedRestatements": consolidated,
                    "contextOnlyRules": [{"chunkIndex": e["index"], "ruleIds": e["rulesWithoutTargetPrimarySource"]}

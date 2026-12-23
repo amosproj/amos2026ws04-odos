@@ -5,8 +5,8 @@ valid: one defect anywhere (an unescaped quote inside German text, a missing com
 would make the whole answer unusable. Structured output (Bedrock Converse `outputConfig.textFormat`, JSON schema) would
 make the answer parseable by construction, but it accepts only a subset of JSON Schema (no recursive schemas, no
 `oneOf`/`not`, at most 12 optional properties in all; AWS user guide "Structured outputs"), which the Rule JSON schema
-needs. Instead `parse_model_output` is conservative: strict parsing comes first, the one edit it makes is the
-QUOTATION-MARK REPAIR below, and if the answer still does not decode it raises `OutputParseError`, which carries the
+needs. Instead `parse_model_output` is conservative: strict parsing comes first, the only edits it makes are the two
+repairs below, and if the answer still does not decode it raises `OutputParseError`, which carries the
 position of the defect (never the text), the repairs made and the records that are complete JSON objects before the
 defect (`salvaged`), for the caller to decide about. Every raw answer is kept in the extraction report, never in a log.
 
@@ -16,6 +16,11 @@ this defect is repaired, and only where it is unambiguous: the decoder stopped r
 `:` in between), that string ended on an unescaped `"`, and inside it a typographic quotation is still open. That `"`
 becomes the closing mark of the open quotation (“ after „, ” after “). Each repair is listed with its position, at most
 `MAX_QUOTE_REPAIRS` per answer; valid JSON, escaped quotes and every other defect are never touched.
+
+BRACKET THAT CLOSES NOTHING. In deeply nested logic a model writes one closing bracket too many ("…]}}}],": live
+comparison of 2026-12-23, a whole correction was lost for it). Where the decoder expects the next element or the end of
+a list and finds a `}` (or, in an object, a `]`), that bracket has no partner in any reading: it becomes a blank. A
+missing bracket is not repaired: where it belongs would decide what the logic says.
 
 Whatever is recovered is only a proposal: every record still goes through the checks and schema validation of
 `odos.llm.extraction.runner`.
@@ -56,7 +61,7 @@ _STRING_ENDED_EARLY = ("Expecting ',' delimiter", "Expecting ':' delimiter", "Ex
 
 class OutputParseError(ValueError):
     """The answer is not usable JSON. `reason` and `line`/`column` locate the defect; `salvaged` are the complete
-    record objects before it, `repairs` the quotation marks repaired before giving up. No part of the answer's text is in
+    record objects before it, `repairs` the characters repaired before giving up. No part of the answer's text is in
     the message. `salvaged_data` are the members of the answer object that are complete before the defect (the
     declarations `entities`, `facts`, `scopes` come before `rules` in the answer format), without `rules`."""
 
@@ -75,7 +80,7 @@ class ParsedOutput:
     mode: str  # "exact": the answer is the JSON; "embedded": JSON with text around it (ignored)
     ignored_chars: int = 0  # characters around the JSON that were ignored (their content is not kept)
     notes: list[str] = field(default_factory=list)
-    repairs: list[dict] = field(default_factory=list)  # quotation marks repaired: position, line, column, from, to
+    repairs: list[dict] = field(default_factory=list)  # characters repaired: position, line, column, from, to
     data: dict | None = None  # the whole answer object (with entities, facts and scopes)
     answer_objects: int = 1  # complete answer objects in the reply; the last one was used
 
@@ -113,6 +118,29 @@ def _quote_repair(text: str, error: json.JSONDecodeError) -> dict | None:
         return None
     line = text.count("\n", 0, end) + 1
     return {"position": end, "line": line, "column": end - text.rfind("\n", 0, end), "from": '"', "to": closing}
+
+
+def _bracket_repair(text: str, start: int, error: json.JSONDecodeError) -> dict | None:
+    """The closing bracket at `error` that has no partner in the JSON that starts at `start`, or None."""
+    at = error.pos
+    if not error.msg.startswith("Expecting ',' delimiter") or at >= len(text) or text[at] not in "]}":
+        return None
+    open_, in_string, i = [], False, start
+    while i < at:
+        ch = text[i]
+        if in_string:
+            i += ch == "\\"
+            in_string = ch != '"'
+        elif ch == '"':
+            in_string = True
+        elif ch in "[{":
+            open_.append(ch)
+        elif ch in "]}":
+            open_.pop()  # the decoder accepted everything before `at`: every bracket there has its partner
+        i += 1
+    if in_string or not open_ or open_[-1] == {"]": "[", "}": "{"}[text[at]]:
+        return None
+    return {"position": at, "line": text.count("\n", 0, at) + 1, "column": at - text.rfind("\n", 0, at), "from": text[at], "to": " "}
 
 
 def _escaped(text: str, index: int) -> bool:
@@ -158,7 +186,7 @@ def json_objects(text: str) -> list[tuple[int, int, Any]]:
 
 def decode_object(text: str, start: int, *, repair: bool = True):
     """The JSON value that starts at `start`: (value, end, text, repairs, None), or (None, start, text, repairs, error)
-    when it does not decode. With `repair` the quotation-mark repair is applied; `text` is then the repaired text (each
+    when it does not decode. With `repair` the two repairs are applied; `text` is then the repaired text (each
     repair replaces one character by one, so positions stay)."""
     decoder, repairs = json.JSONDecoder(), []
     while True:
@@ -166,7 +194,7 @@ def decode_object(text: str, start: int, *, repair: bool = True):
             value, end = decoder.raw_decode(text, start)
             return value, end, text, repairs, None
         except json.JSONDecodeError as error:
-            fix = _quote_repair(text, error) if repair and len(repairs) < MAX_QUOTE_REPAIRS else None
+            fix = (_quote_repair(text, error) or _bracket_repair(text, start, error)) if repair and len(repairs) < MAX_QUOTE_REPAIRS else None
             if fix is None or fix["position"] < start:
                 return None, start, text, repairs, error
             text = text[:fix["position"]] + fix["to"] + text[fix["position"] + 1:]
@@ -224,7 +252,8 @@ def parse_model_output(text: str) -> ParsedOutput:
         line = body.count("\n", 0, end) + 1
         raise OutputParseError("the reply revises its answer after the JSON but holds no complete revised answer",
                                line=line, column=end - body.rfind("\n", 0, end), salvaged=[], repairs=repairs)
-    notes = [f"{len(repairs)} quotation mark(s) repaired"] if repairs else []
+    brackets = sum(r["to"] == " " for r in repairs)
+    notes = [f"{n} {what}" for n, what in ((len(repairs) - brackets, "quotation mark(s) repaired"), (brackets, "unpaired bracket(s) removed")) if n]
     if count > 1:
         notes.append(f"the reply holds {count} answer objects; the last one was used")
     if start == 0 and end == len(body):

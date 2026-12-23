@@ -62,8 +62,12 @@ def test_a_single_operand_group_is_read_as_its_operand_and_left_to_the_reviewer(
     part, rejected, notes = finalize(data, [rule], "doc/c-8", 0, {P})
     assert rejected == [] and part.rules[0]["when"] == {"fact": "fluegel.automatisch"} and notes["singleOperandGroups"] == ["r-1"]
     assert any(a["about"] == "condition" for a in part.rules[0]["review"]["ambiguities"])
-    _, rejected, _ = finalize(data, [req(when={"op": "or", "id": "c", "args": [{"fact": "fluegel.automatisch"}]})], "doc/c-8", 0, {P})
-    assert any("at least 2" in r for r in rejected[0]["reasons"])  # a group with more than op/args is not read silently
+    # an ID or citation of the group changes nothing of what it states; any other key does, and is not read silently
+    part, rejected, _ = finalize(data, [req(when={"op": "or", "id": "c", "args": [{"op": "not", "args": [{"fact": "fluegel.automatisch"}]}]})],
+                                 "doc/c-8", 0, {P})
+    assert rejected == [] and part.rules[0]["when"] == {"op": "not", "args": [{"fact": "fluegel.automatisch"}], "id": "c"}
+    _, rejected, _ = finalize(data, [req(when={"op": "or", "bounds": "[]", "args": [{"fact": "fluegel.automatisch"}]})], "doc/c-8", 0, {P})
+    assert any("at least 2" in r for r in rejected[0]["reasons"])
 
 
 def test_a_single_operand_group_that_only_adds_a_citation_keeps_the_rule_and_the_citation():

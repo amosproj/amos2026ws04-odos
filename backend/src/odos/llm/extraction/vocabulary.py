@@ -24,9 +24,10 @@ import json
 import re
 import unicodedata
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from odos.rule_json import model
+from odos.llm.extraction.recovery import listed_values, open_point, value_text
+from odos.rule_json import model, units
 
 ENTITY_KEYS = ("is", "concept")  # what makes two entity declarations mean something different
 FACT_KEYS = ("type", "unit", "values", "items", "concept")
@@ -43,12 +44,17 @@ def concept_code(value) -> str | None:
 
 
 def _semantic(decl: dict, keys: tuple[str, ...]) -> dict:
-    out = {k: decl.get(k) for k in keys if decl.get(k) is not None}
+    out: dict = {k: decl.get(k) for k in keys if decl.get(k) is not None}
     if "concept" in out and not concept_code(out["concept"]):
         del out["concept"]
     if isinstance(out.get("values"), list):
-        out["values"] = sorted(out["values"], key=canonical)
+        out["values"] = sorted(map(value_text, out["values"]))  # 1 and "1" are one value
     return out
+
+
+def no_unit(decl) -> bool:
+    """Whether a declaration names a unit that is none ("Q", the symbol of a quantity the text multiplies)."""
+    return isinstance(decl, dict) and decl.get("unit") is not None and not units.is_known(decl["unit"])
 
 
 def normalise_label(label) -> str:
@@ -63,6 +69,7 @@ class Vocabulary:
     entities: dict = field(default_factory=dict)
     facts: dict = field(default_factory=dict)
     sources: list[str] = field(default_factory=list)  # where it came from (for the report)
+    guessed: set[str] = field(default_factory=set)  # facts no answer declared (see `Part`)
 
     @classmethod
     def from_rulesets(cls, *rulesets: tuple[str, dict | None]) -> Vocabulary:
@@ -101,13 +108,15 @@ class Vocabulary:
 # ── merging the parts of a run ────────────────────────────────────────────────────────────────────────────────────────
 @dataclass
 class Part:
-    """One part's answer, already finalized: `order` is its position in the document (used for rule order only)."""
+    """One part's answer, already finalized: `order` is its position in the document (used for rule order only).
+    `guessed`: the names in `facts` that the answer only reads and the system declared (`recovery.repair_uses`)."""
     key: str
     order: int
     entities: dict
     facts: dict
     scopes: list
     rules: list
+    guessed: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -128,6 +137,8 @@ class Merged:
     implied_relations: list = field(default_factory=list)  # relations a rule reads as a path but no part declared
     shared_values: list = field(default_factory=list)  # enums of one term whose value lists were made one list
     relations_as_sets: list = field(default_factory=list)  # relations the rules only count or quantify: collections
+    listed_values: list = field(default_factory=list)  # compared values written as the kept enum lists them
+    guessed: set = field(default_factory=set)  # facts no part and no vocabulary declared: declared by the system
 
 
 def _agrees(a: dict, b: dict, above=None) -> bool:
@@ -159,21 +170,23 @@ def _ancestors(declarations):
 
 def _choose(name: str, variants: dict[str, dict], keys: tuple[str, ...], vocabulary: dict, kind: str,
             conflicts: list, above=None) -> tuple[dict, set[str]]:
-    """The declaration kept for `name` and the parts whose declaration means something else (`above`: `_agrees`)."""
+    """The declaration kept for `name` and the parts whose declaration means something else (`above`: `_agrees`). A
+    declaration whose unit is none makes every rule on the fact invalid: it gives way to any other."""
     meanings = {part: _semantic(decl, keys) for part, decl in sorted(variants.items())}
-    if name in vocabulary:
-        kept, reason = _semantic(vocabulary[name], keys), "vocabulary"
+    usable = any(not no_unit(decl) for decl in variants.values())
+    given = None if usable and no_unit(vocabulary.get(name)) else vocabulary.get(name)
+    if given is not None:
+        kept, reason = _semantic(given, keys), "vocabulary"
     else:  # the meaning most parts agree with; then the most specific (also the deeper supertype); then canonical order
-        options = sorted({canonical(m) for m in meanings.values()})
+        options = sorted({canonical(m) for part, m in meanings.items() if not (usable and no_unit(variants[part]))})
         support = {o: sum(_agrees(json.loads(o), m, above) for m in meanings.values()) for o in options}
         depth = {o: len(above(json.loads(o)["is"])) if above and "is" in json.loads(o) else 0 for o in options}
         ranked = sorted(options, key=lambda o: (-support[o], -len(json.loads(o)), -depth[o], o))
         kept = json.loads(ranked[0])
         reason = "majority" if len(ranked) == 1 or support[ranked[0]] > support[ranked[1]] else "canonical order"
     exact = [decl for part, decl in variants.items() if canonical(meanings[part]) == canonical(kept)]
-    chosen = copy.deepcopy(min(exact, key=canonical)) if exact else copy.deepcopy(vocabulary[name])
-    if name in vocabulary:  # the vocabulary's own label and source stay: IDs and their wording are stable
-        chosen = {**chosen, **copy.deepcopy(vocabulary[name])}
+    # the vocabulary's own label and source stay: IDs and their wording are stable
+    chosen = copy.deepcopy({**(min(exact, key=canonical) if exact else {}), **(given or {})})
     losers = {part for part, meaning in meanings.items() if not _agrees(kept, meaning, above)}
     if losers:
         by_meaning: dict[str, list[str]] = defaultdict(list)
@@ -193,8 +206,6 @@ def _rename_rule_ids(rules: list, mapping: dict[str, str]) -> None:
         for ref in rule.get("references", []) or []:
             if isinstance(ref, dict) and ref.get("rule") in mapping:
                 ref["rule"] = mapping[ref["rule"]]
-        if isinstance(rule.get("target"), dict) and rule["target"].get("rule") in mapping:
-            rule["target"]["rule"] = mapping[rule["target"]["rule"]]
 
 
 def _relation_end(facts: dict, entities: dict, path: str) -> str | None:
@@ -202,7 +213,7 @@ def _relation_end(facts: dict, entities: dict, path: str) -> str | None:
     parts = path.split(".")
     owner = parts[0]
     for prop in parts[1:]:
-        decl = next((facts[f"{e}.{prop}"] for e in model.lineage(entities, owner) if f"{e}.{prop}" in facts), None)
+        decl = facts.get(model.fact_of(entities, facts, owner, prop) or "")
         if not isinstance(decl, dict) or decl.get("type") != "relation":
             return None
         owner = decl.get("items")
@@ -397,14 +408,26 @@ def unify(parts: list[Part], vocabulary: Vocabulary) -> tuple[list[Part], list[d
         for name, decl in sorted(part.facts.items()):
             new_facts.setdefault(after.fact(name), after.rewrite(decl))
         out.append(Part(part.key, part.order, new_entities, new_facts, [after.rewrite(s, top=True) for s in part.scopes],
-                        [after.rewrite(r, top=True) for r in part.rules]))
+                        [after.rewrite(r, top=True) for r in part.rules], {after.fact(n) for n in part.guessed}))
     return out, unified
+
+
+def _declared_goes_first(parts: list[Part], vocabulary: Vocabulary) -> tuple[list[Part], Vocabulary]:
+    """The parts and the vocabulary without the guessed facts that an answer or a rule set declares. What a rule reads
+    as true or false in one part may be a length in the part that declares it: the declaration is never outvoted by
+    guesses, and the reading that does not fit it is reported."""
+    sources: list[Part | Vocabulary] = [*parts, vocabulary]
+    declared = {n for source in sources for n in source.facts if n not in source.guessed}
+    return [replace(p, facts={n: d for n, d in p.facts.items() if n not in p.guessed & declared}, guessed=p.guessed - declared) for p in parts], \
+        replace(vocabulary, facts={n: d for n, d in vocabulary.facts.items() if n not in vocabulary.guessed & declared},
+                guessed=vocabulary.guessed - declared)
 
 
 def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
     vocabulary = vocabulary or Vocabulary()
     parts = sorted(parts, key=lambda p: (p.order, p.key))
     parts, unified = unify(parts, vocabulary)
+    parts, vocabulary = _declared_goes_first(parts, vocabulary)
     renamed, conflicts = [], []
 
     # IDs first: a rule or scope ID that two parts use for different content is made unique (references follow)
@@ -458,8 +481,7 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
     from odos.rule_json.review import read_facts
     from_vocabulary = []
     probe = {"entities": {**vocabulary.entities, **entities}, "facts": {**vocabulary.facts, **facts}}
-    used = set().union(set(), *(read_facts({k: v for k, v in r.items() if k not in ("review", "text", "title", "src")}, probe)
-                                for r in rules_out))
+    used = set().union(set(), *(read_facts(model.stated(r), probe) for r in rules_out))
     used |= set().union(set(), *(read_facts(s, probe) for s in scopes_out))
     for name in sorted(used):
         if name not in facts and name in vocabulary.facts:
@@ -487,11 +509,12 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
     implied_relations = _declare_read_relations(rules_out, scopes_out, entities, facts)
     sets = _relations_read_as_sets(rules_out, scopes_out, entities, facts, set(vocabulary.facts))
     shared_values = _share_enum_values(facts)
+    listed = listed_values(rules_out, scopes_out, entities, facts)
 
     # a rule of a part whose declaration lost a conflict needs review
     for rule in rules_out:
         part = rule_part[id(rule)]
-        names = {f"fact:{f}" for f in read_facts({k: v for k, v in rule.items() if k not in ("review", "text", "title", "src")}, probe)}
+        names = {f"fact:{f}" for f in read_facts(model.stated(rule), probe)}
         names |= {f"entity:{e}" for e in model.lineage(entities, rule.get("subject"))}
         for key in sorted(n for n in names if part in losers.get(n, ())):
             kind, name = key.split(":", 1)
@@ -500,6 +523,12 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
             review.setdefault("ambiguities", []).append(
                 {"about": "term", "text": f"This part declared {kind} {name} differently ({', '.join(conflict['fields'])}); "
                                           f"the rule set keeps {canonical(conflict['kept'])}. Check that the rule still means what the text says."})
+
+    guessed = vocabulary.guessed.union(*(p.guessed for p in parts)) & set(facts)
+    for rule in rules_out if guessed else ():
+        for name in sorted(read_facts(model.stated(rule), {"entities": entities, "facts": facts}) & guessed):
+            open_point(rule, f"The rule reads the fact {name} as true or false and no answer declares it. The system declared it as a "
+                             "yes/no fact. Check that its name says what the text states.")
 
     resolved = resolve_element_references(rules_out, entities, facts)
 
@@ -511,7 +540,9 @@ def merge(parts: list[Part], vocabulary: Vocabulary | None = None) -> Merged:
                   rules=rules_out, conflicts=conflicts, synonyms=synonyms({"entities": entities, "facts": facts}, vocabulary),
                   renamed=renamed, duplicates=sorted(duplicates), from_vocabulary=sorted(set(from_vocabulary)),
                   unified=unified, origin={r.get("id"): rule_part[id(r)] for r in rules_out if isinstance(r.get("id"), str)},
-                  implied=implied, resolved=resolved, implied_relations=implied_relations, shared_values=shared_values, relations_as_sets=sets)
+                  implied=implied, resolved=resolved, implied_relations=implied_relations, shared_values=shared_values,
+                  relations_as_sets=sets, listed_values=listed,
+                  guessed=guessed)
 
 
 def _vocabulary_for_paths(rules: list, scopes: list, entities: dict, facts: dict, vocabulary: Vocabulary) -> list[str]:
@@ -534,7 +565,7 @@ def _vocabulary_for_paths(rules: list, scopes: list, entities: dict, facts: dict
     for record in [*rules, *scopes]:
         if not isinstance(record, dict):
             continue
-        body = {k: v for k, v in record.items() if k not in ("review", "text", "title", "src", "reading")}
+        body = model.stated(record)
         for node, _ in model.walk(body):
             name = node.get("fact")
             if not isinstance(name, str) or name.startswith("$") or name.count(".") < 2:
@@ -568,28 +599,25 @@ def _declare_read_relations(rules: list, scopes: list, entities: dict, facts: di
     declared for a bare `b.c` in a rule about `a`: whether one `b` or several are meant is not written there."""
     declared = []
 
-    def owner_of(entity: str, prop: str) -> str | None:
-        return next((f"{e}.{prop}" for e in model.lineage(entities, entity) if f"{e}.{prop}" in facts), None)
-
     for record in [*rules, *scopes]:
         if not isinstance(record, dict):
             continue
         added = []
-        body = {k: v for k, v in record.items() if k not in ("review", "text", "title", "src", "reading")}
+        body = model.stated(record)
         for node, _ in model.walk(body):
             name = node.get("fact")
             if not isinstance(name, str) or name.startswith("$") or name.count(".") < 2:
                 continue
             entity, *steps = name.split(".")
             for i, step in enumerate(steps[:-1]):
-                found = owner_of(entity, step) if entity in entities else None
+                found = model.fact_of(entities, facts, entity, step) if entity in entities else None
                 if found is not None:
                     decl = facts[found]
                     if decl.get("type") != "relation" or not isinstance(decl.get("items"), str):
                         break
                     entity = decl["items"]
                     continue
-                if entity not in entities or step not in entities or owner_of(step, steps[i + 1]) is None \
+                if entity not in entities or step not in entities or model.fact_of(entities, facts, step, steps[i + 1]) is None \
                         and not (i + 2 < len(steps) and steps[i + 1] in entities):
                     break
                 relation = f"{entity}.{step}"
@@ -599,10 +627,8 @@ def _declare_read_relations(rules: list, scopes: list, entities: dict, facts: di
                 added.append(relation)
                 entity = step
         if added:
-            record.setdefault("review", {}).setdefault("ambiguities", []).append({
-                "about": "term", "text": "The rule reads a fact through " + ", ".join(sorted(set(added))) + ", which the extraction "
-                                         "used without declaring it. The system declared it as a relation to one object. Check "
-                                         "that the text means one such object."})
+            open_point(record, "The rule reads a fact through " + ", ".join(sorted(set(added))) + ", which the extraction used without "
+                               "declaring it. The system declared it as a relation to one object. Check that the text means one such object.")
     facts_sorted = dict(sorted(facts.items()))
     facts.clear()
     facts.update(facts_sorted)
@@ -624,7 +650,7 @@ def _relations_read_as_sets(rules: list, scopes: list, entities: dict, facts: di
         subject = record.get("subject")
         if record in rules:
             single |= model.implied_links(ruleset, record)
-        body = {k: v for k, v in record.items() if k not in ("review", "text", "title", "src", "reading", "references")}
+        body = {k: v for k, v in model.stated(record).items() if k != "references"}
         for node, _ in model.walk(body):
             for key in ("fact", "over", "for"):
                 name = node.get(key)
@@ -647,7 +673,7 @@ def _relations_read_as_sets(rules: list, scopes: list, entities: dict, facts: di
         facts[name] = {**facts[name], "type": "collection"}
         readers = sorted({r.get("id") for r in as_set[name] if isinstance(r.get("id"), str)})
         changed.append({"fact": name, "rules": readers})
-        for record in {id(r): r for r in as_set[name]}.values():
+        for record in {id(r): r for r in as_set[name] if "type" in r}.values():  # a scope has no `review`
             record.setdefault("review", {}).setdefault("notes", []).append(
                 f"{name} was declared as a relation (one object) and is only counted or quantified by the rules: the system "
                 "declared it as a collection, so that several such objects can be recorded.")
@@ -666,11 +692,15 @@ def _share_enum_values(facts: dict) -> list[dict]:
     shared = []
     for (_, _), names in sorted(groups.items()):
         lists = sorted((facts[n]["values"] for n in names), key=lambda v: (-len(v), [str(x) for x in v]))
-        union = list(dict.fromkeys(v for values in lists for v in values))
-        widened = sorted(n for n in names if set(facts[n]["values"]) != set(union))
+        by_text: dict[str, object] = {}
+        for value in (v for values in lists for v in values):
+            by_text.setdefault(value_text(value), value)
+        union = list(by_text.values())
+        missing = {n: [v for v in union if value_text(v) not in map(value_text, facts[n]["values"])] for n in names}
+        widened = sorted(n for n in names if missing[n])
         if len(names) > 1 and widened:
             for n in widened:
-                facts[n] = {**facts[n], "values": [*facts[n]["values"], *(v for v in union if v not in facts[n]["values"])]}
+                facts[n] = {**facts[n], "values": [*facts[n]["values"], *missing[n]]}
             shared.append({"facts": sorted(names), "values": union, "widened": widened})
     return shared
 

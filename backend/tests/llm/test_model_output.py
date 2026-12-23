@@ -49,6 +49,24 @@ def test_json_without_an_answer_object_with_a_rules_list_is_not_usable(text):
         parse_model_output(text)
 
 
+@pytest.mark.parametrize("text, read", [
+    ('{"rules":[{"id":"a","when":{"in":[1,2]}}}],"unchanged":[]}', {"rules": [{"id": "a", "when": {"in": [1, 2]}}], "unchanged": []}),  # } inside a list
+    ('{"rules":[{"id":"a","text":"ein \\" } im Text","when":{"in":[1,2]]}}]}', {"rules": [{"id": "a", "text": 'ein " } im Text', "when": {"in": [1, 2]}}]}),
+])
+def test_a_closing_bracket_without_a_partner_is_dropped_and_reported(text, read):
+    parsed = parse_model_output(text)
+    assert parsed.data == read
+    [repair] = parsed.repairs
+    assert repair["from"] in "]}" and repair["to"] == " " and text[repair["position"]] == repair["from"]
+    assert parsed.notes == ["1 unpaired bracket(s) removed"]
+
+
+def test_a_missing_bracket_is_never_guessed():
+    # where it belongs decides what the rule says: here the exception could be the rule's or part of its condition
+    with pytest.raises(OutputParseError):
+        parse_model_output('{"rules":[{"id":"a","when":{"fact":"x","exceptions":[]}],"unchanged":[]}')
+
+
 # ── redaction (stored run reports) ────────────────────────────────────────────────────────────────────────────────────
 
 
