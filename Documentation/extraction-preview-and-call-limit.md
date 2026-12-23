@@ -2,7 +2,7 @@
 
 On the LLM Rule Extraction page, click **Choose what to extract** ("Extract more or again" when rules are stored). The preview prepares the actual V2 chunk prompts locally. It does not create an extraction, change stored results, or call Bedrock. It shows the model, ready/total chunks, estimated initial input tokens, maximum workflow calls, and output token ceilings.
 
-Choose **1 call** (default for testing) or **up to 3 calls** per chunk, then click **Start paid extraction**. One call means one initial response and no correction requests. Three means the initial response plus at most two JSON/schema correction requests. Valid responses can finish after one call in either mode. Validation checks and reports still run in both modes; results remain drafts. The setting is applied independently to every chunk, not to the whole document. Invalid and partial candidates retain their existing reporting behavior.
+Choose **1 call**, **up to 2 calls** (preselected since 2026-12-23: one correction where a check finds a clear problem, see [Rule JSON 3.0, §4](rule-json-3.md)) or **up to 3 calls** per chunk, then click **Start paid extraction**. One call means one initial response and no correction requests. Three means the initial response plus at most two JSON/schema correction requests. Valid responses can finish after one call in either mode. Validation checks and reports still run in both modes; results remain drafts. The setting is applied independently to every chunk, not to the whole document. Invalid and partial candidates retain their existing reporting behavior.
 
 Restarts and retries also open the preview before a new extraction. Opening a stored result remains free of model calls. V2 remains the extraction input; the custom Legal JSON, V1 and V2 outputs and downloads remain available.
 
@@ -14,7 +14,7 @@ The input estimate includes repeated instructions, schema, and direct-reference 
 
 `POST /api/jobs/{job_id}/rule-extraction`
 
-Both accept `{ "maxModelCalls": 1 }` or `{ "maxModelCalls": 3 }`, optionally with the existing `elementIds`. Omission defaults to 1. Other values are rejected. The preview does not require an AWS credential, but model/context configuration must be valid. Starting extraction still requires Bedrock configuration.
+Both accept `{ "maxModelCalls": 1 }`, `2` or `3`, optionally with the existing `elementIds`. Omission defaults to 1. Other values are rejected. The preview does not require an AWS credential, but model/context configuration must be valid. Starting extraction still requires Bedrock configuration.
 
 The selected limit is persisted in extraction status and recorded per chunk and in merged reports. This is a per-run option, not a global mutable setting, so concurrently planned runs cannot change each other's policy.
 

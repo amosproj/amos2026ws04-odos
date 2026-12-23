@@ -218,7 +218,7 @@ The ontology mapping in the proposal (section 5) still applies. Separate concept
 
 ## 10. Frontend: the Definitions tab
 
-Document Review has a **Definitions** tab between *Legal structure* and *Artifacts*. The original PDF stays on the left. Nothing has to be started or approved, and *Continue to Rule Extraction* does not depend on it. There is no editing, approval or rejection of definitions and no ontology mapping.
+Document Review has a **Definitions** tab between *Legal structure* and *Artifacts*. The original PDF stays on the left. Nothing has to be started or approved, and *Continue to Rule Extraction* does not depend on it. There is no editing, approval or rejection of definitions and no ontology mapping. The rule extraction reads the same document: each part of the text is given the terms it uses, with what they mean ([bedrock-rule-extraction.md](bedrock-rule-extraction.md#context-of-a-chunk)).
 
 | File in `frontend/src/demo/` | Responsibility |
 |---|---|
