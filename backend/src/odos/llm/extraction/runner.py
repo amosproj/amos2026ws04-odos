@@ -59,7 +59,7 @@ from odos.llm.chunking.scope import estimate_tokens
 from odos.rule_json import classification
 from odos.llm.extraction import correction, answer_names, prompt, verification
 from odos.rule_json import fidelity, model, schemas
-from odos.rule_json.completeness import exclusive_class_as_condition
+from odos.rule_json.completeness import exclusive_class_as_condition, not_selected
 from odos.rule_json.validate import coverage, validate
 from odos.llm.extraction.vocabulary import Merged, Part, Vocabulary, consolidate, merge
 
@@ -874,8 +874,7 @@ def extract_document(legal_json: dict, *, client=None, element_ids=None, vocabul
     missing_scopes = [f for f in report_v.findings if f["code"] == "scope_missing" and f.get("element")]
     set_invalid = [f for f in report_v.findings if f["category"] == "invalid_logic" and not f["rule"]]
     _status_of_rules(status, chunks, merged.origin, invalid, rejected, cov, missing_scopes)
-    unselected = sorted({f["element"] for f in report_v.findings if f["code"] == "applicability_not_selected" and f.get("element")})
-    if unselected:  # a selection without the provision that says where the document applies: its rules carry no scope
+    if unselected := not_selected(report_v.findings):
         status["applicabilityNotSelected"] = unselected
     # a superseded part's answer is not used: its text was extracted again (`recovery`)
     used = [e for e in entries if e["status"] != "superseded"]

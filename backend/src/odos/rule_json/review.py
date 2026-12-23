@@ -453,6 +453,7 @@ def export(ruleset: dict, accepted: dict[str, dict], waived: set[str] | frozense
     rule set. A derogation whose target is ambiguous or unresolved is not exported. References to rules outside the
     export keep their citation and lose the `rule` link. Raises `Incomplete` when anything would dangle. `hashes`
     (`dependency_hashes`) and `context` of the same `ruleset` and `parent_of` may be passed so they are not recomputed."""
+    from odos.rule_json.completeness import not_selected
     from odos.rule_json.validate import validate
 
     ctx = context or Context(ruleset, parent_of)
@@ -518,7 +519,7 @@ def export(ruleset: dict, accepted: dict[str, dict], waived: set[str] | frozense
                for rid in order if isinstance(rid, str) for d in sorted(graph[rid].derogations & waived)]
     # rules of a selection that left out the provision saying where the document applies carry no scope: the export
     # says so, so that nobody takes "no scope" for "applies everywhere"
-    unselected = sorted({f["element"] for f in checked if f["code"] == "applicability_not_selected" and f.get("element")})
+    unselected = not_selected(checked)
     # exported requirements in the part of a restricting scope that cannot reach them (another kind of object, no declared
     # relation) carry no restriction: the export names them, so that "no scope" is not read as "applies to every object"
     exported = {**ruleset, "rules": out["rules"]}

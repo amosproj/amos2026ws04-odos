@@ -29,11 +29,13 @@ NON_NORMATIVE_TYPES = {"heading", "recital", "recitalsIntro", "preamble", "pream
 
 NUMBER_WORDS = {
     "de": {"ein": 1, "eine": 1, "einem": 1, "einer": 1, "einen": 1, "eines": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6,
-           "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12, "fünfzehn": 15, "zwanzig": 20,
-           "dreißig": 30, "vierzig": 40, "fünfzig": 50, "hundert": 100},
+           "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12, "dreizehn": 13, "vierzehn": 14, "fünfzehn": 15,
+           "sechzehn": 16, "siebzehn": 17, "achtzehn": 18, "neunzehn": 19, "zwanzig": 20, "vierundzwanzig": 24, "dreißig": 30,
+           "vierzig": 40, "achtundvierzig": 48, "fünfzig": 50, "sechzig": 60, "siebzig": 70, "achtzig": 80, "neunzig": 90, "hundert": 100},
     "en": {"one": 1, "a": 1, "an": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
-           "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
-           "fifty": 50, "hundred": 100},
+            "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+            "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "twenty-four": 24, "thirty": 30, "forty": 40,
+            "forty-eight": 48, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100},
 }
 FRACTIONS = {
     "de": {"hälfte": 1 / 2, "drittel": 1 / 3, "viertel": 1 / 4, "fünftel": 1 / 5, "zehntel": 1 / 10},
@@ -77,7 +79,14 @@ _CITED_NUMBER = re.compile(rf"(?:{CITATION_WORDS})\s*(?:[\dIVXivx]+(?:\.\d+)*[a-
 _JOURNAL = re.compile(r"\b(?:ABl|BGBl|GVBl|GBl|OJ|Amtsblatt|Bundesgesetzblatt|Official\s+Journal)\b\.?[^;()]{0,36}$")
 _PAGE = re.compile(r"[Ss]\.\s*\d")  # "393 S. 1": a page, not seconds
 # "10 000 m³": digit groups separated by a (thin, non-breaking) space are one number
-_DIGITS = r"(?<!\d)\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:,\d+)?(?![\d.,])|\d+(?:[.,]\d+)?(?!\.\d)"
+# and so is one with both signs ("1.500,5", "1,500.5"), or with one of them twice ("1.500.000")
+_DIGITS = (r"(?<!\d)\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:,\d+)?(?![\d.,])|"
+           r"(?<![\d.,])\d{1,3}(?:(?:\.\d{3})+,\d+|(?:,\d{3})+\.\d+|(?:\.\d{3}){2,}|(?:,\d{3}){2,})(?![\d.,]*\d)|"
+           r"\d+(?:[.,]\d+)?(?!\.\d)")
+
+
+# "a second exit": the next one, not 1 s; "a third party": no third of anything
+_ORDINAL = re.compile(r"(?:an?\s+)?(?:second|third|fifth|tenth)\s+(?!(?:of|or|and|after|before|at|in|more|less|[a-z]+er)\b)[a-z]", re.I)
 
 
 @dataclass(frozen=True)
@@ -102,8 +111,10 @@ def _to_number(token: str, language: str) -> float | None:
         token = re.sub(r"[ \u00a0\u202f]", "", token)
         if language == "de":
             token = token.replace(".", "").replace(",", ".") if re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?", token) else token.replace(",", ".")
-        else:
+        elif re.fullmatch(r"[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?", token):
             token = token.replace(",", "")
+        else:  # "0,80 m": the Official Journal writes the decimal comma in English too
+            token = token.replace(",", ".")
         try:
             return float(token)
         except ValueError:
@@ -123,7 +134,7 @@ def quantities(text: str, language: str | None, sections: frozenset[str] = froze
     numbers of `sections`, the document's structural units, where `_section_reference` says so)."""
     lang = _language(language)
     words = "|".join(sorted(NUMBER_WORDS.get(lang, {}), key=len, reverse=True))
-    number = rf"{_DIGITS}" + (rf"|\b(?:{words})\b" if words else "")
+    number = rf"(?<!\d)(?<!\d:)(?:{_DIGITS})" + (rf"|\b(?:{words})\b" if words else "")  # "20:00 hours" is a time of day, not 0 h
     found: list[Quantity] = []
     taken: list[tuple[int, int]] = []
 
@@ -142,11 +153,11 @@ def quantities(text: str, language: str | None, sections: frozenset[str] = froze
         names = "|".join(sorted(fractions, key=len, reverse=True))
         for m in re.finditer(rf"(?:({number})\s+)?\b({names})\b", text, re.IGNORECASE):
             count = _to_number(m.group(1), lang) if m.group(1) else 1
-            if count is not None:
+            if count is not None and not (lang == "en" and _ORDINAL.match(text, m.start())):
                 add(m, count * fractions[m.group(2).lower()])
     for m in re.finditer(rf"({number})\s*({UNIT_WORDS})(?![\w²³])", text, re.IGNORECASE if lang else 0):
         value = _to_number(m.group(1), lang)
-        if value is not None:
+        if value is not None and not (lang == "en" and _ORDINAL.match(text, m.start())):
             add(m, value, m.group(2))
     for m in re.finditer(r"(?<![\w.,])(\d+[.,]\d+)(?![\w.,]*\d)", text):  # a bare decimal factor ("0,4 H")
         value = _to_number(m.group(1), lang)
@@ -234,9 +245,12 @@ def _categories(structure: list[dict]) -> dict[str, str]:
 
 class Citation(Protocol):
     """A cited element, with one of its sentences or none, and the role of the citation (`odos.rule_json.model.Source`)."""
-    element: str
-    sentence: str | None
-    role: str
+    @property
+    def element(self) -> str: ...
+    @property
+    def sentence(self) -> str | None: ...
+    @property
+    def role(self) -> str: ...
 
 
 @dataclass

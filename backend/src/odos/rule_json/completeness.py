@@ -42,7 +42,7 @@ With the Legal JSON:
 * `clause_not_in_logic` (since 2026-12-04): a cited sentence has a further normative clause after a semicolon ("…, wenn
   … gesichert ist; Abstandsflächen dürfen … nicht angerechnet werden") whose words no record citing the sentence
   holds: sentence coverage counts the sentence as cited, so without this a requirement could be missing unseen;
-* `convention_not_applied`: a measuring convention ("bleibt außer Betracht") is defined, but no requirement reads what
+* `convention_not_applied`: a measuring convention ("bleibt außer Betracht") is defined, but no other rule reads what
   it defines, so the measurement the requirements check still includes what the text disregards.
 
 The word patterns are German and English; a provision is found by its heading or by a sentence in which the document
@@ -51,13 +51,16 @@ names itself ("Diese Verordnung gilt für", "This Regulation applies to"). Nothi
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from fractions import Fraction
 from itertools import product
 
 from odos.rule_json.fidelity import conjuncts, grounded, norm
-from odos.rule_json.model import governing_scopes, primary_elements, scope_exceptions, scope_parts, scope_reaches, sources, walk
+from odos.rule_json.list_coverage import LIST_TYPES
+from odos.rule_json.model import (
+    OPPOSITE, TURNED, governing_scopes, primary_elements, scope_exceptions, scope_parts, scope_reaches, sources, walk,
+)
 
-LIST_ITEM_TYPES = frozenset({"number", "letter", "point", "subpoint", "item", "list_item", "indent"})
 CMP = {"==", "!=", "<", "<=", ">", ">="}
 MAX_DISJUNCTS = 64
 
@@ -72,8 +75,11 @@ REFERRING_TITLE = re.compile(r"(?i)\b(?:in\s+den|im|unter\s+den)\s+(?:\w+\s+){0,
 # unmittelbar in jedem Mitgliedstaat"), citations, the table of contents
 NOT_A_PROVISION = frozenset({"recital", "recitalsIntro", "preamble", "preambleFormula", "citation", "enactingFormula",
                              "finalFormula", "conclusions", "signature", "tableOfContents", "tocEntry", "frontMatter"})
+# an arrangement of things, which is no document although it ends like one ("Verordnung", "Bauordnung")
+_ARRANGEMENT = r"[\wäöüß-]*(?:an|zu|ein|rang|unter|über|neu|um|nach|bei|vor|un|ab|größen|reihen|sitz)ordnung\b"
 APPLICABILITY_TEXT = {
-    "de": re.compile(r"(?i)^\s*(?:\d+\s+)?(?:diese[rsm]?|das|der|die|sie)\s+" + _SELF + r"\b[^.;:]{0,80}?\b(?:gilt|gelten|findet|finden|"
+    "de": re.compile(r"(?i)^\s*(?:\d+\s+)?(?:(?:diese[rsm]?|das|der|die|sie)\s+" + _SELF + r"|diese[rs]?\s+(?!" + _ARRANGEMENT + r")[\wäöüß-]+(?:ordnung|gesetz|"
+                     r"satzung|richtlinie|norm))\b[^.;:]{0,80}?\b(?:gilt|gelten|findet|finden|"
                      r"ist\s+[^.;:]{0,40}anzuwenden)\b|^\s*(?:\d+\s+)?(?:gilt|gelten)\s+(?:nur|ausschließlich|nicht)\b"),
     "en": re.compile(r"(?i)^\s*(?:\d+\s+)?(?:this|the\s+present)\s+(?:regulation|directive|act|standard|specification|document|"
                      r"part|section|chapter|code|rule)s?\b[^.;:]{0,60}?\b(?:applies|apply|shall\s+(?:not\s+)?apply|"
@@ -197,14 +203,12 @@ def dnf(x, negate: bool = False) -> list[list[tuple]]:
             return out
         return [alt for alternatives in parts for alt in alternatives][:MAX_DISJUNCTS] or []
     if op in CMP and len(args) == 2:
-        flip = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}
-        neg = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "==": "!=", "!=": "=="}
         left, right, operator = args[0], args[1], op
         if not (isinstance(left, dict) and isinstance(left.get("fact"), str)):
-            left, right, operator = right, left, flip[op]
+            left, right, operator = right, left, TURNED[op]
         if not (isinstance(left, dict) and isinstance(left.get("fact"), str) and set(left) - {"src"} == {"fact"}):
             return [[]]
-        operator = neg[operator] if negate else operator
+        operator = OPPOSITE[operator] if negate else operator
         if isinstance(right, str) or isinstance(right, bool):
             return [[("enum", left["fact"], operator, right)]] if operator in ("==", "!=") else [[]]
         value = _literal(right)
@@ -447,12 +451,14 @@ class Index:
                     visit(n.get("children"), n["id"])
         visit(legal.get("structure"), None)
 
-    def within(self, element: str, root: str) -> bool:
+    def line(self, element: str | None) -> Iterator[str]:
+        """An element and the elements it stands in."""
         while element:
-            if element == root:
-                return True
+            yield element
             element = self.parent.get(element)
-        return False
+
+    def within(self, element: str, root: str) -> bool:
+        return root in self.line(element)
 
     def descendants(self, root: str) -> set[str]:
         return {e for e in self.nodes if self.within(e, root)}
@@ -474,7 +480,7 @@ def applicability_provisions(legal: dict, index: Index | None = None) -> list[st
     for element, node in index.nodes.items():
         title = str(node.get("title") or "")
         text = str(node.get("text") or "")
-        heading = bool(title) and bool(APPLICABILITY_TITLE.search(title)) and node.get("type") not in LIST_ITEM_TYPES \
+        heading = bool(title) and bool(APPLICABILITY_TITLE.search(title)) and node.get("type") not in LIST_TYPES \
             and not REFERRING_TITLE.search(title)
         if (heading or (pattern and pattern.search(text))) and stated(element):
             found.append(element)
@@ -486,7 +492,12 @@ def _cited(record: dict) -> set[str]:
 
 
 def _items(index: Index, element: str) -> list[str]:
-    return [c["id"] for c in index.nodes[element].get("children") or [] if isinstance(c, dict) and c.get("type") in LIST_ITEM_TYPES]
+    return [c["id"] for c in index.nodes[element].get("children") or [] if isinstance(c, dict) and c.get("type") in LIST_TYPES]
+
+
+def not_selected(findings: list[dict]) -> list[str]:
+    """The provisions that say where the document applies and were not among the selected ones: the rules carry no scope."""
+    return sorted({f["element"] for f in findings if f["code"] == "applicability_not_selected" and f.get("element")})
 
 
 def check_sources(v, legal: dict) -> None:
@@ -649,7 +660,7 @@ def _list_items(v, index: Index) -> None:
             continue
         groups: dict[str, list[str]] = {}
         for element in own:
-            if (index.nodes.get(element) or {}).get("type") in LIST_ITEM_TYPES and index.parent.get(element):
+            if (index.nodes.get(element) or {}).get("type") in LIST_TYPES and index.parent.get(element):
                 groups.setdefault(index.parent[element], []).append(element)
         for parent, items in groups.items():
             covered = [it for it in items if any(index.within(n, it) or index.within(it, n) for n in logic_nodes)]
@@ -668,13 +679,13 @@ def _conventions(v, legal: dict, language: str) -> None:
     wording = fidelity.wording_of(legal)
     read, subjects = set(), set()
     for r in v.rules:
-        if r.get("type") != "requirement":
+        if r.get("type") not in ("requirement", "definition"):
             continue
-        subjects.add(r.get("subject"))
-        for node, _ in walk({k: r.get(k) for k in ("when", "require", "exceptions")}):
+        subjects.add(r.get("subject") if r["type"] == "requirement" else None)
+        for node, _ in walk({k: r.get(k) for k in ("when", "require", "exceptions", "means")}):
             for key in ("fact", "over"):
-                if isinstance(node.get(key), str) and not node[key].startswith("$"):
-                    read.add(node[key])
+                if isinstance(node.get(key), str) and node[key] != r.get("defines") and not node[key].startswith("$"):
+                    read.add(node[key])  # by a requirement, or by the definition of what a requirement reads
     owners = {name.split(".", 1)[0] for name in read} | {(v.facts.get(name) or {}).get("items") for name in read} | subjects
     for rule in v.rules:
         if rule.get("type") != "definition" or not isinstance(rule.get("defines"), str):
@@ -686,7 +697,7 @@ def _conventions(v, legal: dict, language: str) -> None:
         if (name in read) if "." in name else (name in owners):
             continue
         v.add("potential_issue", "convention_not_applied",
-              f"the wording says what is disregarded when something is measured, and {name} defines it, but no requirement "
+              f"the wording says what is disregarded when something is measured, and {name} defines it, but no rule "
               "reads it: the measurement the requirements check still includes what the text disregards. State in the "
               "requirement whose value is measured that these objects or parts are left out.", ("defines",), rule=rule.get("id"))
 

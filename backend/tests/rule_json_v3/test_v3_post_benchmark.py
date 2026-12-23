@@ -222,6 +222,21 @@ def test_a_measuring_convention_no_requirement_reads_is_reported():
     assert ("convention_not_applied", "def-3-2") in found(rs)
 
 
+def test_a_measuring_convention_may_be_read_by_the_definition_of_what_is_measured():
+    """The requirement reads the measured distance, and the definition of that distance reads the convention."""
+    counted = "gartenhaus.dachueberstand_angerechnet"
+    convention = replaced(CONVENTION, defines=counted, means=cmp(">", "gartenhaus.dachueberstand", 0.5, "m"))
+    measured = {**replaced(CONVENTION, id="def-3-1", text="bemessener Abstand"), "src": ["doc/art-3/para-1"], "means": {
+        "cases": [{"when": f(counted), "then": {"op": "-", "args": [f("gartenhaus.abstand_wand"), f("gartenhaus.dachueberstand")]}}],
+        "else": f("gartenhaus.abstand_wand")}}
+    facts = {**FACTS, counted: {"label": "Dachüberstand wird angerechnet", "type": "boolean"}}
+    whole = {**ruleset([ROOF, GREEN, DISTANCE, convention, measured, EQUIPMENT, MANUAL]), "facts": facts}
+    assert ("convention_not_applied", "def-3-2") not in found(whole)
+    # what only the convention itself names is read by nobody
+    unread = {**ruleset([ROOF, GREEN, DISTANCE, convention, EQUIPMENT, MANUAL]), "facts": facts}
+    assert ("convention_not_applied", "def-3-2") in found(unread)
+
+
 def test_an_item_of_a_list_left_out_of_the_logic_is_reported():
     short = replaced(EQUIPMENT, require=AND(*EQUIPMENT["require"]["args"][:2]))
     finding = next(x for x in new_findings(ruleset(with_rule(short))) if x["code"] == "list_item_not_in_logic")

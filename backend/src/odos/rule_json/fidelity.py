@@ -10,20 +10,25 @@ agree, without a model:
   and each exclusion before it wrote the logic);
 * the **logic** (`modality`, `when`, `require`, `exceptions`; `unless` of a scope).
 
-Findings (all `potential_issue`: a person or a correction request decides, nothing is repaired here):
+Findings (`potential_issue` unless noted: a person or a correction request decides, nothing is repaired here):
 
 * `quote_not_in_source`: the reading quotes words the document does not contain (an invented condition or exception);
 * `quote_outside_sources`: the quoted words are in the document, but not in the text the rule cites;
 * `condition_not_grounded`: a condition of `when`, of an exception or of a scope (`when`, `unless`) names nothing the
   cited wording names (an applicability restriction the text does not state);
+* `necessity_not_in_logic`: the reading quotes "falls erforderlich", "where appropriate" as a condition, and the rule
+  demands its object in every case;
 * `condition_not_in_logic`: the reading quotes more conditions than the logic has places for, or the cited wording has
   a conditional clause, a trigger ("auf Verlangen", "where necessary") or an exception that no quote covers and the
   logic does not hold (extends `semantics.condition_not_in_logic`);
 * `condition_only_as_question`: the rule asks an open question about a condition of its wording, but holds none in its
   logic, so it applies in every case;
 * `exception_not_in_logic`: the reading quotes more exceptions or alternatives than the rule has;
+* `exception_left_out`: the cited wording names an exception, and neither the reading nor the logic has any;
 * `modality_wording`: the modal words do not carry the rule's modality (a permission or a convention written as a duty,
   a recommendation without recommending words, a prohibition without prohibiting words);
+* `restriction_as_permission`: the wording permits something only under a condition ("ist nur … zulässig", "may only"),
+  and the rule is a plain permission, which nothing can violate;
 * `convention_as_duty`: the wording says what is disregarded or not counted when something is measured; that defines
   what is measured and is no duty;
 * `exclusion_unresolved`: an exclusion of a scope is kept as text, so every rule the scope governs is "applicability
@@ -72,6 +77,41 @@ def quoted_in(quote, text: str) -> bool:
     """Whether every part of `quote` stands in `text` (already normalised)."""
     parts = pieces(quote)
     return bool(parts) and all(p in text for p in parts)
+
+
+_WORD = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]+")
+# a negation or restriction that opens a sentence and governs its modal verb: "Keinesfalls darf …", "In no case shall …",
+# "Nur unterwiesene Personen dürfen …", "Nur wenn eine Aufsicht anwesend ist, darf …"
+FRONTED = {"de": re.compile(r"\W*(?:(?:in|auf|unter|zu)\s+)?(?:kein\w*|niemals|nie|weder|nur|ausschließlich|lediglich)\b"),
+           "en": re.compile(r"\W*(?:(?:in|at|on|under|by)\s+)?(?:no(?!\.)|never|neither|only|solely|exclusively)\b")}
+
+
+def fronted(before: str, language: str) -> str:
+    """The words that negate or restrict a modal verb from the beginning of its sentence, or of the clause it stands in;
+    '' without them. `before`: the (normalised) text before the verb."""
+    sentence = re.split(r"[.;!?¶]\s+", before)[-1]
+    return next((m.group(0) for part in (sentence, re.split(r"[,:]\s+", sentence)[-1]) if language in FRONTED and (m := FRONTED[language].match(part))), "")
+
+
+def abridged(quote, sentence: str, language: str, modal: bool = False) -> bool:
+    """Whether `quote` only leaves words of a sentence out ("müssen gemessen sein" of "müssen täglich gemessen worden
+    sein"): all its words stand there in this order, and what is left out between them (`modal`, for modal words: also
+    before them) holds no negation and no "nur" / "only", without which the quote would say something else. A missing "…"
+    is not a missing statement."""
+    found, words = list(_WORD.finditer(sentence)), _WORD.findall(norm(quote))
+    have = [m.group(0) for m in found]
+    for start in [i for i, word in enumerate(have) if words and word == words[0]]:
+        at, left_out = start, [fronted(sentence[:found[start].start()], language)] if modal else []
+        for word in words[1:]:
+            following = next((i for i in range(at + 1, len(have)) if have[i] == word), None)
+            if following is None:
+                break
+            left_out += have[at + 1:following]
+            at = following
+        else:
+            if not re.search(NEG.get(language, r"$^") + r"|\b(?:nur|only)\b", " ".join(left_out)):
+                return True
+    return False
 
 
 # ── the wording a rule cites ──────────────────────────────────────────────────────────────────────────────────────────
@@ -187,6 +227,11 @@ class Wording:
                 seen.add(text)
                 texts.append(text)
         return norm(" ¶ ".join(texts))
+
+    def sentences_cited(self, holder: dict) -> list[str]:
+        """Each text `holder` cites by itself, after the introductions it continues, normalised."""
+        return [norm(" ".join([*reversed(self.introductions(element)), text]))
+                for _, element, text in self.units([source for source, _ in all_sources(holder)])]
 
 
 # ── words of a condition ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -371,6 +416,10 @@ BOUNDS_WORDS = re.compile(r"\b(?:einschließlich|eingeschlossen|ausschließlich|
                           r"inclusive|exclusive|included|excluded|limits?)\b")
 DURATION_WORDS = re.compile(r"\b(?:jahre?n?|monate?n?|wochen?|tage?n?|stunden?|minuten?|years?|months?|weeks?|days?|hours?|minutes?)\b")
 UNIT_WORDS = re.compile(r"\b(?:einheit(?:en)?|\w*meter[ns]?|grad|sekunden?|units?|\w*met(?:er|re)s?|degrees?|seconds?)\b")
+# what a requirement is for ("um die Maschine zu identifizieren", "in order to prevent …"), unless it is a measure ("um 10 %")
+PURPOSE = re.compile(r"^um\s+(?!\d|mehr\b|weniger\b|mindestens\b|höchstens\b)(?:.*\s)?(?:zu\s+\w+n|\w+zu\w+n)$|^(?:in\s+order\s+to|so\s+as\s+to)\b")
+# an explanation or a reference beside what a phrase names ("Baujahr, d. h. das Jahr, in dem …", "Prüfplakette (siehe Anhang 3)")
+EXPLANATION = re.compile(r",?\s*\b(?:d\.\s?h\.|das\s+heißt|i\.\s?e\.|that\s+is\s+to\s+say)\s.*$|\((?:siehe|vgl\.|see|cf\.)[^)]*\)?")
 TIME_PREPOSITION = re.compile(r"^(?:vor|nach|bis|seit|ab|before|after|until|since|from)\b")
 # a reference to a provision, a table or an equation: its numbers are no values ("abweichend von Satz 1 Nr. 8")
 PROVISION_REFERENCE = re.compile(r"(?:§+|\b(?:abs\.|absatz|absätze|satz|sätze|nr\.|nummer[n]?|buchstabe[n]?|art\.|artikel|anhang|anhänge|"
@@ -382,12 +431,19 @@ DEROGATING = {"de": re.compile(r"^(?:abweichend\s+von|in\s+abweichung\s+von|unbe
 NOT_NAMING = frozenset("""grösser groesser kleiner gleich weniger betragen beträgt betraegt erreichen überschreiten
 ueberschreiten unterschreiten jeweils beide beiden beider zusätzlich zusaetzlich ausserdem ferner ebenfalls insgesamt deren
 dessen ihrer greater equal exceed exceeding respectively additionally furthermore moreover grössen groessen werte
-einzusetzen einsetzen anzugeben angegeben umzurechnen umgerechnet quantities values expressed""".split())
+einzusetzen einsetzen einzuhalten einhalten anzugeben angegeben umzurechnen umgerechnet quantities values expressed""".split())
+
+
+# words that point to a provision or introduce an exception, and name no object
+REFERRING = frozenset("""ausnahme ausgenommen genannten genannte genannter bezeichneten buchstabe buchstaben absatz absatzes absätze
+nummer nummern artikel artikels abschnitt abschnitts anhang anhangs exception except referred mentioned listed point points
+article articles paragraph paragraphs section sections annex annexes""".split())
 
 
 def _same_word(a: str, b: str) -> bool:
-    """One word in two forms: the same stem, or one an inflected form of the other (not a compound of it)."""
-    sa, sb = re.sub(r"(?:en|er|es|n|s|e)$", "", a), re.sub(r"(?:en|er|es|n|s|e)$", "", b)
+    """One word in two forms: the same stem, or one an inflected form of the other (not a compound of it). Written with
+    `_plain`, a plural with an umlaut is its singular with one more "e" (Aufzuege, Aufzug)."""
+    sa, sb = (re.sub(r"([aou])e", r"\1", re.sub(r"(?:en|er|es|n|s|e)$", "", w)) for w in (a, b))
     return sa == sb or (min(len(sa), len(sb)) >= 6 and (sa.startswith(sb) or sb.startswith(sa)) and abs(len(sa) - len(sb)) <= 3)
 
 
@@ -442,8 +498,10 @@ def held_elsewhere(quote, rule: dict, facts: dict, entities: dict, language: str
         return True
     if restricted_requirement(text, rule, facts, entities, language) or _in_exception(text, rule, facts, entities):
         return True
+    if softened(text, language) and _left_open(rule):
+        return True  # "soweit möglich": the extent is left to a person
     if any(p.search(text) for kind, p in MARKERS.get(language, []) if kind in ("condition", "exception")):
-        return False
+        return _in_name_of_fact(text, rule, facts, language)
     if rule.get("type") == "derogation" and DEROGATING.get(language) and DEROGATING[language].search(text):
         return True
     if qualifies(quote, language):
@@ -475,18 +533,55 @@ def held_elsewhere(quote, rule: dict, facts: dict, entities: dict, language: str
     timed = any(k in n for n in nodes for k in ("for", "within"))
     if DURATION_WORDS.search(text) and timed and not (_roots(_plain(DURATION_WORDS.sub(" ", text))) - NOT_NAMING):
         return True
-    rest = _roots(_plain(UNIT_WORDS.sub(" ", text))) - NOT_NAMING
+    if PURPOSE.search(text):
+        return True  # what the requirement is for says in no case whether it applies
+    said = PROVISION_REFERENCE.sub(" ", EXPLANATION.sub(" ", text))
+    rest = _roots(_plain(UNIT_WORDS.sub(" ", DURATION_WORDS.sub(" ", said) if timed else said))) - NOT_NAMING
     if not rest:
-        return bool(numbers) or bool(UNIT_WORDS.search(text)) or not _roots(_plain(text)) - NOT_NAMING
+        return bool(numbers) or bool(UNIT_WORDS.search(text)) or not _roots(_plain(said)) - NOT_NAMING
     subject = rule.get("subject")
     named: set[str] = set()
     for e in ([subject] if subject else []) + [e for e in entities if subject and is_a(entities, subject, e)]:
         named |= _roots(_plain(f"{e.replace('_', ' ')} {(entities.get(e) or {}).get('label') or ''}"))
     words, _ = condition_words(rule.get("require"), facts, entities)
-    named |= words | _roots(_plain(wording))
+    words |= _roots(_plain(wording))
+    named |= words
+    about = [a for a in rest if any(_same_word(a, b) for b in named)]
+    if len(about) == len(rest):
+        return True
     if TIME_PREPOSITION.search(text) and not any(k in n for n in nodes for k in ("before", "from", "within", "for")):
         return False
-    return all(any(_same_word(a, b) for b in named) for a in rest)
+    # a quote that names mostly what is required is a part of the duty ("so gebaut, dass der Druck nicht überschritten
+    # wird"), and one that names mostly the kind of object the rule is about has its place in the subject
+    required = [a for a in rest if _shares({a}, words)]
+    return any(len(held) >= 2 and len(held) >= 0.6 * len(rest) for held in (required, about))
+
+
+def softened(text: str, language: str) -> bool:
+    """Whether a (normalised) phrase only softens a duty to what is possible ("soweit möglich", "as far as practicable")."""
+    pattern = SOFTENED.get(language)
+    return pattern is not None and bool(pattern.search(text)) and not pattern.sub("", text).strip(EDGE + ",")
+
+
+def _left_open(rule: dict) -> bool:
+    """Whether the rule leaves something to a person: a recommendation, an open question, a judgement or open wording."""
+    return rule.get("modality") in ("should", "should_not") or bool((rule.get("review") or {}).get("ambiguities")) \
+        or any(set(n) & {"judgement", "unresolved"} for n, _ in walk({k: rule.get(k) for k in ("when", "require", "exceptions")}))
+
+
+def _in_name_of_fact(text: str, rule: dict, facts: dict, language: str) -> bool:
+    """Whether a required fact states a conditional clause in its own name or label ("bleibt_verbunden_wenn_geoeffnet"):
+    the fact is only true or false about that case."""
+    words = _roots(_plain(text)) - NOT_NAMING
+    for node, _ in walk({"require": rule.get("require")}):
+        if words and isinstance(node.get("fact"), str):
+            prop = node["fact"].rsplit(".", 1)[-1]  # of the subject, or of a member of its list ("$v.offen")
+            declared = facts.get(node["fact"]) or next((d for n, d in facts.items() if n.endswith("." + prop)), None) or {}
+            said = norm(f"{declared.get('label') or ''} {node['fact'].split('.', 1)[-1].replace('_', ' ')}")
+            if any(p.search(said) for kind, p in MARKERS.get(language, []) if kind == "condition") \
+                    and all(_shares({w}, _roots(_plain(said))) for w in words):
+                return True
+    return False
 
 
 # ── wording patterns (German and English) ─────────────────────────────────────────────────────────────────────────────
@@ -508,6 +603,7 @@ MARKERS = {
 # its applicability (the requirement applies whatever the value is, and a missing value leaves it undecided)
 QUALIFIER = {
     "de": re.compile(r"^\W*(?:entsprechend|in\s+abhängigkeit\s+von|abhängig\s+von|je\s+nach|nach\s+maßgabe|nach\s+(?:der|dem|den)?\s*art\b|"
+                     r"nach\s+dem\s+(?:[\wäöüß]+\s+)?stand|nach\s+den\s+(?:[\wäöüß]+\s+){0,2}regeln|im\s+hinblick\s+auf|hinsichtlich|"
                      r"nach\s+den\s+vorgaben|unter\s+berücksichtigung|im\s+verhältnis\s+zu|bezogen\s+auf|"
                      r"so(?:\s+[\wäöüß]+){0,4}\s*,?\s+dass|nach\s+möglichkeit|möglichst|insbesondere|vor\s+allem|namentlich|"
                      r"(?:das|dies)\s+gilt\s+(?:auch\s+)?(?:insbesondere|vor\s+allem|namentlich))\b"),
@@ -544,7 +640,7 @@ def qualifies(quote, language: str) -> bool:
 INVERSION = {"de": re.compile(r"^\W*(?:ist|sind|wird|werden|wurde|wurden|hat|haben|kann|können|liegt|liegen|besteht|bestehen|"
                               r"wendet|erfolgt|enthält|enthalten|überschreitet|unterschreitet)\b[^.;:]{3,300}?,\s+so\s")}
 
-NEG = {"de": r"\b(?:nicht|kein\w*|keinesfalls|niemals|weder)\b", "en": r"\b(?:not|no|never|neither)\b"}
+NEG = {"de": r"\b(?:nicht|kein\w*|nie|niemals|weder)\b", "en": r"\b(?:not|no|never|neither|cannot)\b"}
 # the modal words of a language, by what they carry. Each entry: (pattern, modalities it carries, modalities with a negation)
 MODALS = {
     "de": [(r"\b(?:unzulässig|verboten|untersagt)\b", {"must_not"}, {"may"}),
@@ -557,6 +653,8 @@ MODALS = {
            (r"\b(?:zulässig|gestattet|erlaubt|statthaft)\b", {"may"}, {"must_not"}),
            (r"\b(?:muss|müssen|verpflichtet)\b", {"must"}, {"may"}),
            (r"\b(?:braucht|brauchen)\b", {"may"}, {"may"}),
+           # "ist nicht erforderlich": a waiver; "kann erforderlich sein" and "soweit erforderlich" demand nothing
+           (r"(?<!\bwenn )(?<!\bfalls )(?<!\bsofern )(?<!\bsoweit )\b(?:erforderlich|notwendig|nötig)\b(?!\s+(?:sein|werden)\b)", {"must"}, {"may"}),
            (r"\b(?:sollten?|empfohlen|empfiehlt|empfehlenswert)\b", {"should"}, {"should_not"}),
            (r"\b(?:soll|sollen)\b", {"must", "should"}, {"must_not", "should_not"}),
            (r"\b(?:ist|sind|hat|haben)\b[^.;]*\bzu\b|\b\w+zu\w+en\b", {"must"}, {"must_not"}),
@@ -566,8 +664,10 @@ MODALS = {
            (r"\b(?:shall|must)\b|\b(?:is|are)\s+required\s+to\b|\b(?:has|have)\s+to\b|\b(?:is|are)\s+to\b", {"must"}, {"must_not", "may"}),
            (r"\bonly\b[^.;]{0,80}?\b(?:permitted|allowed)\b|\b(?:permitted|allowed)\s+only\b", {"must", "must_not"}, {"must", "must_not"}),
            (r"\bneed\b", {"may"}, {"may"}),
+           # "is not required": a waiver; "may be required" and "where necessary" demand nothing
+           (r"(?<!\bbe )(?<!\bif )(?<!\bas )(?<!\bwhen )(?<!\bwhere )\b(?:required|necessary|needed)\b", {"must"}, {"may"}),
            (r"\bshould\b|\brecommended\b", {"should"}, {"should_not"}),
-           (r"\bmay\b|\b(?:is|are)\s+(?:permitted|allowed)\b|\bcan\b", {"may"}, {"must_not"}),
+           (r"\bmay\b|\b(?:is|are)\s+(?:permitted|allowed)\b|\bcan(?:not)?\b", {"may"}, {"must_not"}),
            (r"\b(?:is|are)\s+sufficient\b|\bsuffices?\b", {"may"}, {"may"})],
 }
 MODALITIES = ("must", "must_not", "may", "should", "should_not")
@@ -682,6 +782,8 @@ def _reading(v, holder: dict, reading, text: str, wording: Wording, kinds: tuple
                 continue
             at = (*path, "reading", kind) if isinstance(value, str) else (*path, "reading", kind, i)
             what = {"conditions": "a condition", "exceptions": "an exception", "exclusions": "an exclusion", "modal": "the modal words"}[kind]
+            if any(abridged(quote, sentence, wording.language, kind == "modal") for sentence in wording.sentences_cited(holder)):
+                continue
             if quoted_in(quote, wording.document):
                 v.add("potential_issue", "quote_outside_sources",
                       f"the reading quotes {quote[:90]!r} as {what}; these words are in the document, but not in the text "
@@ -709,6 +811,13 @@ def _grounding(v, rule: dict, text: str) -> None:
                   f"{len(loose)} condition(s) here ({names}) name nothing the cited wording names: a restriction the text does "
                   "not state? State only conditions of the wording (and cite the sentence that carries each), with facts "
                   "labelled by the document's own terms.", path)
+
+
+# a condition that leaves to a person whether something is demanded at all: "falls erforderlich", "gegebenenfalls", "where appropriate"
+WHERE_NECESSARY = re.compile(
+    r"(?:nur\s+)?(?:falls|soweit|sofern|wenn|wo)\s+(?:(?:dies|es|sie)\s+)?(?:erforderlich|notwendig|nötig|zutreffend|angebracht|anwendbar|relevant|zweckmäßig)"
+    r"(?:\s+(?:ist|sind))?|(?:erforderlichen|gegebenen|nötigen|not)falls|"
+    r"(?:only\s+)?(?:where|if|when|as)\s+(?:(?:it\s+is|they\s+are)\s+)?(?:necessary|appropriate|applicable|relevant|required|needed)", re.I)
 
 
 def stated_conditions(rule: dict, facts: dict, entities: dict, language: str, text: str = "") -> list[str]:
@@ -741,6 +850,12 @@ def _places(v, rule: dict, language: str = "", text: str = "") -> None:
         return
     stated = stated_conditions(rule, v.facts, v.entities, language, text)
     places = condition_places(rule)
+    where = [q for q in stated if WHERE_NECESSARY.fullmatch(norm(q).strip(" ,.;:"))]
+    if where and len(stated) > places and not any("judgement" in n or "unresolved" in n for n, _ in walk({"w": rule.get("when")})):
+        v.add("potential_issue", "necessity_not_in_logic",
+              f"the wording demands this only where it is called for ({where[0]!r}), the rule in every case: state it as `when`, "
+              "{\"judgement\": question}, because a person decides it.", ("when",))
+        stated = [q for q in stated if q not in where]
     if len(stated) > places:
         v.add("potential_issue", "condition_not_in_logic",
               f"the reading quotes {len(stated)} condition(s) of the wording ({'; '.join(repr(q[:60]) for q in stated[:3])}), "
@@ -766,12 +881,17 @@ CONFIRMING = re.compile(
 PERMISSION_VERB = {"de": re.compile(r"\b(?:darf|dürfen)\b"), "en": re.compile(r"\bmay\b")}
 
 
+def _clause(text: str, match) -> tuple[int, int]:
+    """Where the clause around a match begins and ends."""
+    start = max(text.rfind(mark, 0, match.start()) for mark in ".;¶") + 1
+    return start, next((match.end() + m.start() for m in re.finditer(r"[.;¶]", text[match.end():])), len(text))
+
+
 def _convention(text: str, language: str):
     """The first wording of a measuring or counting convention in a (normalised) text. A phrase governed by a verb of
     permission ("dürfen … nicht angerechnet werden", "may not be counted") is worded as a prohibition and is none."""
     for match in CONVENTION[language].finditer(text):
-        start = max(text.rfind(mark, 0, match.start()) for mark in ".;¶") + 1
-        end = next((match.end() + m.start() for m in re.finditer(r"[.;¶]", text[match.end():])), len(text))
+        start, end = _clause(text, match)
         if not PERMISSION_VERB[language].search(text[start:end]):
             return match
     return None
@@ -822,8 +942,8 @@ LEFT_OUT = {"de": re.compile(r"\b(?:nur|ausschließlich|lediglich)\b|\b(?:darf|d
 
 def _stated_modalities(modal: str, cited: str, language: str) -> set[str] | None:
     """What the modal words carry as the cited sentences state them, when the quote leaves out a word of them
-    (`LEFT_OUT`) or holds no modal word: per sentence, the shortest stretch from the first to the last part of the quote
-    it holds; the modalities of several sentences together. None when the sentences add nothing to the quote."""
+    (`LEFT_OUT`, `fronted`) or holds no modal word: per sentence, the shortest stretch from the first to the last part of
+    the quote it holds; the modalities of several sentences together. None when the sentences add nothing to the quote."""
     parts = [p for p in pieces(modal) if p.strip()]
     pattern = LEFT_OUT.get(language)
     quoted = norm(modal)
@@ -838,12 +958,22 @@ def _stated_modalities(modal: str, cited: str, language: str) -> set[str] | None
                 held.append(part)
                 at = position + len(part)
         span = _tight_span(held, sentence) if held else ""
-        carried = modal_readings(span, language) if span else None
+        opening = fronted(sentence[:sentence.find(span)], language) if span else ""
+        carried = modal_readings(f"{opening} {span}", language) if span else None
         if carried is not None:
             out |= carried
             found = True
-            adds |= bool(pattern and any(m.group(0) not in quoted for m in pattern.finditer(span)))
+            adds |= bool(opening) or bool(pattern and any(m.group(0) not in quoted for m in pattern.finditer(span)))
     return out if found and adds else None
+
+
+def _same_limit(rule: dict, modality: str, carried: set[str]) -> bool:
+    """Whether the rule states a limit of the wording by the other modality: "darf 2 m nicht unterschreiten" as a duty
+    with `>=`, "dürfen bis zu drei … liegen" as a prohibition with `>`. The two say the same; whether the comparison has
+    the right direction is checked by itself (`semantics.inverted_limit`, `meaning.limit_boundary`)."""
+    root = rule.get("require")
+    limit = isinstance(root, dict) and root.get("op") in ("<", "<=", ">", ">=")
+    return limit and bool({"must": {"must_not"}, "must_not": {"must", "may"}}.get(modality, set()) & carried)
 
 
 def _modality(v, rule: dict, wording: Wording, language: str) -> None:
@@ -851,7 +981,16 @@ def _modality(v, rule: dict, wording: Wording, language: str) -> None:
         return
     modality = rule["modality"]
     primary = wording.cited(rule, roles=("primary",), introductions=False)
-    convention = _convention(primary, language) if primary else None
+    reading = rule.get("reading") if isinstance(rule.get("reading"), dict) else {}
+    modal = reading.get("modal") if isinstance(reading.get("modal"), str) else None
+    # what the rule itself states, without the sentences its exceptions cite. "… müssen 2 m breit sein; Vorsprünge bleiben
+    # außer Betracht" states a duty and a convention: the modal words quoted say which of the two the rule reads
+    own = wording.cited({"src": rule.get("src")}, roles=("primary",), introductions=False)
+    convention = _convention(own, language) if own else None
+    if convention and modal:
+        start, end = _clause(own, convention)
+        if quoted_in(modal, own[:start] + own[end:]):
+            convention = None
     if convention:
         if modality in DUTIES:
             v.add("potential_issue", "convention_as_duty",
@@ -859,8 +998,6 @@ def _modality(v, rule: dict, wording: Wording, language: str) -> None:
                   "something is measured and is no duty. Write a `definition` of what is disregarded (a kind of object, or a "
                   "yes/no fact, with the stated criteria as `means`), not a requirement.", ("modality",))
         return
-    reading = rule.get("reading") if isinstance(rule.get("reading"), dict) else {}
-    modal = reading.get("modal") if isinstance(reading.get("modal"), str) else None
     softened = bool(primary and SOFTENED[language].search(primary)) if language in SOFTENED else False
     if modal and quoted_in(modal, wording.cited(rule)):
         carried = modal_readings(norm(modal), language)
@@ -876,7 +1013,11 @@ def _modality(v, rule: dict, wording: Wording, language: str) -> None:
             v.add("potential_issue", "modality_wording",
                   f"the modal words quoted ({modal[:60]!r}) hold no word of permission or recommendation, the modality is "
                   f"`{modality}`: an indicative statement in a binding text is a duty (`must`).", ("modality",))
-        elif carried is not None and modality not in carried:
+        elif modality == "may" and carried == {"must", "must_not"}:
+            v.add("potential_issue", "restriction_as_permission",
+                  "the wording permits this only under the condition it names, and the rule is a plain permission (`may`), which nothing "
+                  "can violate: state what follows \"only\" as what is required (`must`), and the act or state it restricts as `when`.", ("modality",))
+        elif carried is not None and modality not in carried and not _same_limit(rule, modality, carried):
             v.add("potential_issue", "modality_wording",
                   f"the modal words quoted ({modal[:60]!r}) read as {' or '.join(sorted(carried))}, the modality is `{modality}`.",
                   ("modality",))
@@ -911,18 +1052,31 @@ def _uncovered(v, rule: dict, wording: Wording, language: str, primary_units: di
     for key, _, unit in wording.units([source for source in sources(rule.get("src")) if source.role == "primary"]):
         text = norm(unit)
         sharing = primary_units.get(key, [rule])
-        quotes = [q for r in sharing for kind in ("conditions", "exceptions")
-                  for q in (r.get("reading") or {}).get(kind) or [] if isinstance(q, str)] if has_reading else []
+        quotes, excepted = ([q for r in sharing for kind in kinds for q in (r.get("reading") or {}).get(kind) or [] if isinstance(q, str)]
+                            if has_reading else [] for kinds in (("conditions", "exceptions"), ("exceptions",)))
         for kind, start, end in _clauses(text, language):
-            if _in_wording_of_logic(rule, text[start:end]):
-                continue  # the duty, evidence or open question names the clause as part of what it requires
+            if _in_wording_of_logic(rule, text[start:end]) or _in_name_of_fact(text[start:end], rule, v.facts, language):
+                continue  # the duty, evidence, open question or fact names the clause as part of what it requires
             if any(restricted_requirement(text[start:end], r, v.facts, v.entities, language) for r in sharing):
                 continue  # "nur zulässig, wenn …": the clause is what a duty that cites this text requires
+            if kind == "exception" and exception_places(rule) and not _roots(_plain(text[start:end])) - REFERRING - NOT_NAMING:
+                continue  # "Ausgenommen sind: …" opens the list of the exceptions the rule holds
             if has_reading:
-                if not _covered(start, end, text, quotes):
+                # a condition that quotes a word of an exception ("vessels … for gases") does not quote the exception
+                if not _covered(start, end, text, quotes) or kind == "exception" and not (
+                        _covered(start, end, text, excepted) or _covered(start, start + 3, text, quotes)):
                     missing.append((kind, text[start:end]))
             elif not places and (kind != "condition" or len(sharing) == 1) and not _in_forbidden_state(v, rule, re.split(r"[.;¶]", text[start:], maxsplit=1)[0]):
                 missing.append((kind, text[start:end]))
+    # an exception needs a place of its own: other conditions of the rule do not hold it. A sentence of several rules
+    # names one for some of them ("vessels, except those of point b, and piping")
+    own_words = _roots(rule.get("text"))
+    lost = [clause for kind, clause in dict.fromkeys(missing) if kind == "exception" and _shares(_roots(clause) - REFERRING, own_words)]
+    if lost and not exception_places(rule) and not any(n.get("op") in ("not", "not_in", "!=") for n, _ in walk(rule.get("when"))):
+        v.add("potential_issue", "exception_left_out",
+              f"the cited wording names an exception ({lost[0][:90]!r}) that neither the reading nor the logic holds: it is an entry of "
+              "`exceptions` (`unresolved` when it cannot be expressed).", ("exceptions",))
+        missing = [m for m in missing if m[0] != "exception"]
     if has_reading:  # a place of the logic that no quote accounts for may hold a clause the reading did not quote
         own = rule["reading"]
         spare = places - len(stated_conditions(rule, v.facts, v.entities, language, wording.cited(rule))) \

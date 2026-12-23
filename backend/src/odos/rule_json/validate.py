@@ -16,6 +16,7 @@ correctly or completely; `coverage` only measures which source text is cited."""
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from dataclasses import dataclass, field, replace
@@ -24,7 +25,7 @@ from fractions import Fraction
 from odos.rule_json import completeness, fidelity, list_coverage, semantics
 from odos.rule_json import units as U
 from odos.rule_json.model import (
-    LEAVES, ParentOf, Source, Targets, all_sources, default_parent, derived_facts, facts_used, governing_scopes, is_a, lineage,
+    LEAVES, ParentOf, Source, Targets, all_sources, default_parent, derived_facts, fact_of, facts_used, governing_scopes, is_a, lineage,
     scope_exceptions, scope_parts, scope_relations, within,
     node_ids, pointer, primary_elements, related, replace_conflicts, resolve_targets, rules_by_id, rules_referenced,
     sources, walk,
@@ -194,7 +195,7 @@ class Validator:
             return name, self.facts[name]
         while rest:
             # a property declared on the entity or one of its supertypes
-            decl_name = next((f"{e}.{rest[0]}" for e in lineage(self.entities, owner) if f"{e}.{rest[0]}" in self.facts), None)
+            decl_name = fact_of(self.entities, self.facts, owner, rest[0])
             if decl_name is None and owner and "." not in name.lstrip("$") and f"{owner}.{rest[0]}" in self.facts:
                 decl_name = f"{owner}.{rest[0]}"
             if decl_name is None:
@@ -646,6 +647,20 @@ class Validator:
             if re.search(r"(in_scope|applicable|anwendbar|excluded|covered|geltungsbereich)", name):
                 self.add("potential_issue", "scope_as_obligation", f"the requirement only tests {name}: probably applicability written as a duty", ("require",))
 
+    def _own_exceptions(self, rule: dict) -> list[dict]:
+        """The exceptions of a rule without those that only take a case out of it for which another rule states the cited
+        sentence: what that sentence demands (its values, its conditions) is the other rule's, not this one's."""
+        def stated_elsewhere(exception) -> bool:
+            if not isinstance(exception, dict) or exception.get("effect") != "not_applicable":
+                return False
+            cited = _passages(exception)
+            return bool(cited) and any(r is not rule and cited <= passages for r, passages in self._requirement_passages)
+        return [e for e in rule.get("exceptions") or [] if not stated_elsewhere(e)]
+
+    @functools.cached_property
+    def _requirement_passages(self) -> list[tuple[dict, set]]:
+        return [(r, _passages(r)) for r in self.rules if r.get("type") == "requirement"]
+
     def _wording(self, rule: dict) -> None:
         """Thresholds that the rule's own text states but no logic contains (a requirement that appears only in a
         description). Section numbers, citations and examples are not thresholds."""
@@ -653,7 +668,8 @@ class Validator:
         language = (self.rs.get("document") or {}).get("language")
         values = logic_numbers(rule)
         texts = [(("text",), rule.get("text")), (("title",), rule.get("title"))]
-        texts += [(("exceptions", i, "text"), e.get("text")) for i, e in enumerate(rule.get("exceptions", []))]
+        own = {id(e) for e in self._own_exceptions(rule)}
+        texts += [(("exceptions", i, "text"), e.get("text")) for i, e in enumerate(rule.get("exceptions", [])) if id(e) in own]
         missing = []
         for path, text in texts:
             if not isinstance(text, str):
@@ -874,7 +890,7 @@ class Validator:
         recommend = dict(profile.recommendation_words).get(lang)
         binding = dict(profile.binding_words).get(lang)
         requirements = [r for r in self.rules if r.get("type") == "requirement"]
-        cited_by = {id(r): source.units_cited(_citations(r)) for r in requirements}
+        cited_by = {id(r): source.units_cited(_citations({**r, "exceptions": self._own_exceptions(r)})) for r in requirements}
         numbers_of = {id(r): logic_numbers(r) for r in requirements}
         for scope_index, scope_entry in enumerate(self.rs.get("scopes", []) or []):
             if isinstance(scope_entry, dict):
@@ -1086,6 +1102,11 @@ def _matches(q, values: list[tuple[float, str | None]]) -> bool:
             except U.UnknownUnit:
                 continue
     return False
+
+
+def _passages(record: dict) -> set[tuple[str, str | None]]:
+    """The elements and sentences a record names as its own wording."""
+    return {(s.element, s.sentence) for s in sources(record.get("src")) if s.role == "primary"}
 
 
 def _citations(rule: dict) -> list[Source]:

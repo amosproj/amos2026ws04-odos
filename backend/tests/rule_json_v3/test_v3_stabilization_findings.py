@@ -201,13 +201,13 @@ TOWER = req("r-7", para(4), "sprungturm", no(fact("sprungturm.aufsicht_anwesend"
 def test_a_restrictive_permission_forbids_the_absence_of_its_condition_and_requires_the_condition():
     assert not {"negated_prohibition", "condition_not_in_logic", "modality_wording"} & codes(TOWER)
     duty = {**TOWER, "modality": "must", "require": fact("sprungturm.aufsicht_anwesend")}
-    assert not {"condition_not_in_logic", "modality_wording"} & codes(duty)
+    assert not {"condition_not_in_logic", "modality_wording", "restriction_as_permission"} & codes(duty)
 
 
 @pytest.mark.parametrize("quoted", ["darf nur benutzt werden, wenn", "darf … benutzt werden, wenn"])
 def test_a_restrictive_permission_written_as_a_permission_is_reported_also_when_the_quote_leaves_nur_out(quoted):
     permission = {**TOWER, "modality": "may", "require": fact("sprungturm.aufsicht_anwesend"), "reading": {**TOWER["reading"], "modal": quoted}}
-    assert "modality_wording" in codes(permission)  # as `may` the rule would never fail
+    assert "restriction_as_permission" in codes(permission)  # as `may` the rule would never fail
     plain = req("r-16", para(16), "imbissstand", True, P[16], {"modal": "sind zulässig"}, modality="may")
     assert "modality_wording" not in codes(plain)
 
@@ -222,7 +222,7 @@ def test_only_such_objects_that_meet_a_description_requires_the_description():
     vests = req("r-8", para(15), "boot", fact("boot.schwimmwesten"), P[15],
                 {"modal": "darf nur … verleihen", "conditions": ["die über Schwimmwesten verfügen"]})
     assert not {"condition_not_in_logic", "modality_wording"} & codes(vests)
-    assert "modality_wording" in codes({**vests, "modality": "may"})
+    assert "restriction_as_permission" in codes({**vests, "modality": "may"})
 
 
 # ── softened duties ───────────────────────────────────────────────────────────────────────────────────────────────────
