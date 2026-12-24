@@ -392,10 +392,10 @@ Specific to Rule JSON 3.0:
   | says everything a draft nobody decided on says, for the same cases, and demands more | takes the draft's place and its ID; what the draft said is kept as another reading |
   | is another version of a rule that stays and demands nothing beyond it (it applies under other conditions), or of a definition | kept with that rule as another reading, not in force |
   | is another version of a rule that stays and demands something more | added, with an open point that names the rule |
-  | is a statement of its own, also from the same sentence | added; with an open point that names the earlier rule of the passage, if there is one that the run did not state again (in 252 pairs of real runs 97 % of these were one requirement in two versions, which cannot be proven without a person) |
+  | is a statement of its own, also from the same sentence | added; with an open point that names the earlier rule of the passage, if there is one that the run did not state again (in the replay of §11, 98 % of those the gradings can judge were one requirement in two versions, which cannot be proven without a person) |
   | says once more what a person rejected as wrongly extracted | not added; anything else is, whatever the rejected rule says |
 
-  - **One statement or two.** A sentence or a fact in common proves nothing: "indoors at least 30 cm, outdoors at least 50 cm" are two requirements about one fact. Two records are one statement when neither says something the other contradicts or the source gives to another case: the kind of record, the force (duty, permission; a prohibition is the duty to avoid), the passage, the object, the conditions, the limits with their side and unit, what is taken out, and the rules they refer to. Order, units, names of the same term, a turned negation, `between` for two comparisons, a condition written as an exception and the wording of `text` make no difference. "A or B" is never the same as "A and B". Where the comparison cannot tell, both stay.
+  - **One statement or two.** A sentence or a fact in common proves nothing: "indoors at least 30 cm, outdoors at least 50 cm" are two requirements about one fact. Names count in full, also where they differ only in the object or person the rule is about, or in a small word: the name of the maker and the name of the importer, before and after use, new and not new, class A and class B are two. Two records are one statement when neither says something the other contradicts or the source gives to another case: the kind of record, the force (duty, permission; a prohibition is the duty to avoid), the passage, the object, the conditions, the limits with their side and unit, what is taken out, and the rules they refer to. Order, units, names of the same term, a turned negation, `between` for two comparisons, a condition written as an exception and the wording of `text` make no difference. "A or B" is never the same as "A and B". Where the comparison cannot tell, both stay.
   - **Other readings** (`_generation.otherReadings`: `target`, `changes`, `record`, `declarations`, `runId`) are kept from run to run and are compared too, so a reading put aside once is not added by a later run. Only a run that states both the rule and the reading shows that they are two requirements: then the reading becomes a rule of its own, with an open point. The review shows them with their rule, and an edit can take one over; it then declares what the reading needs. They are never in force and never exported.
   - **Decided records.** Rules and scopes a person accepted, rejected or edited keep their record, ID, declarations and decision. The decision stays in force as long as nothing changes that the rule's meaning depends on (`review.decision_payload`); it is then bound to the new hash (see §5). It lapses, and has to be confirmed, where the run adds something that changes the rule: a derogation that covers it, a definition of a fact it reads, or a second relation that makes a reading without a named relation ambiguous. One that had lapsed stays recorded as lapsed.
   - **Declarations.** A declaration a decision depends on stays word for word. A rule that cannot be read with the declaration that is kept, however it reads the fact (by a subtype's name, through a relation or for each member of a collection), gets a fact with a name of its own (`<name>_2`) and an open point. A valid rule stays valid, and the same answer gets the same names in every run. The number is no part of the name when statements are compared, unless the label has it too.
@@ -792,7 +792,7 @@ What the prompts 20 and 21, the checks of §3 and the second call of §4 change,
 
 A separate model request that does not know which version it sees grades each requirement: *correct*, *partly*, *wrong* (a rule says something the text contradicts), *invalid* (a rule exists but cannot be evaluated) or *missing*; the last three are called serious. Compared with grades given by hand it agrees on the verdict in 76 % of the cases and on "serious or not" in 97 %; a second grading of the same rules changes 9 % of the verdicts.
 
-**With the same number of calls.** Rows marked * need no request of their own. They are the first answers of a graded run, read again: the blind grades hold where the rules are the same, and the 6 and 19 requirements whose rules differ were graded by hand.
+**With the same number of calls.** Rows marked * need no request of their own. They are the first answers of a graded run, read again: the blind grades hold where the rules are the same, and the requirements whose rules differ (6, 19 and 20 in the three rows) were graded by hand, knowing the version.
 
 | Known documents, 178 requirements | correct / partly / serious | wrong / invalid / missing | estimated cost |
 |---|---|---|---|
@@ -800,10 +800,13 @@ A separate model request that does not know which version it sees grades each re
 | the same answers, read by the checks and repairs of this version * | 124 / 40 / 14 | 2 / 6 / 6 | $2.73 |
 | Now, one call * | 139 / 26 / 13 | 2 / 6 / 5 | $2.82 |
 | **Now, up to two calls** | **148 / 25 / 5** | 3 / 1 / 1 | $3.89 |
+| Second run: before, one call | 106 / 39 / 33 | 5 / 11 / 17 | $2.67 |
+| the same answers, read by the checks and repairs of this version * | 115 / 48 / 15 | 5 / 8 / 2 | $2.67 |
+| **now, up to two calls** | **136 / 31 / 11** | 6 / 0 / 5 | $3.80 |
 | Before, up to three calls (without 2014/30/EU: 153) | 106 / 41 / 6 | 1 / 2 / 3 | not recorded |
 | Now, up to two calls (without 2014/30/EU: 153) | 124 / 25 / 4 | 2 / 1 / 1 | $3.39 |
 
-| Document (requirements) | Before, one call: correct / partly / serious | Now, up to two calls | Cost before → now |
+| Document (requirements), first run | Before, one call: correct / partly / serious | Now, up to two calls | Cost before → now |
 |---|---|---|---|
 | Directive 2014/30/EU (25) | 19 / 5 / 1 | 24 / 0 / 1 | $0.34 → $0.50 |
 | EN ISO 12100 (30) | 24 / 4 / 2 | 25 / 4 / 1 | $0.37 → $0.56 |
@@ -818,32 +821,33 @@ A separate model request that does not know which version it sees grades each re
 | **Second unread set (137)** | **78 / 29 / 30** | **87 / 34 / 16** | **$1.81 → $1.82** |
 | First unread set (111), prompt 20 | 71 / 15 / 25 | 82 / 17 / 12 | $1.55 → $1.79 |
 
-- **Serious errors are fewer in every group:** 19 → 5, 30 → 16 and 25 → 12. The gain is in requirements that were invalid or missing before. Statements that contradict the text did not become rarer (3 → 3, 3 → 4 and 1 → 4).
-- **Fully correct requirements are more on the known documents (120 → 148),** where prompt 20 had shown no gain (118), and on the Musterbauordnung in particular (35 → 26 → 41). On the second unread set they are 78 → 87, with two texts better and two worse: in the German law and the English specification more requirements are only partly right than before. The unread sets do not establish a gain in fully correct requirements.
-- **Rules that say something the text does not support did not become fewer:** 0 of 167 → 3 of 226 on the known documents (6 of 161 in a second run of the version before), 7 of 118 → 10 of 140 on the second unread set, 4 of 88 → 8 of 116 on the first.
+- **Serious errors are fewer in every group:** 19 → 5 and 33 → 11 in the two runs of the known documents, 30 → 16 and 25 → 12 on the unread sets. The gain is in requirements that were invalid or missing before. Statements that contradict the text did not become rarer (3 → 3, 5 → 6, 3 → 4 and 1 → 4).
+- **Fully correct requirements are more on the known documents (120 → 148 and 106 → 136),** where prompt 20 had shown no gain (118), and on the Musterbauordnung in particular (35 and 32 → 26 → 41 and 36). On the second unread set they are 78 → 87, with two texts better and two worse: in the German law and the English specification more requirements are only partly right than before. The unread sets do not establish a gain in fully correct requirements.
+- **Rules that say something the text does not support did not become fewer:** 0 of 167 → 3 of 226 and 6 of 161 → 5 of 225 on the known documents, 7 of 118 → 10 of 140 on the second unread set, 4 of 88 → 8 of 116 on the first.
 - **Checks and repairs alone** remove 5 of the 19 serious errors, prompt and context 1 more and add 15 fully correct requirements, and the second call removes 8 and adds 9. In another run of the version before, the checks and repairs alone take the serious errors from 33 to 15: an answer whose rules had been rejected for their form can be read now.
-- **Variation.** The version before was graded twice on the known documents, with 120 / 39 / 19 and 106 / 39 / 33; this version once per text. The requirements of one provision depend on each other. No significance is claimed.
+- **Variation.** Both versions were graded twice on the known documents and once on the unread texts. Two runs of one version differ by 12 to 14 fully correct requirements and 6 to 14 serious errors. The requirements of one provision depend on each other. No significance is claimed.
 - **Cost and time.** Known documents: $2.73 → $3.89 (+42 %), 335 s → 441 s of processing added up over the documents (+32 %), 302,000 → 661,000 input tokens (the larger prompt is read from the prompt cache after the first request) and 105,000 → 137,000 output tokens. With one call the cost is +3 %. Second unread set: $1.81 → $1.82, 93 s → 104 s. Dollar amounts are estimates from a price list ($3.30 / $16.50 per million tokens, cache reads at a tenth), not a bill.
 - API and CLI still default to one call; the dialog preselects up to two.
 
 **Extracting again.** Every graded run of a known document was merged with every other one, as if the second had been a later extraction of the same provisions, and the second was then repeated twice. Each time without decisions, with every rule accepted, and with a mixture of accepted, rejected, edited and undecided rules:
 
-| | 2026-12-23, 198 pairs | Now, 396 pairs (those and later runs) |
+| | 2026-12-23, 198 pairs | Now, 490 pairs (those and later runs) |
 |---|---|---|
 | rules a third run adds (no decisions / all accepted / mixed) | 0 / 1,037 / 521 | 0 / 0 / 0 |
 | valid rules the merge made invalid | 6 / 19 / 29 | 0 / 0 / 0 |
 | decided records changed or lost | 0 / 0 / 0 | 0 / 0 / 0 |
-| graded requirements reported as no longer stated (no decisions) | 19 of 7,114 | 17 of 13,930 |
+| graded requirements reported as no longer stated (no decisions) | 19 of 7,114 | 24 of 17,240 |
 
-The 17 were read one by one: in each case a rule of the same passage still says it, and the grader had credited another rule. No requirement was lost. The price is a longer list. Where it cannot be proven that two versions say the same, both are kept: the first runs held 16,951 rules, the merged sets 24,707, and 4,786 more versions are kept as other readings. Of the 7,756 added rules, 6,651 carry an open point that names the rule they stand beside. With every rule accepted, 386 of 16,951 decisions lapse and have to be confirmed, because the later run adds a derogation, a definition or a relation that can change the rule.
+The 24 were read one by one. In 19 a rule of the same passage still says it, and the grader had credited another rule. In 5, all about one provision, the second half of a sentence that no run could formalise is only kept as another reading of the rule. The price is a longer list. Where it cannot be proven that two versions say the same, both are kept: the first runs held 21,076 rules, the merged sets 31,728, and 5,169 more versions are kept as other readings. Of the 10,652 added rules, 9,369 carry an open point that names the rule they stand beside. With every rule accepted, 430 of 21,076 decisions lapse and have to be confirmed, because the later run adds a derogation, a definition or a relation that can change the rule.
 
 **Definitions as context.** The earlier and the new selection of definitions were compared with two versions of the prompt on the five known documents: 245 and 244 of 356 requirements correct, 22 and 29 serious errors (8 each in the later pair). The difference is within chance. On probe texts with abbreviations, rules named the full term in 12 of 27 places with the new selection and in 6 of 27 with the earlier one. Annex IV of 2014/30/EU, for which an earlier experiment with more context had produced no rule in three runs, gave 10 rules without an invalid one in each of three runs (prompt 20). So the new selection helps with abbreviations and brings back neither known failure; a general gain is not shown.
 
 **What stays open.**
 
-- One graded run of this version per text.
+- One graded run of this version per unread text.
 - An exception or relaxation that stands in another sentence or paragraph than its requirement is still missed in places. The checks name it; the correction does not always bring it.
 - With one call, a rule often reads a fact of another object without declaring how the two are related. The rule is invalid and says so; the relation is not invented.
 - Where two runs word one requirement differently and neither version can be proven to hold the other, a person decides which one stays.
+- Where a part that could not be formalised names the same number as the earlier rule, a further statement in it is kept as another reading and not added as a rule.
 - How often something must be done has no field in Rule JSON 3.0 and stays in the text of the rule.
 - While testing prompt 20, one rule of the first unread standard and the first two sentences of the first unread act became visible. Nothing was changed because of them.

@@ -30,10 +30,18 @@ FACTS = {**quantity("matte.hoehe", "Höhe", "cm"), **quantity("seil.dicke", "Dic
          "matte.bereich": {"label": "Bereich", "type": "enum", "values": ["innen", "aussen"]},
          "winde.betriebsart": {"label": "Betriebsart", "type": "enum", "values": ["automatik", "einrichten"]},
          "haken.gruppe": {"label": "Gruppe", "type": "enum", "values": ["1", "2", "3"]},
+         "winde.betrieb": {"label": "Betrieb", "type": "enum", "values": ["mit Last", "ohne Last"]},
+         "winde.zugseil": {"label": "Zugseil", "type": "relation", "items": "seil"},
+         "winde.hersteller": {"label": "Hersteller", "type": "relation", "items": "hersteller"}, **quantity("winde.last", "Last", "kg"), **quantity("seil.last", "Last", "kg"),
          **yes_no(("seil.fuer_kinder", "für Kinder"), ("seil.unbeschaedigt", "unbeschädigt"), ("seil.uebungsseil", "Übungsseil"), ("seil.zierseil", "Zierseil"),
                   ("halle.geoeffnet", "geöffnet"), ("halle.sturm", "Sturm"), ("halle.regen", "Regen"), ("person.helm", "trägt Helm"),
                   ("person.vorstieg", "im Vorstieg"), ("person.toprope", "im Toprope"), ("haken.geprueft", "geprüft"), ("haken.gekennzeichnet", "gekennzeichnet"),
-                  ("winde.geprueft", "geprüft"), ("matte.geprueft", "geprüft"), ("matte.vorfuehrung", "Vorführung"), ("matte.mit_kindern", "mit Kindern"))}
+                  ("winde.geprueft", "geprüft"), ("matte.geprueft", "geprüft"), ("matte.vorfuehrung", "Vorführung"), ("matte.mit_kindern", "mit Kindern"),
+                  ("winde.name", "Name angegeben"), ("hersteller.name", "Name angegeben"), ("winde.name_winde", "Name der Winde angegeben"),
+                  ("winde.name_hersteller", "Name des Herstellers angegeben"), ("winde.anschrift_hersteller", "Anschrift des Herstellers angegeben"),
+                  ("winde.anschrift_betreiber", "Anschrift des Betreibers angegeben"), ("winde.neu", "neu"), ("winde.nicht_neu", "nicht neu"),
+                  ("winde.geeignet", "geeignet"), ("winde.ungeeignet", "ungeeignet"), ("winde.zone_1", "Zone 1"), ("winde.zone_2", "Zone 2"),
+                  ("winde.angabe_a", "Angabe a"), ("winde.angabe_b", "Angabe b"))}
 
 
 def rule(text, **parts):
@@ -59,10 +67,21 @@ REPORT = "Unfälle sind dem Betreiber innerhalb von 3 Tagen und der Behörde inn
 MANUAL = "Die Anleitung der Winde muss den Namen des Herstellers und die Geräuschemission angeben."
 EXITS = "Die Halle muss mindestens einen und darf höchstens einen Ausgang haben."
 COUNTED = {"op": "count", "over": "halle.ausgaenge", "as": "$a", "args": []}
+NAMES = "Der Hersteller muss auf der Winde den Namen der Winde und den Namen des Herstellers angeben."
+PLATE = "Auf der Winde sind Name und Anschrift des Herstellers sowie die Anschrift des Betreibers anzugeben."
+LOADS = "Die Last der Winde und die Last ihres Seils dürfen höchstens 500 kg betragen."
+CHECKS = "Der Betreiber muss die Winde und das Seil prüfen."
+USE = "Seile sind vor der Nutzung und nach der Nutzung zu prüfen."
+RUNNING = "Winden müssen im Betrieb mit Last und im Betrieb ohne Last geprüft sein."
+AGE = "Neue Winden und nicht neue Winden müssen geprüft sein."
+FIT = "Geeignete Winden und ungeeignete Winden müssen geprüft sein."
+ZONES = "Winden der Zone 1 und Winden der Zone 2 müssen geprüft sein."
+LETTERS = "Die Winde muss die Angabe a und die Angabe b tragen."
 
 
 def told(to, within): return {"action": "Unfälle melden", "id": "melden", "to": to, "within": within, "from": "Unfall"}
 def manual(states): return {"evidence": "Anleitung", "id": "anleitung", "states": [states]}
+def act(text): return {"action": text, "id": "handlung"}
 
 
 APART = {
@@ -93,6 +112,25 @@ APART = {
     "one report to two recipients": (REPORT, rule(REPORT, subject="halle", require=told("Betreiber", "P3D")), rule(REPORT, subject="halle", require=told("Behörde", "P14D"))),
     "two contents of one document": (MANUAL, rule(MANUAL, subject="winde", require=manual("Name des Herstellers")), rule(MANUAL, subject="winde", require=manual("Geräuschemission"))),
     "at least one and at most one": (EXITS, rule(EXITS, subject="halle", require=op(">=", COUNTED, 1)), rule(EXITS, subject="halle", require=op("<=", COUNTED, 1))),
+    # told apart only by the object or the person the rules are about
+    "the name of the object and of who acts": (NAMES, rule(NAMES, subject="winde", actor="hersteller", require=f("winde.name_winde")),
+                                               rule(NAMES, subject="winde", actor="hersteller", require=f("winde.name_hersteller"))),
+    "one fact of the object and of who acts": (NAMES, rule(NAMES, subject="winde", actor="hersteller", require=f("winde.name")),
+                                               rule(NAMES, subject="winde", actor="hersteller", require=f("winde.hersteller.name"))),
+    "one limit of an object and of its part": (LOADS, rule(LOADS, subject="winde", require=op("<=", f("winde.last"), q(500, "kg"))),
+                                               rule(LOADS, subject="winde", require=op("<=", f("winde.zugseil.last"), q(500, "kg")))),
+    "one act on an object and on another": (CHECKS, rule(CHECKS, subject="winde", actor="betreiber", require=act("Winde prüfen")),
+                                            rule(CHECKS, subject="winde", actor="betreiber", require=act("Seil prüfen"))),
+    "one part of two, in words that both have": (PLATE, *(rule(PLATE, subject="winde", require=op("and", f("winde.name_hersteller"), f(f"winde.{n}")))
+                                                         for n in ("anschrift_hersteller", "anschrift_betreiber"))),
+    # and only by a small word, a prefix, a number or a letter
+    "before and after": (USE, rule(USE, subject="seil", require=act("vor der Nutzung prüfen")), rule(USE, subject="seil", require=act("nach der Nutzung prüfen"))),
+    "with and without": (RUNNING, rule(RUNNING, subject="winde", when=is_("winde.betrieb", "mit Last"), require=f("winde.geprueft")),
+                         rule(RUNNING, subject="winde", when=is_("winde.betrieb", "ohne Last"), require=f("winde.geprueft"))),
+    "new and not new": (AGE, *(rule(AGE, subject="winde", when=f(f"winde.{n}"), require=f("winde.geprueft")) for n in ("neu", "nicht_neu"))),
+    "suitable and unsuitable": (FIT, *(rule(FIT, subject="winde", when=f(f"winde.{n}"), require=f("winde.geprueft")) for n in ("geeignet", "ungeeignet"))),
+    "zone 1 and zone 2": (ZONES, *(rule(ZONES, subject="winde", when=f(f"winde.{n}"), require=f("winde.geprueft")) for n in ("zone_1", "zone_2"))),
+    "letters of a list": (LETTERS, *(rule(LETTERS, subject="winde", require=f(f"winde.{n}")) for n in ("angabe_a", "angabe_b"))),
 }
 
 
@@ -150,12 +188,14 @@ def test_neither_of_two_requirements_of_one_sentence_is_lost(name, same_id, stat
 THIN = "Seile müssen mindestens 8 mm dick und unbeschädigt sein, wenn sie für Kinder sind."
 THICK = rule(THIN, subject="seil", when=f("seil.fuer_kinder"), require=op("and", op(">=", f("seil.dicke"), q(8, "mm")), f("seil.unbeschaedigt")))
 CHILD = "seil.fuer_kinder"
-OTHER_NAMES = {**FACTS, **quantity("seil.durchmesser_dicke", "Dicke", "cm"), **yes_no(("seil.nutzung_kinder", "für Kinder"), ("seil.beschaedigt", "beschädigt"))}
+OTHER_NAMES = {**FACTS, **quantity("seil.durchmesser_dicke", "Dicke", "cm"), **quantity("seil.dicke_seil", "Dicke des Seils", "mm"),
+               **yes_no(("seil.nutzung_kinder", "für Kinder"), ("seil.beschaedigt", "beschädigt"))}
 
 
 @pytest.mark.parametrize("reworded", [
     {"when": f("seil.nutzung_kinder")},  # another name with the same label
     {"require": op("and", op(">=", f("seil.durchmesser_dicke"), q(0.8, "cm")), f("seil.unbeschaedigt"))},  # and another unit
+    {"require": op("and", op(">=", f("seil.dicke_seil"), q(8, "mm")), f("seil.unbeschaedigt"))},  # a name that says once more what it is of
     {"require": op("and", f("seil.unbeschaedigt"), op("<=", q(8, "mm"), f("seil.dicke")))},  # turned round
     {"modality": "must_not", "require": op("or", op("<", f("seil.dicke"), q(8, "mm")), op("not", f("seil.unbeschaedigt")))},  # "must not A or B"
     {"when": op("and", f(CHILD)), "text": "Kinderseile haben eine Dicke von wenigstens 8 mm und sind unbeschädigt."},
@@ -166,6 +206,27 @@ def test_other_names_units_and_forms_make_no_second_requirement(reworded):
     assert related(THIN, new, THICK, OTHER_NAMES).equal
     now = merged(ruleset(THICK), ruleset(new, facts=OTHER_NAMES, run="a" * 32), THIN)
     assert now["rules"] == [THICK] and [x["candidate"] for x in now["_generation"]["incremental"]["alreadyStated"]] == ["r-9"]
+
+
+@pytest.mark.parametrize("language, sentence, one, other", [
+    ("de", "Winden müssen {} geprüft sein.", "vor der Nutzung", "nach der Nutzung"), ("de", "Winden müssen {} geprüft sein.", "mit Last", "ohne Last"),
+    ("de", "Winden müssen {} der Halle geprüft sein.", "innerhalb", "außerhalb"), ("en", "Winches shall be tested {}.", "with load", "without load")])
+def test_two_requirements_that_only_their_texts_tell_apart_are_two(language, sentence, one, other):
+    """Neither run wrote the condition into the logic. A text that says the opposite of another one states something else."""
+    text = f"{sentence.format(one)} {sentence.format(other)}"
+    first, second = (rule(sentence.format(x), subject="winde", require=f("winde.geprueft")) | {"id": f"r-{n}"} for n, x in ((1, one), (2, other)))
+    for a, b in ((first, second), (second, first)):
+        assert [r["text"] for r in merged(ruleset(a), ruleset(b, run="a" * 32), text)["rules"]] == [a["text"], b["text"]]
+
+
+def test_two_rules_with_an_exception_that_always_holds_are_not_one():
+    """Written like this, neither demands anything in any case. What they were meant to demand differs, and a person has to see both."""
+    text = "Seile müssen unbeschädigt und mindestens 8 mm dick sein; Ausnahmen sind zulässig."
+    always = {"when": True, "effect": "not_applicable", "text": "Ausnahmen sind zulässig", "src": "doc/par-1/abs-1"}
+    sound, thick = (rule(text, subject="seil", require=x, exceptions=[always]) for x in (f("seil.unbeschaedigt"), op(">=", f("seil.dicke"), q(8, "mm"))))
+    for a, b in ((sound, thick), (thick, sound)):
+        assert not related(text, a, b).said and related(text, a, a).equal
+        assert stated(merged(ruleset(a), ruleset({**b, "id": "r-2"}, run="a" * 32), text)) == stated(ruleset(a, b))
 
 
 def test_words_that_only_join_others_tell_no_requirement_apart():
@@ -304,5 +365,5 @@ def test_the_comparison_does_not_depend_on_what_else_the_rule_sets_declare():
     for name, (text, one, other) in APART.items():
         for a, b in itertools.permutations((one, other)):
             wording = wording_of(document(text))
-            alone, among = Names({**ruleset(b), "facts": {n: d for n, d in FACTS.items() if n.split(".")[0] in ("seil", b["subject"])}}, wording), Names(ruleset(b, a), wording)
+            alone, among = Names({**ruleset(b), "facts": {n: d for n, d in FACTS.items() if n.split(".")[0] in ("seil", "hersteller", b["subject"])}}, wording), Names(ruleset(b, a), wording)
             assert compare(Reading(a, Names(ruleset(a), wording)), Reading(b, alone)) == compare(Reading(a, among), Reading(b, among)), name

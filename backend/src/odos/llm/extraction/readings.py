@@ -9,6 +9,9 @@ which conditions and exceptions, each with the facts it reads, the words that na
 it says so or the opposite. `differences` gives what one record claims and another does not:
 
 - a claim is the other one's too when that one reads the same fact with the same limits, or names the same in its words;
+- two names of which each says something else name two things, also when they differ only in the object or the person the
+  record is about, or in a small word: the name of the maker and the name of the importer, before and after use, class A
+  and class B;
 - it is a difference only when the passage says it: a word or a number that the passage does not have is the choice of a
   run (or its mistake), and no evidence of a second requirement;
 - texts count as well: what one text names of the passage and the other text leaves out.
@@ -62,8 +65,14 @@ his her our your him who whom whose what how upon via onto but whether were been
 some own""".split())
 # those of them that change what a text says
 LEAST, MOST = frozenset("mindestens mehr least more minimum over above ueber ab".split()), frozenset("hoechstens weniger most less maximum under below unter bis".split())
-SIGNALS = LEAST | MOST | frozenset("""nicht kein keine keinen keiner keines keinem ohne nur alle jede jeder jedes jeden jedem oder vor nach
-not no never without only all each every any or before after until""".split())
+NONE = frozenset("nicht kein keine keinen keiner keines keinem ohne nie not no never without non".split())
+SIGNALS = LEAST | MOST | NONE | frozenset("nur alle jede jeder jedes jeden jedem oder vor nach only all each every any or before after until".split())
+# small words of which one excludes the other, and prefixes that turn a word round
+OPPOSITES = [tuple(frozenset(side.split()) for side in pair) for pair in (
+    ("vor before", "nach after"), ("mit with", "ohne without"), ("ein on", "aus off"), ("auf up", "ab down"),
+    ("ueber above over", "unter below under"), ("in im innerhalb inside within", "ausserhalb outside out"))]
+SMALL = NONE.union(*(side for pair in OPPOSITES for side in pair))
+TURNING = frozenset("un nicht non in im ir il dis".split())
 
 
 # ── words ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -82,6 +91,25 @@ def _numbers(text: str) -> list[str]:
 
 def _signals(text: str) -> frozenset[str]:
     return SIGNALS & {*WORD.findall(_plain(text).replace("_", " "))}
+
+
+@functools.lru_cache(maxsize=65536)
+def _marks(name: str) -> frozenset[str]:
+    """What may tell two names apart although `words` leaves it out: small words, single letters, numbers."""
+    return frozenset(w for w in WORD.findall(_plain(name).replace("_", " ")) if w in SMALL or len(w) == 1).union(_numbers(name))
+
+
+def _contrary(one: frozenset, other: frozenset) -> set[str]:
+    """The small words of a name or text for which the other one has the opposite: before use, where that one says after."""
+    mine, theirs = one - other, other - one
+    return {w for pair in OPPOSITES for side, opposite in (pair, pair[::-1]) if opposite & theirs for w in side & mine}
+
+
+def _opposed(one: frozenset, other: frozenset) -> bool:
+    """Whether the marks of two names tell two things: besides opposites, new and not new, class A and class B, zone 1 and
+    zone 2. A letter or a number that only one of them has says more, and nothing else."""
+    letters, numbers = ([any(m[-1].isdigit() == digits for m in marks - SMALL) for marks in (one - other, other - one)] for digits in (False, True))
+    return bool(_contrary(one, other)) or bool(one & NONE) != bool(other & NONE) or all(letters) or all(numbers)
 
 
 # adjectives whose noun has another stem: what is 30 cm "hoch" has a Höhe of 30 cm
@@ -109,7 +137,7 @@ def _alike(a: str, b: str) -> bool:
     if len(a) < 3 or len(b) < 3:
         return a == b
     if len(a) >= 4 and b.endswith(a):
-        return True
+        return b[:-len(a)] not in TURNING  # what is ungeeignet is not geeignet
     if AGENT.search(a) and ACTION.search(b) or ACTION.search(a) and AGENT.search(b):
         return False
     x, y = sorted((_stem(a), _stem(b)), key=len)
@@ -124,7 +152,7 @@ def named(word: str, by: Iterable[str]) -> bool:
     for other in sorted(by, key=lambda w: (-len(w), w)):
         form = next((f for f in (other, re.sub(r"(?:en|e|n|s)$", "", other), _stem(other)) if len(f) >= 4 and f in rest), None)
         rest = rest.replace(form, " ") if form else rest
-    return rest != word and all(len(part) <= 2 for part in rest.split())
+    return rest != word and all(len(part) <= 2 for part in rest.split()) and rest.split(" ")[0] not in TURNING
 
 
 class Passage:
@@ -226,13 +254,17 @@ class Limit(NamedTuple):
 
 @dataclass(frozen=True)
 class Claim:
-    """One thing a record says. `holds`: so, or the opposite. `numbers`: those in the names of its facts ("at least 30 cm
-    high", yes or no). `either`: as one of several alternatives. `some`: of one object of a collection, not of each. `one`: that
-    there is one. `under`: the conditions of the branch it stands in. `rule`: that another rule is met or applies."""
+    """One thing a record says. `holds`: so, or the opposite. `words`: those that name what it reads. `of`: those for the last
+    fact of each path and the object that has it, `marks` the marks in its name (see `_marks`). `numbers`: those in the names of
+    all its facts ("at least 30 cm high", yes or no). `either`: as one of several alternatives. `some`: of one object of a
+    collection, not of each. `one`: that there is one. `under`: the conditions of the branch it stands in. `rule`: that another
+    rule is met or applies."""
     role: str
     holds: bool = True
     facts: frozenset = frozenset()
     words: frozenset = frozenset()
+    of: frozenset = frozenset()
+    marks: frozenset = frozenset()
     limits: tuple = ()
     numbers: frozenset = frozenset()
     either: bool = False
@@ -251,6 +283,16 @@ class Claim:
             return {limit.key for limit in self.limits} == {limit.key for limit in other.limits}
         mine, theirs = ({_digits(limit.written[0]) if limit.written else limit.value for limit in c.limits} or c.numbers for c in (self, other))
         return bool(mine) and mine == theirs
+
+
+class _Read(NamedTuple):
+    """What a path reads: its facts and the words that name them, the words for the last fact and the object that has it, the
+    marks in the name of that fact, and the object the path leads to."""
+    facts: frozenset = frozenset()
+    words: frozenset = frozenset()
+    of: frozenset = frozenset()
+    marks: frozenset = frozenset()
+    item: str | None = None
 
 
 @dataclass(frozen=True)
@@ -320,7 +362,7 @@ class Reading:
         self.about = frozenset().union(*(self.entity_words(n) for n in (self.subject, self.actor) if n))
         self.claims = self._claims(record, modality not in OPPOSITE)
         said = f"{record.get('text') or record.get('title') or ''} {_left_open(record)}"
-        self.text, self.numbers, wording = words(said), frozenset(_numbers(said)), names.wording
+        self.text, self.marks, self.numbers, wording = words(said), _marks(said), frozenset(_numbers(said)), names.wording
         target = model.as_dict(record.get("target"))  # what a derogation changes
         changes = target.get("rule") or target.get("element")
         self.changes = Reference(names, "rule", changes, target.get("node")) if isinstance(changes, str) else None
@@ -351,7 +393,7 @@ class Reading:
         return words(self.fact_name(fact))
 
     def is_subject(self, entity: str | None) -> bool:
-        return any(model.related(self.entities, one, entity) for one in (self.subject, self.actor) if one)
+        return bool(self.subject) and model.related(self.entities, self.subject, entity)
 
     def steps(self, path: str, bound: tuple) -> tuple[str, list[str], str | None]:
         """What a path starts from, the facts it leads through, and the object at its end."""
@@ -387,13 +429,13 @@ class Reading:
             out.append(Claim(SUBJECT, facts=frozenset({defined}), words=self.fact_words(defined) if "." in defined else self.entity_words(defined)))
         return out + demanded
 
-    def _fact(self, path: str, bound: tuple) -> tuple[frozenset, frozenset, str | None]:
-        """The facts a path reads, the words that name them, and the object it leads to."""
+    def _fact(self, path: str, bound: tuple) -> _Read:
         head, facts, item = self.steps(path, bound)
         called = frozenset().union(*map(self.fact_words, facts))
         if not head.startswith("$") and not self.is_subject(head):
             called |= self.entity_words(head)  # a fact of another object than the one the record is about
-        return frozenset(facts), called, item
+        last, owner = self.fact_name(facts[-1]) if facts else "", self.steps(path.rpartition(".")[0], bound)[2]
+        return _Read(frozenset(facts), called, words(last) | (self.entity_words(owner) if owner else frozenset()), _marks(last), item)
 
     def _read(self, node, place: _Place) -> list[Claim]:
         if isinstance(node, list):
@@ -412,15 +454,14 @@ class Reading:
         if op in ("<", "<=", ">", ">=", "==", "!=", "in", "not_in"):
             return self._compared(op, args, place)
         if isinstance(node.get("fact"), str):
-            facts, called, _ = self._fact(node["fact"], place.bound)
-            return [self._claim(place, facts, called)]
+            return [self._claim(place, self._fact(node["fact"], place.bound))]
         if isinstance(node.get("rule"), str):
             return [replace(self._claim(place), rule=(str(node.get("is")), Reference(self.names, "rule", node["rule"], node.get("node"))))]
         if leaf := next((k for k in model.LEAVES if isinstance(node.get(k), str)), None):
             said = " ".join(str(x) for k in (leaf, *DETAILS) if (x := node.get(k)))
             limits = [self._limit("by", float(n)) for n in _numbers(said)]
             limits += [self._limit(d, {"duration": node[k]}) for k, d in (("within", "most"), ("for", "least")) if isinstance(node.get(k), str)]
-            return [self._claim(place, called=words(said), limits=limits)]
+            return [self._claim(place, _Read(words=words(said), marks=_marks(said)), limits=limits)]
         out = []
         for case in map(model.as_dict, model.as_list(node.get("cases"))):
             only = self._read(case.get("when"), _Place(CONDITION, bound=place.bound, about=place.about))
@@ -431,9 +472,11 @@ class Reading:
             out.append(self._claim(place, limits=[Limit("by", key(node["table"]), "table")]))
         return out + self._read(args, place)
 
-    def _claim(self, place: _Place, facts: frozenset = frozenset(), called: frozenset = frozenset(), limits: Iterable[Limit] = ()) -> Claim:
+    def _claim(self, place: _Place, *read: _Read, limits: Iterable[Limit] = ()) -> Claim:
+        facts, called, of, marks = (frozenset[str]().union(*parts) for parts in (
+            [r.facts for r in read], [r.words for r in read], [r.of for r in read], [r.marks for r in read]))
         numbers = frozenset(_numbers(" ".join(map(self.fact_name, facts))))
-        return Claim(place.role, place.holds, facts, place.about | called, tuple(limits), numbers, place.either, place.some, under=place.under)
+        return Claim(place.role, place.holds, facts, place.about | called, of, marks, tuple(limits), numbers, place.either, place.some, under=place.under)
 
     def _joined(self, args: list, place: _Place, either: bool) -> list[Claim]:
         """`and` or `or`. "Not C, or R" demands R where C holds."""
@@ -446,12 +489,12 @@ class Reading:
         return self._read(args, replace(place, either=place.either or either))
 
     def _aggregate(self, node: dict, args: list, place: _Place) -> list[Claim]:
-        facts, called, item = self._fact(node["over"], place.bound)
+        read = self._fact(node["over"], place.bound)
         op, inner = node.get("op"), [a for a in args if isinstance(a, dict)]
         if not inner:
-            return [replace(self._claim(place, facts, called), one=op == "any")]
+            return [replace(self._claim(place, read), one=op == "any")]
         some = op in ("all", "any") and (op == "any") == place.holds  # "not all" is "one is not"
-        return self._read(inner, replace(place, bound=(*place.bound, (_variable(node), item)), about=place.about | called, some=place.some or some))
+        return self._read(inner, replace(place, bound=(*place.bound, (_variable(node), read.item)), about=place.about | read.words, some=place.some or some))
 
     def _limit(self, direction: str, value) -> Limit:
         if isinstance(value, dict) and len(parts := period(value.get("duration"))) == 1:
@@ -471,22 +514,17 @@ class Reading:
 
     def _compared(self, op: str, args: list, place: _Place) -> list[Claim]:
         """A comparison is one claim: what its sides read, with the limits."""
-        facts: set[tuple] = set()
-        called: set[str] = set()
+        found: list[_Read] = []
         limits, inner = [], []
         place = place.turned(op in ("!=", "not_in"))
 
         def side(node, bound: tuple) -> None:
             if isinstance(node, dict) and not {"value", "date", "duration"} & node.keys():
                 if isinstance(node.get("over"), str):
-                    found, name, item = self._fact(node["over"], bound)
-                    facts.update(found)
-                    called.update(name)
-                    bound = (*bound, (_variable(node), item))
+                    found.append(self._fact(node["over"], bound))
+                    bound = (*bound, (_variable(node), found[-1].item))
                 elif isinstance(node.get("fact"), str):
-                    found, name, _ = self._fact(node["fact"], bound)
-                    facts.update(found)
-                    called.update(name)
+                    found.append(self._fact(node["fact"], bound))
                 elif "op" not in node:  # a case, a table
                     inner.extend(self._read(node, replace(place, bound=bound)))
                     return
@@ -508,7 +546,7 @@ class Reading:
                 limits.append(self._limit("is", arg))
         if any(limit.direction in ("least", "most") for limit in limits):
             place = replace(place, holds=True)  # "not less than 5" is a limit like "at least 5"
-        return [self._claim(place, frozenset(facts), frozenset(called), limits), *inner]
+        return [self._claim(place, *found, limits=limits), *inner]
 
 
 def _variable(node: dict) -> str:
@@ -525,8 +563,9 @@ def _left_open(record: dict) -> str:
 @dataclass
 class Differences:
     """What one record says and another does not, by respect. `form`: they say the same, combined in another way (one of
-    two instead of both, a limit under the other condition). `untold`: where it names something the other does not in words
-    that the passage does not have either. `unstated`: where it has a value of its own that the passage does not state."""
+    two instead of both, a limit under the other condition). `untold`: where it says something that the other one says nowhere
+    in one piece, whether the passage has its words or not. `unstated`: where it has a value of its own that the passage does
+    not state."""
     by: dict[str, set] = field(default_factory=dict)
     form: bool = False
     untold: set[str] = field(default_factory=set)
@@ -563,6 +602,12 @@ def differences(a: Reading, b: Reading) -> Differences:
         """The words of a claim that the passage has and `known` does not name."""
         return {w for w in claim.words if has(w) and not named(w, known)}
 
+    def two_things(claim: Claim, other: Claim) -> bool:
+        """Whether they name two things, although the one has no word that the record of the other does not have as well: the name
+        of the maker and that of the importer, which the maker has to state, the load of the winch and that of its rope."""
+        return _two_names(claim.words, other.words, passages) or _opposed(claim.marks, other.marks) \
+            or a.subject == b.subject and _two_names(claim.of, other.of, passages)
+
     divided = len({c.under for c in a.claims if c.role == DEMAND}) > 1  # it demands different things in different cases
     mine = {limit.key for c in a.claims for limit in c.limits}
     known = {name for c in b.claims if c.role == CONDITION for name in c.facts}
@@ -572,13 +617,14 @@ def differences(a: Reading, b: Reading) -> Differences:
             if not any(c.rule and claim.rule[0] == c.rule[0] and _one_record(claim.rule[1], c.rule[1]) for c in others):
                 out.add(claim.role, "rule")
             continue
-        told = {w for w in claim.words if has(w)}
         exact = [c for c in others if c.facts and c.facts == claim.facts]
         own = foreign(claim, b.about) if claim.role != SUBJECT else set()  # of a defined term every word counts
         near = exact or [c for c in others if _names(c, claim, own, b.about)]
         keys = {limit.key for limit in claim.limits}
         if not near and all(p.once(claim) for p in passages):  # the same limit of a thing that only one of the two calls by a word of the passage
             near = [c for c in others if claim.limited_like(c) and (all(named(w, c.words) for w in own) or not foreign(c, a.about | claim.words))]
+        if near and not exact and claim.role != SUBJECT and all(two_things(claim, c) for c in near):
+            near = []
         limits = {limit.key: limit for c in near or others for limit in c.limits}
         for limit in claim.limits:
             if limit.key in limits or limit.direction == "is" and limit.unit is None and _lists(limit, near or others) \
@@ -599,11 +645,8 @@ def differences(a: Reading, b: Reading) -> Differences:
             else:
                 out.form |= not any(c.under == claim.under or not c.under <= _signs(a) for c in same)
         else:
-            together = frozenset().union(*(c.words for c in others))
-            new = foreign(claim, together)
-            out.add(claim.role, *(w for w in new if not named(w, b.about)))
-            if any(named(w, b.about) for w in new) or any(not named(w, together | b.about) for w in claim.words - told):
-                out.untold.add(claim.role)
+            out.untold.add(claim.role)
+            out.add(claim.role, *foreign(claim, b.about.union(*(c.words for c in others))))
             if not claim.words or any(c.facts and c.facts == claim.facts and c.role == claim.role for c in b.claims):  # the opposite
                 out.add(claim.role, *claim.facts)
             out.form |= claim.either and claim.role == DEMAND and bool(out[DEMAND])
@@ -613,11 +656,18 @@ def differences(a: Reading, b: Reading) -> Differences:
     if a.actor and a.actor != b.actor:
         elsewhere = b.entity_words(b.actor) if b.actor else everywhere | b.text
         out.add(SUBJECT, *(w for w in a.entity_words(a.actor) if has(w) and not named(w, elsewhere)))
+    out.add(SUBJECT, *(x for x, y in ((a.subject, b.subject), (a.actor, b.actor)) if x and y and _opposed(_marks(a.entity_name(x)), _marks(b.entity_name(y)))))
     if a.changes and not _one_record(a.changes, b.changes):
         out.add(SUBJECT, "target")
-    said, values = b.text | everywhere, b.numbers | {_digits(limit.written[0]) for c in b.claims for limit in c.limits if limit.written}
-    out.add(TEXT, *(w for w in a.text if has(w) and not named(w, said)), *(n for n in a.numbers - values if any(n in p.numbers for p in passages)))
+    said, values = b.text.union(*(c.words for c in b.claims)), b.numbers | {_digits(limit.written[0]) for c in b.claims for limit in c.limits if limit.written}
+    out.add(TEXT, *(w for w in a.text if has(w) and not named(w, said)), *(n for n in a.numbers - values if any(n in p.numbers for p in passages)),
+            *_contrary(a.marks, b.marks))
     return out
+
+
+def _two_names(one: frozenset, other: frozenset, passages: Sequence[Passage]) -> bool:
+    """Whether each of two names (or texts) has a word of the passage that the other does not have."""
+    return all(any(not named(w, known) and any(p.has(w) for p in passages) for w in said) for said, known in ((one, other), (other, one)))
 
 
 def _names(claim: Claim, other: Claim, told: set[str], about: frozenset) -> bool:
@@ -662,8 +712,9 @@ def _apart(limit: Limit, other: Limit, claim: Claim, *readings: Reading) -> bool
 
 def _lists(limit: Limit, claims: list[Claim]) -> bool:
     """Whether one of the claims names the listed value in other words: "Gruppe 1" of a group that is 1."""
-    parts = words(limit.value) | {*_numbers(limit.value)}
-    return bool(parts) and any(parts <= words(k.value) | {*_numbers(k.value)} | c.words for c in claims for k in c.limits if k.direction == "is")
+    parts, marks = words(limit.value) | {*_numbers(limit.value)}, _marks(limit.value)
+    return bool(parts) and any(parts <= words(k.value) | {*_numbers(k.value)} | c.words and not _opposed(marks, _marks(k.value))
+                               for c in claims for k in c.limits if k.direction == "is")
 
 
 # ── what a record states, word for word ───────────────────────────────────────────────────────────────────────────────
@@ -705,7 +756,7 @@ class _Form:
         else:
             body.pop("modality", None)
             holds = record.get("modality") not in OPPOSITE
-            found = [{**body, "states": alternatives} for alternatives in self._demanded(body, scopes, holds)]
+            found = [{**body, "states": alternatives} for alternatives in self._demanded(body, scopes, holds)] or [whole]  # demands nothing in any case
         for statement in found:
             yield key(logic(statement))
             if who:
@@ -850,12 +901,15 @@ def _one_name(kind: str, x, a: Reading, y, b: Reading, called: dict) -> bool:
     if kind in ("rule", "scope"):
         one, other = ((x, y) if kind == "rule" else ((x, None), (y, None)))
         return _one_record(Reference(a.names, kind, *one), Reference(b.names, kind, *other), proven=True)
+    if _opposed(*map(_marks, (x, y) if kind == "text" else (a.entity_name(x), b.entity_name(y)) if kind == "entity" else (a.fact_name(x), b.fact_name(y)))):
+        return False
     defined = kind != "text" and (a.record.get("defines"), b.record.get("defines")) == (x, y)
 
     def one_thing(mine: frozenset, theirs: frozenset, besides: tuple = (frozenset(), frozenset())) -> bool:
         told, known = ({w for w in both if (defined or any(p.has(w) for p in (a.passage, b.passage))) and not named(w, about)}
                        for both, about in zip((mine, theirs), besides))
-        return bool(told and known) and all(named(w, theirs | besides[1]) for w in told) and all(named(w, mine | besides[0]) for w in known)
+        return bool(told and known) and all(named(w, theirs | besides[1]) for w in told) and all(named(w, mine | besides[0]) for w in known) \
+            and not _two_names(mine, theirs, (a.passage, b.passage))
 
     if kind == "entity":
         return a.entity_name(x) == b.entity_name(y) or one_thing(a.entity_words(x), b.entity_words(y))
@@ -924,5 +978,6 @@ def compare(new: Reading, previous: Reading) -> Relation:
     said, holds = (alike and stated_by(a, [b]) is not None for a, b in ((new, previous), (previous, new)))
     if said and holds:
         return Relation(True, Differences(), Differences(), said=True, holds=True)
-    same = alike and new.kind == previous.kind and new.force == previous.force and not apart
+    same = alike and new.kind == previous.kind and new.force == previous.force and not apart \
+        and not _two_names(new.text, previous.text, (new.passage, previous.passage))
     return Relation(same, more, less, more.form or less.form or not (more.every or less.every), said, holds)
