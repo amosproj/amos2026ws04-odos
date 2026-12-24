@@ -875,3 +875,11 @@ nor results.
   the explanation does not repeat the head of the term. In the standard: eight terms explained only in its foreword, introduction,
   notes or running text, and an abbreviation given in a heading; in the directive a negative deeming (kept as context) and an
   abbreviation of a recital.
+
+## 16. Later sentences, local scopes and abbreviations in headings (extractor 1.4.5, 24 December 2026)
+
+A repeat of all sets of section 15 with 1.4.4 and 1.4.5 on the same Legal JSON: precision, recall and mapping results are the same
+in every set. Of the 254 definitions of the five audited documents one changed its content: an exclusion that had been cut to its last two
+words is now a whole sentence. The definitions of the technical standard name the scope their introduction states ("Für die
+Anwendung dieses Dokuments"); it is the scope they had. The new forms are covered by tests on invented texts only: there is no
+independent figure for them.

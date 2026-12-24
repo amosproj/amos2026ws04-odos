@@ -1,6 +1,6 @@
 # Definitions JSON 1.3 and definition extraction
 
-Status: implemented on `feature/definition-extraction` (December 2026). **Definitions JSON 1.3 is the only published and supported version**, produced by extractor 1.4.4 (section 18). Versions 1.0 to 1.2 and the extractor versions before 1.3.1 were development stages that were never released; where sections 12 to 15 or the benchmark name them, they say which stage a measurement or change belongs to. The Phase 1 benchmark and design record are in [definition-extraction-benchmark.md](definition-extraction-benchmark.md) and [definitions-json-proposal.md](definitions-json-proposal.md); section 9 lists where the implementation differs from the proposal. The frontend view is described in section 10, the context of each definition and the status of its scope in section 11, the defining expression, category and validation in section 12, and the audit rounds in sections 13 to 15.
+Status: implemented on `feature/definition-extraction` (December 2026). **Definitions JSON 1.3 is the only published and supported version**, produced by extractor 1.4.5 (section 19). Versions 1.0 to 1.2 and the extractor versions before 1.3.1 were development stages that were never released; where sections 12 to 15 or the benchmark name them, they say which stage a measurement or change belongs to. The Phase 1 benchmark and design record are in [definition-extraction-benchmark.md](definition-extraction-benchmark.md) and [definitions-json-proposal.md](definitions-json-proposal.md); section 9 lists where the implementation differs from the proposal. The frontend view is described in section 10, the context of each definition and the status of its scope in section 11, the defining expression, category and validation in section 12, and the audit rounds in sections 13 to 15.
 
 ODOS writes a `definitions.json` for every processed document: the terms the document defines, each with its verbatim definition text, scope, references and provenance. Extraction reads only the Legal JSON. It uses the document structure and regular expressions (Approach A of the benchmark). It never calls Docling again, an LLM or any other external service, and it has no new dependencies. Rule JSON 3.0 and its prompts are unchanged.
 
@@ -871,3 +871,27 @@ without a diagnostic. No field changed except three new `diagnostics[].reason` v
   instruction, and a term whose explanation is spread over several sentences.
 - **Not definitions by design:** recitals, forewords, introductions, notes, examples and headings. A term that is explained
   only there is not extracted.
+
+## 19. Later sentences, local scopes and abbreviations in headings (extractor 1.4.5)
+
+What a term means in a rule extraction request was checked against the text it stands in. Some limits of a term were read as
+ordinary sentences, and some definitions for one part of a document counted for all of it. No field changed. Stored results count
+as stale and are extracted again.
+
+- **What a later sentence says of the term.** "Dies gilt nicht/nur/auch …", "… bleiben außer Betracht", "Ausgenommen sind …",
+  "Voraussetzung ist …", "Der Begriff X gilt auch für …", "X umfasst nicht …" and their English forms are an exclusion, exception,
+  condition or inclusion of the term they follow. A sentence that names a term counts only for that term. "X umfasst nicht …" is
+  no definition of X.
+- **Scope of the smallest units.** "im Sinne dieser Nummer", "dieses Buchstabens", "dieses Unterabsatzes", "dieser Ziffer" and "des
+  vorliegenden Absatzes" limit a definition to that unit. "die in dieser Nummer genannten …" names a place and limits nothing.
+- **Scope of a list of definitions.** "Für dieses Kapitel gelten folgende Begriffsbestimmungen:", "Für die Anwendung dieses Abschnitts
+  …" and a title "Begriffsbestimmungen für dieses Kapitel" limit the definitions they introduce.
+- **Abbreviations in the heading of an entry.** "Windenergieanlage (WEA)" is the term with its abbreviation, "Nennspannung (U)"
+  the term with its symbol. Such an entry gets another ID, so a mapping decided on it is reported for review instead of being
+  applied. "Windenergieanlage, WEA" is not divided.
+- **Symbols.** A symbol is found at the end of a sentence too ("das 1,4-fache von P. Der Hersteller …"); the letter of an
+  abbreviation ("i. P.") or of a division of the text or a class ("Teil P", "Anhänge IV und V", "Klassen A und B") is none.
+- **Duties beside a definition.** A sentence of the defining provision that demands something of the object ("Sie sind jährlich zu
+  prüfen.") is no part of what the term means. The request leaves it out; the rules of that provision state it.
+- **Known gap:** a sentence in the next paragraph that only says "Dies gilt nicht für …" is not linked to the definition before it.
+  None of the five audited documents holds one.

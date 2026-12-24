@@ -9,6 +9,10 @@ After its defining clause, a statement may go on with clauses and sentences that
 - inclusion: "Hierzu zählen …", "Zu diesen gehören …", "T umfasst insbesondere …", "… sind eingeschlossen";
 - exclusion: "… gehört nicht dazu", "… sind keine T", "… gelten nicht als T", "… are excluded".
 
+A sentence may also refer back to the statement as a whole: "Dies gilt nicht für …" and "… bleiben außer Betracht"
+(exclusion), "Ausgenommen sind …" (exception), "Dies gilt nur, wenn …" and "Voraussetzung ist, dass …" (condition), "Dies
+gilt auch für …" (inclusion).
+
 Inside any clause a cue opens an exception ("ausgenommen", "unless"), a condition ("soweit") or an inclusion
 ("insbesondere", "including"); a negated one ("insbesondere nicht, wer …") is an exclusion. A cue inside the span of
 an earlier one belongs to it ("ausgenommen A einschließlich B"); one after a comma starts a component of its own; one
@@ -16,7 +20,7 @@ set off by commas after a conjunction ("sowie, soweit anwendbar, der Umwelt") qu
 definition. A lead clause that hands over to list items ("T umfasst insbesondere:", "T sind auch 1. … 2. …") gives
 its role to each item. `role` types a clause, `components` lists a definition's components with their verbatim source
 spans. A sentence right after a definition continues its statement when `role` types it: the roles need the term, an
-anaphor ("dazu") or a polar predicate.
+anaphor ("dazu", "dies") or a polar predicate.
 """
 
 from __future__ import annotations
@@ -44,8 +48,27 @@ INCLUSION = re.compile(LEAD + rf"(?:(?:[Hh]ierzu|[Dd]azu|[Hh]ierunter|[Dd]arunte
                        r".+\b(?:sind|ist|werden|wird|are|is)\s+(?:auch\s+|also\s+)?(?:eingeschlossen|einbezogen|included|covered)\s*[.;]?\s*$)", re.S)
 NEGATED_TERM = re.compile(r"\b(?:sind|ist|gelten|gilt|is|are)\s+(?:\w+\s+){0,2}?(?:keine[nmrs]?|kein|nicht\s+als\s+|nicht\s+(?=(?:eine?[nmrs]?\s+)?(?-i:[A-ZÄÖÜ]))|not\s+(?:considered\s+|regarded\s+|"
                           r"deemed\s+)?(?:as\s+)?(?:an?\s+|the\s+)?)(?P<rest>[^,;]{1,80})", re.I)
+# a sentence about the statement before it as a whole: what it says of the term is limited or extended
+THIS = LEAD + r"(?:[Dd]ies|[Dd]as|[Dd]iese\s+(?:Definition|Begriffsbestimmung)|[Tt]his(?:\s+definition)?)\s+(?:shall\s+)?"
+REFERRING = (
+    ("exclusion", re.compile(THIS + r"(?:gilt\s+(?:jedoch\s+|aber\s+)?nicht|findet\s+(?:\w+\s+){0,2}?keine\s+Anwendung|ist\s+nicht\s+anzuwenden|"
+                                    r"(?:does\s+)?not\s+(?:apply|include|cover))\b")),
+    ("exclusion", re.compile(LEAD + r".+\b(?:bleib(?:t|en)\s+(?:[^\s,;:.]+\s+){0,8}?(?:außer\s+(?:Betracht|Ansatz)|unberücksichtigt)|"
+                                    r"(?:werden|wird)\s+(?:[^\s,;:.]+\s+){0,8}?nicht\s+(?:mitgerechnet|angerechnet|mitgezählt|berücksichtigt)|"
+                                    r"(?:are|is|be)\s+(?:disregarded|not\s+(?:counted|taken\s+into\s+account)))\b", re.S)),
+    ("exception", re.compile(LEAD + r"(?:(?:[Aa]usgenommen|Excluded|Excepted)\s+(?:(?:hiervon|davon|from\s+this)\s+)?(?:sind|ist|are|is)|"
+                                    r"(?:[Hh]iervon|[Dd]avon)\s+(?:ausgenommen\s+(?:sind|ist)|(?:sind|ist)\s+.+\bausgenommen))\b", re.S)),
+    ("condition", re.compile(THIS + r"(?:gilt\s+(?:jedoch\s+|aber\s+)?nur|setzt\s+voraus|only\s+appl(?:y|ies)|appl(?:y|ies)\s+only|requires)\b")),
+    ("condition", re.compile(LEAD + r"Voraussetzung\s+(?:(?:hierfür|dafür)\s+)?ist\b")),
+    ("inclusion", re.compile(THIS + r"(?:gilt\s+(?:\w+\s+)?(?:auch|ebenfalls)|also\s+(?:appl(?:y|ies)|includes?|covers?))\b")),
+)
+WORD_FOR_TERM = LEAD + r"(?:Der|Die|The)\s+(?:Begriff|Ausdruck|Bezeichnung|term|expression)\s+(?P<subject>[^.;:]{1,80}?)\s+"
+NAMING = (  # "Der Begriff „T“ gilt auch für …", "The term T does not apply to …"
+    ("exclusion", re.compile(WORD_FOR_TERM + r"(?:gilt\s+(?:jedoch\s+|aber\s+)?nicht|does\s+not\s+(?:apply|mean))\b")),
+    ("inclusion", re.compile(WORD_FOR_TERM + r"(?:(?:gilt|erfasst|bezeichnet)\s+(?:auch|ebenfalls)|also\s+(?:applies|covers|means))\b")),
+)
 CUES = (
-    ("exception", re.compile(r"\b(?:ausgenommen|mit\s+Ausnahme|außer(?!\s+(?:Kraft|Betrieb|Acht|Stande))|es\s+sei\s+denn|except|excluding|"
+    ("exception", re.compile(r"\b(?:ausgenommen|mit\s+Ausnahme|außer(?!\s+(?:Kraft|Betrieb|Acht|Stande|Betracht|Ansatz))|es\s+sei\s+denn|except|excluding|"
                              r"other\s+than|unless)\b", re.I)),
     ("condition", re.compile(r"\b(?:soweit|sofern|provided\s+that|insofar\s+as)\b", re.I)),
     ("inclusion", re.compile(r"\b(?:einschließlich|including|insbesondere|in\s+particular)\b", re.I)),
@@ -55,6 +78,8 @@ TERM_ALSO = re.compile(SUBJECT + r"(?:ist|sind|is|are)\s+(?:\w+\s+){0,2}?(?:auch
 TERM_ONLY_IF = re.compile(SUBJECT + r"(?:ist|sind|gilt|gelten|wird|werden|is|are)\b[^;]*?(?:\b(?:erst|nur)\s+dann\b[^;]*?\bwenn|\bnur,?\s+wenn|"
                           r"\bonly\s+(?:if|when|where))\b")  # "Ein T ist erst dann eingerichtet, wenn …"
 TERM_COMPRISES = re.compile(SUBJECT + r"(?:umfasst|umfassen|beinhaltet|beinhalten|includes?|comprises?)\b")  # "Das T umfasst insbesondere:"
+TERM_EXCLUDES = re.compile(SUBJECT + r"(?:(?:umfasst|umfassen|beinhaltet|beinhalten|erfasst|erfassen|bezeichnet|bezeichnen)\s+(?:jedoch\s+|aber\s+)?"
+                           r"(?:nicht(?!\s+nur)|keine?[nmrs]?)|(?:does|do)\s+not\s+(?:include|comprise|cover))\b")  # "Das T umfasst nicht den Hof"
 DEEMED = re.compile(r"(?:\b(?:gelten|gilt)\s+(?:\w+\s+){0,3}?als|\b(?:is|are|shall\s+be)\s+(?:deemed|considered|regarded|treated)\s+"
                     r"(?:as|to\s+be)?)\s+(?:an?\s+|the\s+)?(?P<rest>[^,;]{1,80})", re.I)  # "X gelten als T"
 ALSO_WHEN = re.compile(r"\b(?:auch|ebenfalls)\s+dann,?\s+(?:wenn|sofern|soweit)\b|\balso\s+(?:applies\s+)?(?:where|when|if)\b", re.I)
@@ -73,22 +98,23 @@ def role(clause: str, term: str) -> str | None:
     """The component a clause after the defining one forms for the term, if any."""
     if COMPLEMENTARY.match(clause):
         return "complementary"
-    if EXCLUSION.match(clause) or ((m := NEGATED_TERM.search(clause)) and _names(m.group("rest"), term)):
+    if EXCLUSION.match(clause) or _about(TERM_EXCLUDES, clause, term) or ((m := NEGATED_TERM.search(clause)) and names(m.group("rest"), term)):
         return "exclusion"
-    if SUPPLEMENTARY.match(clause) or _about(TERM_ALSO, clause, term) or ((m := DEEMED.search(clause)) and _names(m.group("rest"), term)):
+    if SUPPLEMENTARY.match(clause) or _about(TERM_ALSO, clause, term) or ((m := DEEMED.search(clause)) and names(m.group("rest"), term)):
         return "supplementary"
     if _about(TERM_ONLY_IF, clause, term):
         return "condition"
     if INCLUSION.match(clause) or _about(TERM_COMPRISES, clause, term):
         return "inclusion"
-    return None
+    return next((kind for kind, pattern in REFERRING if pattern.match(clause)),
+                next((kind for kind, pattern in NAMING if _about(pattern, clause, term)), None))
 
 
 def _about(pattern: re.Pattern[str], clause: str, term: str) -> bool:
-    return bool((m := pattern.match(clause)) and _names(m.group("subject"), term))
+    return bool((m := pattern.match(clause)) and names(m.group("subject"), term))
 
 
-def _names(text: str, term: str) -> bool:
+def names(text: str, term: str) -> bool:
     words = term.split()
     return bool(words) and stem(words[-1]) in {stem(w) for w in re.findall(r"[\w-]+", text)}
 

@@ -243,6 +243,61 @@ def test_a_deictic_here_scopes_the_definition_to_its_unit():
     assert (scope["kind"], scope["governsElementId"], scope["status"]) == ("annex", "annex-a", "explicit")
 
 
+def in_a_list_item(sentence):
+    """A definition three levels down: Absatz 1 → Nummer 1 → Buchstabe a."""
+    return legal(node("par-5", "section", None, node("par-5/abs-1", "subsection", "Beim Glimmbetrieb gilt:", node(
+        "par-5/abs-1/nr-1", "number", "Der Glimmer ist zu prüfen:", node("par-5/abs-1/nr-1/lit-a", "letter", sentence, germanType="Buchstabe", marker="a)"),
+        germanType="Nummer", marker="1."), germanType="Absatz", marker="(1)"), germanType="Paragraph", marker="§ 5", title="Glimmbetrieb"))
+
+
+@pytest.mark.parametrize("scope, governs", [
+    ("im Sinne dieses Buchstabens", "par-5/abs-1/nr-1/lit-a"), ("im Sinne dieser Nummer", "par-5/abs-1/nr-1"), ("im Sinne dieses Absatzes", "par-5/abs-1"),
+    ("im Sinne des vorliegenden Absatzes", "par-5/abs-1"), ("im Sinne dieses Paragraphen", "par-5"),
+])
+def test_a_definition_for_the_smallest_units_is_not_one_for_the_document(scope, governs):
+    found = one(run(in_a_list_item(f"Glimmer {scope} ist, wer den Glimmturm bedient.")), "Glimmer")["scope"]
+    assert (found["governsElementId"], found["status"]) == (governs, "explicit")
+
+
+def test_a_sentence_that_names_where_something_is_written_scopes_nothing():
+    """"die in dieser Nummer genannten Türme" names a place; what is defined there is defined for the whole document."""
+    document = legal(node("par-2", "section", None, node("par-2/nr-1", "number", "Glimmer: wer die in dieser Nummer genannten Türme bedient.", germanType="Nummer", marker="1."),
+                          germanType="Paragraph", marker="§ 2", title="Begriffe"))
+    assert one(run(document), "Glimmer")["scope"]["governsElementId"] is None
+
+
+def in_a_chapter(introduction, title="Begriffsbestimmungen"):
+    return legal(
+        node("kap-1", "chapter", None, node("art-1", "article", "Diese Verordnung regelt Türme.", title="Gegenstand", germanType="Artikel", marker="Artikel 1"), germanType="Kapitel"),
+        node("kap-2", "chapter", None, node("art-5", "article", None, node(
+            "art-5/abs-1", "paragraph", introduction, node("art-5/abs-1/a", "point", "„Glimmer“ jede Person, die einen Glimmturm bedient;", germanType="Buchstabe", marker="a)"),
+            node("art-5/abs-1/b", "point", "„Glimmturm“ jeder leuchtende Turm.", germanType="Buchstabe", marker="b)"), germanType="Absatz", marker="(1)"),
+            title=title, germanType="Artikel", marker="Artikel 5"), germanType="Kapitel", title="Glimmbetrieb"))
+
+
+@pytest.mark.parametrize("introduction, title, governs", [
+    ("Für dieses Kapitel gelten folgende Begriffsbestimmungen:", "Begriffsbestimmungen", "kap-2"),
+    ("Für das vorliegende Kapitel gelten die folgenden Definitionen:", "Begriffsbestimmungen", "kap-2"),
+    ("Es bezeichnet der Ausdruck", "Begriffsbestimmungen für dieses Kapitel", "kap-2"),
+    ("Für die Anwendung dieses Kapitels bezeichnet der Ausdruck", "Begriffsbestimmungen", "kap-2"),
+    ("Für diese Verordnung gelten folgende Begriffsbestimmungen:", "Begriffsbestimmungen", None),
+    ("Es gelten folgende Begriffsbestimmungen:", "Begriffsbestimmungen", None),
+])
+def test_what_introduces_the_definitions_or_their_title_says_for_which_part_they_are(introduction, title, governs):
+    found = run(in_a_chapter(introduction, title))
+    assert {one(found, term)["scope"]["governsElementId"] for term in ("Glimmer", "Glimmturm")} == {governs}
+
+
+@pytest.mark.parametrize("heading, term, short, kind", [
+    ("Windglimmanlage (WGA)", "Windglimmanlage", "WGA", "abbreviation"), ("Glimmspannung (U)", "Glimmspannung", "U", "symbol"),
+    ("Glimmer (Entwurf)", "Glimmer (Entwurf)", None, None)])
+def test_an_abbreviation_in_the_title_of_an_entry_is_a_name_of_the_term(heading, term, short, kind):
+    document = legal(node("c-3", "clause", None, node("c-3.1", "definition", None, node("c-3.1/txt-1", "text", "Einrichtung, die leuchtet"), title=heading, number="3.1"),
+                          title="Begriffe", number="3"), documentType="technical_standard")
+    found = one(run(document), term)
+    assert [(g["text"], g["type"]) for g in found["term"]["designations"]] == ([(short, kind)] if short else [])
+
+
 # ── broken words: the text stays verbatim, a normalised reading is added ─────────────────────────────────────────────
 def test_a_word_split_by_a_stray_space_is_joined_only_in_the_normalised_reading():
     words = vocabulary(["Die Nutzungseinheiten sind zu zählen.", "Grundflächen der Nutzungseinhei ten"])

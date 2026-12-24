@@ -206,9 +206,11 @@ def copula_subject(sentence: str, lang: str, lenient: bool = False) -> tuple[str
 
 
 def unit_sentence(sentence: str) -> tuple[str, str] | None:
-    """Forms that define only inside a definitions unit: "X umfasst", "Zur X gehören", "... gelten als X"."""
+    """Forms that define only inside a definitions unit: "X umfasst", "Zur X gehören", "... gelten als X". What a term does
+    not cover ("X umfasst nicht den Hof") limits a definition and is none."""
     s, _ = _cleaned(sentence.strip())
-    if (m := re.match(rf"^{ARTICLE}(?P<t>{NOUN_PHRASE})\s+(?:umfasst|umfassen|includes?|comprises?)\b", s)) and _noun_phrase_ok(m.group("t")):
+    if (m := re.match(rf"^{ARTICLE}(?P<t>{NOUN_PHRASE})\s+(?:umfasst|umfassen|includes?|comprises?)\b(?!\s+(?:jedoch\s+|aber\s+)?(?:nicht(?!\s+nur)|kein\w*)\b)", s)) \
+            and _noun_phrase_ok(m.group("t")):
         return m.group("t"), "umfasst"
     if m := re.match(r"^Zu(?:r|m)\s+(?P<t>[A-ZÄÖÜ][\w-]*(?:\s+[a-zäöüß-]+\s+[A-ZÄÖÜ][\w-]*)?)\s+gehören\b", s):
         return m.group("t"), "extension"

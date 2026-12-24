@@ -19,11 +19,19 @@ from odos.definitions.text import normalized_text, sentences, vocabulary, withou
 from odos.legal_structure_reviews import digest
 
 # ── scope ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-SCOPE_PHRASE = re.compile(
-    r"\b(?:im\s+Sinne|für\s+(?:die\s+)?Zwecke|for\s+the\s+purposes?\s+of|within\s+the\s+meaning\s+of|in)\s+"
-    r"(?:dieses|dieser|this|the\s+present)\s+(?P<unit>[A-Za-zÄÖÜäöü]+)\b", re.I)
+UNIT = r"\s+(?P<unit>[A-Za-zÄÖÜäöü]+)\b"
+SCOPE_PHRASE = re.compile(  # "in dieser Nummer" is where something is written, "im Sinne dieser Nummer" what a term is for
+    r"\b(?:im\s+Sinne|für\s+(?:die\s+)?(?:Zwecke|Anwendung)|bei\s+(?:der\s+)?Anwendung|for\s+the\s+purposes?\s+of|"
+    r"within\s+the\s+meaning\s+of|in(?!\s+(?:dieser|this)\s+(?:Nummer|Ziffer|point)\b))\s+"
+    r"(?:dieses|dieser|des\s+vorliegenden|der\s+vorliegenden|this|the\s+present)" + UNIT, re.I)
 SENTENCE_SCOPE = re.compile(r"\bim\s+Sinne\s+des\s+Satzes\s+\d", re.I)  # "im Sinne des Satzes 1": for that sentence only
-FRAMING_SCOPE = re.compile(r"^\s*(?:[\d.]+\s+)?In\s+(?:diesem|dieser)\s+(?P<unit>[A-Za-zÄÖÜäöü]+)\b")  # "In diesem Anhang bezeichnet …"
+FRAMING_SCOPE = re.compile(r"^\s*(?:[\d.]+\s+)?In\s+(?:diesem|dieser)" + UNIT)  # "In diesem Anhang bezeichnet …"
+FOR_THIS = r"\b(?:für|for)\s+(?:diese[ns]?|d(?:as|en|ie)\s+vorliegenden?|this|the\s+present)" + UNIT
+WORDS_FOR_TERMS = r"\b(?:Begriff(?:e|s)?(?:bestimmung(?:en)?)?|Definition(?:en|s)?|Terms?)\b"
+DEFINITIONS_FOR = (  # "Für dieses Kapitel gelten folgende Begriffsbestimmungen:", "Begriffsbestimmungen für dieses Kapitel"
+    re.compile(FOR_THIS + r"(?=[^.;:]{0,80}?" + WORDS_FOR_TERMS + ")", re.I),
+    re.compile(WORDS_FOR_TERMS + r"[^.;:]{0,60}?" + FOR_THIS, re.I))
+OF_THE_ENTRY = re.compile(r"\W*(?:dies|das|diese\s+(?:begriffsbestimmung|definition|bedeutung)|der\s+begriff|er|sie|es|this|the\s+term|it|they)\b", re.I)
 DEICTIC = re.compile(r"(?<![\w-])(?:hier|here)(?![\w-])", re.I)  # "„Normativ“ bezeichnet hier …": the unit it stands in
 DOCUMENT_WORDS = {"gesetz", "verordnung", "richtlinie", "norm", "dokument", "spezifikation", "regulation", "directive", "act",
                   "document", "standard", "specification"}
@@ -38,7 +46,9 @@ SCOPE_UNITS = {  # scope word -> (scope kind, the Legal JSON germanType or type 
     "paragrafen": ("paragraph", {"Paragraph"}),
     "artikel": ("paragraph", {"Artikel", "article"}), "article": ("paragraph", {"Artikel", "article"}),
     "absatz": ("paragraph", {"Absatz", "subsection"}), "subparagraph": ("paragraph", {"Unterabsatz", "Absatz"}),
-    "satz": ("sentence", {"Satz", "sentence"}),
+    "unterabsatz": ("paragraph", {"Unterabsatz"}), "satz": ("sentence", {"Satz", "sentence"}),
+    "nummer": ("paragraph", {"Nummer", "number"}), "ziffer": ("paragraph", {"Ziffer", "Nummer", "number"}),
+    "buchstaben": ("paragraph", {"Buchstabe", "letter"}), "point": ("paragraph", {"Nummer", "Buchstabe", "number", "letter", "point"}),
     "vorschrift": ("paragraph", {"Paragraph", "Artikel", "article"}), "provision": ("paragraph", {"Paragraph", "Artikel", "article"}),
 }
 DIVISION_TYPES = {"part", "division", "title"}
@@ -244,17 +254,22 @@ def _scope(d: Document, c: Candidate, parts: list[Part]) -> model.Scope:
         kind = "clause" if d.type(c.governs) == "definition" else UNIT_KINDS.get(d.type(c.governs), "paragraph")
         return model.Scope(kind=kind, governsElementId=c.governs, basis="structure")  # type: ignore[arg-type]
     own = next((p for p in parts if p.element_id == c.anchor), parts[0] if parts else None)
-    sources = [d.part_text(own) if own else ""]
+    sources = [_about_the_term(d.part_text(own), c) if own else ""]
     if c.unit_id in d.nodes:
         ancestors = d.ancestors(c.anchor)
         for x in ancestors[:ancestors.index(c.unit_id) + 1] if c.unit_id in ancestors else [c.unit_id]:
             first_child = d.children.get(x, [])[:1]
             sources += [d.text(x), *(d.text(y) for y in first_child if d.type(y) == "text")]
+    introductions = [*sources[1:], *([d.title(c.unit_id)] if c.unit_id in d.nodes else [])]
     for source in map(without_soft_hyphens, filter(None, sources)):
         if m := SENTENCE_SCOPE.search(source):
             governed = _sentence_element(d, parts[0], m.group(0).split()[-1]) if parts else None
             return model.Scope(kind="sentence", governsElementId=governed or c.anchor, basis="text", phrase=m.group(0))
         for m in [*SCOPE_PHRASE.finditer(source), *FRAMING_SCOPE.finditer(source)]:
+            if scope := _scope_unit(d, c.anchor, m.group("unit"), m.group(0).strip()):
+                return scope
+    for source in map(without_soft_hyphens, introductions):
+        for m in [m for pattern in DEFINITIONS_FOR for m in pattern.finditer(source)]:
             if scope := _scope_unit(d, c.anchor, m.group("unit"), m.group(0).strip()):
                 return scope
     if parts and parts[0].row is None and (m := DEICTIC.search(without_soft_hyphens(_defining_sentence(d, c, parts[0])))):
@@ -294,6 +309,13 @@ def _defining_sentence(d: Document, c: Candidate, part: Part) -> str:
         if target.element_id != part.element_id or part.start + a <= target.start < part.start + b:
             return text[part.start + a:part.start + b]
     return text[part.start:part.end]
+
+
+def _about_the_term(text: str, c: Candidate) -> str:
+    """The text of an entry without the later clauses about another word ("…, in dem Waren gelagert werden; Waren im Sinne
+    dieser Nummer sind bewegliche Sachen"): what they say their word is for is not the scope of the entry's term."""
+    first, *later = re.split(r"(?<=;)\s+", text)
+    return " ".join([first, *(x for x in later if OF_THE_ENTRY.match(x) or semantics.names(x, c.term))])
 
 
 def _scope_unit(d: Document, anchor: str, word: str, phrase: str) -> model.Scope | None:
