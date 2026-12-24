@@ -100,35 +100,47 @@ def test_repeating_an_extraction_does_not_grow_the_rule_set():
     assert not result.generation["incremental"]["vocabularyConflicts"]
 
 
+WRONG = {**THICK, "require": op(">=", f("seil.dicke"), q(80, "mm"))}  # not the number of the text
+
+
 # ── another version ───────────────────────────────────────────────────────────────────────────────────────────────────
 def test_a_draft_nobody_decided_on_is_replaced_under_its_id_and_references_follow():
-    wrong = {**THICK, "require": op(">=", f("seil.dicke"), q(80, "mm"))}
     corrected = {**THICK, "id": "r-1-9"}
     dependent = {**MATS, "references": [{"citation": "Absatz 1", "rule": "r-1-9", "relationship": "related"}]}
-    result = again(ruleset(wrong), corrected, dependent)
+    result = again(ruleset(WRONG), corrected, dependent)
     assert by_id(result)["r-1-1"]["require"] == THICK["require"] and "r-1-9" not in ids(result)
     assert by_id(result)["r-2"]["references"][0]["rule"] == "r-1-1"
     assert result.generation["incremental"]["draftsReplaced"] == [{"id": "r-1-1", "by": "r-1-9"}]
 
 
 HIGH = {**MATS, "require": f("matte.hoch_genug")}  # the same sentence, read as a yes/no fact
-HIGH_FACTS = {**FACTS, **yes_no(("matte.hoch_genug", "mindestens 30 cm hoch"))}
+HIGH_FACTS = {**FACTS, **yes_no(("matte.hoch_genug", "mindestens 30 cm hoch"), ("matte.weich", "weich"))}
 
 
-@pytest.mark.parametrize("accepted", [True, False])
-def test_one_statement_in_the_same_words_is_the_same_whatever_facts_a_run_chooses(accepted):
-    result = again(ruleset(MATS), HIGH, facts=HIGH_FACTS, decisions={"r-2": decided(MATS)} if accepted else {})
-    changes = result.generation["incremental"]
-    assert ids(result) == ["r-2"] and by_id(result)["r-2"]["require"] == (MATS if accepted else HIGH)["require"]
-    assert [x["id"] for x in changes["otherReadings" if accepted else "draftsReplaced"]] == ["r-2"]
+def questions(record):
+    """The open points of a rule."""
+    return [a["text"] for a in record["review"].get("ambiguities", [])]
 
 
-def test_the_same_words_decide_nothing_when_two_rules_of_a_run_share_them():
-    """Both drafts copy the sentence as their text: which of the two the new rule states again is not known."""
+def test_a_fact_that_only_names_the_limit_is_the_same_statement_and_the_limit_says_more():
+    """The other names a run chooses are no new requirement. A limit that can be checked is more than its name."""
+    for decisions in ({}, {"r-2": decided(MATS)}):
+        result = again(ruleset(MATS), HIGH, facts=HIGH_FACTS, decisions=decisions)
+        assert result.rules == [MATS] and [x["id"] for x in result.generation["incremental"]["alreadyStated"]] == ["r-2"]
+    result = again(ruleset(HIGH, facts=HIGH_FACTS), {**MATS, "id": "r-2b"})
+    assert result.rules == [MATS] and [x["record"]["require"] for x in result.generation["otherReadings"]] == [HIGH["require"]]
+    result = again(ruleset(HIGH, facts=HIGH_FACTS), MATS, decisions={"r-2": decided(HIGH)})
+    assert result.rules[0] == HIGH and result.rules[1]["require"] == MATS["require"]
+    assert [q.startswith("r-2 states this passage too and demands less") for q in questions(result.rules[1])] == [True]
+
+
+def test_the_same_words_are_no_evidence_of_one_statement():
+    """Both runs copy the sentence as their text: one states its limit, the other something the sentence has no word for."""
     soft = {**MATS, "id": "r-2b", "require": f("matte.weich")}
-    facts = {**HIGH_FACTS, **yes_no(("matte.weich", "weich"))}
-    result = again(ruleset(MATS, soft, facts=facts), HIGH, facts=facts)
-    assert result.generation["incremental"]["draftsReplaced"] == [] and len(ids(result)) == 3
+    for first, second in ((MATS, soft), (soft, MATS)):
+        result = again(ruleset(first, facts=HIGH_FACTS), second, facts=HIGH_FACTS)
+        assert ids(result) == [first["id"], second["id"]] and result.generation["incremental"]["draftsReplaced"] == []
+        assert first["id"] in questions(result.rules[1])[0] and result.generation["incremental"]["draftsNotFoundAgain"] == [first["id"]]
 
 
 LOG = rule("r-1-1", 1, subject="halle", require={"action": "Prüfbuch führen", "id": "pruefbuch"})
@@ -155,6 +167,28 @@ def test_requirements_of_one_sentence_are_not_versions_of_each_other(first, seco
     assert changes["draftsReplaced"] == changes["otherReadings"] == []
 
 
+OUTDOORS = {**THICK, "when": f("halle.im_freien")}
+SHOWS = rule("r-4", 4, subject="seil", modality="may", when=f("halle.vorfuehrung"), require=op("not", f("seil.unbeschaedigt")))
+
+
+@pytest.mark.parametrize("before, new, entry, said", [
+    (THICK, SOUND, {}, "r-1-1 states something else of this passage"),  # two requirements, each run found one of them
+    (THICK, SOUND, decided(THICK), "r-1-1 states something else of this passage"),
+    (OUTDOORS, THICK, decided(OUTDOORS, "rejected", rejection="extraction_error"), "r-1-1 states this passage in another way and was rejected"),
+    (SHOW, SHOWS, {}, "g-1 states this passage in another way"),  # a permission instead of a derogation, in the same words
+])
+def test_a_new_rule_names_the_earlier_one_of_its_passage_that_the_run_did_not_state_again(before, new, entry, said):
+    """Most of them are one requirement in another version: without a word about it, a person accepts both."""
+    result = again(ruleset(before), {**new, "id": "r-9"}, decisions={before["id"]: entry} if entry else {})
+    assert ids(result) == [before["id"], "r-9"] and [q.startswith(said) for q in questions(result.rules[1])] == [True]
+    assert result.generation["incremental"]["besideOthers"] == [{"id": "r-9", "other": before["id"]}]
+
+
+def test_what_a_run_states_beside_the_earlier_rule_needs_no_question():
+    result = again(ruleset(THICK), THICK, SOUND)
+    assert ids(result) == ["r-1-1", "r-1-2"] and not questions(result.rules[1]) and not result.generation["incremental"]["besideOthers"]
+
+
 @pytest.mark.parametrize("accepted", [True, False])
 def test_a_second_limit_beside_a_repeated_or_reworded_first_one_is_added(accepted):
     decisions = {"r-1-1": decided(THICK)} if accepted else {}
@@ -172,21 +206,26 @@ def test_items_of_a_list_are_statements_of_their_own_although_both_cite_its_intr
     assert len(again(ruleset(first), second).rules) == 2
 
 
-def test_a_version_that_states_less_does_not_replace_the_draft():
-    """The new rule leaves out one of two criteria, and no other new rule states it. With a rule of its own for it, the two
-    new rules take the draft's place."""
-    both = {**THICK, "require": op("and", THICK["require"], f("seil.unbeschaedigt"))}
-    result = again(ruleset(both), THICK)
-    assert by_id(result)["r-1-1"]["require"] == both["require"] and len(result.rules) == 2
-    assert result.generation["incremental"]["draftsNotFoundAgain"] == ["r-1-1"]
-    split = again(ruleset(both), THICK, SOUND)
-    assert [r["require"] for r in split.rules] == [THICK["require"], SOUND["require"]]
-    # the other way round: one new rule states what two drafts stated, and the second one goes with it ...
-    joined = again(ruleset(THICK, SOUND), {**both, "id": "r-1-9"})
-    assert ids(joined) == ["r-1-1"] and joined.generation["incremental"]["draftsReplaced"][1] == {"id": "r-1-2", "by": None}
-    # ... unless a rule that stays refers to it
-    depending = {**MATS, "when": {"rule": "r-1-2", "is": "met"}}
-    assert "r-1-2" in ids(again(ruleset(THICK, SOUND, depending), {**both, "id": "r-1-9"}, decisions={"r-2": decided(depending)}))
+BOTH = {**THICK, "require": op("and", THICK["require"], f("seil.unbeschaedigt"))}
+
+
+@pytest.mark.parametrize("first, second", [([BOTH], [THICK]), ([BOTH], [THICK, SOUND]), ([THICK, SOUND], [{**BOTH, "id": "r-1-9"}])])
+def test_requirements_that_another_run_divides_otherwise_stay_as_they_are(first, second):
+    """One rule with two criteria, or two rules with one each: together they say the same, and one criterion alone says no more."""
+    result = again(ruleset(*first), *second)
+    assert result.rules == first and len(result.generation["incremental"]["alreadyStated"]) == len(second)
+    assert result.generation["incremental"]["draftsReplaced"] == result.generation["incremental"]["draftsNotFoundAgain"] == []
+
+
+def test_a_draft_gives_way_only_to_a_version_that_demands_all_it_demands_as_widely():
+    result = again(ruleset(THICK), {**BOTH, "id": "r-1-9"})
+    assert result.rules == [BOTH] and result.generation["incremental"]["draftsReplaced"] == [{"id": "r-1-1", "by": "r-1-9"}]
+    assert [(x["target"], x["record"]["require"], x["changes"]) for x in result.generation["otherReadings"]] == [("r-1-1", THICK["require"], ["requirement"])]
+    # the demand of the draft would be gone where the condition does not hold, or where the rule is no obligation
+    storm = {**BOTH, "id": "r-1-9", "when": f("halle.sturm"), "text": f"Bei Sturm: {TEXTS[0]}"}
+    for other in (storm, {**BOTH, "id": "r-1-9", "modality": "should"}):
+        result = again(ruleset(THICK), other)
+        assert result.rules[0]["require"] == THICK["require"] and ids(result) == ["r-1-1", "r-1-9"] and questions(result.rules[1])
 
 
 def test_a_draft_that_also_reads_a_fact_nobody_declared_gives_way_to_the_version_without_it():
@@ -258,12 +297,10 @@ def test_the_declaration_a_decision_depends_on_stays():
 
 def test_so_does_a_declaration_only_the_edited_version_reads():
     """The reviewer added a condition from the vocabulary; the one draft that also read this fact gets a new version."""
-    outdoors = rule("r-2", 2, subject="halle", require=f("halle.im_freien"))
-    edited = {**STORM, "when": op("and", f("halle.sturm"), f("halle.im_freien"))}
-    roofed = {**{k: v for k, v in FACTS.items() if k != "halle.im_freien"}, **yes_no(("halle.ueberdacht", "überdacht"))}
-    result = again(ruleset(outdoors, STORM), {**outdoors, "require": op("not", f("halle.ueberdacht"))}, facts=roofed,
-                   decisions={"r-3": decided(STORM, edited=True, effectiveRule=edited)})
-    assert by_id(result)["r-2"]["require"] == op("not", f("halle.ueberdacht")) and "halle.im_freien" in result.header["facts"]
+    soft = rule("r-2c", 2, subject="matte", require=f("matte.weich"))
+    entry = decided(soft, edited=True, effectiveRule={**soft, "when": f("matte.hoch_genug")})
+    result = again(ruleset(HIGH, soft, facts=HIGH_FACTS), MATS, decisions={"r-2c": entry})
+    assert by_id(result)["r-2"]["require"] == MATS["require"] and "matte.hoch_genug" in result.header["facts"]
 
 
 def test_a_decision_that_lapsed_stays_recorded_as_lapsed():
@@ -325,33 +362,34 @@ def test_a_suggestion_follows_its_rule_to_the_id_the_merge_gives_it():
     assert ids(result) == ["r-1-1", "r-1-2"] and by_id(result)["r-1-1"] == THICK
     assert offered(result) == {"r-1-1": THICKER}
     # a new version of a draft takes over its ID, and the suggestion with it
-    version = {**THICK, "id": "r-1-9", "require": op(">=", f("seil.dicke"), q(9, "mm"))}
-    assert offered(again(ruleset(THICK), version, correctionSuggestions=[suggestion(version, require=THICKER)])) == {"r-1-1": THICKER}
+    better = {**THICK, "id": "r-1-9"}
+    assert offered(again(ruleset(WRONG), better, correctionSuggestions=[suggestion(better, require=THICKER)])) == {"r-1-1": THICKER}
     # another reading of a decided rule is only listed: nobody is offered a correction of it on the decided rule
+    version = {**THICK, "id": "r-1-9", "require": op(">=", f("seil.dicke"), q(9, "mm"))}
     result = again(ruleset(THICK), version, decisions={"r-1-1": decided(THICK)}, correctionSuggestions=[suggestion(version, require=THICKER)])
     assert ids(result) == ["r-1-1"] and offered(result) == {}
 
 
 def test_the_suggestions_of_an_earlier_run_stay_with_the_rules_that_stay():
-    before = ruleset(THICK, MATS, STORM)
+    low = {**MATS, "require": op(">=", f("matte.hoehe"), q(3, "cm"))}
+    before = ruleset(THICK, low, STORM)
     higher = op(">", f("matte.hoehe"), q(30, "cm"))
-    before["_generation"]["correctionSuggestions"] = [suggestion(THICK, require=THICKER), suggestion(MATS, require=higher)]
-    assert offered(again(before, MATS, covered=("doc/par-1/abs-2",))) == {"r-1-1": THICKER, "r-2": higher}
+    before["_generation"]["correctionSuggestions"] = [suggestion(THICK, require=THICKER), suggestion(low, require=higher)]
+    assert offered(again(before, low, covered=("doc/par-1/abs-2",))) == {"r-1-1": THICKER, "r-2": higher}
     # the draft it was made for is replaced: its correction goes with it
-    version = {**MATS, "require": op(">=", f("matte.hoehe"), q(40, "cm"))}
-    assert offered(again(before, version, covered=("doc/par-1/abs-2",))) == {"r-1-1": THICKER}
+    assert offered(again(before, MATS, covered=("doc/par-1/abs-2",))) == {"r-1-1": THICKER}
 
 
 def test_references_and_names_in_a_suggestion_follow_too():
-    """The rule it refers to took over a draft's ID, and its fact has the name the document's other rules use."""
+    """The rule it refers to took over a draft's ID, and its fact, which this rule set declares in another way, got a name of its own."""
     version = {**THICK, "id": "r-1-9", "require": op(">=", f("seil.dicke"), q(9, "mm"))}
-    mats = {**MATS, "require": op(">=", f("matte.dicke_der_matte"), q(30, "cm"))}
-    facts = {**{k: v for k, v in FACTS.items() if k != "matte.hoehe"}, "matte.dicke_der_matte": FACTS["matte.hoehe"]}
+    mats = {**MATS, "require": f("matte.hoehe")}
+    facts = {**FACTS, "matte.hoehe": {"label": "Höhe ausreichend", "type": "boolean"}}
     depending = suggestion(mats, when={"rule": "r-1-9", "is": "applicable"})
     named = {**STORM, "when": op("<", f("matte.hoehe"), q(50, "cm"))}  # stays, and with it the name of the fact
     result = again(ruleset(THICK, named), version, mats, facts=facts, correctionSuggestions=[depending])
     record = result.generation["correctionSuggestions"][0]["record"]
-    assert by_id(result)["r-2"]["require"]["args"][0] == record["require"]["args"][0] == f("matte.hoehe")
+    assert by_id(result)["r-2"]["require"] == record["require"] == f("matte.hoehe_2")
     assert record["when"]["rule"] == "r-1-1"
 
 
@@ -490,7 +528,10 @@ def test_the_supertype_a_second_run_adds_is_kept_unless_a_decision_depends_on_th
         "entities": equipment, "facts": yes_no(("ausruestung.geprueft", "geprüft"))})
     merge_previous(result, before, {"extractionId": "first", "rules": {"r-1-1": decided(THICK)} if accepted else {}}, LEGAL)
     assert result.header["entities"]["seil"] == ({"label": "Seil"} if accepted else equipment["seil"])
-    assert result.generation["rulesWithIssues"] == ([{"id": "r-2"}] if accepted else [])
+    # the decision stays bound to its rope, and the rule that needs the other declaration gets a rope of its own
+    assert result.generation["rulesWithIssues"] == [] and by_id(result)["r-2"]["subject"] == ("seil_2" if accepted else "seil")
+    if accepted:
+        assert result.header["entities"]["seil_2"] == equipment["seil"] and "seil_2" in questions(by_id(result)["r-2"])[0]
 
 
 def test_no_decision_lapses_because_a_second_run_declares_more():

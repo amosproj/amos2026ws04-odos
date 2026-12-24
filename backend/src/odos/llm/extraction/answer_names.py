@@ -17,6 +17,7 @@ import copy
 import re
 import unicodedata
 from collections import defaultdict
+from collections.abc import Collection
 
 from odos.rule_json.model import lineage
 
@@ -71,11 +72,13 @@ def _rename(declared: dict, convert) -> tuple[dict[str, str], list[dict]]:
 class Renaming:
     """Explicit renaming (old -> new) of entities and facts; a fact of a renamed entity follows its entity. `entities` and
     `facts` are the declarations under their new names: they tell which object a relation or the variable of an aggregate
-    leads to, so that a fact read through one (`crate.lid.mass`, `$lid.mass`) is renamed as well."""
+    leads to, so that a fact read through one (`crate.lid.mass`, `$lid.mass`) is renamed as well. `own`: the facts the
+    records were written with, by their names before. A step of a path that names one of them (or one of a supertype) means
+    it, whatever else `facts` has under that name."""
 
-    def __init__(self, entity_map: dict[str, str], fact_map: dict[str, str], entities: dict | None = None, facts: dict | None = None):
+    def __init__(self, entity_map: dict[str, str], fact_map: dict[str, str], entities: dict | None = None, facts: dict | None = None, own: Collection[str] = ()):
         self.entity_map, self.fact_map = entity_map, fact_map
-        self.entities, self.facts = entities or {}, facts or {}
+        self.entities, self.facts, self.own = entities or {}, facts or {}, own
 
     def entity(self, name: str) -> str:
         return self.entity_map.get(name, name)
@@ -90,17 +93,20 @@ class Renaming:
         if not head.startswith("$"):
             head = self.entity(head)
         whole = ".".join([head, *rest])
-        if whole in self.fact_map or whole in self.facts:
+        if whole in self.own or not self.own and self._known(whole):
             whole = self.fact_map.get(whole, whole)
             return whole, self._object(whole)
         path, owner = [head], bound.get(head) if head.startswith("$") else head
         for step in rest:
-            old = next((f"{e}.{step}" for e in lineage(self.entities, owner)
-                        if f"{e}.{step}" in self.fact_map or f"{e}.{step}" in self.facts), f"{owner}.{step}")
+            line = [f"{e}.{step}" for e in lineage(self.entities, owner)]
+            old = next((n for n in line if n in self.own), None) or next((n for n in line if self._known(n)), f"{owner}.{step}")
             new = self.fact_map.get(old, old)
             path.append(new.split(".", 1)[1])
             owner = self._object(new)
         return ".".join(path), owner
+
+    def _known(self, fact: str) -> bool:
+        return fact in self.fact_map or fact in self.facts
 
     def _object(self, fact: str) -> str | None:
         return (self.facts.get(fact) or {}).get("items")

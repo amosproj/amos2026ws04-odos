@@ -19,6 +19,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
@@ -726,6 +727,12 @@ class Validator:
                            f"one fact under two names?" if inherited else f"facts {sorted(names)} have the same label: one concept or two?")
                 self.add("potential_issue", "possible_synonyms", message, ("facts",), rule=None)
 
+    def _scope_logic(self, scope: dict, path: tuple) -> None:
+        for key in ("when", "for"):
+            self.expect_bool(scope.get(key), (*path, key), scope.get("subject"), {})
+        for j, exclusion in enumerate(scope.get("unless", [])):
+            self.expect_bool(exclusion, (*path, "unless", j), scope.get("subject"), {})
+
     def _scopes(self) -> None:
         ids = set()
         for i, scope in enumerate(self.rs.get("scopes", []) or []):
@@ -737,14 +744,10 @@ class Validator:
             subject = scope.get("subject")
             if subject and subject not in self.entities:
                 self.add("invalid_logic", "undeclared_entity", f"scope {scope.get('id')}: subject {subject!r} is not declared", ("scopes", i), rule=None)
-            self.expect_bool(scope.get("when"), ("scopes", i, "when"), subject, {})
-            if "for" in scope:
-                self.expect_bool(scope.get("for"), ("scopes", i, "for"), subject, {})
-                if isinstance(scope["for"], bool):
-                    self.add("invalid_logic", "constant_condition", f"scope {scope.get('id')}: `for` is the constant {scope['for']}: "
-                             "it names the class of objects the scope restricts, or is left out", ("scopes", i, "for"), rule=None)
-            for j, u in enumerate(scope.get("unless", [])):
-                self.expect_bool(u, ("scopes", i, "unless", j), subject, {})
+            self._scope_logic(scope, ("scopes", i))
+            if isinstance(scope.get("for"), bool):
+                self.add("invalid_logic", "constant_condition", f"scope {scope.get('id')}: `for` is the constant {scope['for']}: "
+                         "it names the class of objects the scope restricts, or is left out", ("scopes", i, "for"), rule=None)
             parts, excepted = scope_parts(scope), scope_exceptions(scope)
             if "document" in parts and len(parts) > 1:
                 self.add("invalid_logic", "scope_parts", f"scope {scope.get('id')}: `governs` names the whole document and "
@@ -1277,6 +1280,23 @@ def evaluability(rule: dict, ruleset: dict | None = None) -> dict:
     cls = next((k for k in order if k in needs), "facts")
     return {"class": {"facts": "deterministic", "evidence": "evidence", "action": "procedure", "judgement": "human_judgement",
                       "unresolved": "unresolved"}[cls], "needs": sorted(needs)}
+
+
+def reader(entities: dict, facts: dict, rules: list[dict]) -> Callable[[dict], tuple[frozenset, frozenset]]:
+    """A function that gives, for one rule or scope, the declared facts it reads as the validator resolves them (also those
+    of a supertype, at the end of a relation, of the items of a collection), and what is wrong with it under these
+    declarations, as (code, path). `rules`: the rules it may refer to."""
+    validator = Validator({"entities": entities, "facts": facts, "rules": rules})
+
+    def read(record: dict) -> tuple[frozenset, frozenset]:
+        validator.used, validator.report = set(), Report()
+        validator._rule = {k: v for k, v in record.items() if k not in ("text", "title", "review")}
+        if "type" in record:
+            validator._check_rule(validator._rule)
+        else:
+            validator._scope_logic(record, ())
+        return frozenset(validator.used), frozenset((f["code"], f["path"]) for f in validator.report.findings if f["category"] == "invalid_logic")
+    return read
 
 
 def validate(ruleset: dict, legal: dict | None = None, parent_of: ParentOf | None = None,
