@@ -32,8 +32,7 @@ binding_data = json.loads(
     )
 )
 
-# The twin stores stair width in metres.
-binding_data["facts"]["stair.width"]["unit"] = "m"
+# The binding fixture explicitly declares the measurement unit.
 binding = parse_binding(binding_data)
 
 # Use the actual RUML CLI engine inside Docker.

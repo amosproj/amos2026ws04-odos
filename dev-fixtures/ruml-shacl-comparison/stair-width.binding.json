@@ -1,11 +1,12 @@
-﻿{
+{
   "bindingVersion": "1.1",
   "entities": {
     "stair": ["StairFlight"]
   },
   "facts": {
     "stair.width": {
-      "path": ["flight_width_m"]
+      "path": ["flight_width_m"],
+      "unit": "m"
     }
   }
 }
