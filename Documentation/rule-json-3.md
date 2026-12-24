@@ -785,7 +785,7 @@ The pipeline was checked layer by layer against the whole local corpus and the 2
 
 What the prompts 20 and 21, the checks of §3 and the second call of §4 change, measured with Amazon Bedrock (Claude Sonnet 4.6, `eu-central-1`, temperature 0) against the version before (prompt 19). Every run started without earlier rules.
 
-**Method.** Three groups of texts, each with the requirements a person had written down before the version they judge was run:
+**Method.** Three groups of texts, each with a list of its requirements that was fixed before the version it judges was run. An AI model wrote the lists; there was no second annotator:
 
 - *Known:* sections of five real documents, 178 requirements of 2026-12-21. Their errors were read while this version was written, so they show how well known problems are solved, not how well it generalises.
 - *First unread set:* three fictional texts (a German law, a German standard, an English act), 111 requirements. Measured with prompt 20.
@@ -820,14 +820,15 @@ A separate model request that does not know which version it sees grades each re
 | specification, English (34) | 27 / 4 / 3 | 22 / 11 / 1 | $0.30 → $0.38 |
 | act, English (34) | 13 / 10 / 11 | 21 / 8 / 5 | $0.64 → $0.54 |
 | **Second unread set (137)** | **78 / 29 / 30** | **87 / 34 / 16** | **$1.81 → $1.82** |
+| **the same, second run** | **81 / 32 / 24** | **93 / 32 / 12** | **$1.82 → $1.98** |
 | First unread set (111), prompt 20 | 71 / 15 / 25 | 82 / 17 / 12 | $1.55 → $1.79 |
 
-- **Serious errors are fewer in every group:** 19 → 5 and 33 → 11 in the two runs of the known documents, 30 → 16 and 25 → 12 on the unread sets. The gain is in requirements that were invalid or missing before. Statements that contradict the text did not become rarer (3 → 3, 5 → 6, 3 → 4 and 1 → 4).
-- **Fully correct requirements are more on the known documents (120 → 148 and 106 → 136),** where prompt 20 had shown no gain (118), and on the Musterbauordnung in particular (35 and 32 → 26 → 41 and 36). On the second unread set they are 78 → 87, with two texts better and two worse: in the German law and the English specification more requirements are only partly right than before. The unread sets do not establish a gain in fully correct requirements.
-- **Rules that say something the text does not support did not become fewer:** 0 of 167 → 3 of 226 and 6 of 161 → 5 of 225 on the known documents, 7 of 118 → 10 of 140 on the second unread set, 4 of 88 → 8 of 116 on the first.
+- **Serious errors are fewer in every group:** 19 → 5 and 33 → 11 in the two runs of the known documents, 30 → 16 and 24 → 12 in those of the second unread set, 25 → 12 on the first. The gain is in requirements that were invalid or missing before. Statements that contradict the text did not become reliably rarer (3 → 3, 5 → 6, 3 → 4, 2 → 0 and 1 → 4).
+- **Fully correct requirements are more on the known documents (120 → 148 and 106 → 136),** where prompt 20 had shown no gain (118), and on the Musterbauordnung in particular (35 and 32 → 26 → 41 and 36). On the second unread set they are 78 → 87 and 81 → 93, but not in every text: the German standard and the English act are better in both runs, the English specification is worse in both (27 → 22 and 23 → 20), the German law once worse and once better (20 → 18, 20 → 27). That is no proof of a general gain in fully correct requirements.
+- **Rules that say something the text does not support did not become fewer, and on unread texts they are more:** 0 of 167 → 3 of 226 and 6 of 161 → 5 of 225 on the known documents, 7 of 118 → 10 of 140 and 4 of 122 → 12 of 146 on the second unread set, 4 of 88 → 8 of 116 on the first.
 - **Checks and repairs alone** remove 5 of the 19 serious errors, prompt and context 1 more and add 15 fully correct requirements, and the second call removes 8 and adds 9. In another run of the version before, the checks and repairs alone take the serious errors from 33 to 15: an answer whose rules had been rejected for their form can be read now.
-- **Variation.** Both versions were graded twice on the known documents and once on the unread texts. Two runs of one version differ by 12 to 14 fully correct requirements and 6 to 14 serious errors. The requirements of one provision depend on each other. No significance is claimed.
-- **Cost and time.** Known documents: $2.73 → $3.89 (+42 %), 335 s → 441 s of processing added up over the documents (+32 %), 302,000 → 661,000 input tokens (the larger prompt is read from the prompt cache after the first request) and 105,000 → 137,000 output tokens. With one call the cost is +3 %. Second unread set: $1.81 → $1.82, 93 s → 104 s. Dollar amounts are estimates from a price list ($3.30 / $16.50 per million tokens, cache reads at a tenth), not a bill.
+- **Variation.** Both versions were graded twice on the known documents and on the second unread set. Two runs of one version differ by up to 14 fully correct requirements and 14 serious errors. The requirements of one provision depend on each other. No significance is claimed.
+- **Cost and time.** Known documents: $2.73 → $3.89 (+42 %), 335 s → 441 s of processing added up over the documents (+32 %), 302,000 → 661,000 input tokens (the larger prompt is read from the prompt cache after the first request) and 105,000 → 137,000 output tokens. With one call the cost is +3 %. Second unread set: $1.81 → $1.82 and $1.82 → $1.98, 93 s → 104 s and 94 s → 119 s. Dollar amounts are estimates from a price list ($3.30 / $16.50 per million tokens, cache reads at a tenth), not a bill.
 - API and CLI still default to one call; the dialog preselects up to two.
 
 **Extracting again.** Every graded run of a known document was merged with every other one, as if the second had been a later extraction of the same provisions, and the second was then repeated twice. Each time without decisions, with every rule accepted, and with a mixture of accepted, rejected, edited and undecided rules:
@@ -837,18 +838,18 @@ A separate model request that does not know which version it sees grades each re
 | rules a third run adds (no decisions / all accepted / mixed) | 0 / 1,037 / 521 | 0 / 0 / 0 |
 | valid rules the merge made invalid | 6 / 19 / 29 | 0 / 0 / 0 |
 | decided records changed or lost | 0 / 0 / 0 | 0 / 0 / 0 |
-| graded requirements reported as no longer stated (no decisions) | 19 of 7,114 | 24 of 17,240 |
+| graded requirements reported as no longer stated (no decisions) | 19 of 7,114 | 7 of 17,240, all still in force |
 
-The 24 were read one by one. In 19 a rule of the same passage still says it, and the grader had credited another rule. In 5, all about one provision, the second half of a sentence that no run could formalise is only kept as another reading of the rule. The price is a longer list. Where it cannot be proven that two versions say the same, both are kept: the first runs held 21,076 rules, the merged sets 31,728, and 5,169 more versions are kept as other readings. Of the 10,652 added rules, 9,369 carry an open point that names the rule they stand beside. With every rule accepted, 430 of 21,076 decisions lapse and have to be confirmed, because the later run adds a derogation, a definition or a relation that can change the rule.
+The 7 were read one by one: a rule of the same passage that is in force still says each of them, and the grader had credited another rule. Before a further requirement counted as one of its own (§4), 24 were reported, and in 5 of them, all about one provision, the second half of a sentence that no run could formalise was only kept as another reading. The price is a longer list. Where it cannot be proven that two versions say the same, both are kept: the first runs held 21,076 rules, the merged sets 31,818, and 5,080 more versions are kept as other readings. Of the 10,742 added rules, 9,459 carry an open point that names the rule they stand beside. With every rule accepted, 430 of 21,076 decisions lapse and have to be confirmed, because the later run adds a derogation, a definition or a relation that can change the rule.
 
 **Definitions as context.** The earlier and the new selection of definitions were compared with two versions of the prompt on the five known documents: 245 and 244 of 356 requirements correct, 22 and 29 serious errors (8 each in the later pair). The difference is within chance. On probe texts with abbreviations, rules named the full term in 12 of 27 places with the new selection and in 6 of 27 with the earlier one. Annex IV of 2014/30/EU, for which an earlier experiment with more context had produced no rule in three runs, gave 10 rules without an invalid one in each of three runs (prompt 20). So the new selection helps with abbreviations and brings back neither known failure; a general gain is not shown.
 
 **What stays open.**
 
-- One graded run of this version per unread text.
+- Two graded runs of this version per text, and one author for the expectations of the unread texts.
 - An exception or relaxation that stands in another sentence or paragraph than its requirement is still missed in places. The checks name it; the correction does not always bring it.
 - With one call, a rule often reads a fact of another object without declaring how the two are related. The rule is invalid and says so; the relation is not invented.
 - Where two runs word one requirement differently and neither version can be proven to hold the other, a person decides which one stays.
-- Where a part that could not be formalised names the same number as the earlier rule, a further statement in it is kept as another reading and not added as a rule.
+- What only the text of a new rule names besides, and its logic does not, is no additional demand for the merge. Such a version is kept as another reading of the earlier rule. So is a duty whose words all stand in one longer free text of the earlier rule, unless one is an act and the other a record of it.
 - How often something must be done has no field in Rule JSON 3.0 and stays in the text of the rule.
 - While testing prompt 20, one rule of the first unread standard and the first two sentences of the first unread act became visible. Nothing was changed because of them.
