@@ -220,10 +220,20 @@ def test_a_citation_in_a_term_table_row_makes_the_used_definition_explicit():
         [("explicit", "annex-a/tab-1", None, one(out, "empty fog cell")["id"])]
 
 
-def test_a_listed_abbreviation_is_searched_as_its_short_form_not_as_its_full_form():
+def test_a_list_of_abbreviations_adds_the_short_form_to_the_term_the_document_defines():
     out = run(legal(
         node("c-3", "clause", None, node("c-3/c-3_1", "definition", None, node("c-3/c-3_1/txt-1", "text", "sealed cell that holds fog"),
                                          marker="3.1", title="fog cell"), marker="3", title="Terms and definitions"),
+        node("c-4", "clause", None, node("c-4/tab-1", "table", rows=[["Symbol", "Term", "Unit"], ["m", "fog mass", "g"], ["FC", "fog cell", "-"]]),
+             marker="4", title="Symbols and abbreviations"), language="en"))
+    assert [(d["category"], d["term"]["aliases"]) for d in by_term(out)["fog cell"]] == [("definition", ["FC"])]
+    assert ("fog cell", "designation_of_other") in [(x["term"], x["reason"]) for x in out["diagnostics"]]
+
+
+def test_a_listed_abbreviation_is_searched_as_its_short_form_not_as_its_full_form():
+    out = run(legal(
+        node("c-3", "clause", None, node("c-3/c-3_1", "definition", None, node("c-3/c-3_1/txt-1", "text", "sealed box that holds sand"),
+                                         marker="3.1", title="sand box"), marker="3", title="Terms and definitions"),
         node("c-4", "clause", None, node("c-4/tab-1", "table", rows=[["Symbol", "Term", "Unit"], ["m", "fog mass", "g"], ["FC", "fog cell", "-"]]),
              marker="4", title="Symbols and abbreviations"),
         node("c-5", "clause", None, node("c-5/txt-1", "text", "A fog cell is not a pressure vessel."), marker="5", title="Handling"),

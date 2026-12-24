@@ -4,7 +4,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
+import { type RulesNav } from "./RuleExtraction";
+import { RulesPage } from "./RulesPage.testing";
 import { AuditTrail } from "./ReviewControls";
 import type { ExportReadiness, RuleHistoryEvent, RuleReviewEntry } from "./live";
 import { RULE_DOOR, RULE_FIRE, RULE_FOREIGN, STORED, demoResult, generation, rulesFile, status } from "./ruleTestData";
@@ -114,7 +115,7 @@ const open = async (nav?: { current: RulesNav | null }) => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => { root.render(<RuleExtractionView result={demoResult(fake.file)} onBack={() => {}} nav={nav} />); });
+  await act(async () => { root.render(<RulesPage result={demoResult(fake.file)} onBack={() => {}} nav={nav} />); });
   await flush();
   await flush();
 };
@@ -139,23 +140,21 @@ const key = async (k: string, target: EventTarget = document.body) => { await ac
 
 /** The three decisions under "Is this rule suggestion correct?". */
 const YES = "Accept", ADJUST = "Edit", NO = "Reject";
-const choice = (name: typeof YES | typeof ADJUST | typeof NO) => qa<HTMLButtonElement>(".rex-choice").find((b) => b.querySelector(".rex-choice-main")?.textContent === name)!;
+const choice = (name: typeof YES | typeof ADJUST | typeof NO) => qa<HTMLButtonElement>(".rex-choice").find((b) => b.textContent === name)!;
 const allOff = () => [YES, ADJUST, NO].every((n) => choice(n as typeof YES).disabled);
 const reviewerInput = () => q<HTMLInputElement>(".rex-name input")!;
-const current = () => q(".rex-card")?.getAttribute("aria-label"); // the title of the rule on screen
+const current = () => q(".rv-card")?.getAttribute("aria-label"); // the title of the rule on screen
 const pager = () => q(".rex-pager-pos")?.textContent?.replace(/^Rule /, ""); // "Rule 1 of 3" → "1 of 3"
 const decided = () => q(".rex-decided")?.textContent ?? null;
-const side = () => q(".rex-side")?.textContent ?? "";
-const ring = () => Number(q(".rv-progress")?.getAttribute("aria-valuenow"));
+const side = () => q(".rv-side")?.textContent ?? "";
+const ring = () => Number(q(".rv-seg")?.getAttribute("aria-valuenow"));
 const alert = () => q('.rex-decide [role="alert"]')?.textContent;
-const openOverview = () => click(q('button[aria-label="Rule list"]'));
 /** The count beside a review-status filter in the left panel; undefined when that filter is not offered. */
 const statusCount = (label: string) => { const row = qa(".rv-status-row").find((r) => r.querySelector(".rv-nav-label")?.textContent === label); return row ? Number(row.querySelector(".rv-count")?.textContent) : undefined; };
 
-const rows = () => qa(".rex-dialog .rex-rule");
-const rowStates = () => qa(".rex-dialog .rex-rule .rex-state").map((c) => c.textContent);
-const rowTags = (kind: "flag" | "edited") => qa(`.rex-dialog .rex-rule .rex-tag.${kind}`).length;
-const closeOverview = () => click(q('.rex-dialog button[aria-label="Close"]'));
+const rows = () => qa(".rex-queue .rex-rule");
+const rowStates = () => qa(".rex-queue .rex-rule .rex-state").map((c) => c.textContent);
+const rowTags = (kind: "flag" | "edited") => qa(`.rex-queue .rex-rule .rex-tag.${kind}`).length;
 // The review history is no longer a section of the page; it is stored and served as before (the audit trail component reads it).
 let auditHost: HTMLElement | null = null;
 let auditRoot: Root | null = null;
@@ -167,7 +166,7 @@ const showAudit = async (ruleId: string, version = 0) => {
 const advanced = () => showAudit("tuer-breite");
 const next = () => click(q('button[aria-label="Next rule"]'));
 const previous = () => click(q('button[aria-label="Previous rule"]'));
-const stayOnRule = async () => { await openOverview(); await click(q<HTMLInputElement>('.rex-queue-opts input[type="checkbox"]')); await closeOverview(); };
+const stayOnRule = async () => { await click(q<HTMLInputElement>('.rv-auto input[type="checkbox"]')); };
 
 beforeEach(() => { vi.useFakeTimers(); Element.prototype.scrollIntoView = () => {}; window.scrollTo = () => {}; });
 afterEach(() => { if (auditRoot) { act(() => auditRoot!.unmount()); auditHost!.remove(); auditRoot = null; auditHost = null; } close(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -176,8 +175,8 @@ describe("without review storage", () => {
   it("keeps the three decisions disabled and passes on the backend's reason", async () => {
     await mount({ enabled: false });
     expect(allOff()).toBe(true);
-    expect(q(".rex-card")?.textContent).toContain("Review decisions cannot be saved right now");
-    expect(q(".rex-card")?.textContent).toContain("002_rule_reviews.sql");
+    expect(q(".rv-card")?.textContent).toContain("Review decisions cannot be saved right now");
+    expect(q(".rv-card")?.textContent).toContain("002_rule_reviews.sql");
     expect(button(/Download approved rules/)).toBeUndefined();
     expect(q(".rex-name")).toBeNull(); // no reviewer name is asked for when nothing can be decided
     expect(posts()).toEqual([]);
@@ -205,7 +204,7 @@ describe("with review storage", () => {
     expect(statusCount("Potential issues")).toBe(1);
     expect(statusCount("Pending")).toBe(3); // the unflagged rules wait for review too
     expect(pager()).toBe("1 of 3");
-    expect(qa(".rex-card")).toHaveLength(1); // one rule at a time
+    expect(qa(".rv-card")).toHaveLength(1); // one rule at a time
     expect(choice(YES).disabled).toBe(false);
     expect(button(/Download approved rules/)?.disabled).toBe(true);
   });
@@ -250,8 +249,7 @@ describe("with review storage", () => {
 
   it("offers the next-open-rule option only where decisions can be made", async () => {
     await mount({ enabled: false });
-    await openOverview();
-    expect(q('.rex-queue-opts input[type="checkbox"]')).toBeNull();
+    expect(q('.rv-auto input[type="checkbox"]')).toBeNull();
   });
 
   it("sends one event even when clicked twice", async () => {
@@ -265,7 +263,9 @@ describe("with review storage", () => {
   it("rejects only with a reason and shows the reason on the rule", async () => {
     await mount({}, { name: "Dana" });
     await click(choice(NO));
-    expect(choice(NO).getAttribute("aria-expanded")).toBe("true");
+    expect(qa(".rex-choice")).toHaveLength(0); // the bar now holds the form's own buttons
+    expect(button("Cancel")).toBeDefined();
+    expect(document.activeElement).toBe(q(".rex-form textarea")); // ready to type
     expect(button("Reject rule")?.disabled).toBe(true);
     await fill(q<HTMLTextAreaElement>(".rex-form textarea")!, "Wrong threshold");
     await click(button("Reject rule"));
@@ -334,6 +334,21 @@ describe("with review storage", () => {
     expect(q(".rex-tag.edited")?.textContent).toBe("Edited");
   });
 
+  it("a value set back in the simple form is not brought back by the advanced editor", async () => {
+    await mount({}, { name: "Dana" });
+    await click(choice(ADJUST));
+    const width = () => qa<HTMLLabelElement>(".rex-fields .rex-field").find((l) => l.querySelector("span")?.textContent === "Requirement: Lichte Breite (m)")!.querySelector("input")!;
+    const original = width().value;
+    await fill(width(), "7");
+    await click(button("Advanced editor"));
+    expect(JSON.parse(q<HTMLTextAreaElement>(".rex-editor")!.value)).not.toEqual(RULE_DOOR);
+    await click(button("Simple editor"));
+    expect(width().value).toBe("7");
+    await fill(width(), original);
+    await click(button("Advanced editor"));
+    expect(JSON.parse(q<HTMLTextAreaElement>(".rex-editor")!.value)).toEqual(RULE_DOOR);
+  });
+
   it("shows the backend's validation message for an invalid edit and keeps the editor open", async () => {
     await mount({}, { name: "Dana" });
     await click(choice(ADJUST));
@@ -353,7 +368,6 @@ describe("with review storage", () => {
     await click(button("Reset edit"));
     expect(fake.bodies.map((b) => b.action)).toEqual(["edit", "reset"]);
     expect(button("Reset edit")).toBeUndefined();
-    await openOverview();
     expect(rowTags("edited")).toBe(0);
   });
 
@@ -393,7 +407,6 @@ describe("with review storage", () => {
     await mount({}, { name: "Dana" });
     expect(q(".r3")?.textContent).toContain(ISSUE);
     await click(choice(YES)); // accepting a flagged rule does not clear its notice
-    await openOverview();
     expect(rowStates()).toEqual(["Accepted", "Pending", "Pending"]);
     expect(rowTags("flag")).toBe(1);
     expect(statusCount("Potential issues")).toBe(1);
@@ -432,7 +445,6 @@ describe("extraction identity", () => {
     expect(rulesGets()).toBe(before + 1);
     expect(q(".rex-stale")).toBeNull();
     expect(statusCount("Accepted")).toBe(2); // Alex's decisions on the new extraction, now on the new rules
-    await openOverview();
     await click(rows().find((r) => r.textContent?.includes(RULE_FIRE.title)));
     await click(choice(YES)); // a decision made now carries the new identity
     expect(fake.bodies[1]).toMatchObject({ extractionId: NEWER, ruleId: "brandabschnitt" });
@@ -448,7 +460,7 @@ describe("extraction identity", () => {
   it("review state of another extraction than the displayed rules: decisions are disabled at once and none of it is shown", async () => {
     await mount({ extraction: NEWER, entries: stateOf("rejected", 9) });
     expect(q(".rex-stale")?.textContent).toContain("The extraction has changed");
-    expect(q(".rex-card")?.textContent).toContain("not the current extraction");
+    expect(q(".rv-card")?.textContent).toContain("not the current extraction");
     expect(allOff()).toBe(true);
     expect(ring()).toBe(0);
     expect(statusCount("Rejected") ?? 0).toBe(0);
@@ -458,7 +470,7 @@ describe("extraction identity", () => {
   it("rules without an extraction identifier cannot be reviewed", async () => {
     await mount({ file: { ...STORED, _generation: {} } }); // no _generation.generatedAt
     expect(allOff()).toBe(true);
-    expect(q(".rex-card")?.textContent).toContain("carry no extraction identifier");
+    expect(q(".rv-card")?.textContent).toContain("carry no extraction identifier");
     expect(button("Reload results")).toBeUndefined(); // reloading would not help
     expect(posts()).toEqual([]);
   });
@@ -467,9 +479,12 @@ describe("extraction identity", () => {
     let release!: () => void;
     await mount({ reviewsGate: new Promise<void>((r) => { release = r; }) });
     expect(allOff()).toBe(true);
-    expect(q(".rex-card")?.textContent).toContain("Loading the review state");
+    expect(q(".rv-card")?.textContent).toContain("Loading the review state");
+    expect(q(".page-head")?.textContent).toContain("Loading the review decisions…"); // not "0 reviewed": nobody knows yet
+    expect(q(".page-head")?.textContent).not.toContain("rules reviewed");
     await act(async () => { release(); });
     await flush();
+    expect(q(".page-head")?.textContent).toContain("rules reviewed");
     expect(choice(YES).disabled).toBe(false);
     expect(posts()).toEqual([]);
   });
@@ -477,8 +492,8 @@ describe("extraction identity", () => {
   it("a backend that cannot be reached leaves the decisions disabled and sends nothing", async () => {
     await mount({ unreachable: true });
     expect(allOff()).toBe(true);
-    expect(q(".rex-card")?.textContent).toContain("Review decisions cannot be saved right now");
-    expect(q(".rex-card")?.textContent).toContain("This rule stays “Pending Review”");
+    expect(q(".rv-card")?.textContent).toContain("Review decisions cannot be saved right now");
+    expect(q(".rv-card")?.textContent).toContain("This rule stays “Pending Review”");
     expect(posts()).toEqual([]);
   });
 
@@ -572,7 +587,7 @@ describe("approved export download", () => {
     expect(fake.calls).toContain("GET /api/jobs/j1/rule-reviews/approved-export?download=true");
     expect(created).toHaveLength(1);
     expect(saved).toEqual([{ name: "MusterBauVerordnung.approved.rules.json", href: "blob:approved" }]);
-    expect(q('.rex-results > [role="alert"]')).toBeNull();
+    expect(q('.rv > [role="alert"]')).toBeNull();
   });
 
   it("does not save anything when the backend answers with an error, and says why", async () => {
@@ -581,7 +596,7 @@ describe("approved export download", () => {
     await click(button(/Download approved rules/));
     expect(created).toHaveLength(0);
     expect(saved).toEqual([]);
-    expect(q('.rex-results > [role="alert"]')?.textContent).toContain("The approved rules were not downloaded: A rule extraction of this job is running");
+    expect(q('.rv > [role="alert"]')?.textContent).toContain("The approved rules were not downloaded: A rule extraction of this job is running");
   });
 
   it("does not save an error when the backend cannot be reached", async () => {
@@ -590,7 +605,7 @@ describe("approved export download", () => {
     fake.unreachable = true;
     await click(button(/Download approved rules/));
     expect(created).toHaveLength(0);
-    expect(q('.rex-results > [role="alert"]')?.textContent).toContain("not reachable");
+    expect(q('.rv > [role="alert"]')?.textContent).toContain("not reachable");
   });
 });
 
@@ -646,7 +661,7 @@ describe("export plan", () => {
     await click(q<HTMLInputElement>('.rex-dialog input[type="checkbox"]'));
     await click(button(/Download 1 of 2 rules/));
     expect(saved).toEqual([]);
-    expect(q('.rex-results > [role="alert"]')?.textContent).toContain("The export plan changed since it was confirmed");
+    expect(q('.rv > [role="alert"]')?.textContent).toContain("The export plan changed since it was confirmed");
     expect(fake.calls.filter((c) => c.endsWith("/rule-reviews")).length).toBeGreaterThan(before);
   });
 
@@ -762,32 +777,25 @@ describe("navigation", () => {
     expect(pager()).toBe("2 of 3");
   });
 
-  it("keeps the overview of all rules hidden until asked for; a rule chosen there is shown and the overview closes", async () => {
+  it("lists every rule beside the one on screen; a rule chosen there is shown", async () => {
     await mount();
-    expect(q(".rex-list")).toBeNull();
-    await openOverview();
-    expect(q('[role="dialog"]')?.getAttribute("aria-modal")).toBe("true");
     expect(rows().map((r) => r.querySelector(".rex-rule-title")?.textContent)).toEqual([RULE_DOOR, RULE_FIRE, RULE_FOREIGN].map((x) => x.title));
     await click(rows()[2]);
-    expect(q('[role="dialog"]')).toBeNull();
+    expect(rows().map((r) => r.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
     expect(pager()).toBe("3 of 3");
-    await openOverview();
-    await key("Escape", q('[role="dialog"] input[type="search"]')!);
-    expect(q('[role="dialog"]')).toBeNull();
+    expect(current()).toBe(RULE_FOREIGN.title);
   });
 
-  it("a filter chosen in the overview limits Previous and Next to its rules and says so", async () => {
+  it("a filter limits Previous and Next to its rules and says so", async () => {
     await mount();
-    await openOverview();
-    await click(button(/^Potential issues \(1\)/));
-    await closeOverview();
+    await click(qa(".rv-status-row.flagged")[0]);
+    expect(rows()).toHaveLength(1);
     expect(pager()).toBe("1 of 1 · Potential issues");
   });
 
   it("restores the rule, filter and search when the page is opened again, without new extraction requests", async () => {
     const nav: { current: RulesNav | null } = { current: null };
     await mount({}, { name: "Dana", nav });
-    await openOverview();
     await fill(q<HTMLInputElement>('input[type="search"]')!, "brand");
     await click(rows()[0]); // the only match: brandabschnitt
     expect(nav.current).toMatchObject({ jobId: "j1", filter: "all", search: "brand", selectedId: "brandabschnitt" });
@@ -830,7 +838,7 @@ describe("the more-actions menu", () => {
     expect(menu()).toBeNull();
     await click(trigger());
     expect(trigger().getAttribute("aria-expanded")).toBe("true");
-    expect(qa('[role="menuitem"]').map((i) => i.textContent)).toEqual(["Restart Extraction"]);
+    expect(qa('[role="menuitem"]').map((i) => i.textContent)).toEqual(["Download original Rule JSON", "Restart Extraction"]);
     expect(document.activeElement).toBe(qa('[role="menuitem"]')[0]);
     await key("Escape", document.activeElement!);
     expect(menu()).toBeNull();
@@ -842,14 +850,14 @@ describe("the more-actions menu", () => {
     await click(trigger());
     await act(async () => { menu()!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(menu()).not.toBeNull();
-    await act(async () => { q(".rex-card")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    await act(async () => { q(".rv-card")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(menu()).toBeNull();
   });
 
   it("closes after the item is used, which asks for the cost confirmation instead of restarting", async () => {
     await mount();
     await click(trigger());
-    await click(qa('[role="menuitem"]')[0]);
+    await click(button("Restart Extraction"));
     expect(menu()).toBeNull();
     expect(q('[role="alertdialog"]')?.textContent).toContain("paid request");
     expect(posts()).toEqual([]);

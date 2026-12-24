@@ -121,6 +121,15 @@ def test_a_reordered_line_at_another_indent_stays_an_element_of_its_own(tmp_path
     assert any(e.content_text == "Darstellendes Dunsten," for e in model.elements)
 
 
+def test_an_order_the_text_layer_proves_leaves_no_doubt_about_the_order(tmp_path):
+    """Every line of the region belongs to one item and the region is one column: the pieces follow the PDF's own
+    lines, so the elements are not flagged for their order (the repair stays recorded)."""
+    model = with_lines(tmp_path, FUSED, PRINTED)
+    repaired = [e for e in model.elements if "reading_order_repaired_from_pdf_text_layer" in e.hygiene_flags]
+    assert repaired and all("reading_order_proven_by_pdf_text_layer_lines" in e.hygiene_flags for e in repaired)
+    assert not any(r.startswith("reading_order_uncertain") for e in model.elements for r in e.uncertainty_reasons)
+
+
 def test_side_by_side_lines_are_no_proof_of_the_reading_order(tmp_path):
     two_columns = [*PRINTED[:5], line(PRINTED[5].text, 700.0, BODY, 300.0, 538.0), *PRINTED[6:]]  # beside the § 2 line
     model = with_lines(tmp_path, FUSED, two_columns)

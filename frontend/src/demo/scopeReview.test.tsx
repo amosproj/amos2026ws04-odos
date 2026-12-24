@@ -5,7 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RuleExtractionView } from "./RuleExtraction";
+import { RulesPage } from "./RulesPage.testing";
 import type { RuleReviewEntry } from "./live";
 import { ScopeView } from "./Rule3View";
 import { ruleSet3Context } from "./rule3";
@@ -95,7 +95,7 @@ const fill = async (el: HTMLTextAreaElement, value: string) => {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
   await flush();
 };
-const card = () => q(".rex-card")!;
+const card = () => q(".rv-card")!;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -107,7 +107,7 @@ beforeEach(async () => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => { root.render(<RuleExtractionView result={demoResult3(RULESET)} onBack={() => {}} />); });
+  await act(async () => { root.render(<RulesPage result={demoResult3(RULESET)} onBack={() => {}} />); });
   await flush();
   await flush();
 });
@@ -157,7 +157,7 @@ describe("a Rule JSON 3.0 scope in Rule Review", () => {
     await click(button("Accept scope"));
     expect(bodies[0]).toMatchObject({ ruleId: KEY, action: "accept", reason: "Fliegende Bauten kommen im Projekt nicht vor.", reviewer: "Robin" });
     expect(q(".rv-exportnote.blocked")).toBeNull(); // the state is loaded again: the scope no longer stops the export
-    expect(q(".rv-exportnote.ok")?.textContent).toContain("1 accepted rule is ready to export");
+    expect(button(/^Download approved rules/)?.disabled).toBe(false);
   });
 
   it("opens a rule it governs, and the rule names the scope and its review state", async () => {

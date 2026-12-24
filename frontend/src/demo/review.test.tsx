@@ -97,21 +97,19 @@ afterEach(() => {
 });
 
 describe("review header", () => {
-  it("shows the logo, the file name, the status and Back to documents, and links nowhere outside the app", async () => {
+  it("shows the logo, the file name and the way back to all documents, and links nowhere outside the app", async () => {
     await mount();
-    const bar = q(".docbar")!;
     expect(q('.rex-top [aria-label="ODOS, ontology-driven operating system"]')).not.toBeNull();
-    expect(bar.querySelector("h2")?.textContent).toBe("MusterBauVerordnung.pdf");
-    expect(bar.querySelector("h2")?.getAttribute("title")).toContain("MUSTERBAUORDNUNG"); // the document's own title stays available
-    expect(bar.querySelector(".demo-status.ok")?.textContent).toBe("Completed");
+    expect(q(".crumb-doc")?.textContent).toBe("MusterBauVerordnung.pdf");
+    expect(q(".crumb-doc")?.getAttribute("title")).toContain("MUSTERBAUORDNUNG"); // the document's own title stays available
     expect(host.querySelectorAll("a[href^='http'], a[target='_blank']")).toHaveLength(0);
-    await click(button("Back to documents"));
+    await click(button("Documents"));
     expect(back).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to the document title when the file name is not known", async () => {
     await mount({ ...result, filename: undefined });
-    expect(q(".docbar h2")?.textContent).toBe("MUSTERBAUORDNUNG");
+    expect(q(".crumb-doc")?.textContent).toBe("MUSTERBAUORDNUNG");
   });
 });
 

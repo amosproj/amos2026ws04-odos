@@ -5,7 +5,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MappingProposals } from "./MappingProposals";
+import { clearDrafts, readDraft } from "../drafts";
+import { MappingProposals, type ProposalWork } from "./MappingProposals";
 import type { Candidate, Generated, Reviewed } from "./twinMappingApi";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -206,6 +207,17 @@ describe("mapping proposals", () => {
     expect(text).toContain("no candidate passes the type, unit and path checks");
     expect(container.querySelector("details.tm-evidence")).not.toBeNull();
     expect(text).toContain("Semantic matching: off");
+  });
+
+  it("shows the score the candidates are ordered by, not the text match it is partly made of", async () => {
+    const facts = structuredClone(GENERATED.proposal.facts);
+    for (const fact of Object.values(facts)) for (const c of fact.candidates) Object.assign(c, { score: 0.31, evidence: 0.87 });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.endsWith("/status") ? json({ generator: "g", semantic: { state: "off", reason: "no model configured", model: null } })
+      : json({ ...GENERATED, proposal: { ...GENERATED.proposal, facts } }))));
+    await setup();
+    expect(container.textContent).toContain("ranking score 0.31");
+    expect(container.textContent).toContain("text match 0.87");
+    expect(container.textContent).not.toContain("ranking score 0.87");
   });
 
   it("confirms nothing on its own and sends only the user's decisions", async () => {
@@ -479,7 +491,7 @@ describe("mapping proposals on the RUML panel", () => {
       return base(url, init);
     }));
     const choice = newRumlChoice();
-    await act(async () => { root.render(<RumlValidationPanel rules={rules} twinFile={twin} choice={choice} onResult={() => {}} />); });
+    await act(async () => { root.render(<RumlValidationPanel document={{ id: "job-1", name: "Gesetz.pdf" }} rules={rules} twinFile={twin} choice={choice} />); });
     await flush();
     expect(button("Choose mapping")).toBeTruthy(); // the manual upload stays
     expect(container.querySelector("[aria-label='Mapping proposals']")).not.toBeNull();
@@ -651,6 +663,31 @@ describe("a document with an ontology", () => {
     expect((onUse.mock.calls[0][1] as File).name).toBe("school.json");
   });
 
+  it("keeps the decisions while the panel is not on screen, also without the ontology as the twin schema", async () => {
+    await render(); // for the fake backend
+    const kept: { current: ProposalWork | null } = { current: null };
+    const show = async () => {
+      await act(async () => { root.render(<MappingProposals key="kept" rules={jobRules} twinFile={twin} schemaFile={null} jobOntology={ONTOLOGY} kept={kept} draftKey="mapping:j1" onUse={vi.fn()} />); });
+      await flush();
+    };
+    await show();
+    const asSchema = () => [...container.querySelectorAll("label")].find((l) => l.textContent?.includes("Use it as the twin schema"))!.querySelector("input")!;
+    await act(async () => { asSchema().click(); });
+    await act(async () => { button("Generate mapping proposals").click(); });
+    await flush();
+    const row = () => [...container.querySelectorAll("tr")].find((r) => r.querySelector("code")?.textContent === "cable")!;
+    await act(async () => { [...row().querySelectorAll("button")].find((x) => x.textContent === "Confirm")!.click(); });
+    expect(readDraft("mapping:j1")).toBe(true);
+
+    await act(async () => { root.render(<p>another step</p>); });
+    await show();
+    expect(asSchema().checked).toBe(false);
+    expect(row()).toBeDefined();
+    expect(Object.keys(kept.current!.decisions)).toHaveLength(1);
+    expect(readDraft("mapping:j1")).toBe(true); // the browser still asks before the tab is closed
+    clearDrafts();
+  });
+
   it("an explicit schema file wins, and another ontology format cannot be the twin schema", async () => {
     await render(ONTOLOGY, new File(["[]"], "schema.json"));
     expect(container.textContent).toContain("The twin schema file chosen above is used instead.");
@@ -684,17 +721,20 @@ describe("a document with an ontology", () => {
     await act(async () => { root.render(<MappingProposals rules={{ jobId: "job-1", ruleSet: "approved" }} twinFile={twin} schemaFile={null} saved={[saved]} onUse={vi.fn()} />); });
     await flush();
     expect(container.textContent).toContain("Saved with this document (1)");
-    expect(container.textContent).toContain("Historical: another digital twin was used since.");
+    expect(container.textContent).toContain("Changed: another digital twin was used since.");
     await act(async () => { button("Open").click(); });
     await flush();
-    // exactly as generated, with the saved decisions, reviewer and reviewed mapping; marked historical, never current
+    // exactly as generated, with the saved decisions, reviewer and reviewed mapping; marked as made from other inputs
     expect(container.textContent).toContain("with the review by Reviewer A (1 decisions)");
     expect(container.textContent).toContain("Generate again for the current inputs");
     expect(container.textContent).toContain("1 of 3 needed facts can be read");
-    expect((container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement).value).toBe("Reviewer A");
+    // the new review is signed by the person who makes it, never by the one who made the last
+    const name = container.querySelector("input[aria-label='Reviewer name']") as HTMLInputElement;
+    expect(name.value).not.toBe("Reviewer A");
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Reviewer B"); name.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { button("Apply").click(); });
     await flush();
     const sent = JSON.parse(calls.find((c) => c.url.endsWith("/review"))!.init!.body as string);
-    expect(sent).toMatchObject({ jobId: "job-1", proposalId: "p1", reviewer: "Reviewer A", decisions });
+    expect(sent).toMatchObject({ jobId: "job-1", proposalId: "p1", reviewer: "Reviewer B", decisions });
   });
 });

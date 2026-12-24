@@ -88,6 +88,10 @@ def _documentation(doc) -> list[dict]:
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
+def _joined(comments: list[LangString]) -> str | None:
+    return " ".join(c.value for c in comments) or None
+
+
 def _terminusdb(documents: list, digest: str) -> Ontology:
     context = next(d for d in documents if isinstance(d, dict) and d.get("@type") == "@context")
     schema = context.get("@schema")
@@ -113,14 +117,14 @@ def _terminusdb(documents: list, digest: str) -> Ontology:
             raise OntologyError("invalid_ontology", "A TerminusDB class or enum is missing its @id.")
         docs = _documentation(doc)
         labels = [LangString(value=d["@label"], lang=d.get("@language")) for d in docs if isinstance(d.get("@label"), str)]
-        comments = [d["@comment"] for d in docs if isinstance(d.get("@comment"), str)]
+        comments = [LangString(value=d["@comment"], lang=d.get("@language")) for d in docs if isinstance(d.get("@comment"), str)]
         inherits = doc.get("@inherits")
         parents = [inherits] if isinstance(inherits, str) else [p for p in inherits or [] if isinstance(p, str)]
         kind = "enum" if doc["@type"] == "Enum" else "class"
         term_id = schema + key
         terms.append(OntologyTerm(id=term_id, iri=term_id, curie="", namespace=schema, localName=key, sourceKey=key, kind=kind,
                                   label=labels[0].value if labels else key, labels=labels,
-                                  description=" ".join(comments) or None, parents=[schema + p for p in parents],
+                                  description=_joined(comments), descriptions=comments, parents=[schema + p for p in parents],
                                   abstract="@abstract" in doc))
         if kind == "enum":
             for value in doc.get("@value") or []:
@@ -134,12 +138,12 @@ def _terminusdb(documents: list, digest: str) -> Ontology:
             for prop, text in (d.get("@properties") or {}).items():
                 entry = documented.setdefault(prop, {"labels": [], "comments": []})
                 if isinstance(text, str):
-                    entry["comments"].append(text)
+                    entry["comments"].append(LangString(value=text, lang=d.get("@language")))
                 elif isinstance(text, dict):
                     if isinstance(text.get("@label"), str):
                         entry["labels"].append(LangString(value=text["@label"], lang=d.get("@language")))
                     if isinstance(text.get("@comment"), str):
-                        entry["comments"].append(text["@comment"])
+                        entry["comments"].append(LangString(value=text["@comment"], lang=d.get("@language")))
         for prop, value in doc.items():
             if prop.startswith("@"):
                 continue
@@ -151,7 +155,7 @@ def _terminusdb(documents: list, digest: str) -> Ontology:
             terms.append(OntologyTerm(id=f"{term_id}/{prop}", iri=schema + prop, curie="", namespace=schema,
                                       localName=f"{key}/{prop}", sourceKey=f"{key}.{prop}", kind="property",
                                       label=info["labels"][0].value if info["labels"] else prop, labels=info["labels"],
-                                      description=" ".join(info["comments"]) or None, owner=term_id,
+                                      description=_joined(info["comments"]), descriptions=info["comments"], owner=term_id,
                                       range=expand(target) if isinstance(target, str) else None, cardinality=cardinality))
     namespaces = {**prefixes}
     prefix = _prefix_for(schema, set(namespaces))
@@ -305,10 +309,10 @@ def _from_graph(graph, fmt: str, digest: str) -> Ontology:
         for d in descriptions:
             if d.value not in seen:
                 seen.add(d.value)
-                distinct.append(d.value)
+                distinct.append(d)
         terms.append(OntologyTerm(id=iri, iri=iri, curie="", namespace=namespace, localName=local, sourceKey=iri, kind=kind,  # type: ignore[arg-type]
                                   label=preferred(labels) or local, labels=labels,
-                                  synonyms=sorted({s.value for s in synonyms}), description=" | ".join(distinct) or None,
+                                  synonyms=sorted({s.value for s in synonyms}), description=" | ".join(d.value for d in distinct) or None, descriptions=distinct,
                                   parents=parents, owner=owner, range=range_))
     ontology_iri = next((s for s in graph.subjects(RDF.type, OWL.Ontology) if isinstance(s, URIRef)), None)
     version = title = None

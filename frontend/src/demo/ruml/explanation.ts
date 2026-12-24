@@ -4,7 +4,7 @@
 import { aggregateText, exactDifference, formula, readableName, readableTerm, withNames } from "./formula";
 import type { InputIssue, InputValue, LeafExplanation, NodeTrace, RumlRecord, TermValue } from "./rumlApi";
 
-const SEGMENT: Record<string, string> = { par: "§", art: "Art.", abs: "Abs.", satz: "Satz", nr: "Nr.", buchst: "Buchst.", anhang: "Anhang", anlage: "Anlage" };
+const SEGMENT: Record<string, string> = { par: "§", art: "Art.", abs: "Abs.", satz: "Satz", nr: "Nr.", buchst: "Buchst.", lit: "Buchst.", anhang: "Anhang", anlage: "Anlage" };
 
 /** The legal place of a source element id such as `doc/teil-2/par-6/abs-5`: "§ 6 Abs. 5" (paragraph key "§ 6"). */
 export function legalPlace(src: string | null | undefined): { label: string; paragraph: string } | null {

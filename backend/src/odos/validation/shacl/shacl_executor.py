@@ -199,6 +199,7 @@ def execute_shacl_for_rule(
                     cacheStatus=cache_status,
                     targetCount=target_count,
                     matchedEntityIris=target_iris[:500],
+                    shaclTurtle=shacl_turtle,
                 ),
             )
         ]
@@ -239,6 +240,7 @@ def execute_shacl_for_rule(
                     cacheStatus=cache_status,
                     targetCount=target_count,
                     matchedEntityIris=target_iris[:500] if idx == 1 else [],
+                    shaclTurtle=shacl_turtle if idx == 1 else None,
                 ),
             )
         )

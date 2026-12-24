@@ -243,7 +243,8 @@ def _scope(d: Document, c: Candidate, parts: list[Part]) -> model.Scope:
     if c.governs:  # a symbol of an equation: the provision that contains the equation
         kind = "clause" if d.type(c.governs) == "definition" else UNIT_KINDS.get(d.type(c.governs), "paragraph")
         return model.Scope(kind=kind, governsElementId=c.governs, basis="structure")  # type: ignore[arg-type]
-    sources = [d.part_text(parts[0]) if parts else ""]
+    own = next((p for p in parts if p.element_id == c.anchor), parts[0] if parts else None)
+    sources = [d.part_text(own) if own else ""]
     if c.unit_id in d.nodes:
         ancestors = d.ancestors(c.anchor)
         for x in ancestors[:ancestors.index(c.unit_id) + 1] if c.unit_id in ancestors else [c.unit_id]:

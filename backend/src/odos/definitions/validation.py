@@ -15,9 +15,9 @@ import re
 from collections import defaultdict
 from typing import NamedTuple
 
-from odos.definitions import definiens, patterns
+from odos.definitions import definiens, forms, patterns
 from odos.definitions.structure import Candidate, Document, Part
-from odos.definitions.text import clean_term, normalize_term, stem, without_soft_hyphens
+from odos.definitions.text import clean_term, folded_letters, normalize_term, same_term, sentences, stem, without_soft_hyphens
 
 OPERATOR = r"[·×*/=<>≤≥+−]"
 COMPARISON = (r"(?:größer\s+als|kleiner\s+als|mehr\s+als|weniger\s+als|höchstens|mindestens|bis\s+zu|über|unter|above|below|"
@@ -34,6 +34,18 @@ EN_PASSIVE = re.compile(r"^(?:[a-z]+ed|[a-z]+en|made|kept|held|set|put|laid|sent
 NAME_ABBREVIATION = re.compile(r"\(\s*[A-ZÄÖÜ]{2,}[A-Za-zÄÖÜ]*\s*\)")
 RELATIVE = re.compile(r",\s+(?:(?:an|auf|aus|bei|für|in|mit|nach|von|zu)\s+)?(?:der|die|das|dem|den|deren|dessen|denen|welche[mnrs]?|who|which|"
                       r"whose|that)\b", re.I)
+# "ist der erste und wichtigste Schritt …", "is an integral part of …", "ist Teil der …", "ist das sparsamste Verfahren, weil …":
+# says how important or good the subject is or what it belongs to, not what it is
+EVALUATION = re.compile(
+    r"^(?:der|die|das|ein|eine|the|an?)\s+(?:(?:erste[rs]?|letzte[rs]?|wichtig\w*|wesentlich\w*|zentral\w*|entscheidend\w*|integral\w*|notwendig\w*|"
+    r"grundlegend\w*|first|last|most|important|essential|key|central|crucial|integral|necessary|fundamental)\s+(?:(?:und|and)\s+)?)+"
+    r"(?:Schritt|Bestandteil|Teil|Voraussetzung|Grundlage|Faktor|Aspekt|Element|Merkmal|Bedingung|"
+    r"step|part|component|prerequisite|basis|factor|aspect|element|feature|condition)\b|"
+    r"^(?:(?:ein|eine|der|die|das|a|the)\s+)?(?:Teil|Bestandteil|\w*voraussetzung|part|prerequisite)\s+(?:der|des|dieser|dieses|einer|eines|von|vom|für|of|for)\b|"
+    r"^(?=[^,]*,\s+(?:weil|da|because|since)\b)", re.I)
+# "shall be deemed to be withdrawn if …", "gilt als zurückgenommen, wenn …": the fiction that something was done
+LEGAL_FICTION = re.compile(r"\bdeemed\s+(?:to\s+(?:be|have\s+been)\s+)?[a-z]+(?:ed|en|wn)\b|\bals\s+(?:[a-zäöüß]*ge|er|ver)[a-zäöüß]{2,}(?:t|en)\b")
+WORDS = re.compile(r"[^\W\d_][\w-]*")
 QUOTED_RULES = {"article-quoted-term", "quoted-term", "quoted-bezeichnet", "means"}
 # "ein Schwebepunkt mit fester Bauwerksbindung": an indefinite genus with words that tell it apart (a differentia)
 GENUS_WITH_DIFFERENTIA = re.compile(r"^(?:ein|eine|einen|an?)\s+(?:[a-zäöüß][\w-]*\s+)?[\w-]+\s+\S", re.I)
@@ -132,6 +144,8 @@ def _copula_rejection(d: Document, c: Candidate) -> str | None:
         return "stative_passive"
     if d.lang.startswith("en") and EN_PASSIVE.match(dfn):
         return "stative_passive"
+    if EVALUATION.match(dfn) and not RELATIVE.search(dfn):
+        return "evaluation"
     sentence = without_soft_hyphens(_source_sentence(d, c))
     k = sentence.find(dfn[:20]) if dfn else -1
     subject = sentence[:k] if k > 0 else ""
@@ -211,6 +225,7 @@ def validate(d: Document, candidates: list[Candidate]) -> tuple[list[Candidate],
         full = c.term
         c.designations = [(x, t or short_form_type(x, full, symbols, d), p) for x, t, p in c.designations]
 
+    listed: list[Candidate] = []
     for c in candidates:
         if c.category == "symbol" and (full_form := _listed_abbreviation(d, c, symbols)):
             # "KSP Klangspeicherprüfung" in a list of symbols and abbreviations: an abbreviation, not a quantity
@@ -218,11 +233,13 @@ def validate(d: Document, candidates: list[Candidate]) -> tuple[list[Candidate],
             c.category, c.term = "alias", full_form
             c.designations.append((short, "abbreviation", None))
             c.aliases.append(short)
+            listed.append(c)
     defined = {normalize_term(c.term) for c in candidates if c.category == "definition"}
     by_anchor: dict[str, list[Candidate]] = defaultdict(list)
     for c in candidates:
         by_anchor[c.anchor].append(c)
     preceding, annotated = _preceding_words(d), _annotated_parentheses(d)
+    has_entries = any(d.type(e) == "definition" for e in d.order)
     rejected: set[int] = set()
 
     def reject(c: Candidate, reason: str) -> None:
@@ -231,6 +248,11 @@ def validate(d: Document, candidates: list[Candidate]) -> tuple[list[Candidate],
 
     for c in candidates:
         rule = c.rules[0] if c.rules else ""
+        if c in listed and (owner := next((o for o in candidates if o.category == "definition" and _same_words(o.term, c.term)), None)):
+            if c.aliases[0] not in {x for x, _, _ in owner.designations} | set(owner.aliases):
+                owner.designations.append((c.aliases[0], "abbreviation", None))  # the list of abbreviations repeats a defined term
+            reject(c, "designation_of_other")
+            continue
         siblings = [o for o in by_anchor[c.anchor] if o is not c]
         if c.category == "designation":
             phrase = without_soft_hyphens(_text(d, c.definiens)).strip()
@@ -243,6 +265,17 @@ def validate(d: Document, candidates: list[Candidate]) -> tuple[list[Candidate],
                 continue
             if rule == "klammer" and (len(preceding.get(key, set())) > 1 or key in annotated):
                 reject(c, "variant_qualifier")
+                continue
+            if rule == "klammer" and len(phrase.split()) == 1 and len(c.term.split()) > 2:
+                reject(c, "gloss")  # "vom Flugloch (vordere Öffnung der Beute)": the longer words explain the shorter one
+                continue
+            if rule == "klammer" and has_entries and not _introduced(d, c):
+                reject(c, "gloss")
+                continue
+            if rule == "abbreviation" and (defining := next((o for o in candidates if o.category == "definition" and _same_words(o.term, phrase)), None)):
+                if c.term.rstrip("s") not in {x.rstrip("s") for x, _, _ in defining.designations}:
+                    defining.designations.append((c.term, "abbreviation", None))  # a short form of a term the document defines
+                reject(c, "designation_of_other")
                 continue
             if rule == "klammer" and NAME_ABBREVIATION.search(_source_sentence(d, c)) and re.fullmatch(r"[A-ZÄÖÜ][a-zäöüß]{1,9}", c.term):
                 reject(c, "abbreviation_of_name")
@@ -272,7 +305,7 @@ def validate(d: Document, candidates: list[Candidate]) -> tuple[list[Candidate],
             if normalize_term(phrase) == key:
                 c.status, c.reasons = "ambiguous", c.reasons + ["tautological_designation"]
                 continue
-            alias = patterns.designation_type(c.term, phrase)
+            alias = "abbreviation" if rule == "abbreviation" else patterns.designation_type(c.term, phrase)
             if rule in ("quoted-designation", "hereinafter", "im-folgenden") and alias != "abbreviation":
                 alias = None  # "(hereinafter ‘the Board’)", "(‘T’)": the introducing form makes a designation, not a mere short form
             if alias is None and normalize_term(phrase) in defined and len(c.term.split()) == len(phrase.split()) == 1 \
@@ -286,9 +319,21 @@ def validate(d: Document, candidates: list[Candidate]) -> tuple[list[Candidate],
                 continue
             if len(c.term) == 1 or c.term in symbols:
                 c.category = "symbol"
+            elif c.kind == "parenthetical" and any(o is not c and o.category in ("definition", "designation") and same_term(o.term, phrase) for o in candidates) \
+                    and stem(c.term.split()[-1]) != stem(phrase.split()[-1]):
+                # "… are specified in the loan agreement (“environmental limits”)": the words before the bracket are a term with
+                # its own definition, so the new name stands for what the clause says
+                head = c.definiens[0] if c.definiens else None
+                sentence = next((x for x in sentences(d.text(head.element_id)) if x[0] <= head.start < x[1]), None) if head and head.row is None else None
+                if head and sentence:
+                    c.definiens = [Part(head.element_id, sentence[0], head.end)]
+                c.status, c.reasons = "ambiguous", c.reasons + ["clause_designation"]
             continue
         if rule in patterns.COPULA_RULES and c.kind != "symbol" and (reason := _copula_rejection(d, c)):
             reject(c, reason)
+            continue
+        if (rule in forms.NEEDS_USE or rule == "deemed-adjective" and LEGAL_FICTION.search(_source_sentence(d, c))) and c.location != "dedicated" and not _used_elsewhere(d, c, adjective=rule in forms.ADJECTIVE):
+            reject(c, "term_not_used")
             continue
         if c.category == "definition" and re.fullmatch(r"[A-Za-z](?:_?[A-Za-z0-9]{1,3})?", c.term) and "_" in c.term:
             c.category = "symbol"
@@ -298,6 +343,51 @@ def validate(d: Document, candidates: list[Candidate]) -> tuple[list[Candidate],
         if id(c) not in rejected and _in_amending_text(d, c):
             c.status, c.reasons = "ambiguous", c.reasons + ["amending_text"]
     return [c for c in candidates if id(c) not in rejected], diagnostics
+
+
+def _same_words(a: str, b: str) -> bool:
+    """The same phrase in any inflection: "elektromagnetischer Verträglichkeit" ~ "elektromagnetische Verträglichkeit"."""
+    x, y = clean_term(a).split(), clean_term(b).split()
+    return len(x) == len(y) and all(stem(p) == stem(q) for p, q in zip(x, y))
+
+
+def _used_elsewhere(d: Document, c: Candidate, adjective: bool) -> bool:
+    """The normative text uses the term outside the statement that is read as its definition: "Eine Störung liegt vor, wenn
+    …" defines what the other provisions call a "Störung"; without such a use it only states when one single rule applies."""
+    term = [stem(w) for w in clean_term(c.term).split()]
+    own = c.parts[0] if c.parts else None
+    for eid in d.order:
+        if d.skipped(eid) or d.explanatory(eid):
+            continue
+        text = d.text(eid)
+        pieces = [text[:own.start], text[own.end:]] if own is not None and eid == own.element_id else [text]
+        for words in (WORDS.findall(without_soft_hyphens(piece)) for piece in pieces):
+            for k in range(len(words) - len(term) + 1):
+                if adjective and words[k][:1].isupper() and not re.fullmatch(rf"{re.escape(c.term)}e[mnrs]?", words[k], re.I):
+                    continue  # a capitalised word is the adjective only when inflected ("Ortsfeste Behälter …"), else a noun
+                if stem(words[k]) == term[0] and all(stem(w) == t for w, t in zip(words[k:], term)):
+                    return True
+    return False
+
+
+def _introduced(d: Document, c: Candidate) -> bool:
+    """A document with terminology entries defines its terms there; a bracket in its running text ("tools (cutters)")
+    mostly explains a word. It introduces a term only when the normative text uses the term from there on: not before,
+    and later outside brackets."""
+    words = [re.escape(stem(w)) + r"\w{0,3}" for w in clean_term(c.term).split()]
+    pattern = re.compile(r"(?<![\w-])" + r"\s+".join(words) + r"(?![\w-])")
+    here, later = d.rank[c.anchor], False
+    for eid in d.order:
+        if d.skipped(eid) or d.explanatory(eid):
+            continue
+        text = folded_letters(without_soft_hyphens(d.text(eid)))
+        for m in pattern.finditer(text):
+            if text.rfind("(", 0, m.start()) > text.rfind(")", 0, m.start()):
+                continue
+            if d.rank[eid] < here:
+                return False
+            later = later or d.rank[eid] > here
+    return later
 
 
 def _annotated_parentheses(d: Document) -> set[str]:

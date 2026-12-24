@@ -840,3 +840,38 @@ From `~/Documents/FAU/ODOS-Definition-Extraction/2026-12-06-quality/tools/`:
 - `python evaluate_quality.py run <label> main|ho3|ho4`;
 - the context benchmark with `CTX_ALIAS_AWARE=1` for the alias-aware variant;
 - the classification of every context change is in `2026-12-05-context/results/context-runs/2026-12-06-classification.md`.
+
+## 15. Hierarchies, abbreviations, deemings and sentence forms (extractor 1.4.4, 22 December 2026)
+
+Same Legal JSON before (1.3.3, develop 8326511) and after. References: written blind in the end-to-end quality audit for two
+documents (unchanged), the older frozen sets of this file, and three sets of invented documents by authors who saw neither code
+nor results.
+
+| Set | Precision | Recall | F1 |
+|---|---|---|---|
+| 2014/30/EU (34 clear definitions) | 1.000 → 1.000 | 0.853 → 0.941 | 0.921 → 0.970 |
+| Technical standard, 98 pages (73) | 0.714 → 0.970 | 0.548 → 0.877 | 0.620 → 0.921 |
+| Main corpus (350) | 0.991 → 0.960 | 1.000 → 1.000 | 0.996 → 0.980 |
+| Held-out 3 (77) / held-out 4 (109) | 1.000 / 0.991, unchanged | 1.000 / 0.963, unchanged | 1.000 / 0.977, unchanged |
+| **New domains, blind (86, set 3), extractor 1.4.3** | **0.942 → 0.934** | **0.570 → 0.826** | **0.710 → 0.877** |
+
+- **Only the last row is an independent result.** Set 3 (five documents: a German act, an EU regulation, a technical standard, an
+  English act, a German regulation with an English ontology) was run once, after the code was frozen as 1.4.3. It showed general
+  defects: a quoted term with an apostrophe ("“ship’s agent” means …") was not read, two quoted terms in one sentence shared one
+  meaning, and the second name of a terminology entry was taken for its meaning. They are fixed in 1.4.4, which reaches 0.987 /
+  0.907 on the same set. That figure is not independent, and there is no blind figure for 1.4.4. All other rows are the same for
+  both versions. During the work seven sentences of the unfinished set were displayed by mistake; its author replaced them (and the
+  other passages of that kind) before the run.
+- The sets 1 and 2 (64 and 67 clear definitions, eight domains) were blind at first and then used for development: found
+  41 → 64 and 36 → 65, precision 0.891 → 1.000 and 0.878 → 1.000. The technical standard was a development case as well.
+- All 17 nested entries of the standard are found (57 of 57 term entries). No duplicates; every part is the verbatim range of
+  its element.
+- **The lower precision on the main corpus** is 13 confirmed outputs that the older reference does not list, against two before.
+  Read one by one, they are genuine: five abbreviations with their long form, a year of construction defined in three places, and
+  five deemings. The one false positive ("Elastizitätsgrenze") is the same before and after. The reference was not changed.
+- Counts (five documents): 51 → 51, 39 → 42, 30 → 33, 51 → 58, 62 → 70. At most 0.7 s per document (0.6 s before).
+- **Still missed** (set 3): "Alle übrigen Gewässer sind X", "Die X entspricht dem Anteil …", "Ein X besteht, wenn …" (also the form of
+  a legal claim, "Ein Anspruch besteht, wenn …"), "The X is the person who …" without quotation marks, and "Die X, das heißt …" when
+  the explanation does not repeat the head of the term. In the standard: eight terms explained only in its foreword, introduction,
+  notes or running text, and an abbreviation given in a heading; in the directive a negative deeming (kept as context) and an
+  abbreviation of a recital.

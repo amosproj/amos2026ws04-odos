@@ -87,8 +87,7 @@ test("the layout choices are kept: the page thumbnails and the width of the PDF 
   await pdf.getByRole("button", { name: "Page thumbnails" }).click(); // open
   await expect(pdf.getByRole("navigation", { name: "Page overview" })).toBeVisible();
 
-  await page.reload();
-  await page.getByRole("button", { name: /nebelharfengesetz\.pdf/ }).first().click();
+  await page.reload(); // the address leads back to the document
   await expect(pdf).toBeVisible();
   await expect.poll(width).toBeCloseTo(widened, -1);
   await expect(pdf.getByRole("navigation", { name: "Page overview" })).toBeVisible();

@@ -6,7 +6,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ResultView } from "./DemoApp";
 import type { RuleReviewEntry } from "./live";
-import { RuleExtractionView, type RulesNav } from "./RuleExtraction";
+import { type RulesNav } from "./RuleExtraction";
+import { RulesPage } from "./RulesPage.testing";
 import { sha256Hex } from "../sha256";
 import { ABS1, ABS2, demoResult, generation, model, rule, rulesFile } from "./ruleTestData";
 
@@ -289,24 +290,24 @@ describe("review decisions made in Rule Validation show in the legal structure p
   function Flow() {
     const [view, setView] = useState<"doc" | "rules">("doc");
     return view === "doc"
-      ? <ResultView result={result()} pdfUrl="blob:pdf" initialSelectedId={ABS2} onReset={() => {}} onOpenRule={() => setView("rules")} onContinueToRules={() => setView("rules")} />
-      : <RuleExtractionView result={result()} pdfUrl="blob:pdf" onBack={() => setView("doc")} nav={NAV()} />;
+      ? <ResultView result={result()} pdfUrl="blob:pdf" initialSelectedId={ABS2} onReset={() => {}} onOpenRule={() => setView("rules")} onStep={() => setView("rules")} />
+      : <RulesPage result={result()} pdfUrl="blob:pdf" onBack={() => setView("doc")} nav={NAV()} />;
   }
   const btn = (re: RegExp) => qa<HTMLButtonElement>("button").find((b) => re.test((b.textContent ?? "").trim()));
   const states = () => qa(".elrules li").map((li) => li.dataset.state);
   const fill = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => {
     await act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); });
   };
-  const choice = (name: string) => qa<HTMLButtonElement>(".rex-choice").find((b) => b.querySelector(".rex-choice-main")?.textContent === name)!;
+  const choice = (name: string) => qa<HTMLButtonElement>(".rex-choice").find((b) => b.textContent === name)!;
 
   it("starts pending, turns accepted after Accept", async () => {
     install();
     await mount(<Flow />);
     expect(states()).toEqual(["pending"]);
-    await click(btn(/Continue to Ontology Mapping/));
+    await click(btn(/^Continue to Rule Review/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     await click(choice("Accept"));
-    await click(btn(/Back to (Document|documents)/));
+    await click(q('button[aria-label="Back to Document Review"]'));
     await click(q(`[id="node-${ABS2}"]`));
     expect(states()).toEqual(["accepted"]);
     expect(marksOf(ABS2)).toEqual([["accepted", "1"]]);
@@ -315,12 +316,12 @@ describe("review decisions made in Rule Validation show in the legal structure p
   it("turns rejected after Reject with a reason", async () => {
     install();
     await mount(<Flow />);
-    await click(btn(/Continue to Ontology Mapping/));
+    await click(btn(/^Continue to Rule Review/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     await click(choice("Reject"));
     await fill(q<HTMLTextAreaElement>(".rex-form textarea")!, "Wrong");
     await click(btn(/^Reject rule$/));
-    await click(btn(/Back to (Document|documents)/));
+    await click(q('button[aria-label="Back to Document Review"]'));
     await click(q(`[id="node-${ABS2}"]`));
     expect(states()).toEqual(["rejected"]);
   });
@@ -329,10 +330,10 @@ describe("review decisions made in Rule Validation show in the legal structure p
     install({ "regel-c": { state: "accepted", edited: true } });
     await mount(<Flow />);
     expect(states()).toEqual(["accepted"]);
-    await click(btn(/Continue to Ontology Mapping/));
+    await click(btn(/^Continue to Rule Review/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     await click(btn(/^Reset edit$/));
-    await click(btn(/Back to (Document|documents)/));
+    await click(q('button[aria-label="Back to Document Review"]'));
     await click(q(`[id="node-${ABS2}"]`));
     expect(states()).toEqual(["pending"]);
     expect(qa(".elrules .rm-chip.edited")).toHaveLength(0);
@@ -341,11 +342,11 @@ describe("review decisions made in Rule Validation show in the legal structure p
   it("a failed request leaves the stored state, so no wrong colour is shown", async () => {
     install();
     await mount(<Flow />);
-    await click(btn(/Continue to Ontology Mapping/));
+    await click(btn(/^Continue to Rule Review/));
     await fill(q<HTMLInputElement>('input[aria-label^="Reviewing as"]')!, "Dana");
     failPost = true;
     await click(choice("Accept"));
-    await click(btn(/Back to (Document|documents)/));
+    await click(q('button[aria-label="Back to Document Review"]'));
     await click(q(`[id="node-${ABS2}"]`));
     expect(states()).toEqual(["pending"]);
   });
@@ -355,16 +356,16 @@ describe("Rule Validation opened for a rule", () => {
   it("selects exactly that rule, whatever filters were saved, and stays there after a decision", async () => {
     install({ "regel-a": { state: "accepted" } });
     const nav = { current: { jobId: "j1", filter: "all", search: "", selectedId: "regel-c", category: "all", pageScroll: 0 } as RulesNav | null };
-    await mount(<RuleExtractionView result={result()} pdfUrl="blob:pdf" onBack={() => {}} nav={nav} />);
+    await mount(<RulesPage result={result()} pdfUrl="blob:pdf" onBack={() => {}} nav={nav} />);
     expect(q(".rv-id")?.textContent).toBe("regel-c");
-    expect(q(".rv-title-row .rex-state")?.textContent).toBe("Pending");
+    expect(q(".rv-meta .rex-state")?.textContent).toBe("Pending");
     expect(pdf.last?.groups?.[0]).toMatchObject({ tone: "obligation", status: "pending" });
   });
 
   it("marks a cited sentence that is only part of its element as element-level in the highlight legend", async () => {
     install();
     const nav = { current: { jobId: "j1", filter: "all", search: "", selectedId: "regel-b", category: "all", pageScroll: 0 } as RulesNav | null };
-    await mount(<RuleExtractionView result={result()} pdfUrl="blob:pdf" onBack={() => {}} nav={nav} />);
+    await mount(<RulesPage result={result()} pdfUrl="blob:pdf" onBack={() => {}} nav={nav} />);
     expect(q(".rv-legend-precision")?.textContent).toContain("not sentence-precise");
     expect(q(".rv-legend-precision")?.textContent).toContain("Satz 1");
     expect(q(".rv-goto")?.getAttribute("title")).toContain("not sentence-precise");

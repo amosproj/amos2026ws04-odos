@@ -8,7 +8,7 @@ This cumulative update includes the previous stop, additive restart, preview/cal
 docker compose up --build -d
 ```
 
-In LLM Rule Extraction, open Preview Rule Extraction:
+In LLM Rule Extraction, open "Choose what to extract":
 
 - **1 sample:** randomly picks up to four distinct eligible articles and sends them together as ONE extraction chunk. With the default one-call budget, this means one initial LLM call, not four calls.
 - **3 samples:** randomly picks up to twelve distinct eligible articles, divided into at most three chunks of four. No provision repeats within the selection.

@@ -66,9 +66,9 @@ describe("workspace page", () => {
     expect(header).toContain('aria-label="ODOS, ontology-driven operating system"');
     expect(header).toMatch(/<span class="logo-mark"[^>]*><span><b>O<\/b>D<\/span><span><b>O<\/b>S<\/span><\/span>/); // the stacked O D / O S
     expect(header).toContain("ONTOLOGY-DRIVEN<br/>OPERATING SYSTEM");
-    expect(header.match(/<a /g)).toHaveLength(2); // logo and Documents; Validation is disabled
+    expect(header.match(/<a /g)).toHaveLength(2); // logo and Documents
     expect(header).toMatch(/<a [^>]*href="#library"[^>]*aria-current="page"[^>]*>Documents<\/a>/);
-    expect(header).toMatch(/<button [^>]*disabled=""[^>]*>Validation<\/button>/);
+    expect(header).not.toContain("<button"); // nothing that cannot be used: validation starts from a document
     expect(header).toContain('href="#top"'); // the logo stays on this page
   });
   it("links nowhere outside the application: no external website link anywhere on the page", () => {
@@ -81,7 +81,8 @@ describe("workspace page", () => {
     expect(html).toContain("Upload, process and review German and EU legal documents.");
     expect(html).toContain('type="file"');
     expect(html).toContain('accept="application/pdf,.pdf"');
-    expect(html).toContain("Choose a PDF or drop it here");
+    expect(html).toContain("Choose PDFs or drop them here");
+    expect(html).toMatch(/<input[^>]*type="file"[^>]*multiple=""/); // several PDFs at once (batch upload)
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Process document<\/button>/); // nothing chosen yet
     expect(html).not.toContain('role="alert"');
     expect(html).toContain('id="upload"');
@@ -105,12 +106,10 @@ describe("result view", () => {
     // the shared workflow header: the same clickable branding as on every page, then the four steps
     const header = /<header class="rex-top">([\s\S]*?)<\/header>/.exec(html)![1];
     expect(header).toContain('aria-label="ODOS home"');
-    expect(header).toContain("ONTOLOGY-DRIVEN<br/>OPERATING SYSTEM");
+    expect(header).toMatch(/aria-current="page"><span class="crumb-start">Musterbauordnung \(MBO\)<\/span>/); // which document is open
     for (const step of ["Document", "Rule Extraction", "Rule Review", "Compliance Validation"]) expect(header).toContain(`>${step}</span>`);
     expect(html.match(/aria-label="ODOS home"/g)).toHaveLength(1);
-    // the docbar: no "precomputed result" chip since the prepared example mode was removed, every result is live
-    const docbar = /<div class="docbar">([\s\S]*?)<\/div>/.exec(html)![1];
-    expect(docbar.replace(/<[^>]+>/g, "|").split("|").filter((t) => t.trim())).toEqual(["Musterbauordnung (MBO)", "Completed", "Back to documents"]);
+    expect(header).toMatch(/<button [^>]*>Documents<\/button>/); // and the way back to all of them
     expect(html).toContain("Legal structure");
     expect(html).toContain("Artifacts");
     expect(html.match(/role="tab"/g)).toHaveLength(3); // Legal structure, Definitions and Artifacts only

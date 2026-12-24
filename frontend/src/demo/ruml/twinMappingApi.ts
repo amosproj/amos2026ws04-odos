@@ -163,7 +163,7 @@ export interface ProposalInputs {
   useJobOntology?: boolean;
 }
 
-export const twinMappingStatus = () => call<TwinMappingStatus>(`${API}/status`);
+export const twinMappingStatus = (signal?: AbortSignal) => call<TwinMappingStatus>(`${API}/status`, { signal });
 
 export function generateProposals(inputs: ProposalInputs): Promise<Generated> {
   const data = new FormData();

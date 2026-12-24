@@ -2,13 +2,15 @@
 .pdf-body { flex: 1; min-height: 0; display: flex; }
 
 /* ---- figures above the workspace: the same vocabulary as the Ontology Mapping metrics, in one compact row ------------------ */
-.insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; padding: clamp(12px, 1.4vw, 20px) clamp(16px, 2vw, 32px) 0; }
+.insights { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px var(--page-x) 0; }
+.insights > .insight { flex: 1 1 210px; }
+.insights-end { flex: none; margin-left: auto; }
 .insight { position: relative; display: flex; align-items: center; min-width: 0; border: 1px solid transparent; border-radius: var(--r); background: var(--panel); transition: border-color .15s; }
 .insight:hover:not(.empty), .insight.active { border-color: var(--info-line); }
-.insight-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 10px 18px; border: 0; background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; border-radius: var(--r); }
+.insight-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 7px 14px; border: 0; background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; border-radius: var(--r); }
 .insight-main:disabled { cursor: default; }
 .insight-main:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -2px; }
-.insight-main strong { font-size: clamp(22px, 2vw, 28px); font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.insight-main strong { font-size: 22px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .insight.tone-warn .insight-main strong { color: var(--warn); }
 .insight.empty .insight-main strong { color: var(--muted); }
 .insight-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
@@ -50,7 +52,8 @@
   .pane.left .pdf-toolbar .pdf-zoom, .pane.left .pdf-toolbar .pdf-tools-sep { display: none; }
 }
 @media (max-width: 640px) {
-  .insights { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .insights { gap: 8px; }
+  .insights > .insight { flex-basis: 150px; }
   .insight-main { gap: 10px; padding: 8px 12px; }
   .insight-text small { display: none; }
   .insight-nav span { min-width: 40px; }

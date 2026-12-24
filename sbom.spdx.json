@@ -9,7 +9,7 @@
     "creators": [
       "Tool: ODOS lockfile-to-SPDX generator (local script, not part of the repository)"
     ],
-    "comment": "Generated from backend/requirements.lock, frontend/package-lock.json, the Dockerfiles and compose.yaml of develop at e600640. Python licenses and requirements come from PyPI metadata plus manual license review; npm data comes from package-lock.json. Docker images are listed by tag only and the five apt packages have no pinned version; operating-system packages inside the images are not enumerated. setuptools and websockets are not pinned in requirements.lock; their versions were observed in locally built backend images. licenseConcluded is NOASSERTION throughout. Scope: every package in frontend/package-lock.json and every pin in backend/requirements.lock (with setuptools and websockets, which the lock leaves out), the three Docker base images by tag and the apt packages backend/Dockerfile installs. These are inventory entries from lockfiles: development dependencies and platform-specific optional packages are listed and marked in each package's comment, and are not necessarily installed in any deployed image. Deliberately not listed: the operating-system packages and runtime software inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages vendored inside other packages. See frontend/notices/README.md. The npm development entries of @vitest/coverage-v8, @playwright/test and the packages they add were appended later from frontend/package-lock.json. Tesseract OCR and English data were appended on 2026-12-14 to match backend/Dockerfile, with Apache-2.0 notices from official Debian metadata."
+    "comment": "Generated from backend/requirements.lock, frontend/package-lock.json, the Dockerfiles and compose.yaml of develop at e600640. Python licenses and requirements come from PyPI metadata plus manual license review; npm data comes from package-lock.json. Docker images are listed by tag only and the five apt packages have no pinned version; operating-system packages inside the images are not enumerated. setuptools and websockets are not pinned in requirements.lock; their versions were observed in locally built backend images. licenseConcluded is NOASSERTION throughout. Scope: every package in frontend/package-lock.json and every pin in backend/requirements.lock (with setuptools and websockets, which the lock leaves out), the three Docker base images by tag and the apt packages backend/Dockerfile installs. These are inventory entries from lockfiles: development dependencies and platform-specific optional packages are listed and marked in each package's comment, and are not necessarily installed in any deployed image. Deliberately not listed: the operating-system packages and runtime software inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages vendored inside other packages. See frontend/notices/README.md. The npm development entries of @vitest/coverage-v8, @playwright/test and the packages they add were appended later from frontend/package-lock.json. Tesseract OCR and English data were appended on 2026-12-14 to match backend/Dockerfile, with Apache-2.0 notices from official Debian metadata. On 2026-12-22 the Python entries changed by the Transformers security update (CVE-2026-145808) were updated from backend/requirements.lock and PyPI metadata."
   },
   "packages": [
     {
@@ -502,9 +502,9 @@
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     },
     {
-      "SPDXID": "SPDXRef-pypi-docling-2.143.0",
+      "SPDXID": "SPDXRef-pypi-docling-2.143.1",
       "name": "docling",
-      "versionInfo": "2.143.0",
+      "versionInfo": "2.143.1",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "homepage": "https://github.com/docling-project/docling",
@@ -516,7 +516,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:pypi/docling@2.143.0"
+          "referenceLocator": "pkg:pypi/docling@2.143.1"
         }
       ],
       "comment": "Python, backend/requirements.lock; direct runtime dependency"
@@ -542,9 +542,9 @@
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     },
     {
-      "SPDXID": "SPDXRef-pypi-docling-ibm-models-4.0.4",
+      "SPDXID": "SPDXRef-pypi-docling-ibm-models-4.0.5",
       "name": "docling-ibm-models",
-      "versionInfo": "4.0.4",
+      "versionInfo": "4.0.5",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "homepage": "https://github.com/docling-project/docling-ibm-models",
@@ -556,7 +556,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:pypi/docling-ibm-models@4.0.4"
+          "referenceLocator": "pkg:pypi/docling-ibm-models@4.0.5"
         }
       ],
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
@@ -582,9 +582,9 @@
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     },
     {
-      "SPDXID": "SPDXRef-pypi-docling-slim-2.143.0",
+      "SPDXID": "SPDXRef-pypi-docling-slim-2.143.1",
       "name": "docling-slim",
-      "versionInfo": "2.143.0",
+      "versionInfo": "2.143.1",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "homepage": "https://github.com/docling-project/docling",
@@ -596,7 +596,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:pypi/docling-slim@2.143.0"
+          "referenceLocator": "pkg:pypi/docling-slim@2.143.1"
         }
       ],
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
@@ -782,6 +782,26 @@
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     },
     {
+      "SPDXID": "SPDXRef-pypi-httpcore2-2.18.1",
+      "name": "httpcore2",
+      "versionInfo": "2.18.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "homepage": "https://github.com/pydantic/httpx2",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseComments": "PyPI license_expression",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/httpcore2@2.18.1"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
       "SPDXID": "SPDXRef-pypi-httpx-0.28.1",
       "name": "httpx",
       "versionInfo": "0.28.1",
@@ -802,9 +822,29 @@
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     },
     {
-      "SPDXID": "SPDXRef-pypi-huggingface-hub-1.33.0",
+      "SPDXID": "SPDXRef-pypi-httpx2-2.18.1",
+      "name": "httpx2",
+      "versionInfo": "2.18.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "homepage": "https://github.com/pydantic/httpx2",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseComments": "PyPI license_expression",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/httpx2@2.18.1"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-huggingface-hub-2.4.0",
       "name": "huggingface-hub",
-      "versionInfo": "1.33.0",
+      "versionInfo": "2.4.0",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "homepage": "https://github.com/huggingface/huggingface_hub",
@@ -816,7 +856,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:pypi/huggingface-hub@1.33.0"
+          "referenceLocator": "pkg:pypi/huggingface-hub@2.4.0"
         }
       ],
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
@@ -957,6 +997,26 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:pypi/jsonschema-specifications@2025.9.1"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-kernels-0.19.3",
+      "name": "kernels",
+      "versionInfo": "0.19.3",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "homepage": "https://github.com/huggingface/kernels",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "licenseComments": "PyPI license field: Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/kernels@0.19.3"
         }
       ],
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
@@ -2182,6 +2242,26 @@
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     },
     {
+      "SPDXID": "SPDXRef-pypi-tomlkit-0.15.3",
+      "name": "tomlkit",
+      "versionInfo": "0.15.3",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "homepage": "https://github.com/python-poetry/tomlkit",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "PyPI license_expression",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/tomlkit@0.15.3"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
       "SPDXID": "SPDXRef-pypi-torch-2.14.1",
       "name": "torch",
       "versionInfo": "2.14.1",
@@ -2242,9 +2322,9 @@
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     },
     {
-      "SPDXID": "SPDXRef-pypi-transformers-5.21.0",
+      "SPDXID": "SPDXRef-pypi-transformers-5.25.0",
       "name": "transformers",
-      "versionInfo": "5.21.0",
+      "versionInfo": "5.25.0",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "homepage": "https://github.com/huggingface/transformers",
@@ -2256,10 +2336,10 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:pypi/transformers@5.21.0"
+          "referenceLocator": "pkg:pypi/transformers@5.25.0"
         }
       ],
-      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+      "comment": "Python, backend/requirements.lock; direct runtime dependency (backend/pyproject.toml)"
     },
     {
       "SPDXID": "SPDXRef-pypi-tree-sitter-0.26.0",
@@ -2357,6 +2437,26 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:pypi/tree-sitter-typescript@0.23.2"
+        }
+      ],
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
+    },
+    {
+      "SPDXID": "SPDXRef-pypi-truststore-0.10.5",
+      "name": "truststore",
+      "versionInfo": "0.10.5",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "homepage": "https://github.com/sethmlarson/truststore",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "licenseComments": "PyPI license_expression",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:pypi/truststore@0.10.5"
         }
       ],
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
@@ -2524,7 +2624,7 @@
     {
       "SPDXID": "SPDXRef-pypi-websockets",
       "name": "websockets",
-      "versionInfo": "16.1.1",
+      "versionInfo": "17.4",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "homepage": "NOASSERTION",
@@ -2536,7 +2636,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:pypi/websockets@16.1.1"
+          "referenceLocator": "pkg:pypi/websockets@17.4"
         }
       ],
       "comment": "Python, NOT pinned in backend/requirements.lock. Required by docling-slim. Version 16.1.1 is OBSERVED in the locally built backend image (images built 2026-11-17 and 2026-11-20 from this repository; also what pip resolves on 2026-11-20), not pinned by the repository; a rebuild may differ."
@@ -6780,7 +6880,7 @@
     {
       "spdxElementId": "SPDXRef-pypi-accelerate-1.15.0",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-1.33.0"
+      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-2.4.0"
     },
     {
       "spdxElementId": "SPDXRef-pypi-accelerate-1.15.0",
@@ -6880,12 +6980,12 @@
     {
       "spdxElementId": "SPDXRef-odos-backend",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-docling-2.143.0"
+      "relatedSpdxElement": "SPDXRef-pypi-docling-2.143.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-2.143.1",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-docling-slim-2.143.0"
+      "relatedSpdxElement": "SPDXRef-pypi-docling-slim-2.143.1"
     },
     {
       "spdxElementId": "SPDXRef-pypi-docling-core-2.104.0",
@@ -6955,7 +7055,7 @@
     {
       "spdxElementId": "SPDXRef-pypi-docling-core-2.104.0",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-transformers-5.21.0"
+      "relatedSpdxElement": "SPDXRef-pypi-transformers-5.25.0"
     },
     {
       "spdxElementId": "SPDXRef-pypi-docling-core-2.104.0",
@@ -6993,39 +7093,39 @@
       "relatedSpdxElement": "SPDXRef-pypi-typing-extensions-4.16.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.4",
+      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.5",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-1.33.0"
+      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-2.4.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.4",
+      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.5",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-numpy-2.5.4"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.4",
+      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.5",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-pillow-13.0.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.4",
+      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.5",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-safetensors-0.8.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.4",
+      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.5",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-torch-2.14.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.4",
+      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.5",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-torchvision-0.29.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.4",
+      "spdxElementId": "SPDXRef-pypi-docling-ibm-models-4.0.5",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-transformers-5.21.0"
+      "relatedSpdxElement": "SPDXRef-pypi-transformers-5.25.0"
     },
     {
       "spdxElementId": "SPDXRef-pypi-docling-parse-7.23.1",
@@ -7043,182 +7143,182 @@
       "relatedSpdxElement": "SPDXRef-pypi-pydantic-2.14.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-accelerate-1.15.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-beautifulsoup4-4.15.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-certifi-2026.10.23"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-defusedxml-0.7.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-docling-core-2.104.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-docling-ibm-models-4.0.4"
+      "relatedSpdxElement": "SPDXRef-pypi-docling-ibm-models-4.0.5"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-docling-parse-7.23.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-filetype-1.2.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-httpx-0.28.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-1.33.0"
+      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-2.4.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-langcodes-3.5.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-mail-parser-4.8.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-marko-2.2.5"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-numpy-2.5.4"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-openpyxl-3.1.5"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-pillow-13.0.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-pluggy-1.7.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-polyfactory-3.5.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-pydantic-2.14.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-pydantic-settings-2.16.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-pylatexenc-2.11"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-pypdfium2-5.14.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-python-docx-1.2.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-python-dotenv-1.2.4"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-python-oxmsg-0.0.2"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-python-pptx-1.0.2"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-rapidocr-3.10.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-requests-2.34.2"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-rich-15.0.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-rtree-1.4.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-scipy-1.18.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-torch-2.14.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-torchvision-0.29.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-tqdm-4.70.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-typer-0.26.8"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.0",
+      "spdxElementId": "SPDXRef-pypi-docling-slim-2.143.1",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-websockets"
     },
@@ -7288,49 +7388,49 @@
       "relatedSpdxElement": "SPDXRef-pypi-idna-3.20"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
+      "spdxElementId": "SPDXRef-pypi-huggingface-hub-2.4.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-click-8.5.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
+      "spdxElementId": "SPDXRef-pypi-huggingface-hub-2.4.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-filelock-4.3.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
+      "spdxElementId": "SPDXRef-pypi-huggingface-hub-2.4.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-fsspec-2026.9.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
+      "spdxElementId": "SPDXRef-pypi-huggingface-hub-2.4.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-hf-xet-1.7.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-httpx-0.28.1"
-    },
-    {
-      "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
+      "spdxElementId": "SPDXRef-pypi-huggingface-hub-2.4.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-packaging-26.3"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
+      "spdxElementId": "SPDXRef-pypi-huggingface-hub-2.4.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-pyyaml-6.0.3"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
+      "spdxElementId": "SPDXRef-pypi-huggingface-hub-2.4.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-tqdm-4.70.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-huggingface-hub-1.33.0",
+      "spdxElementId": "SPDXRef-pypi-huggingface-hub-2.4.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-typing-extensions-4.16.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-huggingface-hub-2.4.0",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-httpx2-2.18.1"
     },
     {
       "spdxElementId": "SPDXRef-pypi-jinja2-3.1.6",
@@ -7755,7 +7855,7 @@
     {
       "spdxElementId": "SPDXRef-pypi-tokenizers-0.23.3",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-1.33.0"
+      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-2.4.0"
     },
     {
       "spdxElementId": "SPDXRef-pypi-torch-2.14.1",
@@ -7808,49 +7908,54 @@
       "relatedSpdxElement": "SPDXRef-pypi-torch-2.14.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-transformers-5.21.0",
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-1.33.0"
+      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-2.4.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-transformers-5.21.0",
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-numpy-2.5.4"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-transformers-5.21.0",
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-packaging-26.3"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-transformers-5.21.0",
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-pyyaml-6.0.3"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-transformers-5.21.0",
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-regex-2026.9.29"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-transformers-5.21.0",
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-safetensors-0.8.0"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-transformers-5.21.0",
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-tokenizers-0.23.3"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-transformers-5.21.0",
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-tqdm-4.70.1"
     },
     {
-      "spdxElementId": "SPDXRef-pypi-transformers-5.21.0",
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-pypi-typer-0.26.8"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-transformers-5.25.0",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-kernels-0.19.3"
     },
     {
       "spdxElementId": "SPDXRef-pypi-typer-0.26.8",
@@ -8859,6 +8964,11 @@
       "relatedSpdxElement": "SPDXRef-apt-tesseract-ocr-eng"
     },
     {
+      "spdxElementId": "SPDXRef-odos-backend",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-transformers-5.25.0"
+    },
+    {
       "spdxElementId": "SPDXRef-npm-emnapi-core-2.0.0-beta.2",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-npm-emnapi-wasi-threads-2.2.0"
@@ -8912,6 +9022,61 @@
       "spdxElementId": "SPDXRef-npm-tybys-wasm-util-0.10.5",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-npm-tslib-2.9.1"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-httpcore2-2.18.1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-h11-0.16.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-httpcore2-2.18.1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-truststore-0.10.5"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-httpx2-2.18.1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-anyio-4.15.1"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-httpx2-2.18.1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-httpcore2-2.18.1"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-httpx2-2.18.1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-idna-3.20"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-httpx2-2.18.1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-truststore-0.10.5"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-httpx2-2.18.1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-typing-extensions-4.16.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-kernels-0.19.3",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-huggingface-hub-2.4.0"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-kernels-0.19.3",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-packaging-26.3"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-kernels-0.19.3",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-pyyaml-6.0.3"
+    },
+    {
+      "spdxElementId": "SPDXRef-pypi-kernels-0.19.3",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-pypi-tomlkit-0.15.3"
     }
   ],
   "hasExtractedLicensingInfos": [

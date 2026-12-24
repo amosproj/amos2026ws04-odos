@@ -156,7 +156,9 @@ SCHOOL_LEGAL = {
     "structure": [
         node("par-1", "section", "Dieses Gesetz gilt für erdachte Schulgebäude.", marker="§ 1", title="Anwendungsbereich", pages=[1]),
         node("par-2", "section", None,
-             *[node(f"par-2/abs-{i}", "subsection", text, marker=f"({i})", pages=[1]) for i, (_, text) in enumerate(SCHOOL_TERMS, start=1)],
+             # numbered as the comments of the ontology cite them: rooms for staying in "§ 2 Abs. 5", storeys in "§ 2 Abs. 6"
+             *[node(f"par-2/abs-{i}", "subsection", text, marker=f"({n})", pages=[1])
+               for i, (n, (_, text)) in enumerate(zip((1, 5, 6, 7, 8, 9), SCHOOL_TERMS, strict=True), start=1)],
              marker="§ 2", title="Begriffe", pages=[1]),
         node("par-3", "section", None,
              node("par-3/abs-1", "subsection", "Aufenthaltsräume müssen eine lichte Höhe von mindestens 2,40 m haben.", marker="(1)", pages=[2]),

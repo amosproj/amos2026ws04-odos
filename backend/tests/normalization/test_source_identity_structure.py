@@ -225,7 +225,7 @@ def test_a_marker_line_that_does_not_stand_above_the_page_body_keeps_its_place()
 @pytest.mark.parametrize(("printed", "canonical", "status"), [
     ("Die Gießkannenau-\ngen sind zu prüfen.", "Die Gießkannenaugen sind zu prüfen.", "verified"),  # noun stem: a word division
     ("Die Überkopf-\nverglasung ist zulässig.", "Die Überkopfverglasung ist zulässig.", "verified"),
-    ("Die öffentlich-\nrechtliche Sicherung", "Die öffentlich-rechtliche Sicherung", "unresolved"),  # lowercase stem: undecided
+    ("Die öffentlich-\nrechtliche Sicherung", "Die öffentlich-rechtliche Sicherung", "verified"),  # two adjectives: a compound
     ("Das CE-\nzeichen fehlt.", "Das CE-zeichen fehlt.", "unresolved"),  # an abbreviation is no noun stem
 ])
 def test_a_line_end_hyphen_after_a_capitalised_noun_stem_is_a_word_division(printed, canonical, status):

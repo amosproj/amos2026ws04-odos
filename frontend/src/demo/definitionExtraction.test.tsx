@@ -3,12 +3,12 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DefinitionExtraction, definitionLegalSource, newDefinitionSession } from "./DefinitionExtraction";
-import { decideOntologyMapping, downloadOntologyMapping, getOntologyMapping, getOntologyMappingLlmContext, removeOntologyMapping, searchOntologyTerms, uploadOntology, HttpError } from "./live";
+import { decideOntologyMapping, dismissOntologyMappingUpdate, downloadOntologyMapping, getOntologyMapping, getOntologyMappingLlmContext, removeOntologyMapping, searchOntologyTerms, uploadOntology, HttpError } from "./live";
 import type { MappingView, MappingRow, MappingLlmContext } from "./ontologyMapping";
 vi.mock("./live", async (original) => ({
   ...await original<typeof import("./live")>(),
   getOntologyMapping: vi.fn(), uploadOntology: vi.fn(), decideOntologyMapping: vi.fn(), getOntologyMappingLlmContext: vi.fn(),
-  removeOntologyMapping: vi.fn(), searchOntologyTerms: vi.fn(), regenerateOntologyMapping: vi.fn(), downloadOntologyMapping: vi.fn(),
+  removeOntologyMapping: vi.fn(), searchOntologyTerms: vi.fn(), dismissOntologyMappingUpdate: vi.fn(), downloadOntologyMapping: vi.fn(),
 }));
 import type { DemoResult } from "./fixtures";
 import { legal, model } from "./ruleTestData";
@@ -28,7 +28,7 @@ const row = (over: Partial<MappingRow> = {}): MappingRow => ({
 });
 const ontology = { id: "https://example.test/#", title: "school", version: "abc", format: "terminusdb", filename: "school.json", sha256: "f".repeat(64), termCount: 2, termKinds: { class: 2 }, warnings: [] };
 const counts = (over = {}) => ({ accepted: 0, rejected: 0, pending: 1, unmappable: 0, noCandidates: 0, applicable: 0, auto: 0, approved: 0, review: 1, unmatched: 0, ...over });
-const mapped = (over: Partial<MappingView> = {}): MappingView => ({ ontology, ontologySource: "enterprise", mappingSetId: "urn:x", suggestionsStale: false, counts: counts(), rows: [row()], predicates: [], ...over });
+const mapped = (over: Partial<MappingView> = {}): MappingView => ({ ontology, ontologySource: "enterprise", mappingSetId: "urn:x", counts: counts(), rows: [row()], predicates: [], ...over });
 const context = (over: Partial<MappingLlmContext> = {}): MappingLlmContext => ({ ontology, entries: [], applicableMappings: 0, definitionsWithMappings: 0, excluded: {}, definitionsState: "current", ...over });
 
 let root: Root;
@@ -120,12 +120,12 @@ describe("reviewing stored mappings", () => {
     await selectRelation("skos:exactMatch");
     const accepted = row({ lane: "approved", status: "accepted", decisions: [decisionOf({ predicate: "skos:exactMatch", comment: "Same meaning in this regulation." })] });
     vi.mocked(decideOntologyMapping).mockResolvedValue(mapped({ counts: counts({ accepted: 1, pending: 0, applicable: 1, approved: 1, review: 0 }), rows: [accepted] }));
-    vi.mocked(getOntologyMappingLlmContext).mockResolvedValue(context({ applicableMappings: 1, definitionsWithMappings: 1, excluded: { not_accepted: 2 } }));
+    vi.mocked(getOntologyMappingLlmContext).mockResolvedValue(context({ applicableMappings: 1, definitionsWithMappings: 1, excluded: { rejected: 2, definition_changed: 1 } }));
     await click(button("Approve & next"));
     expect(decideOntologyMapping).toHaveBeenCalledWith("j1", { definitionId: "def-1", objectId: "Building", action: "accept", predicate: "skos:exactMatch", comment: "Same meaning in this regulation.", reviewer: "Reviewer", expectedRevision: "r1" });
     await vi.waitFor(() => expect(host.textContent).toContain("1 accepted mapping for 1 definition"));
     expect(host.querySelector(".om-status")!.textContent).toContain("Approved as Equivalent meaning.Reviewer");
-    expect(host.textContent).toContain("Not used: 2 not accepted");
+    expect(host.textContent).toContain("Not used: 2 rejected · 1 to check again (the legal definition changed since the decision).");
     expect(button("Undo approval")).toBeDefined();
   });
   it("shows a refused decision without changing the state", async () => {
@@ -174,8 +174,70 @@ describe("reviewing stored mappings", () => {
   it("marks accepted mappings that no longer apply", async () => {
     act(() => root.unmount()); host.remove();
     await render(mapped({ rows: [row({ lane: "approved", status: "accepted", decisions: [decisionOf({ reviewer: "R", decidedAt: "t", carriedFrom: "a".repeat(64), applies: false, notApplicableReason: "ontology_term_changed" })] })] }));
-    expect(host.querySelector(".om-status")!.textContent).toMatch(/not used by rule extraction: the ontology term changed/i);
-    expect(host.textContent).toContain("kept from an earlier ontology version");
+    expect(host.querySelector(".om-status")!.textContent).toMatch(/earlier decision \(approved\) needs a new look.*not used by rule extraction: the ontology term changed/i);
+  });
+  it("tells that a decision was kept from an earlier ontology version", async () => {
+    act(() => root.unmount()); host.remove();
+    await render(mapped({ rows: [row({ lane: "approved", status: "accepted", decisions: [decisionOf({ carriedFrom: "a".repeat(64) })] })] }));
+    expect(host.querySelector(".om-status")!.textContent).toContain("Decision kept from an earlier ontology version.");
+  });
+  it("lets an outdated approval be approved again, or replaced by “no matching term”", async () => {
+    act(() => root.unmount()); host.remove();
+    const outdated = mapped({ rows: [row({ returned: "definition_changed", decisions: [decisionOf({ predicate: "skos:broadMatch", applies: false, notApplicableReason: "definition_changed" })] })] });
+    await render(outdated);
+    expect(button("Undo approval")).toBeUndefined();
+    expect(host.querySelector<HTMLSelectElement>(".om-relation select")!.value).toBe("skos:broadMatch"); // the relation chosen then
+    vi.mocked(decideOntologyMapping).mockResolvedValue(outdated);
+    await click(button("Approve & next"));
+    expect(decideOntologyMapping).toHaveBeenLastCalledWith("j1", expect.objectContaining({ objectId: "Building", action: "accept", predicate: "skos:broadMatch" }));
+    await menuItem("More actions", "No matching term exists");
+    expect(decideOntologyMapping).toHaveBeenLastCalledWith("j1", expect.objectContaining({ objectId: null, action: "unmappable" }));
+  });
+  it("reports the mappings an update returned to review until the notice is dismissed", async () => {
+    act(() => root.unmount()); host.remove();
+    const other = row({ definition: { ...row().definition, id: "def-2", term: "Geschosse" }, revision: "r2", returned: "automatic_match_withdrawn", warnings: ["meaning_not_confirmed"] });
+    const lost = { objectId: "Building", objectLabel: "Building", status: "accepted" as const };
+    await render(mapped({ rows: [row(), other], update: { at: "2026-12-22T10:00:00Z", causes: ["definition_extractor", "matcher"], attention: [
+      { ...lost, definitionId: "def-2", term: "Geschosse", approval: "automatic", reason: "automatic_match_withdrawn" },
+      { ...lost, definitionId: "gone", term: "Traufe", approval: "human", reason: "definition_removed" }] } }));
+    const notice = host.querySelector('[aria-label="Mapping update"]')!;
+    expect(notice.textContent).toContain("2 mappings need a new look and are not used until then. All other decisions were kept.");
+    expect(notice.textContent).toContain("Traufe → Building (approved): the definition is no longer in the document");
+    expect(notice.querySelectorAll("li button")).toHaveLength(1); // a removed definition cannot be opened
+    await click(button("Geschosse → Building", notice));
+    expect(shownTerm()).toBe("Geschosse");
+    expect(host.querySelector(".map-notes")!.textContent).toContain("This was matched automatically before.");
+    vi.mocked(dismissOntologyMappingUpdate).mockResolvedValue(mapped({ rows: [row(), other], update: null }));
+    await click(button("Dismiss", notice));
+    expect(dismissOntologyMappingUpdate).toHaveBeenCalledWith("j1", "2026-12-22T10:00:00Z");
+    expect(host.querySelector('[aria-label="Mapping update"]')).toBeNull();
+  });
+  it("names the same term in the list and in the detail, also after a rejection or “no matching term”", async () => {
+    act(() => root.unmount()); host.remove();
+    const rejected = row({ decisions: [decisionOf({ status: "rejected" })] });
+    const none = row({ lane: "unmappable", definition: { ...row().definition, id: "def-2", term: "Geschosse" }, decisions: [decisionOf({ definitionId: "def-2", objectId: null, status: "unmappable", predicate: null })] });
+    await render(mapped({ rows: [rejected, none] }));
+    await click(tab("All definitions"));
+    expect([...host.querySelectorAll(".om-row-match")].map(e => e.textContent)).toEqual(["School building", "No matching term"]);
+    await click(rowButton("Gebäude"));
+    expect(host.querySelector(".map-match .map-term")!.textContent).toBe("School building");
+  });
+  it("says when the ontology does not speak the language of the document", async () => {
+    act(() => root.unmount()); host.remove();
+    await render(mapped({ languageGap: { document: "de", ontology: ["en"] } }));
+    expect(host.querySelector('[aria-label="Language of the ontology"]')!.textContent).toContain("The document is in German, the ontology only in English.");
+  });
+  it("says each point once, and shows the doubts about the first candidate only with that candidate", async () => {
+    act(() => root.unmount()); host.remove();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await render(mapped({ rows: [row({ warnings: ["definition_duplicate_term", "meaning_not_confirmed", "term_defined_more_than_once"], definition: { ...row().definition, uncertainty: ["duplicate_term"] } })] }));
+    const notes = () => [...host.querySelectorAll(".map-notes li")].map(li => li.textContent);
+    expect(notes()).toEqual(["The document defines this term more than once.", "The names are the same, but nothing else shows that both mean the same: check the meaning."]);
+    await click(button("View alternatives"));
+    await click(button("Use this"));
+    expect(notes()).toEqual(["The document defines this term more than once."]);
+    expect(errors).not.toHaveBeenCalled(); // no two list items with the same key
+    errors.mockRestore();
   });
   it("keeps the ontology settings in one menu: source, skip warning and removal", async () => {
     expect(host.querySelector('input[value="skip"]')).toBeNull();
@@ -186,6 +248,11 @@ describe("reviewing stored mappings", () => {
     expect(button("Skip and continue")).toBeDefined();
     vi.mocked(removeOntologyMapping).mockResolvedValue(undefined);
     await click(button("Remove ontology and decisions"));
+    expect(removeOntologyMapping).not.toHaveBeenCalled(); // every decision would be lost: asked first
+    await click(button("Keep it"));
+    expect(button("Remove for good")).toBeUndefined();
+    await click(button("Remove ontology and decisions"));
+    await click(button("Remove for good"));
     expect(removeOntologyMapping).toHaveBeenCalledWith("j1");
     await vi.waitFor(() => expect(host.querySelector(".om-review")).toBeNull());
   });

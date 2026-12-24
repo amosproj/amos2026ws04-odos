@@ -55,7 +55,7 @@ export function DataGapReport({ gaps, open = false }: { gaps: GapReport; open?: 
   const shown = gaps.categories.filter((c) => c.count > 0);
   const kinds = shown.filter((c) => c.id !== "readable").length;
   return (
-    <details className="vr-code ruml-gaps" open={open} aria-label="Data Gap Report">
+    <details className="cv-code ruml-gaps" open={open} aria-label="Data Gap Report">
       <summary>Data Gap Report: why rules could not be evaluated ({kinds} {kinds === 1 ? "kind" : "kinds"} of gap)</summary>
       <p className="muted">{gaps.note}</p>
       {gaps.categories.map((c) => <Category key={c.id} category={c} />)}
@@ -318,7 +318,7 @@ export function RumlRunSummary({ result }: { result: RumlRunResult }) {
       {run.inputs.ruleSource.ruleSet === "draft" && (
         <p className="alert warn" role="note"><strong>Draft rules.</strong> This run validated unreviewed draft rules (experimental), not approved rules.</p>
       )}
-      <details className="vr-code ruml-dark ruml-run-details" open={inconclusive}>
+      <details className="cv-code" open={inconclusive}>
       <summary>
         <strong>RUML engine (experimental)</strong> · {counts?.evaluated ?? by("evaluated").length} of {counts?.total ?? rules.length} rules evaluated
         · run details, mapping and data gaps
@@ -335,7 +335,7 @@ export function RumlRunSummary({ result }: { result: RumlRunResult }) {
       <MappingSummaryView inputs={run.inputs} />
       {result.gaps && <DataGapReport gaps={result.gaps} open={inconclusive} />}
       {undecided.length > 0 && (
-        <details className="vr-code" open={inconclusive}>
+        <details className="cv-code" open={inconclusive}>
           <summary>Rules without a decided result ({undecided.length})</summary>
           <ul className="ruml-issues">
             {undecided.map((r) => (
@@ -351,7 +351,7 @@ export function RumlRunSummary({ result }: { result: RumlRunResult }) {
         </details>
       )}
       {advisory.length > 0 && (
-        <details className="vr-code">
+        <details className="cv-code">
           <summary>{advisory.length} recommendation and permission results (not part of the compliance counts)</summary>
           <ul className="ruml-issues">{advisory.map((r) => <li key={`${r.ruleId}:${r.objectId}`}><code>{r.ruleId}</code> · <code>{r.objectId}</code>: {r.status}. {r.explanation}</li>)}</ul>
         </details>

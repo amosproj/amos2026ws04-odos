@@ -30,11 +30,14 @@ NEGATED = re.compile(r"(?:nicht|not)\b", re.I)  # matched at the start of a pred
 FOCUS = re.compile(r"(?:(?:insbesondere|auch|ferner|außerdem|zudem|also|in\s+particular)\b[\s,:]*)+", re.I)  # matched at a position
 
 DEFINIENS_CONNECTOR = re.compile(r"\s*,?\s*(?:(?:bezeichnet|bezeichnen|bedeutet|bedeuten|ist|sind|means|shall\s+mean|is\s+defined\s+as|are\s+defined\s+as|refers\s+to|"
-                       r"denotes|also\s+means|(?:also\s+)?includes?|has(?=\s+the\s+(?:same\s+)?meaning)|is|are|:|–|—|-(?=\s))\s*)?"
+                       r"denotes|also\s+means|(?:also\s+)?includes?|(?:has|have)(?=\s+the\s+(?:same\s+)?meanings?)|is|are|:|–|—|-(?=\s))\s*)?"
                        # a scope phrase set off by commas after the verb ("means, for the purposes of this Annex, …") is no meaning
                        r"(?:,?\s*(?:for\s+the\s+purposes\s+of|within\s+the\s+meaning\s+of|im\s+Sinne|für\s+(?:die\s+)?Zwecke)\s+"
                        r"(?:this|these|dieser|dieses|des|der)\s+[\w-]+\s*,\s*)?(?:(?:hier|here)\s+)?(?:d\.\s*h\.\s*)?", re.I)
-COPULA = re.compile(r"\b(?:ist|sind|is|are)\b,?\s*", re.I)
+# what the term is said of, between the term and the verb
+RESPECT = re.compile(r"\s*,\s*(?:in\s+relation\s+to|in\s+respect\s+of|with\s+respect\s+to|as\s+regards|in\s+Bezug\s+auf|bezogen\s+auf)\s[^,;:]{2,80},"
+                     r"(?=\s*(?:means|shall\s+mean|includes?|refers\s+to|denotes|bezeichnet|bedeutet|ist|sind)\b)", re.I)
+COPULA = re.compile(r"\b(?:ist|sind|is|are|means)\b,?\s*", re.I)
 SYMBOL_CONNECTOR = re.compile(r"\s*(?:\([^)]{1,40}\)\s*)?(?:=|:|–|—|-(?=\s)|\b(?:ist|is|bezeichnet|bezeichnen|means|denotes)\b)?\s*",
                               re.I)
 ALIAS = re.compile(r"\s*(?:oder|bzw\.|or|und|and)\s*[„\"“‚‘']\s*[^“”\"‘’]{1,80}?\s*[“”\"‘’']")
@@ -57,6 +60,8 @@ def cut(text: str, a: int, b: int, whole_sentence: bool = False) -> tuple[int, i
         spans = sentences(text[a:b])
         if spans:
             b = a + spans[0][1]
+    if further := patterns.FURTHER_TERM.search(text, a, b):  # "“hull” means …, and “deck” means …"
+        b = further.start()
     depth, k = 0, a
     while k < b:
         ch = text[k]
@@ -174,19 +179,45 @@ DESIGNATION_AFTER_TERM = re.compile(r"\s*\((?:im\s+Folgenden|nachstehend|nachfol
 ENTRY_NOTE = re.compile(r"^\s*(?:Anmerkung|Note|NOTE|Hinweis|BEISPIEL|Beispiel|EXAMPLE|Example|ANMERKUNG)\b")
 
 
+def _short_line(line: str) -> bool:
+    return 0 < len(line.split()) <= 3 and not re.search(r"[.,;:()=]", line)
+
+
 def _entry_designation(line: str, following: str) -> str | None:
     """The type of an admitted term or symbol standing on its own line between a term entry's title and its definition
     (terminology entries: term, admitted terms, symbol, definition): "w" before "distance between …" is a symbol,
     "Probekörper" before "aus … herausgeschnittenes Teilstück …" a synonym. A line with sentence punctuation or an
-    article, or one followed by a note instead of a definition, is the definition itself."""
-    words = line.split()
-    if not words or len(words) > 3 or re.search(r"[.,;:()=]", line) or len(following.split()) < 4 or ENTRY_NOTE.match(following):
+    article, or one followed by a note or a sentence about the term instead of a definition, is the definition itself."""
+    if not _short_line(line) or len(following.split()) < 4 or ENTRY_NOTE.match(following) or patterns.statement(following):
         return None
     if re.match(rf"(?:{patterns.DE_DETERMINER}|the|a|an)\b", line, re.I):
         return None
-    if len(words) == 1 and re.fullmatch(r"[A-Za-zα-ωΑ-Ω][A-Za-z0-9α-ω′'_,]{0,3}", line) and not line.isalpha() or len(line) <= 2:
+    if re.fullmatch(r"[A-Za-zα-ωΑ-Ω][A-Za-z0-9α-ω′'_,]{0,3}", line) and not line.isalpha() or len(line) <= 2:
         return "symbol"
     return "synonym" if line[0].isalpha() else None
+
+
+FOREIGN_TERM = re.compile(r"\(?\s*(?:de|en|fr|it|es|nl|pl)\s*:\s*(?P<t>[^():;]{2,80}?)\s*\)?")
+
+
+def _designation_line(d: Document, c: Candidate) -> tuple[str, str | None, Part] | None:
+    """The designation that the first line of a term entry gives (text, type, where), when the definition follows it."""
+    head = c.parts[0]
+    text = d.text(head.element_id)
+    line = text[head.start:head.end].strip()
+    a = text.index(line, head.start)
+    if _abbreviation_line(line, c.term):
+        return line, "abbreviation", Part(head.element_id, a, a + len(line))
+    if d.type(head.element_id) != "text" or d.type(c.parts[1].element_id) != "text":
+        return None
+    if m := FOREIGN_TERM.fullmatch(line):
+        return m.group("t"), None, Part(head.element_id, a + m.start("t"), a + m.end("t"))
+    # the line after it, and after further designations ("electric thruster / BT / thruster that …")
+    following = next((t for p in c.parts[1:] if not FOREIGN_TERM.fullmatch(t := d.part_text(p).strip()) and not _short_line(t)), "")
+    kind = _entry_designation(line, following)
+    if kind == "synonym" and patterns.looks_abbreviated(line):
+        kind = "abbreviation"  # of its name in another language
+    return (line, kind, Part(head.element_id, a, a + len(line))) if kind else None
 
 
 def compute(d: Document, c: Candidate) -> None:
@@ -221,18 +252,9 @@ def compute(d: Document, c: Candidate) -> None:
         return
     if c.kind == "term_entry":
         # an abbreviation on its own line after the term ("reverberation time / RT / time required …") designates it
-        while len(c.parts) > 1 and head.row is None and _abbreviation_line(text[head.start:head.end].strip(), c.term):
-            short = text[head.start:head.end].strip()
-            a = text.index(short, head.start)
-            c.designations.append((short, "abbreviation", Part(head.element_id, a, a + len(short))))
-            c.parts = c.parts[1:]
-            head = c.parts[0]
-            text = d.text(head.element_id)
-        while len(c.parts) > 1 and head.row is None and d.type(head.element_id) == d.type(c.parts[1].element_id) == "text" \
-                and (kind := _entry_designation(text[head.start:head.end].strip(), d.part_text(c.parts[1]))):
-            line = text[head.start:head.end].strip()
-            a = text.index(line, head.start)
-            c.designations.append((line, kind, Part(head.element_id, a, a + len(line))))
+        # and so do an admitted term, a symbol and the term in another language ("(en: holding device)")
+        while len(c.parts) > 1 and head.row is None and (line := _designation_line(d, c)):
+            c.designations.append(line)
             c.parts = c.parts[1:]
             head = c.parts[0]
             text = d.text(head.element_id)
@@ -262,6 +284,8 @@ def compute(d: Document, c: Candidate) -> None:
             g = later.start("a")
             c.designations.append((later.group("a"), None, Part(head.element_id, positions[g], positions[later.end("a") - 1] + 1)))
             k = later.end()
+        if respect := RESPECT.match(clean, k):  # "“master”, in relation to a vessel, means …"
+            k = respect.end()
         k = connector.end() if (connector := DEFINIENS_CONNECTOR.match(clean, k)) else k
         found = _after(d, head, k, clean, positions)
         c.definiens = _list_parts(d, c, found)

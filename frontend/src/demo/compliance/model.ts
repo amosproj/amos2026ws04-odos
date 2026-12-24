@@ -1,23 +1,24 @@
 // The Compliance Analysis workspace's view of a validation report: its rows, the counts per status, groups for the overview and
 // the numbers a threshold bar may show. Everything here only arranges what the engine reported: no status is decided, recomputed
 // or changed, and a value the report does not hold stays absent.
+import type { Citation } from "../citation";
 import type { FindingInfo, ValidationFinding, ValidationStatus } from "../RuleValidationResults";
 
-/** One row of the results: a sample (demo report), a RUML finding (rule × twin object) or a SHACL rule with its findings. */
+/** One row of the results: a RUML finding (rule × twin object) or a SHACL rule with its findings. */
 export interface ResultItem {
   id: string;
   status: ValidationStatus;
   citation: string;
   requirement: string;
-  property: string;
-  value: string;
+  /** what was found in the twin; null when the finding names no value */
+  observed: string | null;
   explanation: string;
   sourceLabel?: string;
   provenanceLabel?: string;
   /** SHACL: every finding of the rule (the row's status is the worst of them) */
   findings?: ValidationFinding[];
-  /** the engine's finding behind the row (absent for samples) */
-  finding?: ValidationFinding;
+  /** the engine's finding behind the row */
+  finding: ValidationFinding;
 }
 
 export type Filter = ValidationStatus | "all";
@@ -39,6 +40,16 @@ export function countStatuses(items: ReadonlyArray<{ status: ValidationStatus }>
   return out;
 }
 
+/** Why nothing was decided, when a whole run ended that way: neither met nor violated anywhere, and most open findings give one and the
+ *  same reason (such as an engine without its language model). Said once above the results instead of only inside each of them. */
+export function undecidedRun(findings: ReadonlyArray<{ status: ValidationStatus; explanation: string }>): { reason: string; count: number } | null {
+  if (!findings.length || findings.some((f) => f.status === "pass" || f.status === "fail")) return null;
+  const reasons = new Map<string, number>();
+  for (const f of findings) if (f.status === "needs_data" && f.explanation) reasons.set(f.explanation, (reasons.get(f.explanation) ?? 0) + 1);
+  const [reason, count] = [...reasons].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+  return count > 1 && count > findings.length / 2 ? { reason, count } : null;
+}
+
 /** A share with its one decimal, or "–" without a denominator. */
 export const share = (n: number, of: number) => (of ? `${((n / of) * 100).toFixed(1)} %` : "–");
 /** Counts in the workspace's language: "1,515", like the shares beside them ("2.3 %"), whatever the browser locale. */
@@ -53,16 +64,46 @@ export function shortIri(iri: string | null | undefined): string {
   return slashIdx >= 0 && slashIdx < iri.length - 1 ? iri.slice(slashIdx + 1) : iri;
 }
 
+/** The value a finding reports, or null. A SHACL constraint on the object itself reports the object as its own value: that is no
+ *  measured value, and the object is already named beside it. */
+export const observedOf = ({ observed, provenance }: Pick<ValidationFinding, "observed" | "provenance">): string | null =>
+  observed && observed !== provenance?.focusNodeIri ? observed : null;
+
 // ── rows of an engine report ────────────────────────────────────────────────────────────────────────────────────────
 
 /** RUML: one row per finding (one rule and one twin object), exactly as reported. */
 export function findingItem(finding: ValidationFinding): ResultItem {
   return { id: finding.id, status: finding.status, citation: finding.citation ?? finding.ruleId,
-    requirement: finding.expected ?? finding.title, property: finding.provenance?.focusNodeIri ?? "—",
-    value: finding.observed ?? "—", explanation: finding.explanation, finding };
+    requirement: finding.expected ?? finding.title, observed: observedOf(finding), explanation: finding.explanation, finding };
 }
 
 const RANK: Record<ValidationStatus, number> = { fail: 3, needs_data: 2, pass: 1, not_applicable: 0 };
+
+/** What a SHACL rule row counts. A finding is one violation the shape reported, and one twin object can violate a rule several
+ *  times, so the objects are counted by their identifier and never taken from the number of findings. */
+interface TwinCounts {
+  violations: number;
+  /** the different twin objects with a violation; 0 when the findings name none */
+  failing: number;
+  /** the twin objects the shape was run on; null when no shape was run for the rule */
+  checked: number | null;
+}
+export function twinCounts(findings: ValidationFinding[]): TwinCounts {
+  const failed = findings.filter((f) => f.status === "fail");
+  return {
+    violations: failed.length,
+    failing: new Set(failed.map((f) => f.provenance?.focusNodeIri).filter(Boolean)).size,
+    checked: findings.find((f) => typeof f.provenance?.targetCount === "number")?.provenance?.targetCount ?? null,
+  };
+}
+/** "12 of 139 checked objects do not conform"; null when the findings name no object. */
+export function failingText({ failing, checked }: TwinCounts): string | null {
+  if (!failing) return null;
+  const verb = failing === 1 ? "does not conform" : "do not conform";
+  return checked && failing <= checked ? `${fmt(failing)} of ${plural(checked, "checked object")} ${verb}` : `${plural(failing, "twin object")} ${verb}`;
+}
+/** "47 findings on 33 objects": the violations of a rule and where they are. */
+export const violationText = ({ violations, failing }: TwinCounts) => `${plural(violations, "finding")}${failing ? ` on ${plural(failing, "object")}` : ""}`;
 
 /** SHACL: one row per rule; its status is the worst status of its findings (as the SHACL report has always been shown). */
 export function groupFindingsByRule(findings: ValidationFinding[]): ResultItem[] {
@@ -76,7 +117,7 @@ export function groupFindingsByRule(findings: ValidationFinding[]): ResultItem[]
   return Array.from(grouped.entries()).map(([ruleId, list]) => {
     const sorted = [...list].sort((a, b) => RANK[b.status] - RANK[a.status]);
     const primary = sorted[0];
-    const failCount = list.filter((x) => x.status === "fail").length;
+    const counts = twinCounts(list);
     const prov = primary.provenance;
     const pages = prov?.pdfPages?.length ? `PDF p. ${prov.pdfPages.join(", ")}` : "";
     const elems = prov?.elementIds?.length ? prov.elementIds.join(", ") : "";
@@ -84,18 +125,14 @@ export function groupFindingsByRule(findings: ValidationFinding[]): ResultItem[]
     const engineParts: string[] = [];
     if (prov?.shapeId) engineParts.push(`SHACL (${prov.cacheStatus ?? "generated"})`);
     else if (prov?.cacheStatus) engineParts.push(prov.cacheStatus);
-    if (typeof prov?.targetCount === "number" && prov.targetCount > 0) engineParts.push(`${prov.targetCount} twin entities checked`);
-    const value = failCount > 1 ? `${failCount} non-compliant elements`
-      : primary.observed ? primary.observed
-        : primary.status === "pass" ? "Compliant" : primary.status === "not_applicable" ? "Not applicable" : "Review required";
+    if (counts.checked) engineParts.push(`${plural(counts.checked, "twin object")} checked`);
     return {
       id: ruleId,
       status: primary.status,
       citation: primary.citation || ruleId,
       requirement: primary.title,
-      property: primary.expected || shortIri(prov?.resultPath) || ruleId,
-      value,
-      explanation: failCount > 1 ? `${failCount} Digital Twin elements violated this rule. Example: ${primary.explanation}` : primary.explanation,
+      observed: counts.violations > 1 ? null : observedOf(primary), // each finding has its own value: they are listed in the evidence
+      explanation: counts.violations > 1 ? `${violationText(counts)}. Example: ${primary.explanation}` : primary.explanation,
       sourceLabel: legalParts.join(" · ") || ruleId,
       provenanceLabel: engineParts.join(" · ") || (primary.status === "not_applicable" ? "Triage skip" : "LLM / Evaluator"),
       findings: list,
@@ -120,11 +157,14 @@ export const paragraphOrder = (p: string) => {
 /** What the engine knows about a row (name, place, type of its object), with the text the search looks in. */
 export type RowInfo = FindingInfo & { search: string; paragraph: string | null };
 
-export function rowInfo(item: ResultItem, describe?: (finding: ValidationFinding) => FindingInfo): RowInfo {
+/** `placeOf`: how the open document cites a source element; it goes before what the engine makes of the element's id. */
+export function rowInfo(item: ResultItem, describe?: (finding: ValidationFinding) => FindingInfo, placeOf?: (elementId: string) => Citation | null): RowInfo {
   const f = item.finding;
-  const d = f && describe ? describe(f) : {};
+  const engine = describe ? describe(f) : {};
+  const cited = f.provenance?.elementIds?.[0] ?? f.citation;
+  const d = { ...engine, place: (cited && placeOf?.(cited)) || engine.place };
   const paragraph = d.place?.paragraph ?? citationParagraph(item.citation);
-  const search = [f?.ruleId, d.place?.label, f?.provenance?.focusNodeIri, d.objectName, d.objectType, f?.title, item.citation, item.requirement]
+  const search = [f.ruleId, d.place?.label, f.provenance?.focusNodeIri, d.objectName, d.objectType, f.title, item.citation, item.requirement]
     .filter(Boolean).join(" ").toLowerCase();
   return { ...d, search, paragraph };
 }
@@ -185,7 +225,7 @@ export function sortItems(items: ResultItem[], order: SortOrder, infoOf: (id: st
     return (pa ? paragraphOrder(pa) : 1e9) - (pb ? paragraphOrder(pb) : 1e9)
       || (infoOf(a.id)?.place?.label ?? a.citation).localeCompare(infoOf(b.id)?.place?.label ?? b.citation, undefined, { numeric: true });
   };
-  const rule = (a: ResultItem, b: ResultItem) => (a.finding?.ruleId ?? a.id).localeCompare(b.finding?.ruleId ?? b.id, undefined, { numeric: true });
+  const rule = (a: ResultItem, b: ResultItem) => a.finding.ruleId.localeCompare(b.finding.ruleId, undefined, { numeric: true });
   const list = [...items];
   // a stable sort: within the same key the engine's own order stays
   if (order === "severity") return list.sort((a, b) => RANK[b.status] - RANK[a.status]);

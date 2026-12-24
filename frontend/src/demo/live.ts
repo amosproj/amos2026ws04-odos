@@ -1,7 +1,7 @@
 import type { DocElement, DocumentModel } from "../types";
 import { findNode, forPresentation, toJsonText } from "./excerpts.mjs";
 import type { DefinitionsDocument, DefinitionsStatus } from "./definitions";
-import type { MappingDecisionRequest, MappingLlmContext, MappingView, OntologySource, OntologyTermSummary } from "./ontologyMapping";
+import type { MappingDecisionRequest, MappingLlmContext, MappingUpdate, MappingView, OntologySource, OntologyTermSummary } from "./ontologyMapping";
 import type { DemoResult } from "./fixtures";
 import { isRule3, isRuleSet3, srcElement } from "./rule3";
 
@@ -18,6 +18,8 @@ export interface Job {
   cancelRequested?: boolean;
   /** The backend keeps the job (database persistence, see Documentation/database-poc.md); absent from older backends. */
   persistent?: boolean;
+  /** While queued: 1 = the document processed next. Absent from older backends. */
+  queuePosition?: number | null;
 }
 
 /** What live mode keeps beside the DemoResult: the job (to delete it unless the backend keeps it) and the whole Legal
@@ -41,6 +43,11 @@ export interface StoredDocument {
   created_at: string;
   /** The Legal JSON's documentType (e.g. "de_legislation"). Not part of GET /api/documents yet: shown when present. */
   document_type?: string | null;
+  /** While processing: the backend's stage; when it ended without a result: why. Absent from older backends. */
+  stage?: string | null;
+  message?: string | null;
+  /** While queued: 1 = the document processed next. */
+  queuePosition?: number | null;
 }
 
 /** User-facing wording for the stages the backend reports (Job.status / Job.stage) and the two the client adds itself
@@ -84,6 +91,19 @@ export function pdfProblem(file: File): string | null {
 
 const API = "/api";
 const UNREACHABLE = "The ODOS backend is not reachable. Start it (see the README) and try again.";
+/** An error answer without an explanation of its own. The proxy in front of the backend answers 502-504 or an empty 500 when
+ *  the backend does not run; any other 5xx came from the backend itself, so it must not be called unreachable. */
+const statusMessage = (status: number, empty: boolean) => ((status >= 502 && status <= 504) || (status >= 500 && empty) ? UNREACHABLE
+  : status >= 500 ? `The ODOS backend reported an internal error (HTTP ${status}). Try again; if it keeps happening, check the backend log.`
+    : `The request failed (HTTP ${status}).`);
+/** The error of an answer that was not OK: the backend's own explanation and code when it sends them. */
+async function errorOf(res: Response): Promise<HttpError> {
+  const text = await res.text().catch(() => "");
+  let body: { detail?: unknown; code?: unknown } | null = null;
+  try { body = JSON.parse(text); } catch { /* not the backend's JSON */ }
+  const code = res.headers.get("X-ODOS-Error") ?? (typeof body?.code === "string" ? body.code : undefined);
+  return new HttpError(typeof body?.detail === "string" ? body.detail : statusMessage(res.status, !text.trim()), res.status, code);
+}
 export const pdfUrl = (job: string) => `${API}/jobs/${job}/pdf`;
 export const fileUrl = (job: string, name: string, download = false) => `${API}/jobs/${job}/files/${name}${download ? "?download=true" : ""}`;
 
@@ -108,6 +128,9 @@ export class UnreachableError extends Error {
   }
 }
 
+/** The backend did not answer, or answered with a server error: worth asking again, unlike a refusal (4xx). */
+export const isOutage = (e: unknown) => e instanceof UnreachableError || (e instanceof HttpError && e.status >= 500);
+
 async function request(url: string, init?: RequestInit): Promise<Response> {
   let res: Response;
   try {
@@ -115,12 +138,7 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   } catch {
     throw new UnreachableError();
   }
-  if (!res.ok) {
-    const body = await res.json().then((b: { detail?: unknown; code?: unknown }) => b, () => null);
-    const detail = typeof body?.detail === "string" ? body.detail : null;
-    const code = res.headers.get("X-ODOS-Error") ?? (typeof body?.code === "string" ? body.code : null);
-    throw new HttpError(detail ?? (res.status >= 500 ? UNREACHABLE : `The request failed (HTTP ${res.status}).`), res.status, code ?? undefined);
-  }
+  if (!res.ok) throw await errorOf(res);
   return res;
 }
 
@@ -135,10 +153,7 @@ async function callOptional<T>(url: string): Promise<T | null> {
     throw new UnreachableError();
   }
   if (res.status === 404) return null;
-  if (!res.ok) {
-    const detail = await res.json().then((b: { detail?: unknown }) => (typeof b.detail === "string" ? b.detail : null), () => null);
-    throw new HttpError(detail ?? (res.status >= 500 ? UNREACHABLE : `The request failed (HTTP ${res.status}).`), res.status);
-  }
+  if (!res.ok) throw await errorOf(res);
   return res.json() as Promise<T>;
 }
 
@@ -146,6 +161,21 @@ export const deleteJob = (id: string) => fetch(`${API}/jobs/${id}`, { method: "D
 
 /** Asks the backend to stop document processing for this job. Returns the updated job. */
 export const cancelJob = (id: string) => call<Job>(`${API}/jobs/${id}/cancel`, { method: "POST" });
+
+/** The job's current state (status, stage, place in the queue). */
+export const getJob = (id: string) => call<Job>(`${API}/jobs/${id}`);
+
+/** Queues a failed or cancelled document again from the PDF the backend stored, under the same id. Throws an HttpError
+ *  409 when the backend no longer has the PDF (without database persistence): the file must be uploaded again. */
+export const retryJob = (id: string) => call<Job>(`${API}/jobs/${id}/retry`, { method: "POST" });
+
+/** Uploads one PDF and returns its job as queued; processing runs on the backend, one document after another. Throws
+ *  the backend's explanation when it refuses the file (not a PDF, too large, too many documents waiting). */
+export function uploadPdf(file: File, signal?: AbortSignal): Promise<Job> {
+  const form = new FormData();
+  form.append("file", file);
+  return call<Job>(`${API}/jobs`, { method: "POST", body: form, signal });
+}
 
 /** Frees a job the frontend is done with; a job the backend keeps (database persistence) stays stored. */
 export function releaseJob(id: string, persistent = false): void {
@@ -159,17 +189,24 @@ export async function deleteStoredDocument(id: string): Promise<void> {
 }
 
 /** Loads a completed, stored document for the result view without processing anything: its job (which must be
- *  completed), the document model and Legal JSON, and the original PDF. Throws an Error that says what is missing. */
-export async function openStoredDocument(id: string): Promise<{ result: DemoResult; pdf: Blob }> {
+ *  completed), the document model and Legal JSON, and the original PDF. `localPdf`, the browser's own copy of an
+ *  upload, stands in when the backend does not keep the PDF (no database). Throws an Error that says what is missing. */
+export async function openStoredDocument(id: string, localPdf?: Blob): Promise<{ result: DemoResult; pdf: Blob }> {
   const job = await call<Job>(`${API}/jobs/${id}`);
   if (job.status === "queued" || job.status === "processing") throw new Error("This document is still being processed.");
   if (job.status !== "completed") throw new Error(job.message ?? "This document has no result to open.");
-  const [result, pdf] = await Promise.all([loadLiveResult(job), request(pdfUrl(id)).then((res) => res.blob())]);
-  return { result, pdf };
+  const pdf = request(pdfUrl(id)).then((res) => res.blob(), (e: unknown) => {
+    if (localPdf && e instanceof HttpError && e.status === 404) return localPdf;
+    throw e;
+  });
+  const [result, blob] = await Promise.all([loadLiveResult(job), pdf]);
+  return { result, pdf: blob };
 }
 
 /** The most recently stored documents, newest first; empty when the backend does not keep documents in its database. */
 export const listDocuments = () => call<StoredDocument[]>(`${API}/documents`);
+
+const JOB_POLL_FAILURES = 10; // consecutive failed polls (one a second) before processing is reported as lost
 
 /** Uploads the PDF, polls its job until it ends and loads the results; `onStage` gets the current stage. The backend
  *  recognizes German or EU legislation itself. Throws an Error with the backend's explanation when the PDF is refused
@@ -177,10 +214,9 @@ export const listDocuments = () => call<StoredDocument[]>(`${API}/documents`);
  *  ProcessingCancelled when the user aborted via `signal`. */
 export async function processPdf(file: File, onStage: (stage: string) => void, signal?: AbortSignal): Promise<DemoResult> {
   onStage("uploading");
-  const form = new FormData();
-  form.append("file", file);
-  let job = await call<Job>(`${API}/jobs`, { method: "POST", body: form });
+  let job = await uploadPdf(file);
   let cancellationRequested = false;
+  let failures = 0;
   const requestCancel = async () => {
     if (!signal?.aborted || cancellationRequested) return;
     cancellationRequested = true;
@@ -196,7 +232,13 @@ export async function processPdf(file: File, onStage: (stage: string) => void, s
       signal?.addEventListener("abort", done, { once: true }); // an abort sends the cancel request without waiting for the poll
     });
     await requestCancel();
-    job = await call<Job>(`${API}/jobs/${job.id}`);
+    try {
+      job = await getJob(job.id);
+      failures = 0;
+    } catch (e) {
+      // the document goes on being processed on the server: a short interruption is no reason to give it up
+      if (!isOutage(e) || ++failures > JOB_POLL_FAILURES) throw e;
+    }
   }
   if (job.status === "cancelled") {
     releaseJob(job.id, job.persistent);
@@ -264,52 +306,10 @@ export interface RuleExtractionStatus {
   rulesFile?: string | null;
 }
 
-export const RULE_STEPS = ["Preparing document", "Finding rules", "Checking results", "Ready for review"] as const;
+export const RULE_STEPS = ["Preparing the text", "Drafting rules", "Checking the drafts"] as const;
 
-/** Which rule step is current. -1 means stopping: no step is claimed as finished or in progress. */
-export function ruleStep(status: RuleExtractionStatus): number {
-  if (status.cancelRequested && (status.status === "queued" || status.status === "running")) return -1;
-  if (status.stage === "checking") return 2;
-  if (status.stage === "finding" || (status.status === "running" && status.stage !== "preparing")) return 1;
-  if (status.status === "completed") return 3;
-  return 0;
-}
-
-/** A real section count, or null. Never invents one. */
-export function sectionProgress(status: RuleExtractionStatus): string | null {
-  const raw = status as unknown as Record<string, unknown>;
-  const completed = raw.progress && typeof raw.progress === "object"
-    ? (raw.progress as Record<string, number>).completed : undefined;
-  const total = raw.progress && typeof raw.progress === "object"
-    ? (raw.progress as Record<string, number>).total : undefined;
-  if (!Number.isInteger(completed) || !Number.isInteger(total) || total == null || completed == null) return null;
-  if (total < 1 || completed < 0 || completed > total) return null;
-  return `${completed} of ${total} sections`;
-}
-
-export const EXTRACTION_ERRORS: Record<string, string> = {
-  not_configured: "Finding rules is not available right now.",
-  bedrock_auth: "Finding rules could not sign in. Try again later.",
-  bedrock_throttled: "The language service is busy. Try again later.",
-  bedrock_timeout: "The language service did not answer in time.",
-  bedrock_unavailable: "The language service is not available.",
-  too_large: "This document is too long to process in one pass.",
-  bedrock_request: "The language service rejected the request.",
-  model_response: "No usable answer came back. Nothing was saved.",
-  output_truncated: "The answer was too long to use. Nothing was saved.",
-  malformed_output: "The answer could not be read. Nothing was saved.",
-  invalid_scope: "The selected part of the document could not be used.",
-  interrupted: "Finding rules was interrupted. You can try again.",
-  internal: "Finding rules failed.",
-  bedrock_error: "Finding rules failed.",
-};
-
-/** Plain wording for a failed extraction. The code stays available separately for the advanced details. */
-export function friendlyExtractionMessage(message?: string | null, code?: string | null): string {
-  if (code && code !== "cancelled" && EXTRACTION_ERRORS[code]) return EXTRACTION_ERRORS[code];
-  const text = message?.trim() || "Finding rules failed.";
-  return text.replace(/Amazon Bedrock/g, "the language service");
-}
+/** Which of `RULE_STEPS` a running extraction is in, from the stage the backend reports (an older backend reports none). */
+export const ruleStep = (status: RuleExtractionStatus): number => (status.stage === "checking" ? 2 : status.stage === "preparing" ? 0 : 1);
 
 export const extractionActive = (s: RuleExtractionStatus | null | undefined) => s?.status === "queued" || s?.status === "running";
 
@@ -333,6 +333,8 @@ export interface RuleExtractionPreview {
   replacedRules?: { ruleJsonVersion: string; rules: number } | null;
   /** The reviewed ontology mappings this run gives the model (null: no ontology for this document). */
   ontologyContext?: { applicableMappings: number; definitionsWithMappings: number; excluded: Record<string, number>; definitionsState?: string } | null;
+  /** Mappings that an update made unusable until somebody checks them (null: none). */
+  ontologyUpdate?: MappingUpdate | null;
 }
 const extractionBody = (maxModelCalls: 1 | 3, articleIds: string[] | null) => JSON.stringify({ maxModelCalls, articleIds });
 export const previewRuleExtraction = (jobId: string, maxModelCalls: 1 | 3, articleIds: string[] | null = null) =>
@@ -390,7 +392,7 @@ export async function watchRuleExtraction(jobId: string, onStatus: (s: RuleExtra
       onStatus(status);
       if (!extractionActive(status)) return status;
     } catch (e) {
-      if (!(e instanceof UnreachableError || (e instanceof HttpError && e.status >= 500))) throw e; // a restarting backend is a pause, not an answer
+      if (!isOutage(e)) throw e; // a restarting backend is a pause, not an answer
       if (++failures >= POLL_FAILURES) throw new ExtractionWaitError("connection", "The connection to the ODOS backend was lost. The extraction may still be running on the server.");
     }
     if (Date.now() >= deadline) throw new ExtractionWaitError("timeout", "The extraction is taking longer than expected. It may still be running on the server.");
@@ -595,7 +597,7 @@ export interface ReviewRequest {
 
 const reviewsUrl = (job: string) => `${API}/jobs/${job}/rule-reviews`;
 
-export const getRuleReviews = (jobId: string) => call<RuleReviews>(reviewsUrl(jobId));
+export const getRuleReviews = (jobId: string, signal?: AbortSignal) => call<RuleReviews>(reviewsUrl(jobId), { signal });
 
 /** Appends one review event; resolves with the rule's new entry. Throws an HttpError whose message is the backend's
  *  explanation (409: the rule or the rules changed meanwhile, 422: invalid edit or request, 503: storage unavailable). */
@@ -661,7 +663,9 @@ export function uploadOntology(job: string, file: File, source: OntologySource, 
   body.append("source", source);
   return call<MappingView>(`${mappingUrl(job)}/ontology`, { method: "POST", body, signal });
 }
-export const regenerateOntologyMapping = (job: string) => call<MappingView>(`${mappingUrl(job)}/regenerate`, { method: "POST" });
+/** The reviewer has read which mappings the update made `at` returned to review (a later notice stays); no decision changes. */
+export const dismissOntologyMappingUpdate = (job: string, at: string) =>
+  call<MappingView>(`${mappingUrl(job)}/dismiss-update?at=${encodeURIComponent(at)}`, { method: "POST" });
 export const decideOntologyMapping = (job: string, decision: MappingDecisionRequest) =>
   call<MappingView>(`${mappingUrl(job)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(decision) });
 export const removeOntologyMapping = (job: string) => request(mappingUrl(job), { method: "DELETE" }).then(() => undefined);
@@ -731,64 +735,39 @@ export interface ValidationRunResponse {
   status: "queued" | "processing" | "completed" | "failed" | "cancelled";
   progress?: string | null;
   cancelRequested?: boolean;
+  /** The document the run was started from. */
+  jobId?: string | null;
   twinName: string;
   ruleSourceName: string;
+  /** The rules came from an uploaded Rule JSON file, not from the document's extraction. */
+  rulesUploaded?: boolean;
   error?: string | null;
   report?: import("./RuleValidationResults").ValidationReport | null;
 }
 
-export async function cancelValidationRun(validationId: string): Promise<ValidationRunResponse> {
-  return call<ValidationRunResponse>(`${API}/validation/${encodeURIComponent(validationId)}/cancel`, {
-    method: "POST",
-  });
-}
+const validationUrl = (path: string) => `${API}/validation/${path}`;
 
-export async function runDigitalTwinValidation(
-  twinFile: File,
-  opts: {
-    ruleFile?: File | null;
-    jobId?: string | null;
-    onStatus?: (status: string) => void;
-    onStarted?: (validationId: string) => void;
-  } = {},
-): Promise<import("./RuleValidationResults").ValidationReport> {
+/** Starts a SHACL validation of the document `jobId`: with its extracted rules or, when given, those of `ruleFile`. The run is
+ *  recorded with the document either way. Resolves with the queued run at once; the validation runs on the server. */
+export function startShaclValidation(twinFile: File, { ruleFile, jobId }: { ruleFile?: File | null; jobId?: string | null }): Promise<ValidationRunResponse> {
   const form = new FormData();
   form.append("twin_file", twinFile);
-  if (opts.ruleFile) form.append("rule_file", opts.ruleFile);
-  if (opts.jobId) form.append("job_id", opts.jobId);
-
-  let run = await call<ValidationRunResponse>(`${API}/validation/run`, { method: "POST", body: form });
-  opts.onStarted?.(run.validationId);
-  while (run.status === "queued" || run.status === "processing") {
-    opts.onStatus?.(run.progress || run.status);
-    await new Promise<void>((resolve) => setTimeout(resolve, 1200));
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
-    try {
-      run = await call<ValidationRunResponse>(`${API}/validation/${run.validationId}`, { signal: ctrl.signal });
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") {
-        throw new Error("Validation backend did not respond to status poll within 15s.");
-      }
-      throw e;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  if (run.status === "cancelled") {
-    throw new Error(run.error || "Validation cancelled by user.");
-  }
-  if (run.status === "failed" || !run.report) {
-    throw new Error(run.error || "Digital Twin validation failed.");
-  }
-  return run.report;
+  if (ruleFile) form.append("rule_file", ruleFile);
+  if (jobId) form.append("job_id", jobId);
+  return call<ValidationRunResponse>(validationUrl("run"), { method: "POST", body: form });
 }
+export const getShaclValidation = (validationId: string, signal?: AbortSignal) => call<ValidationRunResponse>(validationUrl(encodeURIComponent(validationId)), { signal });
+export const cancelValidationRun = (validationId: string) => call<ValidationRunResponse>(validationUrl(`${encodeURIComponent(validationId)}/cancel`), { method: "POST" });
 
 export interface SavedValidationReportSummary {
   validationId: string;
+  engine?: "shacl" | "ruml";
+  /** The document the report belongs to; null for reports made with an uploaded Rule JSON before this was recorded. */
+  jobId?: string | null;
   createdAt: string;
   twinName: string;
   ruleSourceName: string;
+  rulesUploaded?: boolean;
   summary?: import("./RuleValidationResults").ValidationSummary | null;
 }
 
@@ -796,15 +775,9 @@ export interface SavedValidationReportEnvelope extends SavedValidationReportSumm
   report: import("./RuleValidationResults").ValidationReport;
 }
 
-export async function listSavedValidationReports(): Promise<SavedValidationReportSummary[]> {
-  return call<SavedValidationReportSummary[]>(`${API}/validation/reports`);
-}
-
-export async function getSavedValidationReport(
-  validationId: string = "latest",
-): Promise<SavedValidationReportEnvelope> {
-  return call<SavedValidationReportEnvelope>(`${API}/validation/reports/${encodeURIComponent(validationId)}`);
-}
+/** The saved SHACL reports of every document, newest first; what a page shows is narrowed to its own document. */
+export const listSavedValidationReports = (signal?: AbortSignal) => call<SavedValidationReportSummary[]>(validationUrl("reports"), { signal });
+export const getSavedValidationReport = (validationId: string, signal?: AbortSignal) => call<SavedValidationReportEnvelope>(validationUrl(`reports/${encodeURIComponent(validationId)}`), { signal });
 
 export interface TwinExplorerRuleCheck {
   ruleId: string;
@@ -837,6 +810,6 @@ export interface TwinExplorerSnapshot {
 }
 
 export async function getSavedValidationExplorer(validationId: string): Promise<TwinExplorerSnapshot> {
-  return call<TwinExplorerSnapshot>(`${API}/validation/reports/${encodeURIComponent(validationId)}/explorer`);
+  return call<TwinExplorerSnapshot>(validationUrl(`reports/${encodeURIComponent(validationId)}/explorer`));
 }
 

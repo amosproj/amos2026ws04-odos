@@ -1,7 +1,8 @@
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { ontologyMappingsText } from "./RuleExtraction";
-import { PREDICATE_LABELS, evidenceText, matchQuality, notApplicableText, scopeText, uncertaintyText, warningText } from "./ontologyMapping";
+import { PREDICATE_LABELS, evidenceText, matchQuality, meaningInDoubt, notApplicableText, scopeText, uncertaintyText, updateCauses, warningText } from "./ontologyMapping";
+import type { MappingRow } from "./ontologyMapping";
 
 describe("ontology mapping presentation", () => {
   it("names all five SKOS relations and none other", () => {
@@ -27,7 +28,19 @@ describe("ontology mapping presentation", () => {
   });
   it("describes a similarity in words and never as a percentage", () => {
     assert.deepEqual([0.95, 0.9, 0.8, 0.7, 0.6].map(s => matchQuality(s).level), ["strong", "strong", "moderate", "moderate", "weak"]);
+    assert.equal(matchQuality(1, true).level, "moderate"); // equal names, but the meaning is in doubt
     for (const s of [0.55, 0.8, 1]) assert.doesNotMatch(matchQuality(s).label, /\d|%/);
+  });
+  it("doubts only the candidate a warning is about", () => {
+    const row = { warnings: ["another_term_fits_the_definition_better"], candidates: [{ objectId: "a" }, { objectId: "b" }] } as unknown as MappingRow;
+    assert.deepEqual(["a", "b"].map(id => meaningInDoubt(row, id)), [true, false]);
+    assert.equal(meaningInDoubt({ ...row, warnings: ["several_candidates_score_alike"] }, "a"), false);
+    assert.equal(meaningInDoubt({ ...row, warnings: ["names_differ_in_their_ending"] }, "a"), true); // Verbrauch / Verbraucher
+  });
+  it("joins the causes of an update to one sentence", () => {
+    assert.equal(updateCauses(["matcher"]), "ODOS now checks matches more strictly");
+    assert.equal(updateCauses(["definition_extractor", "matcher"]), "ODOS now reads definitions more precisely and checks matches more strictly");
+    assert.equal(updateCauses(["legal_text", "matcher"]), "The legal text changed and ODOS now checks matches more strictly");
   });
   it("explains uncertainty and scope in plain language", () => {
     assert.equal(uncertaintyText("scope_default"), "The scope of this definition was inferred automatically.");
@@ -43,7 +56,7 @@ describe("ontologyMappingsText", () => {
   it("says how many mappings are used, or why none are", () => {
     assert.equal(ontologyMappingsText(null, format), "None (no ontology)");
     assert.equal(ontologyMappingsText({ ...base, definitionsState: "current" }, format), "3 for 2 definitions");
-    assert.match(ontologyMappingsText({ ...base, applicableMappings: 0, definitionsState: "stale" }, format), /definitions are not current/);
+    assert.match(ontologyMappingsText({ ...base, applicableMappings: 0, definitionsState: "stale" }, format), /could not be brought up to date/);
     assert.match(ontologyMappingsText({ ...base, applicableMappings: 0, definitionsState: "mapping_unreadable" }, format), /cannot be read/);
   });
 });
