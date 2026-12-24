@@ -23,6 +23,15 @@ Since the benchmark of 2026-12-03 (three corrections there made faithful rules w
 * a correction that drops quotes from the rule's `reading` instead of stating them in the logic is not taken;
 * a missing scope (`scope_missing`) may be answered by a new scope that cites the provision.
 
+Since the error analysis of 2026-12-24 (6 of 48 applied corrections had made a rule say less, or something else):
+
+* a problem that asks only for a case (a condition, an exception, a question "where necessary") leaves everything else the rule
+  says as it is, and a question "where necessary" is answered by that one condition. A case that names nothing of the quoted
+  clause, or says its opposite, is a suggestion for the reviewer (`odos.llm.extraction.case_guard`);
+* no correction brings in a number that the text does not have;
+* a fact the reply declares in place of another, for another object, keeps the words of its label (`_whole_labels`);
+* a new rule for a passage nothing states quotes a verb that carries its duty, not only "where necessary".
+
 Since the targeted benchmark of 2026-12-04 (two corrections there made faithful rules wrong):
 
 * a new modality must be one the quoted modal words can carry ("ist nur zulässig, wenn" carries must or must_not, never
@@ -62,9 +71,11 @@ from typing import Any
 
 from odos.rule_json import model
 from odos.rule_json.fidelity import (
-    MARKERS, NUMBER, Wording, _plain, _roots, _shares, condition_words, conjuncts, grounded, modal_readings, norm, qualifies, quoted_in,
+    MARKERS, NUMBER, WHERE_NECESSARY, Wording, _plain, _roots, _shares, condition_words, conjuncts, grounded, modal_readings, norm, qualifies,
+    quoted_in,
 )
 from odos.rule_json.statement import logic, statement
+from odos.llm.extraction.case_guard import ASKS_FOR_A_CASE, changed_elsewhere, quoted_clauses, unclear
 from odos.llm.extraction.vocabulary import Part, no_unit
 
 # findings that show an error in the logic itself, like invalid logic, or a passage without its rule: with a budget of two
@@ -75,9 +86,10 @@ DECISIVE = frozenset({
     "restriction_inverted", "negation_counted_twice", "inverted_limit", "cannot_be_met", "limit_boundary", "exception_wider_than_part",
     "exception_condition_missing", "exception_without_effect", "alternative_voids_limit", "addition_as_alternative",
     "special_case_not_excepted", "waiver_not_excepted", "several_as_one", "rest_not_stated", "either_or_not_in_logic",
-    "criterion_not_stated",
+    "criterion_not_stated", "condition_always_met", "defined_twice",
     # a part of the wording the logic leaves out or turns around, and a passage no rule states
-    "necessity_not_in_logic", "exception_left_out", "restriction_as_permission", "convention_not_applied", "uncited_normative",
+    "necessity_not_in_logic", "condition_only_quoted", "exception_only_quoted", "exception_left_out", "restriction_as_permission",
+    "convention_not_applied", "uncited_normative",
 })
 # findings of the deterministic checks that a correction request carries besides invalid logic
 CORRECTABLE = DECISIVE | frozenset({
@@ -119,15 +131,16 @@ NEEDS_CONFIRMATION = SUBTRACTIVE | frozenset({"qualifier_not_in_logic"})
 # makes an invalid rule valid may bring them along (they stay on the rule for the reviewer)
 QUESTIONS = frozenset({"condition_not_grounded", "condition_not_in_logic", "condition_only_as_question",
                        "exception_not_in_logic", "qualifier_not_in_logic"})
-# findings about a rule of another part: a part alone cannot know it, so they are checked only after the merge
-CROSS_PART = frozenset({"unknown_rule", "rule_ref_type", "rule_ref_subject"})
+# a reference to a rule the part does not hold: another part may have it, so it is checked only after the merge. What is
+# said of a rule the part does hold (`rule_ref_type`, `rule_ref_subject`) is certain
+CROSS_PART = frozenset({"unknown_rule"})
 # findings that compare a rule with all the wording it cites: for a rule that cites text of another part, the part alone
 # cannot judge them (the value may be in the definition that part writes); the whole rule set is checked after the merge
 NEEDS_CITED_PARTS = frozenset({"source_value_missing"})
 MAX_PROBLEMS = 40
 # what a problem permits the correction to do
 MAY_REMOVE = frozenset({"condition_not_grounded", "quote_not_in_source", "quote_outside_sources", "excluded_by_scope", "always_true",
-                        "always_false", "self_disabling", "invented_condition", "unused_require", "same_alternative",
+                        "always_false", "condition_always_met", "self_disabling", "invented_condition", "unused_require", "same_alternative",
                         "exception_and_derogation", "cannot_be_violated", "cannot_be_met", "exception_wider_than_part",
                         "addition_as_alternative", "schema"})
 MAY_CHANGE_MODALITY = frozenset({"modality_wording", "negated_prohibition", "inverted_limit", "condition_as_requirement",
@@ -143,7 +156,7 @@ MAY_CHANGE_GOVERNS = frozenset({"scope_governs_own_provision", "scope_allow_list
 MAY_CHANGE_EXCEPT = frozenset({"scope_allow_list_missing", "exclusions_incomplete", "schema"})
 MAY_CHANGE_CLASS = frozenset({"scope_condition_without_class", "scope_class_without_condition", "schema"})
 # what a correction may do to the conditions and the requirement of a rule
-MAY_MOVE_REQUIREMENT = frozenset({"condition_as_requirement", "condition_not_in_logic", "condition_only_as_question",
+MAY_MOVE_REQUIREMENT = frozenset({"condition_as_requirement", "condition_not_in_logic", "condition_only_quoted", "condition_only_as_question",
                                   "restriction_as_permission", "missing_condition", "schema"})
 MAY_FLIP = frozenset({"negated_prohibition", "inverted_limit", "reversed_polarity", "wrong_modality", "modality_wording",
                       "exception_negates_requirement", "restriction_inverted", "restriction_as_permission",
@@ -277,11 +290,6 @@ def _aggregates(record: dict) -> bool:
     return any(node.get("op") in ("all", "any", "none", "count") for node, _ in model.walk(_body(record)))
 
 
-def _quotes(record: dict, key: str) -> set[str]:
-    reading = record.get("reading") if isinstance(record.get("reading"), dict) else {}
-    return {" ".join(q.split()) for q in reading.get(key) or [] if isinstance(q, str) and q.strip()}
-
-
 def _reach(scope: dict) -> tuple:
     """What a scope reaches: its parts, the provisions it excepts and whether it is stated for a class of objects."""
     return (sorted(model.scope_parts(scope)), sorted(model.scope_exceptions(scope)), _key(scope.get("for")))
@@ -374,16 +382,23 @@ def condition_regression(before: dict, after: dict, codes: set[str], facts: dict
       condition of applicability;
     * what the rule required moved into its condition;
     * a condition removed that the rule's provision states in a conditional clause (carried from the sentence before);
-    * the requirement replaced by `true`, a part of it dropped, negated, or its limit reversed.
+    * the requirement replaced by `true`, a part of it dropped, negated, or its limit reversed;
+    * another requirement, condition or exception than the original's where only a case was missing (`case_guard`), or more
+      conditions than the one asked for.
 
     `provision`: the normalised text of the provision the rule's primary sources belong to (empty: not checked).
     `named`: every problem named for the rule, also the unconfirmed ones (a finding that a condition is missing asks for
     a condition, also by moving it out of the requirement; it never asks for the requirement to be emptied). `beside`:
     the rules the correction writes for parts of the original (`MAY_SPLIT`): what they state is not lost."""
-    quotes = _quotes(before, "conditions") | _quotes(after, "conditions")
+    quotes = quoted_clauses(before, "conditions") | quoted_clauses(after, "conditions")
     wording = " ".join([*sorted(quotes), str(before.get("text") or ""), str(after.get("text") or "")])
     had = {_key(c) for c in conjuncts(before.get("when"))}
     added = [c for c in conjuncts(after.get("when")) if _key(c) not in had]
+    asked = codes | (named or set())
+    if asked and asked <= ASKS_FOR_A_CASE and (why := changed_elsewhere(before, after, asked, facts)):
+        return why
+    if asked == {"necessity_not_in_logic"} and len(added) > 1:
+        return "adds more conditions than the one question asked for: the rule would not apply where the wording demands it"
     for c in added:
         if any(n.get("op") == "known" for n, _ in model.walk({"c": c})) and not KNOWN_WORDING.search(wording):
             return ("makes the rule apply only when a fact is recorded (`known`): a missing fact leaves the outcome unknown, it "
@@ -396,10 +411,10 @@ def condition_regression(before: dict, after: dict, codes: set[str], facts: dict
         if any(grounded(c, norm(q), facts, {}) for q in manner) and not any(grounded(c, q, facts, {}) for q in other):
             return (f"turns a phrase that says by what the requirement is measured ({manner[0][:70]!r}) into a condition of "
                     "applicability: the rule would not apply where that is unknown or different")
-    if not (codes | (named or set())) & MAY_MOVE_REQUIREMENT:
+    if not asked & MAY_MOVE_REQUIREMENT:
         moved = (model.facts_used({"r": before.get("require")}) & model.facts_used({"w": after.get("when")})) \
             - model.facts_used({"w": before.get("when")})
-        if "cases_without_default" in codes | (named or set()) and isinstance(before.get("require"), dict):
+        if "cases_without_default" in asked and isinstance(before.get("require"), dict):
             # the condition that covers the cases reads what the cases' own conditions read: that is what was asked for
             cases = before["require"].get("cases")
             moved -= model.facts_used({"c": [c.get("when") for c in cases if isinstance(c, dict)]} if isinstance(cases, list) else {})
@@ -410,7 +425,7 @@ def condition_regression(before: dict, after: dict, codes: set[str], facts: dict
     if dropped and len(now) < len(had) and provision:
         # what the reading quoted as a condition and the provision says in these words; a phrase that only says by
         # what the requirement is measured was no condition
-        carried = sorted(q for q in _quotes(before, "conditions") - set().union(*(_quotes(r, "conditions") for r in (after, *beside)))
+        carried = sorted(q for q in quoted_clauses(before, "conditions") - set().union(*(quoted_clauses(r, "conditions") for r in (after, *beside)))
                          if quoted_in(q, provision) and not any(qualifies(q, language) for language in MARKERS))
         if carried:
             return (f"drops a condition that its provision states ({carried[0][:70]!r}): a condition carried from another "
@@ -522,8 +537,8 @@ def regression(before: dict, after: dict, codes: set[str], added_facts: dict, fa
             return "drops an exception of the original, which no problem asks for"
     if not codes & MAY_REMOVE and before.get("type") == after.get("type"):
         for key in ("conditions", "exceptions"):
-            quoted, now = _quotes(before, key), _quotes(after, key)
-            moved = set().union(*(_quotes(r, kind) for r in beside for kind in ("conditions", "exceptions")))
+            quoted, now = quoted_clauses(before, key), quoted_clauses(after, key)
+            moved = set().union(*(quoted_clauses(r, kind) for r in beside for kind in ("conditions", "exceptions")))
             quoted = {q for q in quoted if not any(q in m or m in q for m in moved)}
             # a quantifier the logic states as an aggregate ("bei jeder Stufe": `all` over the steps) is no condition
             if _aggregates(after):
@@ -717,7 +732,8 @@ def narrowed(before: dict, after: dict, provision: str = "", beside: Sequence[di
 # problems that ask to state more of the wording (never to remove or reinterpret); a lexical one counts when confirmed
 COMPLETING = frozenset({"condition_not_in_logic", "condition_only_as_question", "exception_not_in_logic", "alternative_not_integrated",
                         "alternative_as_rule", "qualifier_not_in_logic", "cases_without_default", "list_item_not_in_logic",
-                        "list_not_in_logic", "special_case_not_excepted", "waiver_not_excepted", "necessity_not_in_logic", "exception_left_out",
+                        "list_not_in_logic", "special_case_not_excepted", "waiver_not_excepted", "necessity_not_in_logic",
+                        "condition_only_quoted", "exception_only_quoted", "exception_left_out",
                         "source_value_missing", "missing_condition", "incomplete_exception", "missing_requirement"})
 
 
@@ -809,6 +825,24 @@ def _used_names(part: Part) -> tuple[set[str], set[str]]:
     return facts, entities
 
 
+def _whole_labels(added: dict, declared: dict, rules: dict[str, dict], corrected: dict[str, dict]) -> dict:
+    """The facts a reply declares, those that take the place of another fact with that one's label where their own only leaves
+    words of it out: "Name angegeben" of the device in place of "Name auf dem Gerät angegeben" of its maker says less than the text."""
+    out = dict(added)
+    for rid, after in corrected.items():
+        full: dict[str, list[str]] = {}
+        before = model.facts_used(_body(rules.get(rid) or {}))
+        came, gone = model.facts_used(_body(after)) & added.keys(), before - model.facts_used(_body(after))
+        for name in sorted(came if before else ()):
+            words = _content_words(added[name].get("label"))
+            fuller = [declared[g].get("label") for g in sorted(gone & declared.keys()) if declared[g].get("type") == added[name].get("type")
+                      and words and words < _content_words(declared[g].get("label"))]
+            if len(set(fuller)) == 1:
+                full.setdefault(fuller[0], []).append(name)
+        out.update({names[0]: {**added[names[0]], "label": label} for label, names in full.items() if len(names) == 1})  # not one for each of its words
+    return out
+
+
 def _level(codes: list[tuple[str, str]]) -> int:
     """How wrong a record is by its findings: 2 it cannot be evaluated, 1 its logic states something else than its wording
     (`DECISIVE`), 0 neither."""
@@ -838,7 +872,8 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
     for p in requested:
         by_target.setdefault((p["kind"], p["target"]), []).append(p)
     added_entities = {n: d for n, d in patch.entities.items() if n not in part.entities}
-    added_facts = {n: d for n, d in patch.facts.items() if n not in part.facts}
+    added_facts = _whole_labels({n: d for n, d in patch.facts.items() if n not in part.facts}, part.facts,
+                                {str(r.get("id")): r for r in part.rules}, {str(r.get("id")): r for r in patch.rules if isinstance(r, dict)})
     # a declared unit that is none ("Q", the symbol of a quantity) is the defect itself, and a fact the first answer did not
     # declare is a guess of the system: the declaration of the reply replaces both
     mended = {n: d for n, d in patch.facts.items() if no_unit(part.facts.get(n)) and not no_unit(d) or n in part.guessed}
@@ -883,6 +918,13 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
         return _codes(findings, target, kind, ruleset) + [
             (severity, code) for of, asked in sorted(about) for severity, code in _codes(findings, of, "rule", ruleset) if code == asked]
 
+    def said(code: str, target: str, findings: list[dict], at: str = "") -> str | None:
+        """What a check says about a rule, if it did not say it of the first version."""
+        def first(found: list[dict]) -> str | None:
+            return next((f["message"] for f in found if f["code"] == code and f["rule"] == target and str(f["path"]).strip("/").startswith(at)), None)
+        return None if first(base_findings) else first(findings)
+
+    language = str((base_ruleset.get("document") or {}).get("language") or "").split("-")[0].lower()
     outcomes: list[dict] = []
     accepted: list[tuple[str, str, dict, list[dict]]] = []  # kind, target, the corrected record, the rules written beside it
     marks: dict[str, str] = {}  # rule -> what the reviewer is told about a correction that changed what the rule states
@@ -947,6 +989,9 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
         elif (faults := sorted({c for r in own for c in _faults(findings, str(r.get("id")), ruleset)})):
             outcome.update(outcome="rejected", reason=f"the rule written beside it ({', '.join(str(r.get('id')) for r in own)}) has "
                                                       f"{', '.join(faults[:4])}")
+        elif (value := said("value_not_stated", target, findings)) and _level(before) < 2:
+            # (a rule that could not be evaluated may be written in another unit: the finding stays on it for the reviewer)
+            outcome.update(outcome="rejected", reason=f"in the corrected rule {value}")
         elif kind == "scope" and _reach(original) != _reach(record) and (left := sorted({code for _, code in after} & SCOPE_FORM)):
             # a scope that reaches other provisions or objects than before must be right in form: half a change (the
             # whole document under the condition of a class) restricts rules the statement does not restrict
@@ -969,6 +1014,11 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
             lost = narrowed(original, record, " ¶ ".join(f(original) for f in (provision, headings) if f), own)
             changes = changed(original, record) or lost or ["provisions cited"]
             errors = sorted({code for _, code in before} & DECISIVE)
+            asked_for = {p["code"] for p in items}
+            doubt = None
+            if kind == "rule" and asked_for <= ASKS_FOR_A_CASE:
+                doubt = value and f"is not certain: {value}" or unclear(original, record, asked_for, {**(ruleset.get("facts") or {}), **base.facts}, language) \
+                    or said("condition_not_grounded", target, findings, at="when") and "adds a condition that names nothing the wording names"
             if technical(original, record, codes) and not own and not lost:
                 if hidden:
                     outcome.update(outcome="rejected", reason="the correction rewrites only how the record is documented (its "
@@ -978,7 +1028,7 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
                 else:
                     outcome.update(outcome="applied", technical=True)
                     accepted.append((kind, target, record, []))
-            elif kind == "rule" and (repairs := sorted({c for sev, c in before if sev == "invalid"})) \
+            elif kind == "rule" and not doubt and (repairs := sorted({c for sev, c in before if sev == "invalid"})) \
                     and not any(sev == "invalid" for sev, _ in after):
                 # the original has invalid logic: it can be neither evaluated nor exported, so nothing usable is lost.
                 # The correction is valid, passed every guard above (it drops no value, condition or exception, moves
@@ -989,15 +1039,15 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
                                  + ") and could not be evaluated. The correction changes the " + ", ".join(changes)
                                  + ". Confirm it against the source.")
                 accepted.append((kind, target, record, own))
-            elif kind == "rule" and not lost and not own and adds_only(original, record) and (completed := sorted(
-                    {p["code"] for p in items if p.get("confirmed", True) and p["code"] in COMPLETING})):
+            elif kind == "rule" and not doubt and not lost and not own and adds_only(original, record) and (completed := sorted(
+                    {p["code"] for p in items if p.get("confirmed", True) and p["code"] in COMPLETING} - {code for _, code in after})):
                 # the correction states more of the wording (a condition, an exception, a part of the requirement) and
                 # keeps every operand of the original: what a confirmed problem asked for, nothing reinterpreted
                 outcome.update(outcome="applied", changes=changes, completes=completed, replaced=copy.deepcopy(original))
                 marks[target] = ("Completed by a second request (" + ", ".join(completed) + "): it adds to the " + ", ".join(changes)
                                  + " and keeps every part of the first version. Confirm the addition against the source.")
                 accepted.append((kind, target, record, []))
-            elif kind == "rule" and not lost and errors and not _level(after):
+            elif kind == "rule" and not doubt and not lost and errors and not _level(after):
                 # the logic of the original states something else than its wording, by a check of the logic (`DECISIVE`);
                 # the correction no longer does, and passed every guard above. Keeping a rule known to be wrong in the
                 # draft and the right one in a suggestion would only make the reviewer do the exchange
@@ -1014,7 +1064,7 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
                 # what the record states would change: never automatically, only by the reviewer
                 outcome.update(outcome="suggested", changes=changes, suggestion=copy.deepcopy(record),
                                declarations=_declarations(record, added_entities, added_facts, base),
-                               reason=f"the correction changes the {', '.join(changes)} of the {kind}: kept as a suggestion "
+                               reason=f"the correction {doubt or 'changes the ' + ', '.join(changes) + ' of the ' + kind}: kept as a suggestion "
                                       "for the reviewer, the original stays with its findings")
 
     applied_in = {p["of"]: target for kind, target, _, _ in accepted for p in by_target.get((kind, target), []) if "of" in p}
@@ -1092,8 +1142,10 @@ def _added(part: Part, rule: dict, note: str) -> Part:
 
 def _new_statements(part: Part, wanted: list[str], spare: dict[str, dict], declined_by: dict, check) -> tuple[Part, dict[str, dict]]:
     """The rules of a reply for passages no rule stated, and what became of each passage. A rule is taken when it states
-    something of the passage no rule stated, its logic is sound and no rule of the part says the same. A passage no rule
-    cited is one finding, however many statements it makes: every sound rule of the reply is taken for it."""
+    something of the passage no rule stated, its logic is sound, no rule of the part says the same and a duty is quoted with
+    more than a "where necessary". What it leaves out of its wording (`COMPLETING`) stays on it as a finding: the reviewer has
+    more of it than of a passage without a rule. A passage no rule cited is one finding, however many statements it makes:
+    every sound rule of the reply is taken for it."""
     def unstated(findings: list[dict]) -> dict[str, int]:
         elements = [f.get("element") for f in findings if f["code"] == "uncited_normative"]
         return {t: elements.count(t) for t in wanted}
@@ -1114,10 +1166,13 @@ def _new_statements(part: Part, wanted: list[str], spare: dict[str, dict], decli
         findings, ruleset = check(replace(part, rules=[*part.rules, rule]))
         now = unstated(findings)
         stated = [t for t in about if now[t] < left[t] or t in unread]
-        faults = _faults(findings, rid, ruleset) or sorted({code for code, _ in {
+        faults = [c for c in _faults(findings, rid, ruleset) if c not in COMPLETING] or sorted({code for code, _ in {
             (f["code"], f.get("rule")) for f in findings if f["category"] == "invalid_logic"} - invalid})
+        modal = norm(model.as_dict(rule.get("reading")).get("modal")).strip(" ,.;:")
         if statement(rule) in known:
             why = f"says the same as {known[statement(rule)]}"
+        elif rule.get("type") == "requirement" and WHERE_NECESSARY.fullmatch(modal):
+            why = f"quotes no word that demands anything ({modal!r})"
         elif faults:
             why = f"has {', '.join(faults[:3])}"
         elif not stated:

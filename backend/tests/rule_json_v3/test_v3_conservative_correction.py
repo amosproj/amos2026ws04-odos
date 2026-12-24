@@ -210,8 +210,8 @@ def job(tmp_path, monkeypatch):
     return tmp_path
 
 
-def run(directory, par_1, par_2):
-    request = rx.RuleExtractionRequest(maxModelCalls=3)
+def run(directory, par_1, par_2, calls=3):
+    request = rx.RuleExtractionRequest(maxModelCalls=calls)
     state = rx.RuleExtraction.queued(request)
     result = rx.run(directory, request, state, client=Fake({"doc/par-1": par_1, PART: par_2}))
     assert result is not None, state
@@ -243,6 +243,25 @@ def test_a_suggestion_is_shown_with_its_rule_and_the_reviewer_can_take_it_over(j
     effective = rv.review3.effective_ruleset(data, {"r-2-1": taken})
     assert effective["facts"]["wartungsbuch.von_hafenbehoerde_verlangt"] == entry["suggestion"]["declarations"]["facts"]["wartungsbuch.von_hafenbehoerde_verlangt"]
     assert rv.review3.effective_ruleset(data, {})["facts"] == data["facts"]  # nothing is declared without an edit that reads it
+
+
+def test_what_a_later_extraction_read_instead_is_shown_with_the_decided_rule_and_an_edit_can_take_it_over(job):
+    """The second extraction leaves the condition out: the accepted rule stays in force, and both are there to compare.
+    (A part is read again while one of its rules is undecided, here the weight.)"""
+    run(job, answer(scopes=[SCOPE]), answer(HEATED, LOGBOOK, WEIGHT), calls=1)
+    assert {act(job, key, "accept", reason="geprüft")["state"] for key in ("scope:s-1", "r-2-1", "r-2-4")} == {"accepted"}
+    state = run(job, answer(scopes=[SCOPE]), answer(HEATED, NO_TRIGGER, WEIGHT), calls=1)
+    entry, original = state["rules"]["r-2-1"], next(r for r in rv.load_ruleset(job)[1]["rules"] if r["id"] == "r-2-1")
+    assert entry["state"] == "accepted" and original["when"] == LOGBOOK["when"]
+    [other] = entry["otherReadings"]
+    assert other["changes"] == ["conditions"] and "when" not in other["record"] and other["record"]["id"] == "r-2-1"
+    assert state["rules"]["r-2-4"]["otherReadings"] == [] and state["scopes"]["scope:s-1"]["otherReadings"] == []
+    exported = {r["id"]: r for r in rv.approved_export(job.name, job)["rules"]}
+    assert {*exported} == {"r-2-1", "r-2-4"} and exported["r-2-1"]["when"] == LOGBOOK["when"]  # a reading put aside is never in force
+    taken = act(job, "r-2-1", "accept", edited={k: v for k, v in original.items() if k != "when"})
+    assert taken["state"] == "accepted" and taken["validity"]["valid"]
+    again = run(job, answer(scopes=[SCOPE]), answer(HEATED, LOGBOOK, WEIGHT), calls=1)["rules"]["r-2-1"]
+    assert again["state"] == "accepted" and again["effectiveRule"].get("when") is None  # the edit stays, whatever a run reads
 
 
 def test_a_scope_with_an_open_finding_is_accepted_only_with_a_reason_and_the_export_names_it(job):
