@@ -1,3 +1,6 @@
-# Pinned versions of the static analysis tools of CI (not part of the application, its lockfile or its SBOM).
+# Pinned versions of the static analysis tools and pytest plugins of CI (not part of the application, its lockfile or its SBOM).
+execnet==2.1.2
 mypy==2.4.1
+pytest-timeout==2.4.0
+pytest-xdist==3.9.0
 ruff==0.17.6

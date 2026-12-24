@@ -161,28 +161,44 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/setup-backend
-        id: setup
 
-      - name: Static type check (mypy, no new findings)
+      - name: Install the CI tools
+        id: tools
         run: |
           pip install -r requirements-ci.txt
-          python scripts/typecheck.py
+          lscpu | sed -n '/^Model name/p'  # some hosted runners take twice as long as others
+
+      - name: Static type check (mypy, no new findings)
+        run: python scripts/typecheck.py
+
+      # Time limits of both test steps: a test that hangs fails by name (--timeout), and a step that takes too long stops
+      # with its slowest tests listed and fails (--session-timeout). Together they fit into the limit of the job, which
+      # would only cancel it.
 
       # The tests that use the database, on their own and strict: ODOS_REQUIRE_DATABASE=1 turns an unreachable or
       # misconfigured server into a failure instead of skips. Includes the SQL files of backend/db (fresh and upgraded
-      # database) and the backend half of the Rule JSON 3.0 review contract.
+      # database) and the backend half of the Rule JSON 3.0 review contract. One after the other: they share a database.
       - name: PostgreSQL integration tests
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pytest -m "postgres and not slow" --cov=src/odos --cov-report=
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          pytest -m "postgres and not slow" \
+            --timeout=60 --session-timeout=180 --durations=5 \
+            --cov=src/odos --cov-report=
         env:
           ODOS_REQUIRE_DATABASE: '1'
 
-      # Every other test (slow ones need real PDF files and Docling, see nightly.yml). Coverage is appended to that of
-      # the database tests, and the threshold applies to the sum.
+      # Every other test (slow ones need real PDF files and Docling, see nightly.yml), one worker for each processor of the
+      # runner (`auto` would count only the physical cores). Coverage is appended to that of the database tests, and the
+      # threshold applies to the sum.
       - name: Remaining tests and coverage threshold
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        env:
+          TIME_LIMIT: '600'  # seconds
         run: |
+          trap '[ $((SECONDS * 2)) -lt "$TIME_LIMIT" ] || echo "::warning title=Backend tests are getting slow::They took $SECONDS s of the $TIME_LIMIT s they may take. See Documentation/ci.md, Caching and run time."' EXIT
           pytest -m "not slow and not postgres" \
+            --numprocesses=logical --dist=worksteal \
+            --timeout=120 --session-timeout="$TIME_LIMIT" --durations=20 \
             --cov=src/odos --cov-append \
             --cov-fail-under=80 \
             --cov-report=xml:coverage.xml \
