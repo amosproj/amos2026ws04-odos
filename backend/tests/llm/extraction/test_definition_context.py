@@ -17,6 +17,7 @@ from odos.llm.bedrock import BedrockConfig
 from odos.llm.chunking.chunk_planner import estimate_tokens
 from odos.llm.extraction import prompt, request_context, runner
 from odos.llm.extraction.request_context import DEFINITION_TOKEN_BUDGET, document_terms, plan_chunks, prepare_chunk
+from odos.ontology_mapping.llm_context import OntologyContext
 
 
 def clause(ident, number, title, *paragraphs):
@@ -153,6 +154,133 @@ def test_a_part_that_defines_a_term_for_itself_is_given_its_own_definition():
     assert [(x["elementId"], x["status"]) for x in findings if x.get("status") == "superseded"] == [("doc/teil-1/par-1/abs-3", "superseded")]
 
 
+# ── a term defined more than once: the definition of the innermost part that holds the target ──────────────────────────
+def in_chapters(document=None, part=None, chapter=None, target="Eine Rampe muss griffig sein.", **more):
+    """A law with one part of two chapters; `document`, `part`, `chapter`: what each says a ramp is."""
+    def definitions(ident, number, scope, meaning):
+        return [clause(f"{ident}/par-{number}", number, "Begriffsbestimmungen", f"Rampe im Sinne {scope} ist {meaning}.")] if meaning else []
+    chapters = [{"id": f"doc/teil-1/kap-{k}", "type": "chapter", "number": str(k), "title": title, "children": children} for k, title, children in (
+        (1, "Begriffe des Teils", [*definitions("doc/teil-1/kap-1", "10", "dieses Teils", part), clause("doc/teil-1/kap-1/par-11", "11", "Wege", "Wege müssen frei sein.")]),
+        (2, "Bühnen", [*definitions("doc/teil-1/kap-2", "20", "dieses Kapitels", chapter), clause("doc/teil-1/kap-2/par-21", "21", "Neigung", target)]),
+        (3, "Höfe", [clause("doc/teil-1/kap-3/par-31", "31", "Neigung", target)]))]
+    return {**LAW, "structure": [{"id": "doc/teil-0", "type": "part", "number": "0", "title": "Allgemeines", "children": [
+        *definitions("doc/teil-0", "1", "dieses Gesetzes", document), clause("doc/teil-0/par-2", "2", "Neigung", target)]},
+        {"id": "doc/teil-1", "type": "part", "number": "1", "title": "Anlagen", "children": chapters}], **more}
+
+
+WIDE, MIDDLE, NEAR = "eine geneigte Fläche", "eine geneigte Fläche für Fahrzeuge", "eine geneigte Fläche vor einer Bühne"
+
+
+@pytest.mark.parametrize("defined, target, meaning", [
+    ((WIDE, MIDDLE, NEAR), "doc/teil-1/kap-2/par-21", NEAR), ((WIDE, MIDDLE, NEAR), "doc/teil-1/kap-3/par-31", MIDDLE), ((WIDE, MIDDLE, NEAR), "doc/teil-0/par-2", WIDE),
+    ((WIDE, None, NEAR), "doc/teil-1/kap-2/par-21", NEAR), ((WIDE, None, NEAR), "doc/teil-1/kap-3/par-31", WIDE),
+    ((None, MIDDLE, NEAR), "doc/teil-1/kap-2/par-21", NEAR), ((None, MIDDLE, NEAR), "doc/teil-1/kap-3/par-31", MIDDLE), ((None, None, NEAR), "doc/teil-1/kap-3/par-31", None),
+])
+def test_the_definition_of_the_innermost_part_applies_and_no_wider_or_neighbouring_one(defined, target, meaning):
+    context, findings = context_of(in_chapters(*defined), target)
+    assert [d["means"].rstrip(".") for d in context.get("definitions", [])] == ([meaning] if meaning else [])
+    ruled_out = {f["status"] for f in findings if f.get("context") == "definition"} - {"included"}
+    assert ruled_out <= {"superseded", "out_of_scope"} and len([m for m in defined if m]) - bool(meaning) == sum(
+        f["status"] in ("superseded", "out_of_scope") for f in findings if f.get("context") == "definition")
+
+
+def test_a_cited_subdivision_adds_its_meaning_beside_the_one_that_applies_and_says_what_it_is_for():
+    """"eine Höhe nach § 1 Absatz 4" next to "Höhe" of the part itself: both are needed, and which is which."""
+    legal = with_section("1a", "Regale mit einer Höhe nach § 1 Absatz 4 von mehr als 2 m brauchen einen Raum mit einer Höhe von 3 m.", part=2, title="Regale")
+    legal["structure"][0]["children"][0]["children"].append(paragraph("doc/teil-1/par-1", 4, HEIGHT))
+    legal["structure"][1]["children"].insert(0, clause("doc/teil-2/par-1b", "1b", "Begriffe", "Höhe im Sinne dieses Teils ist das lichte Maß des Raumes."))
+    context, findings = context_of(legal, "doc/teil-2/par-1a")
+    said = {d["elementId"]: d for d in context["definitions"]}
+    assert "lichte Maß des Raumes" in said["doc/teil-2/par-1b/abs-1"]["means"]
+    cited = said.get("doc/teil-1/par-1/abs-4")
+    assert cited and cited["appliesTo"] == "doc/teil-1/par-1/abs-4" and "obersten Ablage" in cited["means"]
+    assert "superseded" not in {f["status"] for f in findings if f.get("term") == "Höhe"}
+
+
+# ── the text a definition is needed for: all of it ────────────────────────────────────────────────────────────────────
+def test_a_term_used_only_in_a_table_or_in_the_text_above_a_selected_item_is_explained():
+    legal = with_section("6", "Es gelten folgende Abstände:", part=2)
+    legal["structure"][1]["children"][-1]["children"][0]["children"] = [
+        {"id": "doc/teil-2/par-6/abs-1/tab-1", "type": "table", "rows": [["Gegenstand", "Abstand"], ["Stapelkisten", "2 m"]]}]
+    assert given(legal, "doc/teil-2/par-6") == ["Stapelkisten"]
+    legal = with_section("5", "An Stapelkisten sind", part=2)
+    legal["structure"][1]["children"][-1]["children"][0]["children"] = [
+        {"id": f"doc/teil-2/par-5/abs-1/nr-{n}", "type": "number", "number": f"{n}.", "text": text} for n, text in enumerate(("Griffe,", "Schlösser anzubringen."), 1)]
+    assert given(legal, "doc/teil-2/par-5", selected=["doc/teil-2/par-5/abs-1/nr-2"]) == ["Stapelkisten"]
+
+
+@pytest.mark.parametrize("limit", ["Dies gilt nicht für Auszubildende.", "Satz 1 gilt nicht für Auszubildende.", "Dies gilt nur für Personen mit Nachweis.",
+                                   "Auszubildende bleiben außer Betracht.", "Voraussetzung ist, dass die Person einen Nachweis hat."])
+@pytest.mark.parametrize("statement", ["Als Prüfer wird eine Person bezeichnet, die Lagerkisten untersucht.",
+                                       "Unter Prüfer ist eine Person zu verstehen, die Lagerkisten untersucht."])
+def test_what_limits_a_term_at_its_place_is_given_with_it(statement, limit):
+    legal = copy.deepcopy(LAW)
+    legal["structure"][0]["children"][0]["children"][2]["text"] = f"{statement} {limit}"
+    [entry] = context_of(legal, "doc/teil-2/par-3")[0]["definitions"]
+    assert "eine Person" in entry["means"] and limit.rstrip(".") in json.dumps(entry, ensure_ascii=False)
+
+
+def test_a_scope_of_another_word_in_an_entry_is_not_the_scope_of_its_term():
+    """The entry explains a word of its own meaning "im Sinne dieser Nummer". The whole entry was taken to hold for that item
+    only, and no other provision was given the definition."""
+    for statement in ("„Lagerhalle“ ein Gebäude, in dem Waren gelagert werden; Waren im Sinne dieser Nummer sind bewegliche Sachen;",
+                      "„Lagerhalle“ ein Gebäude, in dem Waren gelagert werden; für die Zwecke dieser Nummer gelten Tiere als Waren;"):
+        legal = with_section("5", "Lagerhallen müssen beheizt sein.", part=2)
+        section = clause("doc/teil-1/par-1a", "1a", "Weitere Begriffe", "Im Sinne dieser Verordnung ist")
+        section["children"][0]["children"] = [{"id": f"doc/teil-1/par-1a/abs-1/nr-{n}", "type": "number", "number": f"{n}.", "marker": f"{n}.", "text": text}
+                                              for n, text in enumerate((statement, "„Rampe“ eine geneigte Fläche."), 1)]
+        legal["structure"][0]["children"].append(section)
+        [entry] = context_of(legal, "doc/teil-2/par-5")[0]["definitions"]
+        assert entry["term"] == "Lagerhalle" and "Waren gelagert" in entry["means"] and "appliesTo" not in entry
+
+
+@pytest.mark.parametrize("duty, told", [("Lagerhallen müssen mindestens 3 m hoch sein.", True), ("In Lagerhallen darf nicht geraucht werden.", True),
+                                        ("Sie sind jährlich zu prüfen.", False)])
+def test_a_duty_beside_a_definition_is_no_part_of_the_meaning(duty, told):
+    """It is a rule of its own provision. In the context of another one it reads like something to extract there. The report names
+    what was left out of the definition's own text."""
+    legal = with_section("5", "Lagerhallen müssen beheizt sein.", part=2)
+    legal["structure"][0]["children"].append(clause("doc/teil-1/par-1a", "1a", "Begriffe", f"Lagerhallen sind Gebäude, in denen Waren gelagert werden. {duty}"))
+    context, findings = context_of(legal, "doc/teil-2/par-5")
+    assert [d["means"] for d in context["definitions"]] == ["Gebäude, in denen Waren gelagert werden."] and duty not in json.dumps(context, ensure_ascii=False)
+    [finding] = [f for f in findings if f.get("context") == "definition"]
+    assert finding["status"] == "included" and (duty.rstrip(".") in finding.get("reason", "")) == told
+
+
+@pytest.mark.parametrize("rest, given_with_it", [("ausgenommen in Notfällen.", False), ("sofern ein Kran vorhanden ist.", False),
+                                                ("wenn sie voll sind. Satz 1 gilt nicht für Bäcker.", False), ("wenn sie voll sind. Körbe sind keine Schwerkisten.", True)])
+def test_a_name_given_in_passing_brings_no_exception_from_the_duty_it_stands_in(rest, given_with_it):
+    legal = with_section("5", "Schwerkisten sind zu kennzeichnen.", part=2)
+    legal["structure"][0]["children"].append(clause("doc/teil-1/par-1a", "1a", "Lagerung", f"Kisten über 50 kg (Schwerkisten) dürfen nur mit einem Kran bewegt werden, {rest}"))
+    [entry] = context_of(legal, "doc/teil-2/par-5")[0]["definitions"]
+    said = json.dumps(entry, ensure_ascii=False)
+    assert entry["means"] == "Kisten über 50 kg" and "Kran" not in said and "Notf" not in said and "Bäcker" not in said and ("Körbe" in said) == given_with_it
+
+
+def with_a_long_list(items):
+    legal = with_section("8", "Großlager sind in Brandabschnitte zu teilen.", part=2)
+    section = clause("doc/teil-1/par-1a", "1a", "Begriffe", "Großlager sind Lager, die mindestens einen der folgenden Tatbestände erfüllen:")
+    section["children"][0]["children"] = [{"id": f"doc/teil-1/par-1a/abs-1/nr-{k}", "type": "number", "number": f"{k}.", "marker": f"{k}.",
+                                           "text": f"Lager der Bauart {k} mit {'verschließbaren und besonders gekennzeichneten ' * 5}Türen,"} for k in range(1, items + 1)]
+    section["children"][0]["children"].append({"id": "doc/teil-1/par-1a/abs-1/txt-1", "type": "text", "text": "ausgenommen Lager unter freiem Himmel."})
+    legal["structure"][0]["children"].append(section)
+    return legal
+
+
+def test_a_long_definition_is_whole_while_there_is_room_and_never_cut_without_a_word():
+    context, findings = context_of(with_a_long_list(8), "doc/teil-2/par-8")
+    [entry] = context["definitions"]
+    assert entry["means"].count("Bauart") == 8 and "freiem Himmel" in entry["means"] and "incomplete" not in entry
+    assert [f["status"] for f in findings if f.get("context") == "definition"] == ["included"]
+    context, findings = context_of(with_a_long_list(40), "doc/teil-2/par-8")  # more than its budget
+    [entry] = context["definitions"]
+    shown = entry["means"].count("Bauart")
+    assert 0 < shown < 40 and "mindestens einen der folgenden" in entry["means"] and "freiem Himmel" in entry["means"]  # not its items alone
+    assert f"{40 - shown} of the" in entry["incomplete"]
+    [finding] = [f for f in findings if f.get("context") == "definition"]
+    assert finding["status"] == "shortened" and finding["reason"] == entry["incomplete"]
+
+
 STANDARD = {"schemaVersion": "2.0", "id": "norm", "title": "Erfundene Norm für Rührwerke", "documentType": "technical_standard", "language": "de",
             "structure": [
                 {"id": "doc/c-3", "type": "clause", "number": "3", "title": "Begriffe", "children": [
@@ -166,6 +294,25 @@ def test_a_nested_definition_is_given_by_itself_and_a_parent_does_not_bring_its_
     assert given(STANDARD, "doc/c-6") == ["bewegliche Abdeckung"]
     context, _ = context_of(STANDARD, "doc/c-5")
     assert [d["term"] for d in context["definitions"]] == ["Abdeckung"] and "ohne Werkzeug" not in json.dumps(context["definitions"], ensure_ascii=False)
+
+
+def mappings_of(terms) -> OntologyContext:
+    return OntologyContext({"id": "o"}, "urn:set", [
+        {"definitionId": t.id, "term": t.term, "names": list(t.names), "elementId": t.anchor, "elementIds": list(t.elements), "citation": "",
+         "scope": {"kind": "section" if t.governs else "document", "governsElementId": t.governs},
+         "mappings": [{"relation": "skos:closeMatch", "ontologyTerm": {"id": f"urn:{t.anchor}"}}]} for t in terms])
+
+
+@pytest.mark.parametrize("legal, target, governing, others", [
+    (in_chapters(WIDE, MIDDLE, NEAR), "doc/teil-1/kap-2/par-21", "doc/teil-1/kap-2/par-20/abs-1", {"superseded"}),
+    (in_chapters(WIDE, MIDDLE, NEAR), "doc/teil-1/kap-3/par-31", "doc/teil-1/kap-1/par-10/abs-1", {"superseded", "out_of_scope"}),
+    (STANDARD, "doc/c-6", "doc/c-3.1.1", set()),  # "bewegliche Abdeckung", not the "Abdeckung" in it
+])
+def test_the_ontology_mappings_of_a_request_are_those_of_the_definitions_that_apply(legal, target, governing, others):
+    terms = document_terms(legal)
+    context, findings = context_of(legal, target, terms=terms, ontology=mappings_of(terms))
+    assert [m["elementId"] for m in context["ontologyMappings"]] == [d["elementId"] for d in context["definitions"]] == [governing]
+    assert {f["status"] for f in findings if f["context"] == "ontology"} == {"included"} | others
 
 
 # ── the context is no source of rules ─────────────────────────────────────────────────────────────────────────────────

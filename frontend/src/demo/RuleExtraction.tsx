@@ -327,7 +327,9 @@ export function ontologyMappingsText(context: RuleExtractionPreview["ontologyCon
   if (context.definitionsState === "mapping_unreadable") return "None used: the stored ontology mapping cannot be read";
   if (context.definitionsState && context.definitionsState !== "current")
     return "None used: the definitions of this document could not be brought up to date";
-  return `${format(context.applicableMappings)} for ${format(context.definitionsWithMappings)} definitions`;
+  const unconfirmed = context.unconfirmedMappings ?? 0;
+  return `${format(context.applicableMappings)} for ${format(context.definitionsWithMappings)} definitions`
+    + (unconfirmed ? `, ${format(unconfirmed)} of them automatic and not reviewed` : "");
 }
 
 function ExtractionPreview({ jobId, onCancel, onStart }: {

@@ -291,6 +291,8 @@ def plan_request(legal, request, directory=None, budget=None):
             raise HTTPException(422, "The requested parts are not part of this document.", headers=_code("invalid_scope"))
     from odos.ontology_mapping.llm_context import load as load_mappings, stored_definitions
     definitions = stored_definitions(directory)[0] if directory is not None else None
+    if definitions and definitions.get("legalJsonSource") != "original":
+        definitions = None  # they come from the text a reviewer corrected; rules are extracted from the original (`legal`)
     return {"chunks": chunks, "previous": previous, "reviews": reviews, "skipped": skipped, "replaced": replaced,
             "eligible": eligible, "sampleArticles": sample_articles, "availableArticles": available_articles,
             "budget": budget, "scoped": scoped,
@@ -316,7 +318,7 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
                        **({"overBudget": chunk.over_budget} if chunk.over_budget else {})}
             try:
                 prepared, found = prepare_chunk(legal, chunk, config, system, ontology=ontology, terms=context["terms"])
-                sent = [f["context"] for f in found if f.get("context") in ("ontology", "definition") and f["status"] == "included"]
+                sent = [f["context"] for f in found if f.get("context") in ("ontology", "definition") and f["status"] in ("included", "shortened")]
                 planned["ontologyMappings"], planned["definitions"] = sent.count("ontology"), sent.count("definition")
                 estimate = estimate_tokens(system) + estimate_tokens(prompt.user_message(prepared.user))
                 details.append({"elementId": chunk.id, "estimatedInputTokens": estimate, "ready": True, **planned})
@@ -467,11 +469,12 @@ def _extract(directory: Path, legal: dict, request: RuleExtractionRequest, conte
         write_report(context["reviews"], snapshot / "previous-reviews.json")
         result = merge_previous(result, context["previous"], context["reviews"], legal)
     _snapshot_replaced(directory, result, context)
-    from odos.ontology_mapping.llm_context import annotate
-    record = annotate(result.header, result.rules, ontology)  # without an ontology: empty, rules.json exactly as before
-    if record:
-        if ontology is not None:
-            record["requests"] = _mapping_usage(result.report or {})
+    from odos.ontology_mapping.llm_context import annotate, load as load_mappings
+    # what the reviewer has decided by now: a mapping may have been withdrawn while the requests ran
+    record = annotate(result.header, result.rules, load_mappings(directory) if ontology is not None else None)
+    if ontology is not None:
+        record["requests"] = _mapping_usage(result.report or {})
+    if record:  # without an ontology: empty, rules.json exactly as before
         for target in (result.generation, result.report):
             if target is not None:
                 target["ontologyMapping"] = record

@@ -13,7 +13,7 @@ from odos.llm.chunking import output_budget
 from odos.llm.bedrock import BedrockConfig, BedrockConfigError, BedrockContextLimitError
 from odos.llm.chunking.chunk_planner import plan_chunks
 from odos.llm.extraction.request_context import prepare_chunk
-from odos.llm.chunking.chunk_planner import Budget, describe, source_coverage, split_target
+from odos.llm.chunking.chunk_planner import Budget, describe, lead_in, source_coverage, split_target
 from odos.llm.extraction.replay import StoredRunMismatch, reprocess
 from odos.llm.inputs.common import walk
 from odos.llm.chunking.selection import sample_groups, selected_groups
@@ -160,6 +160,22 @@ def test_the_general_points_before_the_first_section_of_a_divided_annex_reach_ev
     with patch("odos.llm.chunking.chunk_planner.LEAD_IN_TOKENS", 10):  # beyond the cap: no general point is repeated
         _, capped = plan_chunks(legal, ["doc/annex-1"], Budget(4_000))
         assert all(not set(general) & set(part.governing) for part in capped)
+
+
+TEXT, LONG = {"type": "text", "text": "Es gilt das Folgende."}, {"type": "text", "text": "Es gilt das Folgende. " * 600}
+POINT, TABLE, SECTION = {"type": "point", "number": "1", "text": "Eine Leiter ist fest."}, {"type": "table", "rows": [["Leiter", "2 m"]]}, {
+    "type": "heading", "number": "1", "title": "Leitern", "children": [TEXT]}
+
+
+@pytest.mark.parametrize("children, given, left_out", [
+    ([TEXT, POINT, POINT], [0], []), ([TEXT, TEXT, TABLE, TABLE], [0, 1], []), ([TEXT, POINT, SECTION, SECTION], [0, 1], []),
+    ([TEXT, TEXT, TEXT], [], []), ([TABLE, TABLE], [], []), ([POINT, POINT], [], []), ([], [], []),
+    ([LONG, LONG, LONG], [], []),  # running text that is too long is no lead-in either
+    ([TEXT, LONG, POINT, SECTION], [0, 2], [1]), ([LONG, TEXT, POINT], [1], [0]),  # a long one does not displace the others
+])
+def test_what_stands_before_the_first_item_section_or_table_governs_the_rest(children, given, left_out):
+    node = {"id": "x", "type": "annex", "children": [{**c, "id": str(k)} for k, c in enumerate(children)]}
+    assert lead_in(node) == ([str(k) for k in given], [str(k) for k in left_out])
 
 
 def test_an_exception_to_a_divided_annex_reaches_every_part_of_it_and_no_other_target():

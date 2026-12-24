@@ -337,7 +337,7 @@ export interface RuleExtractionPreview {
   /** Saved Rule JSON 2.0 rules (from before 3.0) that this run replaces: a copy is kept, their decisions stay with the old extraction. */
   replacedRules?: { ruleJsonVersion: string; rules: number } | null;
   /** The reviewed ontology mappings this run gives the model (null: no ontology for this document). */
-  ontologyContext?: { applicableMappings: number; definitionsWithMappings: number; excluded: Record<string, number>; definitionsState?: string } | null;
+  ontologyContext?: { applicableMappings: number; unconfirmedMappings?: number; definitionsWithMappings: number; excluded: Record<string, number>; definitionsState?: string } | null;
   /** Mappings that an update made unusable until somebody checks them (null: none). */
   ontologyUpdate?: MappingUpdate | null;
 }

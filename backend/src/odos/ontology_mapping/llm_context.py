@@ -2,10 +2,13 @@
 
 `load(directory)` collects the accepted decisions of a job that still apply (same ontology version and term, same
 definition text and scope, definitions current for the Legal JSON); pending, rejected and stale decisions never reach a
-request. `select(...)` picks, for one extraction target, only the mappings of terms the target uses (its wording or a
-heading) or defines, whose definition governs the target (its legal scope), under a token budget of its own
-(`ONTOLOGY_CONTEXT_TOKEN_BUDGET`), so the legal context budget, the chunking and the recovery are unchanged. Nothing is
-sent when a job has no ontology: the request and the system prompt are then exactly those of a run without mappings.
+request. A match the matcher accepted and nobody has reviewed is sent marked (`"confirmed": false`): a hint for a name, no
+knowledge. `select(...)` picks, for one extraction target, only the mappings of terms the target uses or defines and whose
+definition applies to it (the choice `odos.llm.extraction.request_context` has made for the definitions: the nearest
+scope, the longer term), under a token budget of its own (`ONTOLOGY_CONTEXT_TOKEN_BUDGET`), so the legal context budget,
+the chunking and the recovery are unchanged. What a term means is said by the definitions of the request, never here.
+Nothing is sent when a job has no ontology: the request and the system prompt are then exactly those of a run without
+mappings.
 
 `annotate(header, rules, context)` sets Rule JSON 3.0 `concept` (reserved for ontology mapping; consumers such as a twin
 binding may read it as an exact identifier) on an entity or fact only where all of these hold:
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -34,7 +38,6 @@ from odos.ontology_mapping.text import tokens
 log = logging.getLogger("odos.ontology_mapping")
 
 ONTOLOGY_CONTEXT_TOKEN_BUDGET = 2_000
-DEFINITION_TEXT_LIMIT = 700
 CONCEPT_KINDS = {"class": "entities", "concept": "entities", "property": "facts", "enum": "facts"}
 # uncertainty flags of a definition that concern what it means or where it applies (spans_pages and abbreviation do not)
 MEANING_UNCERTAINTY = {"scope_default", "duplicate_term", "deeming", "extension", "missing_definition_text", "ambiguous_term",
@@ -43,7 +46,7 @@ CONCEPT_POLICY = ("concept is set only for a skos:exactMatch accepted by a revie
                   "applies to the whole document and is not marked as uncertain, on the entity or fact that a definition rule "
                   "citing the definition's element defines; every other concept is removed")
 
-SYSTEM_NOTE = """ONTOLOGY MAPPINGS. `context.ontologyMappings` lists links a reviewer approved, or the matcher accepted for an unambiguous name match, between terms the document defines and an ontology the user supplied. Use them only to understand and consistently name the entities and facts of those terms. They are not legal text: never cite them, never take a condition, value or obligation from an ontology label or description, and never write `concept`. The relation says how far they agree: `skos:exactMatch` the reviewer judged them interchangeable; `skos:closeMatch` similar, not interchangeable; `skos:broadMatch` the ontology term is broader; `skos:narrowMatch` it is narrower; `skos:relatedMatch` only associated. Only an exact match is the same thing. The legal wording and its scope always prevail."""
+SYSTEM_NOTE = """ONTOLOGY MAPPINGS. `context.ontologyMappings` lists links between terms the document defines and an ontology the user supplied. A reviewer approved them, except those with `"confirmed": false`: matches by name that nobody has checked, at most a hint for a name and never knowledge about the term. Use the links only to understand and consistently name the entities and facts of those terms. They are not legal text: never cite them, never take a condition, value or obligation from an ontology label or description, and never write `concept`. The relation says how far they agree: `skos:exactMatch` the reviewer judged them interchangeable; `skos:closeMatch` similar, not interchangeable; `skos:broadMatch` the ontology term is broader; `skos:narrowMatch` it is narrower; `skos:relatedMatch` only associated. Only an exact match is the same thing. The legal wording and its scope always prevail."""
 
 
 @dataclass
@@ -60,6 +63,7 @@ class OntologyContext:
     def summary(self) -> dict:
         return {"ontology": self.ontology, "mappingSetId": self.mappingSetId, "definitionsState": self.definitionsState,
                 "applicableMappings": sum(len(e["mappings"]) for e in self.entries),
+                "unconfirmedMappings": sum(m.get("confirmed") is False for e in self.entries for m in e["mappings"]),
                 "definitionsWithMappings": len(self.entries), "excluded": dict(sorted(self.excluded.items())),
                 "contextTokenBudget": ONTOLOGY_CONTEXT_TOKEN_BUDGET}
 
@@ -124,6 +128,7 @@ def applicable_entries(accepted: list[Decision], ontology: Ontology, definitions
         name = lambda i: f"{terms[i].label} ({terms[i].curie})" if i in terms else i
         by_definition.setdefault(d.definitionId, []).append({
             "relation": d.predicate,  # its meaning is explained once, in SYSTEM_NOTE
+            **({"confirmed": False} if d.approval == "automatic" else {}),
             "ontologyTerm": {"id": term.id, "curie": term.curie, "kind": term.kind, "label": term.label,
                              **({"owner": name(term.owner)} if term.owner else {}),
                              **({"parents": [name(p) for p in term.parents]} if term.parents else {}),
@@ -144,7 +149,6 @@ def applicable_entries(accepted: list[Decision], ontology: Ontology, definitions
                         "elementId": definition["provenance"]["anchorElementId"],
                         "elementIds": definition["provenance"].get("elementIds", []),
                         "citation": definition["provenance"].get("citation"),
-                        "definitionText": _cut(definition.get("text"), DEFINITION_TEXT_LIMIT),
                         "scope": {k: definition["scope"].get(k) for k in ("kind", "governsElementId")},
                         **({"uncertainty": definition["uncertainty"]} if definition.get("uncertainty") else {}),
                         **({"validation": "ambiguous"} if (definition.get("validation") or {}).get("status") == "ambiguous" else {}),
@@ -152,34 +156,33 @@ def applicable_entries(accepted: list[Decision], ontology: Ontology, definitions
     return entries
 
 
-def _cut(text: str | None, limit: int) -> str | None:
-    if text is None or len(text) <= limit:
-        return text
-    return text[: limit - 1].rstrip() + "…"
-
+NOT_HERE = {"out_of_scope": "The term is used, but its definition governs another part of the document",
+            "superseded": "A narrower part of the document that contains the target defines the term for itself"}
 
 
 def select(context: OntologyContext | None, wording: str, framing: set[str], target_ids: set[str], supplied_ids: set[str],
-           estimate_tokens) -> tuple[list[dict], list[dict]]:
+           estimate_tokens, states: Mapping[str, str] | None = None) -> tuple[list[dict], list[dict]]:
     """(items for `context.ontologyMappings`, findings) for one target: the mappings of the terms it uses or defines,
-    whose definitions govern it, within `ONTOLOGY_CONTEXT_TOKEN_BUDGET`. A definition already in the request (target or
-    context) is referenced by its element, not repeated."""
+    whose definitions apply to it, within `ONTOLOGY_CONTEXT_TOKEN_BUDGET`. `states`: per definition what the choice of the
+    definitions came to ("unused" and the statuses of its findings); a definition it does not know is judged by its names
+    and its scope. A definition in the request (target or context) is referenced by its element."""
     if not context:
         return [], []
     items, findings, used, passage = [], [], 0, Wording(wording)
     for entry in context.entries:  # type: ignore[union-attr]
         defines_here = bool(set(entry["elementIds"] or [entry["elementId"]]) & target_ids)
-        used_here = passage.uses(entry["names"], entry.get("symbols") or ())
-        if not (defines_here or used_here):
+        state = (states or {}).get(entry["definitionId"])
+        if state is None:
+            governs = entry["scope"].get("governsElementId")
+            state = ("unused" if not passage.uses(entry["names"], entry.get("symbols") or ())
+                     else "out_of_scope" if governs is not None and governs not in framing else "given")
+        if state == "unused" and not defines_here:
             continue
-        governs = entry["scope"].get("governsElementId")
-        if governs is not None and governs not in framing and not defines_here:
-            findings.append({"context": "ontology", "definitionId": entry["definitionId"], "status": "out_of_scope",
-                             "reason": "The term is used, but its definition governs another part of the document"})
+        if state in NOT_HERE and not defines_here:
+            findings.append({"context": "ontology", "definitionId": entry["definitionId"], "status": state, "reason": NOT_HERE[state]})
             continue
         item = {k: v for k, v in entry.items() if k not in ("names", "elementIds", "symbols")}
         if entry["elementId"] in supplied_ids:
-            item["definitionText"] = None
             item["definitionSupplied"] = "target" if entry["elementId"] in target_ids else "context"
         size = estimate_tokens(json.dumps(item, ensure_ascii=False))
         finding = {"context": "ontology", "definitionId": entry["definitionId"], "elementId": entry["elementId"],
@@ -250,7 +253,7 @@ def annotate(header: dict, rules: list[dict], context: OntologyContext | None) -
         if rule.get("type") != "definition" or not isinstance(rule.get("defines"), str):
             continue
         defined = _defined_by(rule, entries)
-        exact_of = {e["definitionId"]: [m for m in e["mappings"] if m["relation"] == "skos:exactMatch"] for e in defined}
+        exact_of = {e["definitionId"]: [m for m in e["mappings"] if m["relation"] == "skos:exactMatch" and m.get("confirmed") is not False] for e in defined}
         if not any(exact_of.values()):
             continue
         name = rule["defines"]

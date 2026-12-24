@@ -33,7 +33,7 @@ TERMS = ONTOLOGY.by_id()
 
 def entry(term, *mappings, governs=None, uncertainty=None, validation=None, element="doc/s-2/p-1", names=None):
     return {"definitionId": f"def-{term.lower().replace(' ', '-')}", "term": term, "names": names or [term],
-            "elementId": element, "elementIds": [element], "citation": "§ 2", "definitionText": "…",
+            "elementId": element, "elementIds": [element], "citation": "§ 2",
             "scope": {"kind": "document" if governs is None else "part", "governsElementId": governs},
             **({"uncertainty": uncertainty} if uncertainty else {}), **({"validation": validation} if validation else {}),
             "mappings": [{"relation": rel, "ontologyTerm": {"id": NS + local, "curie": f"plant:{local}",

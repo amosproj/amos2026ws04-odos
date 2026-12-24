@@ -56,6 +56,7 @@ describe("ontologyMappingsText", () => {
   it("says how many mappings are used, or why none are", () => {
     assert.equal(ontologyMappingsText(null, format), "None (no ontology)");
     assert.equal(ontologyMappingsText({ ...base, definitionsState: "current" }, format), "3 for 2 definitions");
+    assert.equal(ontologyMappingsText({ ...base, unconfirmedMappings: 1 }, format), "3 for 2 definitions, 1 of them automatic and not reviewed");
     assert.match(ontologyMappingsText({ ...base, applicableMappings: 0, definitionsState: "stale" }, format), /could not be brought up to date/);
     assert.match(ontologyMappingsText({ ...base, applicableMappings: 0, definitionsState: "mapping_unreadable" }, format), /cannot be read/);
   });
