@@ -8,8 +8,8 @@ a fact in common proves nothing. Where that cannot be told, both stay, and an op
 |---|---|
 | says what a previous rule says, or nothing beyond it, or what several of them say together | not added: the previous rules stay |
 | says everything a draft nobody decided on says, and more | takes the draft's place under its ID, which keeps what the draft said as another reading |
-| another version of a rule that stays, which demands nothing beyond it (it applies under other conditions), or of a definition | kept with that rule as another reading |
-| another version of a rule that stays, which demands something more | added, with an open point that names the rule |
+| another version of a rule that stays, which demands nothing beyond it (in other words, under other conditions), or of a definition | kept with that rule as another reading |
+| another version of a rule that stays, which demands something more, or the same in a further case | added, with an open point that names the rule |
 | what an earlier run kept as another reading of a rule | not added again; added, with an open point, when this run states the rule as well: they are two statements |
 | a statement of its own, also from the same sentence | added; with an open point that names the earlier rule of this passage, if there is one that the run did not state again |
 | what a person rejected as wrongly extracted, said once more | not added; anything else is, whatever the rejected rule says |
@@ -219,7 +219,7 @@ class _Merge:
                 self.found.add(p.id)
                 if p.invalid and c.id not in self.invalid:
                     self.beside[c.id] = p.id, "other"
-                elif DEMAND in r.more.logic | r.more.untold and not _one_definition(c, p):
+                elif r.demands_more and not _one_definition(c, p):
                     self.beside[c.id] = p.id, "more"
                 else:
                     self.aside[c.id] = p.id, r

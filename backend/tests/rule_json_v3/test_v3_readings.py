@@ -261,10 +261,11 @@ PLAIN = rule(PLAIN_TEXT, subject="matte", require=f("matte.geprueft"), exception
 NESTED = {**PLAIN, "exceptions": [{**SHOW, "exceptions": [{"when": f("matte.mit_kindern"), "text": "es sei denn, Kinder nehmen teil", "src": "doc/par-1/abs-1"}]}]}
 
 
-@pytest.mark.parametrize("state, stays, readings", [(None, [NESTED], 1), ("accepted", [PLAIN], 1), ("extraction_error", [PLAIN, {**NESTED, "id": "r-1-revision-aaaaaaaa"}], 0)])
+@pytest.mark.parametrize("state, stays, readings", [(None, [NESTED], 1), *((x, [PLAIN, {**NESTED, "id": "r-1-revision-aaaaaaaa"}], 0) for x in ("accepted", "extraction_error"))])
 def test_what_cancels_an_exception_belongs_to_what_a_rule_says(state, stays, readings):
     """Whether children take part turned the requirement round, and the comparison did not see it: the rule without it counted
-    as the same, also when a person had rejected it for that. Of the two readings one is in force, the other is offered."""
+    as the same, also when a person had rejected it for that. It demands the check in a further case, so it is in force: in place
+    of a draft, and beside a rule that a person decided on."""
     relation = related(PLAIN_TEXT, NESTED, PLAIN)
     assert relation.same and not relation.equal and not related(PLAIN_TEXT, PLAIN, NESTED).equal
     before = ruleset(PLAIN)
