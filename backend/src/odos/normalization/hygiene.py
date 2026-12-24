@@ -23,7 +23,7 @@ from collections import defaultdict
 
 from pydantic import BaseModel, Field
 
-from odos.normalization.docling_reader import SourceItem
+from odos.normalization.docling_reader import ItemLine, SourceItem
 from odos.normalization.lang_de import CITATION_WORDS, ORDINAL_STEMS, REPEALED_MARKER, TITLE_WRAP_START
 from odos.document_model import Provenance
 from odos.normalization.source_text import revert
@@ -452,6 +452,39 @@ def _exact_highlights(it: SourceItem, segs, derived: list[SourceItem], by_ref: d
         d.highlight_boxes = got or []
 
 
+# the item is a piece of an overlap group re-ordered by `reading_order.interleaved_pieces`: every text-layer line of the
+# region belongs to exactly one item, the region is one column and the pieces follow the lines top to bottom, so the
+# reading order is the PDF's own. Its `order_flags` stay (no continuation merge across the cut, see parsing.continuation)
+# but they are no doubt about the order (`parsing.builder.apply_source_fields`).
+INTERLEAVED_ORDER_PROVEN = "reading_order_proven_by_pdf_text_layer_lines"
+
+
+def _attach_lines(items: list[SourceItem], evidence) -> None:
+    """Set `lines`: the visual PDF lines (``line_starts`` evidence) inside an item's exact line boxes, or inside its
+    Docling box(es) when the item is the whole Docling item and no other item's box overlaps it. Elsewhere nothing is
+    set: the lines of a box shared with other items prove nothing about one of them."""
+    starts = getattr(evidence, "line_starts", None) or {}
+    if not starts:
+        return
+    for it in items:
+        if it.highlight_boxes:
+            boxes = it.highlight_boxes
+        elif it.segment_count == 1 and not it.parts and not it.order_flags and "layout_box_overlap" not in it.hygiene_flags:
+            boxes = it.provenance
+        else:
+            continue
+        got: list[ItemLine] = []
+        for p in boxes:
+            b = p.bbox
+            if b is None or b.coord_origin.upper() != "BOTTOMLEFT":
+                got = []
+                break
+            for ln in starts.get(p.page_no, []):
+                if b.b - 1 <= (ln.top + ln.bottom) / 2 <= b.t + 1 and ln.left >= b.l - 2 and ln.right <= b.r + 2:
+                    got.append(ItemLine(page=p.page_no, top=ln.top, left=ln.left, marker=ln.marker, body_left=ln.body_left))
+        it.lines = got
+
+
 def _cut(orig: str, segs: list[Segment], pieces) -> tuple[list[Segment], list[tuple[int, str | None]]]:
     """The segments cut at the boundaries of the re-ordered pieces (`reading_order.interleaved_pieces`), and the
     (rank, label) of the piece of each."""
@@ -793,7 +826,7 @@ def apply_hygiene(items: list[SourceItem], page_sizes: dict[int, tuple[float, fl
                     d.hygiene_flags = [*d.hygiene_flags, "provision_text_cut_from_merged_header_by_pdf_text_layer"]
         for d, (rank, label) in zip(derived, ranks):  # re-ordered by the text layer: as reliable as a repaired item
             d.order_flags = [*d.order_flags, "layout_box_overlaps_other_item", "repaired_from_pdf_text_layer"]
-            d.hygiene_flags = [*d.hygiene_flags, "reading_order_repaired_from_pdf_text_layer"]
+            d.hygiene_flags = [*d.hygiene_flags, "reading_order_repaired_from_pdf_text_layer", INTERLEAVED_ORDER_PROVEN]
             if (it.ref, rank) in wrapped:  # only the first segment of the piece starts with that line
                 wrapped.discard((it.ref, rank))
                 d.hygiene_flags.append(WRAPPED_LINE_FLAG)
@@ -822,6 +855,7 @@ def apply_hygiene(items: list[SourceItem], page_sizes: dict[int, tuple[float, fl
             })  # fmt: skip
         ranked += [((group_of[it.ref], ranks[n][0], 0) if ranks else (k, 0, n), d) for n, d in enumerate(derived)]
     out = [d for _, d in sorted(ranked, key=lambda x: x[0])]
+    _attach_lines(out, evidence)
     report = {
         "docling_items": len(source),
         "derived_items": len(out),

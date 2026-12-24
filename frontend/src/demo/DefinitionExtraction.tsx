@@ -3,13 +3,14 @@ import { Icon } from "../components/Icon";
 import type { DemoResult } from "./fixtures";
 import "./definition-extraction.css";
 import {
-  HttpError, decideOntologyMapping, downloadOntologyMapping, getOntologyMapping, getOntologyMappingLlmContext, regenerateOntologyMapping,
+  HttpError, decideOntologyMapping, downloadOntologyMapping, getOntologyMapping, getOntologyMappingLlmContext, dismissOntologyMappingUpdate,
   removeOntologyMapping, uploadOntology,
 } from "./live";
 import {
-  type MappingDecisionRequest, type MappingLlmContext, type MappingView, type OntologySource,
+  excludedText, type MappingDecisionRequest, type MappingLlmContext, type MappingView, type OntologySource,
 } from "./ontologyMapping";
 import { MappingReview } from "./MappingReview";
+import { PageHead } from "./PageHead";
 import { Popover } from "./Popover";
 import { useReviewerName } from "./useRuleReviews";
 
@@ -42,6 +43,7 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
   const [busy, setBusy] = useState<string | null>(null);
   const [reviewer, setReviewer] = useReviewerName(); // the same remembered name as in Rule Review
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false); // asks before the ontology and its decisions are deleted
 
   const refreshContext = useCallback(async (id: number) => {
     if (!job) return;
@@ -110,8 +112,8 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
 
   const ontology = view?.ontology ?? null;
   const stored = ontology !== null;
+  const decidedCount = (view?.counts?.approved ?? 0) + (view?.counts?.rejected ?? 0) + (view?.counts?.unmappable ?? 0);
   const ready = !loading && busy === null && (session.choice === "skip" || stored);
-  const filename = result.filename ?? result.title;
   const choose = (choice: OntologyChoice) => { setError(null); onChange({ choice }); };
   const fileInput = session.choice !== "skip" && job
     ? <input ref={input} type="file" accept={ONTOLOGY_ACCEPT} hidden aria-label="Ontology file" onChange={e => upload(e.target.files?.[0])} /> : null;
@@ -124,17 +126,13 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
 
   return <main className="workspace definition-extraction">
     {header}
-    <div className="om-body">
-      <header className="om-head">
-        <div className="om-title">
-          <h1>Ontology Mapping</h1>
-          <p>Connect the legal definitions of <strong>{filename}</strong> to your ontology.</p>
-        </div>
-        {stored && job && <div className="om-head-tools">
+    <div className="page-body om-body">
+      <PageHead title="Ontology Mapping" lead="Connect the legal definitions of this document to your ontology. Rule extraction uses the accepted mappings."
+        actions={stored && job && <>
           <label className="om-reviewer mapping-reviewer" title="Your name is saved with each decision (optional)"><Icon name="user" size={16} />
             <span className="sr-only">Reviewing as</span><input value={reviewer} placeholder="Your name" onChange={e => setReviewer(e.target.value)} /></label>
           <Popover title="Ontology settings" buttonClassName="om-chip" label={<><Icon name="file" size={16} /><span>{ontology.filename}</span><Icon name="chevron-down" size={14} /></>}>
-            {() => <div className="om-settings">
+            {(close) => <div className="om-settings">
               <p className="om-settings-file"><strong>{ontology.title}</strong>
                 <span>{ontology.filename} · {ontology.format} · version {ontology.version}</span>
                 <span>{ontology.termCount} terms ({Object.entries(ontology.termKinds).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(", ")})</span></p>
@@ -143,15 +141,21 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
               {session.choice === "skip" && <p className="om-inline-note warn" role="note">A mapping is stored for this document, and rule extraction uses its accepted mappings. Remove the ontology to extract without it.</p>}
               <div className="om-settings-actions">
                 {session.choice !== "skip" && <button type="button" className="btn" disabled={busy !== null} onClick={() => input.current?.click()}><Icon name="upload" size={15} />Upload a new version</button>}
-                <button type="button" className="btn om-danger" disabled={busy !== null} onClick={() => void act("Removing…", () => removeOntologyMapping(job))}><Icon name="trash" size={15} />Remove ontology and decisions</button>
+                {!removing && <button type="button" className="btn om-danger" disabled={busy !== null} onClick={() => setRemoving(true)}><Icon name="trash" size={15} />Remove ontology and decisions</button>}
               </div>
+              {removing && <div className="alert error" role="alertdialog" aria-label="Remove the ontology?">
+                <p>This deletes the ontology of this document with every mapping and decision{decidedCount ? ` (${decidedCount} decided by a person)` : ""}. It cannot be undone.</p>
+                <div className="om-settings-actions">
+                  <button type="button" className="btn danger" disabled={busy !== null} onClick={() => { setRemoving(false); close(); void act("Removing…", () => removeOntologyMapping(job)); }}>Remove for good</button>
+                  <button type="button" className="btn" onClick={() => setRemoving(false)}>Keep it</button>
+                </div>
+              </div>}
               <p className="om-settings-note">{HOW}</p>
             </div>}
           </Popover>
-        </div>}
-      </header>
+        </>} />
       {fileInput}
-      {(loading || busy) && <p className="om-busy" role="status"><span className="om-spinner" aria-hidden="true" />{loading ? "Loading the mapping…" : busy}</p>}
+      {(loading || busy) && <p className="om-busy" role="status"><span className="om-spinner" aria-hidden="true" />{loading ? "Loading the mapping and matching it to the current definitions…" : busy}</p>}
       {error && <p className="alert error" role="alert">{error}</p>}
       {!job && <p className="om-empty-page">Process a real document first to load its extracted definitions.</p>}
 
@@ -169,7 +173,7 @@ export function DefinitionExtraction({ result, session, onChange, header, onBack
       </section>}
 
       {view?.rows && ontology && job && <MappingReview view={view} job={job} busy={busy !== null} onDecide={decide}
-        onRegenerate={() => void act("Matching again…", () => regenerateOntologyMapping(job))} />}
+        onDismissUpdate={at => void act("Saving…", () => dismissOntologyMappingUpdate(job, at))} />}
 
       {ontology && <section className="om-output" aria-labelledby="om-output-heading">
         <div><h2 id="om-output-heading">Used in rule extraction</h2><LlmContextSummary context={context} /></div>
@@ -192,15 +196,15 @@ const SOURCES = [
   ["industry", "Industry ontology", "Shared terms and concepts for your industry."],
   ["skip", "No ontology available", "Skip mapping and continue to rule extraction."],
 ] as const;
-const HOW = "Suggestions are computed from names, synonyms, descriptions and the ontology structure, without an LLM. Only an unambiguous name match is accepted automatically (never as an equivalent meaning, and you can undo it); everything else waits for you. The legal wording always prevails over the ontology.";
+const HOW = "Suggestions are computed from names, synonyms, descriptions and the ontology structure, without an LLM. A match is accepted automatically only when the names are the same and the description or the structure of the ontology supports the meaning (never as an equivalent meaning, and you can undo it); everything else waits for you. The legal wording always prevails over the ontology.";
 
 function LlmContextSummary({ context }: { context: MappingLlmContext | null }) {
   if (!context) return <p className="muted">Checking what rule extraction will receive…</p>;
-  const excluded = Object.entries(context.excluded ?? {}).filter(([, n]) => n > 0);
+  const excluded = excludedText(context.excluded ?? {});
   const mappings = context.applicableMappings ?? 0, definitions = context.definitionsWithMappings ?? 0;
   return <div role="status" aria-label="Rule extraction context">
     <p><strong>{mappings} accepted mapping{mappings === 1 ? "" : "s"}</strong> for {definitions} definition{definitions === 1 ? "" : "s"} will be given to rule extraction, only in the requests whose legal text uses the term.</p>
-    {context.definitionsState && context.definitionsState !== "current" && <p className="om-inline-note warn">The definitions are not current ({context.definitionsState}); rule extraction uses no mappings until they are.</p>}
-    {excluded.length > 0 && <p className="muted">Not used: {excluded.map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(" · ")}.</p>}
+    {context.definitionsState && context.definitionsState !== "current" && <p className="om-inline-note warn">{context.definitionsState === "mapping_unreadable" ? "The stored mapping cannot be read" : "The definitions of this document could not be brought up to date"}, so rule extraction uses no mappings.</p>}
+    {excluded && <p className="muted">Not used: {excluded}.</p>}
   </div>;
 }

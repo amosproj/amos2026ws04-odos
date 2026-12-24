@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Icon } from "./Icon";
 
 export type WorkflowStep = "document" | "definitions" | "extraction" | "review" | "validation";
@@ -22,8 +23,16 @@ export function WorkflowSteps({ current, onSelect, unavailable = {}, extracted =
   completed?: WorkflowStep[];
 }) {
   const at = STEPS.findIndex((s) => s.id === current);
+  const nav = useRef<HTMLElement>(null);
+  // on a narrow screen the steps scroll sideways: start with the current one in view
+  useEffect(() => {
+    const box = nav.current, step = box?.querySelector<HTMLElement>(".rex-step.current");
+    if (!box || !step) return;
+    const b = box.getBoundingClientRect(), s = step.getBoundingClientRect();
+    box.scrollLeft += s.left + s.width / 2 - b.left - b.width / 2;
+  }, [current]);
   return (
-    <nav className="rex-steps" aria-label="Document workflow">
+    <nav ref={nav} className="rex-steps" aria-label="Document workflow">
       <ol>
         {STEPS.map((s, i) => {
           const done = completed ? completed.includes(s.id) : i < at || (s.id === "extraction" && extracted);

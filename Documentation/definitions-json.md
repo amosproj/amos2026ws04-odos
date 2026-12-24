@@ -1,6 +1,6 @@
 # Definitions JSON 1.3 and definition extraction
 
-Status: implemented on `feature/definition-extraction` (December 2026). **Definitions JSON 1.3 is the only published and supported version**, produced by extractor 1.3.2 (section 16). Versions 1.0 to 1.2 and the extractor versions before 1.3.1 were development stages that were never released; where sections 12 to 15 or the benchmark name them, they say which stage a measurement or change belongs to. The Phase 1 benchmark and design record are in [definition-extraction-benchmark.md](definition-extraction-benchmark.md) and [definitions-json-proposal.md](definitions-json-proposal.md); section 9 lists where the implementation differs from the proposal. The frontend view is described in section 10, the context of each definition and the status of its scope in section 11, the defining expression, category and validation in section 12, and the audit rounds in sections 13 to 15.
+Status: implemented on `feature/definition-extraction` (December 2026). **Definitions JSON 1.3 is the only published and supported version**, produced by extractor 1.4.4 (section 18). Versions 1.0 to 1.2 and the extractor versions before 1.3.1 were development stages that were never released; where sections 12 to 15 or the benchmark name them, they say which stage a measurement or change belongs to. The Phase 1 benchmark and design record are in [definition-extraction-benchmark.md](definition-extraction-benchmark.md) and [definitions-json-proposal.md](definitions-json-proposal.md); section 9 lists where the implementation differs from the proposal. The frontend view is described in section 10, the context of each definition and the status of its scope in section 11, the defining expression, category and validation in section 12, and the audit rounds in sections 13 to 15.
 
 ODOS writes a `definitions.json` for every processed document: the terms the document defines, each with its verbatim definition text, scope, references and provenance. Extraction reads only the Legal JSON. It uses the document structure and regular expressions (Approach A of the benchmark). It never calls Docling again, an LLM or any other external service, and it has no new dependencies. Rule JSON 3.0 and its prompts are unchanged.
 
@@ -478,6 +478,9 @@ All checks are deterministic and give a reason, never a score.
 | `stative_passive` | "Prüfberichte sind dem Antrag beigefügt" |
 | `coordinated_subjects` | "Die Prüfanleitung und die Konformitätserklärung sind … beigefügt und sind …" |
 | `status_rule` | "Beamtinnen und Beamte der Glimmaufsicht sind Beamtinnen und Beamte des Landes" |
+| `evaluation` | "Die Sichtprüfung ist der wichtigste Schritt …": says how important the subject is, not what it is |
+| `gloss` | in a document with terminology entries, a parenthesis that only explains a word once ("Quetschen (Klemmen)") and is not used as a term afterwards |
+| `term_not_used` | "Zulässig ist ein Verfahren, wenn …", "Anträge, die verspätet eingehen, gelten als Verzicht": states a condition or an effect; the document never uses the word as a term |
 
 ### 12.4 How the defining expression is found
 
@@ -825,3 +828,46 @@ stored results stay as they are until a document is processed again or `EXTRACTO
   starts (Legal JSON sentence index), not the element of the defining sentence; without the index it is the anchor
   element as before.
 
+## 18. Hierarchies, abbreviations, deemings and sentence forms (extractor 1.4.4)
+
+Found by the end-to-end quality audit of 21 December 2026: 17 of the definitions of a technical standard were missing
+without a diagnostic. No field changed except three new `diagnostics[].reason` values (section 12.3). `extractor.version` is
+`1.4.4`, so stored results count as stale and are extracted again; an ontology mapping made on them is updated with them
+([ontology-mapping.md](ontology-mapping.md), section 6).
+
+- **Nested entries.** A terminology entry with entries below it (3.1 → 3.1.1 → 3.1.1.1) and every entry below it are
+  definitions of their own, at any depth. A parent's text never contains its children's. A heading that only groups entries
+  ("Terms relating to …") and a sentence about the group are none.
+- **Notes.** A list that continues a note belongs to the note, not to the definition.
+- **Designations of an entry.** Abbreviations, admitted terms and foreign-language names printed as lines of an entry are
+  designations and aliases of its term, not part of its text.
+- **Abbreviations in running text.** "Güte der photometrischen Verträglichkeit (GPV)" is an alias with its long form when the
+  letters are the initials of the words before it. An abbreviation of a term the document defines becomes a designation of
+  that definition. Each abbreviation is recorded once.
+- **Deemings.** "Für die Zwecke dieser R gelten als T: …" and "X gilt als T für die Zwecke dieser R" are `supplementary`
+  definitions of T. A negative deeming ("… gelten nicht als T") stays context (`exclusion`) of T: it does not say what T is.
+- **Introduction with the verb.** "Im Sinne dieses Gesetzes ist:" and the item "Nebelhändler, wer Nebel verkauft" are read as
+  one sentence. "Als X gilt, wer …", "(hereinafter: ‘X’)" and two names in one bracket ("(im Folgenden „X“ oder „Y“)": Y is an
+  alias) are read like their neighbouring forms.
+- **Names of individual things.** An abbreviation in brackets is a definition when the document uses it for a kind of thing or
+  for its own concept. It is none when it only shortens the proper name of one system, programme or organisation that exists
+  outside the document. General signs decide (a noun for a system or an institution, the capitals of a proper name, the article);
+  there is no list of names.
+- **One sentence, one reading.** A sentence of a definitions section that is no item of it ("Im Sinne dieser Verordnung ist ein Steg
+  eine Anlage, …" before the numbered items) is read like a sentence of any other provision.
+- **Further sentence forms** are a table (`forms.py`), one general form of legal or technical drafting per entry: "X liegt vor,
+  wenn …", "Unter den Begriff X fallen …", "Mit X ist … gemeint", "Als X wird … bezeichnet, das …", "Als X gelten …, die …",
+  "Räume, in denen …, sind X im Sinne dieser Verordnung", "X, das heißt …", "a berth means …", "… is referred to as a berth",
+  "References in this Act to X are references to …", "“X”, in relation to Y, means …". A form that also serves other purposes counts
+  only when the document uses the term elsewhere (`term_not_used`).
+- **Quoted terms.** An apostrophe does not end a term ("“ship’s agent” means …"), and a second quoted term in the same sentence has its
+  own meaning and the same scope ("“hull” means …, and “deck” means …"). "(referred to in this Act as the “X”)" names what precedes it;
+  when the words do not say which part that is, the definition stays `ambiguous` (`clause_designation`).
+- **Definitions that end in a list** ("X gilt als frei, wenn: a) … b) …") include the list in their defining expression.
+- **Known false positives:** a condition for a single case that uses a word of the document ("Eine Ausnahme liegt vor, wenn die Behörde
+  sie zugelassen hat") has the form of a definition ("Eine Störung liegt vor, wenn …"), and an abbreviation of an ordinary phrase in
+  brackets is recorded like a term.
+- **Known gaps:** "… bildet den X" (the meaning before the term without any defining word), a name in brackets at the end of an
+  instruction, and a term whose explanation is spread over several sentences.
+- **Not definitions by design:** recitals, forewords, introductions, notes, examples and headings. A term that is explained
+  only there is not extracted.

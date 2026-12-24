@@ -371,7 +371,7 @@ def to_finding(record: RumlEvaluationRecord, rule_text: str | None) -> Validatio
     return ValidationFinding(
         id=f"ruml:{record.ruleId}:{record.objectId}",
         ruleId=record.ruleId,
-        title=(rule_text or record.ruleId)[:160],
+        title=rule_text or record.ruleId,
         citation=None,
         status=record.validationStatus,
         explanation=record.explanation,

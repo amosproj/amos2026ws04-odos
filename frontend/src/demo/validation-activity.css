@@ -1,0 +1,47 @@
+/* Validation runs across the pages: the header indicator, the notice when a run ends elsewhere, and the card on the run's own page. */
+.run-activity-btn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid var(--info-line); border-radius: 999px; background: var(--info-bg); color: var(--accent-hover); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.run-activity-btn:hover { border-color: var(--accent); }
+.run-activity .om-pop-panel { width: min(380px, calc(100vw - 24px)); padding: 6px; }
+.run-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: min(70vh, 560px); overflow: auto; }
+.run-list > li { display: grid; gap: 4px; padding: 12px; border-radius: var(--r-sm); }
+.run-list > li + li { border-top: 1px solid var(--border); border-radius: 0; }
+.run-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.run-engine { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; }
+.run-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.run-state.is-running { color: #7DD3FC; }
+.run-state.is-completed { color: var(--accent-hover); }
+.run-state.is-failed { color: var(--danger); }
+.run-doc { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.run-twin { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.run-outcome { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+.run-progress { display: grid; gap: 6px; }
+.run-progress-text { margin: 0; overflow-wrap: anywhere; font-size: 13px; }
+.run-bar { height: 6px; overflow: hidden; border-radius: 3px; background: var(--border); }
+.run-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .3s ease; }
+.run-bar.indeterminate > span { width: 35%; animation: demo-slide 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .run-bar.indeterminate > span { animation: none; width: 100%; opacity: .5; } }
+.run-offline { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--warn); font-size: 12.5px; }
+
+.run-notices { display: contents; }
+.notices { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: grid; gap: 10px; width: min(360px, calc(100vw - 40px)); pointer-events: none; }
+.run-notice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; padding: 14px; border: 1px solid var(--info-line); border-left: 3px solid var(--accent); border-radius: var(--r-sm); background: var(--panel); box-shadow: 0 12px 32px rgba(0, 0, 0, .5); pointer-events: auto; }
+.run-notice > .icon { color: var(--accent); margin-top: 2px; }
+.run-notice.is-failed { border-color: var(--danger-line); border-left-color: var(--danger); }
+.run-notice.is-failed > .icon { color: var(--danger); }
+.run-notice .run-doc { font-weight: 500; }
+.run-notice .run-outcome { font-size: 13px; }
+.run-dismiss { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.run-dismiss:hover { background: var(--hover); color: var(--text); }
+
+.run-card { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--info-line); border-left: 3px solid var(--accent); border-radius: var(--r-sm); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+.run-card.is-failed { border-color: var(--danger-line); border-left-color: var(--danger); background: var(--danger-bg); }
+.run-card.is-failed .run-card-head strong { color: var(--danger); }
+.run-card.is-cancelled { border-color: var(--border); border-left-color: var(--muted); background: var(--panel); }
+.run-card-head { display: grid; gap: 2px; }
+.run-card-head strong { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; }
+.run-card-head small { color: var(--muted); overflow-wrap: anywhere; }
+.run-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.run-card-foot p { margin: 0; flex: 1 1 240px; font-size: 13px; }
+@media (max-width: 900px) { .run-activity-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

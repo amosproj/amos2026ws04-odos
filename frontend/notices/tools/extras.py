@@ -8,7 +8,7 @@ import images
 UPSTREAM_NPM = [("@napi-rs/canvas-", "Brooooooklyn/canvas"), ("@rolldown/binding-", "rolldown/rolldown"), ("saxes", "lddubeau/saxes")]
 # a package of a monorepo, whose tarball ships no license file: the repository's root LICENSE at the commit the registry records as gitHead for exactly this version
 UPSTREAM_NPM_COMMIT = {("@napi-rs/wasm-runtime", "1.2.6"): ("napi-rs/napi-rs", "4fff029f67693d08be0ff16818eb9ead2637a99e")}
-UPSTREAM_PY = {("docling", "2.143.0"): ("docling-project/docling", "v2.143.0"), ("latex2mathml", "3.81.1"): ("roniemartinez/latex2mathml", "3.81.1")}
+UPSTREAM_PY = {("docling", "2.143.1"): ("docling-project/docling", "v2.143.1"), ("kernels", "0.19.3"): ("huggingface/kernels", "v0.19.3"), ("latex2mathml", "3.81.1"): ("roniemartinez/latex2mathml", "3.81.1")}
 PY_HEADERS = {"psycopg": "psycopg/__init__.py", "psycopg-binary": "psycopg_binary/__init__.py", "defusedxml": "defusedxml/__init__.py"}
 STANDARD = [  # (SPDX ids, file in the image's /usr/share/common-licenses)
     (["MPL-2.0"], "MPL-2.0"), (["Apache-2.0"], "Apache-2.0"), (["GPL-2.0-only", "GPL-2.0-or-later"], "GPL-2"), (["GPL-3.0-only", "GPL-3.0-or-later"], "GPL-3"),

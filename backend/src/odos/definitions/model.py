@@ -27,7 +27,7 @@ SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "odos-definition
 SCHEMA_ID = "https://github.com/amosproj/amos2026ws04-odos/schemas/odos-definitions/1.3/definitions.schema.json"
 VERSION = "1.3"
 EXTRACTOR_NAME = "odos.definitions"
-EXTRACTOR_VERSION = "1.3.3"  # raise when the extraction rules change: older results then count as stale
+EXTRACTOR_VERSION = "1.4.4"  # raise when the extraction rules change: older results then count as stale
 APPROACH = "legal-json-structure+regex"
 
 Kind = Literal["list_item", "provision", "sentence", "parenthetical", "term_entry", "symbol", "module", "deeming"]
@@ -42,7 +42,7 @@ ValidationStatus = Literal["confirmed", "ambiguous"]
 ValidationReason = Literal["clause_designation", "tautological_designation", "elliptical_antecedent", "missing_definiens", "amending_text"]
 DiagnosticReason = Literal["negated_antecedent", "part_of_term", "variant_qualifier", "abbreviation_of_name", "name_of_symbol",
                            "designation_of_other", "no_antecedent", "role_assignment", "stative_passive", "coordinated_subjects",
-                           "status_rule"]
+                           "status_rule", "evaluation", "gloss", "term_not_used"]
 Certainty = Literal["explicit", "structural", "lexical", "candidate"]
 ContextType = Literal[
     # meaning-changing context

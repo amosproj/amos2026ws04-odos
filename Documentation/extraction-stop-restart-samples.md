@@ -10,7 +10,7 @@ docker compose up --build -d
 
 ## Test a small part first
 
-Open LLM Rule Extraction, then Preview Rule Extraction. Document scope offers:
+Open LLM Rule Extraction, then "Choose what to extract". Document scope offers:
 
 - 1 sample: up to 4 randomly selected eligible articles / § provisions in one chunk (default for testing)
 - 3 samples: up to 12 randomly selected eligible articles / § provisions in groups of four

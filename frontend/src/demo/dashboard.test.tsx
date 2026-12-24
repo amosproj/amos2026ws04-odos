@@ -72,6 +72,8 @@ const choose = async (file: File) => {
   Object.defineProperty(input, "files", { value: [file], configurable: true });
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
 };
+/** A document is on screen: its workflow steps are there. */
+const opened = () => host.querySelector(".rex-steps") !== null;
 const pdf = (name = "Neu.pdf") => new File(["%PDF-1.7"], name, { type: "application/pdf" });
 const tick = async (ms = 1000) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await settle(); };
 
@@ -103,20 +105,20 @@ describe("processing an upload", () => {
 
     await tick(); // the first poll: extracting
     expect(text()).toContain("Analyzing document structure…");
-    expect(text()).not.toContain("Back to documents"); // not complete: no result yet
+    expect(opened()).toBe(false); // not complete: no result yet
     expect(host.querySelector(".pdf-stub")).toBeNull();
 
     await click("Refresh"); // reloads the list ...
     expect(backend.count("GET /api/documents")).toBe(2);
     expect(text()).toContain("Analyzing document structure…"); // ... while the job runs on
     expect(host.querySelector('[role="progressbar"]')).not.toBeNull();
-    expect(button("Open Alt.pdf")?.disabled).toBe(true); // nothing else can be opened meanwhile
+    expect(button("Open Alt.pdf")?.disabled).toBe(false); // the other documents stay usable meanwhile
 
     await tick(); // normalizing
     expect(text()).toContain("Preparing structured legal data…");
-    expect(text()).not.toContain("Back to documents");
+    expect(opened()).toBe(false);
     await tick(); // completed
-    expect(text()).toContain("Back to documents");
+    expect(opened()).toBe(true);
     expect(host.querySelector(".pdf-stub")?.getAttribute("data-url")).toBe("blob:test");
     expect(backend.count("POST")).toBe(1);
     expect(backend.calls.findIndex((c) => c.includes("/files/"))).toBeGreaterThan(backend.calls.lastIndexOf("GET /api/jobs/new1")); // results only after the last poll
@@ -140,7 +142,7 @@ describe("processing an upload", () => {
     await tick();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Processing failed");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("The PDF could not be processed.");
-    expect(text()).not.toContain("Back to documents");
+    expect(opened()).toBe(false);
     expect(backend.count("POST")).toBe(1); // nothing retried by itself
     await click("Try again");
     expect(backend.count("POST")).toBe(2);
@@ -153,13 +155,13 @@ describe("reopening a stored document", () => {
     await mount();
     expect(text()).toContain("Alt.pdf");
     await click("Open Alt.pdf");
-    expect(text()).toContain("Back to documents");
+    expect(opened()).toBe(true);
     expect(host.querySelector(".pdf-stub")?.getAttribute("data-url")).toBe("blob:test"); // the stored PDF
     expect(backend.count("POST")).toBe(0);
     expect(backend.calls).toContain("GET /api/jobs/a/pdf");
     expect(backend.calls).toContain("GET /api/jobs/a/files/document.json");
 
-    await click("Back to documents");
+    await click("Documents");
     expect(text()).toContain("Document library");
     expect(text()).toContain("Anders.pdf");
     expect(backend.count("GET /api/documents")).toBe(2); // the list is read again
@@ -173,7 +175,7 @@ describe("reopening a stored document", () => {
     backend.pdfAnswer = () => json({ detail: "The original PDF is no longer available." }, 404);
     await mount();
     await click("Open Alt.pdf");
-    expect(text()).not.toContain("Back to documents");
+    expect(opened()).toBe(false);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Alt.pdf could not be opened. The original PDF is no longer available.");
     expect(button("Open Alt.pdf")?.disabled).toBe(false); // and the user can try again or delete it
   });
@@ -315,7 +317,7 @@ describe("uploads with identical file names", () => {
     const backend = fakeBackend(three());
     await mount();
     await press(byLabel("Open Gesetz.pdf (earlier upload")); // the first earlier one in the list: id b
-    expect(text()).toContain("Back to documents");
+    expect(opened()).toBe(true);
     expect(backend.calls).toContain("GET /api/jobs/b/pdf");
     expect(backend.calls.filter((c) => c.includes("/pdf"))).toHaveLength(1);
     expect(backend.count("POST")).toBe(0);

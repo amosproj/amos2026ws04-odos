@@ -6,7 +6,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { Icon, type IconName } from "../components/Icon";
 import type { ReviewClass, ReviewConcern, ReviewReason, RuleFinding } from "./live";
-import type { RuleItem } from "./ruleResults";
+import { invalidIssues, type RuleItem } from "./ruleResults";
 import {
   COMPARISON, MODALITY_LABEL, dependencies3, durationText, entityLabel, factLabel, factSymbol, factUnit, incomingDerogations, isFormula,
   literalText, mathTokens3, relSymbol, scopeParts, targetProblem, targetedRules, unitText, type MathToken, type RuleSet3Context,
@@ -406,7 +406,7 @@ export const CLASS_UI: Record<ReviewClass, { label: string; icon: IconName; text
     text: "A check found something that may be a defect of the extraction. Each reason below says what; the rule may still be right." },
   requires_judgement: { label: "Requires human judgement", icon: "user",
     text: "The rule states what the text states, and the text leaves something to a person (a judgement, wording without logic, an assumption, content outside the extraction). This is not a defect." },
-  invalid: { label: "Invalid", icon: "braces", text: "The rule is not valid Rule JSON 3.0 within its rule set and cannot be accepted until it is corrected." },
+  invalid: { label: "Not valid Rule JSON 3.0", icon: "braces", text: "It cannot be accepted yet. Correct it with Edit, or reject it if the passage is not an operative rule." },
 };
 /** What one finding means: a possible defect, a person's judgement, an assumption, missing context, a provision outside the selection. */
 export const CONCERN_LABEL: Record<ReviewConcern, string> = {
@@ -415,7 +415,8 @@ export const CONCERN_LABEL: Record<ReviewConcern, string> = {
 };
 const CONCERN_ORDER: ReviewConcern[] = ["potential_issue", "missing_context", "not_selected", "assumption", "external", "judgement"];
 
-function Findings({ findings, reasons, cls }: { findings: RuleFinding[]; reasons?: ReviewReason[]; cls?: ReviewClass | null }) {
+/** What the checks found. `issues`: why the record is not valid Rule JSON 3.0 within its rule set, which outweighs its class. */
+function Findings({ findings, reasons = [], cls, issues }: { findings: RuleFinding[]; reasons?: ReviewReason[]; cls?: ReviewClass | null; issues: string[] | null }) {
   const { onShowInPdf } = useContext(ViewContext);
   const go = (path: string) => {
     const at = document.querySelector(`[data-r3-path="${CSS.escape(path)}"]`);
@@ -427,16 +428,18 @@ function Findings({ findings, reasons, cls }: { findings: RuleFinding[]; reasons
       {f.element && onShowInPdf && <PdfLink element={f.element} />}
     </span>
   );
-  if (cls && reasons) {
-    const ui = CLASS_UI[cls];
-    const invalid = findings.filter((f) => f.category === "invalid_logic"); // a scope's own invalid findings (a rule's are in its validity)
+  const shown = issues ? "invalid" : cls;
+  if (shown) {
+    const ui = CLASS_UI[shown];
+    const invalid = findings.filter((f) => f.category === "invalid_logic" && !issues?.includes(f.message)); // a scope's own invalid findings (a rule's are its `issues`)
     const sorted = [...reasons].sort((a, b) => CONCERN_ORDER.indexOf(a.concern) - CONCERN_ORDER.indexOf(b.concern));
     return (
-      <div className={`r3-findings r3-class ${cls}`} aria-label="Review classification">
+      <div className={`r3-findings r3-class ${shown}`} aria-label="Review classification">
         <p className="r3-class-head"><Icon name={ui.icon} size={16} /><strong>{ui.label}</strong>{reasons.length > 0 && <span className="r3-muted"> · {reasons.length} reason{reasons.length === 1 ? "" : "s"}</span>}</p>
         <p className="r3-class-text">{ui.text}</p>
-        {(sorted.length > 0 || invalid.length > 0) && (
+        {(sorted.length > 0 || invalid.length > 0 || issues) && (
           <ul>
+            {issues?.map((i) => <li key={i} className="r3-finding invalid_logic"><span className="r3-badge">Invalid</span><code>{i}</code></li>)}
             {invalid.map((f, i) => <li key={`i${i}`} className="r3-finding invalid_logic"><span className="r3-badge">Invalid</span><span>{f.message}</span>{links(f)}</li>)}
             {sorted.map((f, i) => (
               <li key={i} className={`r3-finding ${f.category} concern-${f.concern}`}>
@@ -551,7 +554,7 @@ export function Rule3View({ rule, onSelectRule, onShowInPdf }: { rule: RuleItem;
             <ul>{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
           </div>
         )}
-        <Findings findings={findings} reasons={rule.reasons} cls={rule.reviewClass} />
+        <Findings findings={findings} reasons={rule.reasons} cls={rule.reviewClass} issues={invalidIssues(rule)} />
       </div>
     </ViewContext.Provider>
   );
@@ -660,7 +663,7 @@ export function ScopeView({ scope, onSelectRule, onShowInPdf }: { scope: RuleIte
             ? <p className="r3-muted">{entry ? "No rule of this set is governed by this scope." : "Which rules it governs is known once the review state is loaded."}</p>
             : <p className="r3-affected">{affected.map((id, i) => <span key={id}>{i ? ", " : ""}<RuleLink id={id} /></span>)}</p>}
         </Part>
-        <Findings findings={findings} reasons={scope.reasons?.map((f) => ({ ...f, path: scopeRelative(f.path) }))} cls={scope.reviewClass} />
+        <Findings findings={findings} reasons={scope.reasons?.map((f) => ({ ...f, path: scopeRelative(f.path) }))} cls={scope.reviewClass} issues={invalidIssues(scope)} />
       </div>
     </ViewContext.Provider>
   );

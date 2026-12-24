@@ -1,16 +1,18 @@
 // The RUML part of the validation step (experimental, Issue #145): engine state, the explicit external mapping (and an
 // optional twin schema to check it against), the backend's check of all inputs with the withheld mapping entries, and a
-// run with its progress. The rule source and the twin are chosen above it, on the shared validation step.
+// start of a run. The rule source and the twin are chosen above it, on the shared validation step; the run is followed by
+// `validationJobs`, whichever page is open.
 import { useEffect, useRef, useState } from "react";
-import { MappingProposals } from "./MappingProposals";
+import { MappingProposals, type ProposalWork } from "./MappingProposals";
 import { Icon } from "../../components/Icon";
 import { readJsonFile } from "../jsonFiles";
 import { getOntologyMapping } from "../live";
 import type { OntologyInfo } from "../ontologyMapping";
 import {
-  checkRumlInputs, getRumlResult, getRumlRun, rumlProblem, rumlStatus, startRumlValidation, watchRumlRun,
-  type ExportPlan, type MappingIssue, type RuleSetChoice, type RumlApiStatus, type RumlInputs, type RumlRun, type RumlRunResult, type RunInputs, type SavedProposal,
+  checkRumlInputs, rumlProblem, rumlStatus, startRumlValidation,
+  type ExportPlan, type MappingIssue, type RuleSetChoice, type RumlApiStatus, type RumlInputs, type RunInputs, type SavedProposal,
 } from "./rumlApi";
+import { useValidationJobs, type RunDocument } from "../validationJobs";
 import "./ruml.css";
 
 export interface RumlChoice {
@@ -18,13 +20,13 @@ export interface RumlChoice {
   schemaFile: File | null;
   /** which rules of the document are validated; approved unless the experimental draft option is chosen */
   ruleSet: RuleSetChoice;
-  /** the run started from these choices, while it is unfinished (resumed when the step is opened again) */
-  runId: string | null;
   /** the planSha256 of a partial approved export the user confirmed; only ever set by the user's click */
   acknowledged: string | null;
+  /** the mapping proposals under review */
+  proposals: { current: ProposalWork | null };
 }
 
-export const newRumlChoice = (): RumlChoice => ({ mappingFile: null, schemaFile: null, ruleSet: "approved", runId: null, acknowledged: null });
+export const newRumlChoice = (): RumlChoice => ({ mappingFile: null, schemaFile: null, ruleSet: "approved", acknowledged: null, proposals: { current: null } });
 
 type Problem = { message: string; code?: string; issues?: MappingIssue[]; exportPlan?: ExportPlan | null };
 
@@ -143,16 +145,20 @@ export function MappingSummaryView({ inputs }: { inputs: RunInputs }) {
   );
 }
 
-export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = [], onResult }: {
+export function RumlValidationPanel({ document, rules, twinFile, choice, savedProposals = [] }: {
+  /** the document the run is started from */
+  document: RunDocument | null;
   /** the rule source: a document's rules (the panel adds which: approved or draft), an uploaded Rule JSON file, or none */
   rules: { jobId: string } | { file: File } | null;
   twinFile: File | null;
   choice: RumlChoice;
   /** the mapping proposals saved with the document */
   savedProposals?: SavedProposal[];
-  onResult: (result: RumlRunResult) => void;
 }) {
+  const runs = useValidationJobs();
   const mappingInput = useRef<HTMLInputElement>(null);
+  // back on this step with decisions that are not applied yet: they are shown, not folded away
+  const reviewing = useRef(Object.keys(choice.proposals.current?.decisions ?? {}).length > 0 && !choice.proposals.current?.reviewed).current;
   const schemaInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<RumlApiStatus | null>(null);
   const [statusProblem, setStatusProblem] = useState<Problem | null>(null);
@@ -163,19 +169,18 @@ export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = 
   const [checked, setChecked] = useState<RunInputs | null>(null);
   const [checkProblem, setCheckProblem] = useState<Problem | null>(null);
   const [checking, setChecking] = useState(false);
-  const [run, setRun] = useState<RumlRun | null>(null);
+  const [starting, setStarting] = useState(false);
   const [runProblem, setRunProblem] = useState<Problem | null>(null);
   const [acknowledged, setAcknowledged] = useState<string | null>(choice.acknowledged);
   // a partial approved export waiting for the user's decision (from the input check or the mapping proposals)
   const [plan, setPlan] = useState<{ plan: ExportPlan; changed: boolean } | null>(null);
   const [jobOntology, setJobOntology] = useState<OntologyInfo | null>(null);
   const changedPlan = useRef<string | null>(null); // the new plan of a 409, still to be confirmed
-  const watching = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    let live = true;
-    rumlStatus().then((s) => { if (live) setStatus(s); }, (e) => { if (live) setStatusProblem(rumlProblem(e)); });
-    return () => { live = false; watching.current?.abort(); };
+    const left = new AbortController(), { signal } = left;
+    rumlStatus(signal).then((s) => { if (!signal.aborted) setStatus(s); }, (e) => { if (!signal.aborted) setStatusProblem(rumlProblem(e)); });
+    return () => left.abort();
   }, []);
 
   useEffect(() => { Object.assign(choice, { mappingFile, schemaFile, ruleSet, acknowledged }); }, [choice, mappingFile, schemaFile, ruleSet, acknowledged]);
@@ -186,9 +191,9 @@ export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = 
   useEffect(() => {
     setJobOntology(null);
     if (!jobId) return;
-    let live = true;
-    getOntologyMapping(jobId).then((v) => { if (live) setJobOntology(v.ontology); }, () => undefined);
-    return () => { live = false; };
+    const left = new AbortController(), { signal } = left;
+    getOntologyMapping(jobId, signal).then((v) => { if (!signal.aborted) setJobOntology(v.ontology); }, () => undefined);
+    return () => left.abort();
   }, [jobId]);
 
   // a document's rules are validated as approved unless the draft option was chosen; there is no silent fallback. A
@@ -206,61 +211,43 @@ export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = 
   };
   // the backend checks every input whenever one changes: before a run, and even without an engine
   useEffect(() => {
-    setChecked(null); setCheckProblem(null);
+    setChecked(null); setCheckProblem(null); setChecking(false);
     if (!source || !twinFile || !mappingFile) return;
-    let live = true;
+    const left = new AbortController(), { signal } = left; // the check takes seconds on large inputs: a changed input or a left page ends it
     setChecking(true);
-    checkRumlInputs({ rules: source, twin: twinFile, mapping: mappingFile, schema: schemaFile })
-      .then((c) => { if (live) setChecked(c); }, (e) => { if (!live) return; const p = rumlProblem(e); if (!exportRefused(p)) setCheckProblem(p); })
-      .finally(() => { if (live) setChecking(false); });
-    return () => { live = false; };
+    checkRumlInputs({ rules: source, twin: twinFile, mapping: mappingFile, schema: schemaFile }, signal)
+      .then((c) => { if (!signal.aborted) setChecked(c); }, (e) => { if (signal.aborted) return; const p = rumlProblem(e); if (!exportRefused(p)) setCheckProblem(p); })
+      .finally(() => { if (!signal.aborted) setChecking(false); });
+    return () => left.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ruleKey, twinFile, mappingFile, schemaFile]);
 
-  const follow = async (id: string) => {
-    watching.current?.abort();
-    const controller = new AbortController();
-    watching.current = controller;
-    choice.runId = id;
-    try {
-      const done = await watchRumlRun(id, setRun, { signal: controller.signal });
-      choice.runId = null;
-      if (done.status === "failed") { setRunProblem({ message: `The RUML validation failed: ${done.error?.message ?? "unknown error"}`, code: done.error?.code }); return; }
-      onResult(await getRumlResult(id));
-    } catch (e) {
-      if (!controller.signal.aborted) { choice.runId = null; setRunProblem(rumlProblem(e)); }
-    }
-  };
-
-  // a run started earlier from the same choices: follow it again
-  useEffect(() => {
-    if (choice.runId) getRumlRun(choice.runId).then(() => follow(choice.runId!), () => { choice.runId = null; });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const start = async () => {
-    if (!source || !twinFile || !mappingFile) return;
-    setRunProblem(null);
+    if (!source || !twinFile || !mappingFile || !document || !runs) return;
+    setRunProblem(null); setStarting(true);
     try {
-      const started = await startRumlValidation({ rules: source, twin: twinFile, mapping: mappingFile, schema: schemaFile });
-      setRun(started);
-      await follow(started.id);
+      runs.trackRuml(document, await startRumlValidation({ rules: source, twin: twinFile, mapping: mappingFile, schema: schemaFile }));
     } catch (e) {
       const p = rumlProblem(e);
       if (!exportRefused(p)) setRunProblem(p);
-    }
+    } finally { setStarting(false); }
   };
 
   const pick = async (next: File | undefined, set: (f: File | null) => void, input: HTMLInputElement | null) => {
     if (!next) return;
     setFileProblem(null);
-    try { await readJsonFile(next); set(next); choice.runId = null; setRun(null); setRunProblem(null); }
+    try { await readJsonFile(next); set(next); setRunProblem(null); }
     catch (e) { setFileProblem(e instanceof Error ? e.message : String(e)); if (input) input.value = ""; }
   };
 
-  const running = run !== null && (run.status === "queued" || run.status === "running");
-  const ready = status?.engine.state === "available" && !!checked && !running;
-  const missing = !rules ? "a Rule JSON 3.0 source" : !twinFile ? "a digital twin" : !mappingFile ? "an external mapping" : null;
+  const running = runs?.jobs.some((j) => j.engine === "ruml" && j.status === "running" && j.document.id === document?.id) ?? false;
+  const engineReady = status?.engine.state === "available";
+  const ready = engineReady && !!checked && !running && !starting && !!document;
+  // what a run still needs, in the order it is chosen in
+  const missing = !rules ? "Extract the rules of this document first, or upload a Rule JSON 3.0 file." : !twinFile ? "Choose a digital twin (step 2)."
+    : plan && ruleSet === "approved" ? "Decide above whether to validate only the exportable rules." : !mappingFile ? "Choose a mapping file, or generate and review a mapping."
+      : checking ? "The inputs are being checked…" : checkProblem ? "The inputs do not fit together yet; the reason is shown above."
+        : status && !engineReady ? "The RUML engine is not available in this installation." : null;
 
   return (
     <section className="ruml-panel" aria-labelledby="ruml-heading">
@@ -270,20 +257,20 @@ export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = 
       {rules && "jobId" in rules && (
         <fieldset className="ruml-ruleset">
           <legend>Rules to validate</legend>
-          <label><input type="radio" name="ruml-rule-set" value="approved" checked={ruleSet === "approved"} onChange={() => { setRuleSet("approved"); choice.runId = null; setRun(null); }} />
+          <label><input type="radio" name="ruml-rule-set" value="approved" checked={ruleSet === "approved"} onChange={() => { setRuleSet("approved"); }} />
             {" "}Approved rules <small>accepted in Rule Review, accepted edits included; pending and rejected rules are not validated</small></label>
-          <label><input type="radio" name="ruml-rule-set" value="draft" checked={ruleSet === "draft"} onChange={() => { setRuleSet("draft"); setPlan(null); choice.runId = null; setRun(null); }} />
+          <label><input type="radio" name="ruml-rule-set" value="draft" checked={ruleSet === "draft"} onChange={() => { setRuleSet("draft"); setPlan(null); }} />
             {" "}Draft rules <span className="ruml-experimental">Experimental</span> <small>the extraction as it is, not reviewed</small></label>
           {ruleSet === "draft" && <p className="alert warn" role="status"><strong>Draft rules.</strong> These rules have not been reviewed or approved. The results do not describe approved rules and are not a compliance assessment.</p>}
           {ruleSet === "approved" && acknowledged && !plan && (
             <p className="muted" role="status">Partial export confirmed: the rules it leaves out are not validated.{" "}
-              <button className="btn small" type="button" onClick={() => { setAcknowledged(null); choice.runId = null; setRun(null); }}>Withdraw</button></p>
+              <button className="btn small" type="button" onClick={() => { setAcknowledged(null); }}>Withdraw</button></p>
           )}
         </fieldset>
       )}
       {plan && ruleSet === "approved" && (
         <PartialExportConfirm plan={plan.plan} changed={plan.changed}
-                              onConfirm={(sha) => { changedPlan.current = null; setAcknowledged(sha); setPlan(null); choice.runId = null; setRun(null); setRunProblem(null); }} />
+                              onConfirm={(sha) => { changedPlan.current = null; setAcknowledged(sha); setPlan(null); setRunProblem(null); }} />
       )}
 
       <div className="ruml-files">
@@ -306,35 +293,28 @@ export function RumlValidationPanel({ rules, twinFile, choice, savedProposals = 
       {(() => {
         const proposals = (
           <MappingProposals rules={source} twinFile={twinFile} schemaFile={schemaFile} jobOntology={jobOntology} saved={savedProposals}
+                            kept={choice.proposals} draftKey={document ? `mapping:${document.id}` : undefined}
                             onExportRefused={exportRefused}
                             onUse={(mapping, inferred) => {
                               setMappingFile(mapping); if (inferred && !schemaFile) setSchemaFile(inferred);
-                              choice.runId = null; setRun(null); setRunProblem(null);
+                              setRunProblem(null);
                             }} />
         );
         // with a mapping chosen, the proposals and their saved reviews stay one click away
-        return mappingFile ? <details className="ruml-proposals-again"><summary>Mapping proposals and saved reviews</summary>{proposals}</details> : proposals;
+        return mappingFile ? <details className="ruml-proposals-again" open={reviewing}><summary>Mapping proposals and saved reviews</summary>{proposals}</details> : proposals;
       })()}
 
       {checking && <p role="status">Checking rules, twin and mapping…</p>}
       {checkProblem && <div className="alert error" role="alert"><p>{checkProblem.message}</p><Issues issues={checkProblem.issues} /></div>}
       {checked && <MappingSummaryView inputs={checked} />}
 
-      {run && running && (
-        <div className="ruml-progress" role="status" aria-live="polite">
-          <span>{run.status === "queued" ? "Waiting for the RUML engine…" : `Validating rule ${Math.min(run.progress.done + 1, run.progress.total)} of ${run.progress.total}${run.progress.currentRule ? ` (${run.progress.currentRule})` : ""}…`}</span>
-          <div className="ruml-progress-track"><div className="ruml-progress-fill" style={{ width: `${run.progress.total ? (run.progress.done / run.progress.total) * 100 : 0}%` }} /></div>
-        </div>
-      )}
       {runProblem && <div className="alert error" role="alert"><p>{runProblem.message}</p><Issues issues={runProblem.issues} /></div>}
-
-      <div className="twin-actions">
-        <button className="btn primary" type="button" disabled={!ready} onClick={start}
-                title={missing ? `Choose ${missing} first` : status?.engine.state !== "available" ? "The RUML engine is not available" : undefined}>
-          {running ? "Validating…" : "Run RUML validation"}
+      <div className="cv-run-row">
+        <button className="btn primary" type="button" disabled={!ready} onClick={() => void start()} aria-describedby={missing ? "ruml-missing" : undefined}>
+          {running ? "Validation is running…" : starting ? "Starting…" : "Run RUML validation"}
         </button>
+        {missing && !running && <p className="cv-missing" id="ruml-missing"><Icon name="info" size={15} />{missing}</p>}
       </div>
-      {missing && <p className="muted">Choose {missing} to check the inputs.</p>}
     </section>
   );
 }

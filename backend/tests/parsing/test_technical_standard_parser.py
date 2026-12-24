@@ -543,8 +543,9 @@ def test_numbered_paragraphs_keep_their_numbers_only_when_the_numbering_continue
     d = Doc(1).h("ISO 9900050:2090", 1).h("1 Scope", 1).x("1.1 This part covers the first matter in general terms.", 1)
     d.x("1.2 This part also covers the second matter of the series.", 1).x("5.7 A stray number that continues nothing at all.", 1)
     m = parse(d, tmp_path)[0]
-    paras = [e for e in m.of_type(T.CLAUSE) if "numbered_paragraph" in e.uncertainty_reasons]
+    paras = [e for e in m.of_type(T.CLAUSE) if "numbered_paragraph_continues_clause_numbering" in e.hygiene_flags]
     assert [e.number for e in paras] == ["1.1", "1.2"] and all(e.title is None for e in paras)
+    assert not any(e.uncertain for e in paras)  # the numbering confirms them: not flagged for review
     assert "5.7 A stray" in next(e for e in m.of_type(T.TEXT)).content_text
 
 
@@ -647,7 +648,7 @@ def test_part_prefixed_numbering_inline_paragraph_numbers_and_amendment_foreword
     assert [f.title for f in m.of_type(T.FOREWORD)] == ["Nationales Vorwort", "Europäisches Vorwort", "Europäisches Vorwort zur Änderung A11"]
     assert by["760"].parent_id == "doc" and by["760.1"].parent_id == by["760"].id and by["761"].parent_id == "doc"  # no "1 Scope"
     assert by["761.3.2"].parent_id == by["761.3"].id
-    paras = [e for e in m.of_type(T.CLAUSE) if "numbered_paragraph" in e.uncertainty_reasons]
+    paras = [e for e in m.of_type(T.CLAUSE) if "numbered_paragraph_continues_clause_numbering" in e.hygiene_flags]
     assert [e.number for e in paras] == ["761.3.2.1", "761.3.2.2", "761.3.2.3", "761.3.2.4", "761.3.2.5", "761.3.2.6"] and all(e.parent_id == by["761.3.2"].id for e in paras)
     bare = by["761.3.2.5"]  # a number alone on its line: the paragraph below belongs to it
     assert bare.content_text == "" and [m.by_id()[c].type for c in bare.children_ids] == [T.TEXT]
@@ -772,7 +773,7 @@ def test_a_lone_number_followed_by_a_sentence_is_a_numbered_paragraph_not_a_term
     d.h("3.1 general", 1).x("3.1.1", 1).x("This sentence is a paragraph, not a term.", 1)
     m = parse(d, tmp_path)[0]
     para = by_number(m)["3.1.1"]
-    assert para.title is None and "numbered_paragraph" in para.uncertainty_reasons
+    assert para.title is None and "numbered_paragraph_continues_clause_numbering" in para.hygiene_flags and not para.uncertain
 
 
 # ---- document variants: drafts, amendments, corrigenda, supplements, pre-standards ------------------------------------------------------

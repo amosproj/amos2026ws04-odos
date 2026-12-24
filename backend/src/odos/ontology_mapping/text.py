@@ -16,7 +16,7 @@ jedes alle sich auch nur so the a an of and or to in on at for with by from as i
 that these those which who whose
 """.split())
 # light inflection endings (German plural and case endings, English plural); longest first
-_SUFFIXES = ("innen", "ern", "en", "er", "es", "ies", "e", "s", "n")
+_SUFFIXES = ("innen", "ern", "ies", "en", "er", "es", "e", "s", "n")
 
 
 def fold(text: str) -> str:
@@ -35,16 +35,26 @@ def split_identifier(text: str) -> str:
 
 @lru_cache(maxsize=65536)
 def stem(word: str) -> str:
+    """The same key for every inflection of a word. Endings are taken off until none is left, because the base form can
+    itself end like an inflection: Hersteller/Herstellers, Funktion/Funktionen, person/persons."""
     if word.isdigit() or len(word) <= 3:
         return word
     # German umlaut plurals (Raum/Räume): both sides get the same key, so the vowel change does not matter
     word = word.replace("ae", "a").replace("oe", "o").replace("ue", "u")
     if word.endswith("ungen") and len(word) > 7:  # Rohrleitungen -> Rohrleitung, the same key as the singular
         return word[:-2]
+    while (shorter := _without_ending(word)) != word:
+        word = shorter
+    return word
+
+
+def _without_ending(word: str) -> str:
+    if word.endswith("niss"):  # Ereignisse -> Ereigniss -> Ereignis
+        return word[:-1]
     for suffix in _SUFFIXES:
         if word.endswith(suffix) and len(word) - len(suffix) >= 3:
-            if suffix == "s" and word[-2] in "su":  # Geschoss, class, Haus, status: no plural ending
-                break
+            if suffix == "s" and word[-2] in "siu":  # Geschoss, class, Haus, status, Ereignis, basis: no plural ending
+                return word
             return word[: -len(suffix)] + ("y" if suffix == "ies" else "")
     return word
 
@@ -53,6 +63,27 @@ def tokens(text: str, *, keep_stopwords: bool = False) -> tuple[str, ...]:
     """Stemmed tokens of a label, identifier or sentence."""
     words = fold(split_identifier(text)).split()
     return tuple(stem(w) for w in words if keep_stopwords or w not in STOPWORDS)
+
+
+# function words of one of the two languages only: "in" and "an" are words of both
+_GERMAN = frozenset("der die das und oder ein eine einer eines einem einen mit von vom fuer zur zum ist sind wird werden im auf den dem des bei nach durch als".split())
+_ENGLISH = frozenset("the a and or of with for that which who is are by to at from on".split())
+
+
+def language(text: str) -> str | None:
+    """"de" or "en" by its function words; None when they do not tell."""
+    words = fold(text).split()
+    german, english = sum(w in _GERMAN for w in words), sum(w in _ENGLISH for w in words)
+    return "de" if german > english else "en" if english > german else None
+
+
+_PRIVATIVE = re.compile(r"\b(?:(?:nicht|non-?|un)(\w{5,})|(\w{5,})(?:los|frei|less|free)(?:e[nmrs]?)?)\b", re.I)
+
+
+def privatives(text: str) -> set[str]:
+    """What the words of a text say is absent, as tokens: "fensterloser" -> fenster, "nichtleitend" -> leitend,
+    "non-metallic" -> metallic."""
+    return {t for m in _PRIVATIVE.finditer(text) for t in tokens(m.group(1) or m.group(2))}
 
 
 def key(text: str) -> str:

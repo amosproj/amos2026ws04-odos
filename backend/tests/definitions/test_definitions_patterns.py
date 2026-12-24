@@ -10,6 +10,8 @@ EMBEDDED = [  # (sentence, language, expected (term, rule))
     ("Inselbetreiber ist, wer ein Inselnetz betreibt.", "de", ("Inselbetreiber", "ist-wer")),
     ("Nebelleitungen im Sinne dieses Gesetzes sind unterirdische Rohre, durch die Nebel geleitet wird.", "de", ("Nebelleitungen", "im-sinne")),
     ("Für Zwecke dieser Verordnung ist Betreiber auch, wer eine Anlage vermietet.", "de", ("Betreiber", "im-sinne-pre")),
+    ("Im Sinne dieses Gesetzes ist Nebelhändler, wer Nebel verkauft.", "de", ("Nebelhändler", "im-sinne-pre")),
+    ("Als kleiner Nebelhändler gilt, wer weniger als zwei Kannen im Jahr verkauft.", "de", ("kleiner Nebelhändler", "als-gilt")),
     ("Bei der internen Nebelprüfung handelt es sich um das Verfahren, bei dem der Hersteller selbst prüft.", "de",
      ("internen Nebelprüfung", "handelt-es-sich")),
     ("„Nebelwart“ bezeichnet eine Person, die Nebelleitungen wartet.", "de", ("Nebelwart", "quoted-bezeichnet")),
@@ -26,6 +28,9 @@ EMBEDDED = [  # (sentence, language, expected (term, rule))
     ("‘Fog pipe’ shall mean a pipe that carries fog.", "en", ("Fog pipe", "means")),
     ("In this clause, a sample is a quantity of fog taken from a pipe.", "en", ("sample", "in-this-clause")),
     ("The Commission (hereinafter ‘the Agency’) keeps the register.", "en", ("Agency", "hereinafter")),
+    ("Each harbour shall appoint a person trained in fog detection (hereinafter: ‘fog warden’).", "en", ("fog warden", "hereinafter")),
+    ("In this section “fog bank” means a dense layer of fog above water.", "en", ("fog bank", "means")),
+    ("Boats may sail only under a written permission of the harbour (a “fog permit”).", "en", ("fog permit", "quoted-designation")),
     ("Fog is a suspension of water droplets in air.", "en", ("Fog", "copula")),
 ]
 NOT_DEFINITIONS = [

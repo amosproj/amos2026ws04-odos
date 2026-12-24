@@ -38,6 +38,6 @@ Troubleshooting:
 - MBO structure fragmented, EU fine: the backend image was built without fonts-liberation; rebuild with docker compose up --build.
 - Backend unhealthy: docker compose logs backend
 - Slow first extraction: models may still be downloading; check backend logs.
-- Exit code 137/process killed: increase Docker memory and retry.
+- A document fails with "needs more memory than this server has available": Docling's child process was killed for lack of memory; the backend keeps running. Increase Docker memory or split the PDF (Documentation/large-document-processing.md).
 
 Verification: the images build (frontend: TypeScript check and build; backend: pip check) and all three services start healthy on Docker Desktop (Apple silicon). The MBO and Regulation (EU) 2023/1230 were processed through the API, stored in PostgreSQL and restored after a backend restart, and the backend test suite passes in the backend image (the PostgreSQL tests need the odos_test database, see Documentation/database-poc.md). After starting, process representative German and EU PDFs and check JSON downloads and highlights.

@@ -10,6 +10,7 @@ import pytest
 from conftest import fake_pipeline, upload, wait_for
 from fastapi.testclient import TestClient
 from synthetic_domains import SCHOOL_LEGAL, SCHOOL_ONTOLOGY
+from test_mapping_refresh import made_by_an_earlier_version
 
 import odos.api
 import odos.rule_extraction_jobs as rx
@@ -325,6 +326,23 @@ def test_a_formula_symbol_is_used_where_it_is_written_as_a_word_of_its_own(symbo
 def test_a_one_letter_name_that_is_no_symbol_is_still_not_looked_up():
     items, _ = select(context(entry("q")), "Der Abstand q muss mindestens 40 mm betragen.", set(), {"x"}, set(), estimate)
     assert items == []
+
+
+# ── a document of an earlier ODOS version ──────────────────────────────────────────────────────────────────────────────
+
+
+def test_an_extraction_started_right_after_an_update_sends_the_same_requests_as_before_it(api, tmp_path):
+    client, job_id, recorder = api
+    review(client, job_id)
+    before = extract(client, job_id)
+    sent = sorted((r["target"], r["system"], r["user"]) for r in recorder.requests)
+    recorder.requests.clear()
+    made_by_an_earlier_version(tmp_path / "jobs" / job_id)
+    (tmp_path / "jobs" / job_id / RULE_JSON).unlink()
+    after = extract(client, job_id)  # no preview, no mapping page
+    assert sorted((r["target"], r["system"], r["user"]) for r in recorder.requests) == sent
+    assert after["rules"] == before["rules"] and after["entities"] == before["entities"]
+    assert after["_generation"]["ontologyMapping"]["applicableMappings"] == 2
 
 
 # ── automatic acceptance in the real extraction run ─────────────────────────────────────────────────────────────────────

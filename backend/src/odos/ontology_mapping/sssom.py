@@ -3,7 +3,9 @@ mapping set: a TSV file with an embedded YAML metadata block (`#`-prefixed lines
 
 Subject: the legal definition (`odosdef:<definition id>`); object: the ontology term (its CURIE in the ontology's
 namespace). The predicate says how the ontology term relates to the legal term: `skos:broadMatch` the ontology term is
-broader, `skos:narrowMatch` it is narrower. Reviewed pairs carry `semapv:ManualMappingCuration` and the reviewer; a
+broader, `skos:narrowMatch` it is narrower. `mapping_justification` says who established a pair: a person who chose the term
+or its relation (`semapv:ManualMappingCuration`), a person who approved or rejected a suggestion as it was
+(`semapv:MappingReview`), both with the reviewer, or the matcher alone (`semapv:LexicalMatching`, without a reviewer); a
 rejected pair is a negated mapping (`predicate_modifier: Not`); a definition the reviewer found no fitting term for is
 mapped to `sssom:NoTermFound` (with `skos:relatedMatch`, the weakest relation: not even a related term). Decisions
 made on an earlier version of the definition or of the ontology term are left out: they are not part of the current
@@ -35,14 +37,16 @@ BUILTIN = {"skos": "http://www.w3.org/2004/02/skos/core#", "semapv": "https://w3
            "xsd": "http://www.w3.org/2001/XMLSchema#", "sssom": "https://w3id.org/sssom/"}
 NO_TERM_FOUND = "sssom:NoTermFound"
 PREDICATES = {"skos:exactMatch", "skos:closeMatch", "skos:broadMatch", "skos:narrowMatch", "skos:relatedMatch"}
-JUSTIFICATIONS = {"semapv:ManualMappingCuration", "semapv:LexicalMatching", "semapv:LexicalSimilarityThresholdMatching",
+JUSTIFICATIONS = {"semapv:ManualMappingCuration", "semapv:MappingReview", "semapv:LexicalMatching", "semapv:LexicalSimilarityThresholdMatching",
                   "semapv:CompositeMatching", "semapv:StructuralMatching", "semapv:UnspecifiedMatching"}
 # the sources and the tool are the same for every mapping of a set: they are written once, in the metadata block
 COLUMNS = ["subject_id", "subject_label", "predicate_id", "predicate_modifier", "object_id", "object_label", "object_type",
            "mapping_justification", "mapping_date", "reviewer_label", "similarity_score", "similarity_measure",
            "subject_match_field", "object_match_field", "match_string", "comment"]
 REQUIRED = ("subject_id", "predicate_id", "object_id", "mapping_justification")
-SIMILARITY_MEASURE = "ODOS staged matcher: max(normalized label equality, token/character-trigram Dice, documented names, description) + structural evidence"
+SIMILARITY_MEASURE = ("ODOS staged matcher: max(normalized label equality, token/character-trigram Dice, documented names, description, "
+                      "definition text) + structural evidence")
+AUTOMATIC = "Accepted automatically: equal names, supported by the description or the structure of the ontology; not reviewed by a person."
 _CURIE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*:[^\s]*$")
 _MATCH_FIELDS = {"label": "rdfs:label", "local_name": "rdfs:label", "synonym": "skos:altLabel",
                  "description_lead_term": "rdfs:comment", "description_gloss": "rdfs:comment", "description": "rdfs:comment"}
@@ -94,15 +98,18 @@ def records(state: dict, ontology: Ontology, definitions: dict, *, include_candi
         d = Decision.model_validate(raw)
         if outdated(d, ontology, definitions):
             continue  # made on another version of the definition or term: not part of the current set
+        candidate = next((c for c in suggestions.get(d.definitionId, {}).get("candidates", []) if c["objectId"] == d.objectId), None)
+        automatic = d.approval == "automatic"
+        as_suggested = d.origin == "suggestion" and candidate is not None and candidate["suggestedPredicate"] == d.predicate
         subject = {"subject_id": f"odosdef:{d.definitionId}", "subject_label": by_definition[d.definitionId]["term"]["original"],
-                   "mapping_justification": "semapv:LexicalMatching" if d.approval == "automatic" else "semapv:ManualMappingCuration", "mapping_date": d.decidedAt[:10],
-                   "reviewer_label": d.reviewer, "comment": d.comment}
+                   "mapping_justification": "semapv:LexicalMatching" if automatic else "semapv:MappingReview" if as_suggested
+                   else "semapv:ManualMappingCuration", "mapping_date": d.decidedAt[:10], "reviewer_label": "" if automatic else d.reviewer,
+                   "comment": " ".join(x for x in (AUTOMATIC if automatic else d.comment, _scope_note(by_definition[d.definitionId])) if x)}
         if d.objectId is None:  # the reviewer found no fitting term
             curie_map["sssom"] = BUILTIN["sssom"]
             rows.append({**subject, "predicate_id": "skos:relatedMatch", "object_id": NO_TERM_FOUND})
             continue
         decided.add((d.definitionId, d.objectId))
-        candidate = next((c for c in suggestions.get(d.definitionId, {}).get("candidates", []) if c["objectId"] == d.objectId), None)
         rows.append({**subject, "predicate_id": d.predicate or "skos:relatedMatch", "predicate_modifier": "Not" if d.status == "rejected" else "",
                      **obj(d.objectId), "similarity_score": candidate["score"] if candidate else None,
                      "similarity_measure": SIMILARITY_MEASURE if candidate else ""})
@@ -123,10 +130,16 @@ def records(state: dict, ontology: Ontology, definitions: dict, *, include_candi
                              "subject_match_field": _SUBJECT_FIELDS.get(best.get("subjectField") or "", ""),
                              "object_match_field": _MATCH_FIELDS.get(best.get("objectField") or "", ""),
                              "match_string": best.get("matched") or "",
-                             "comment": "Machine candidate, not reviewed. Evidence: " + "; ".join(
-                                 sorted({e["measure"] for e in c["evidence"]}))})
+                             "comment": " ".join(x for x in ("Machine candidate, not reviewed. Evidence: " + "; ".join(
+                                 sorted({e["measure"] for e in c["evidence"]})) + ".", _scope_note(by_definition[definition_id])) if x)})
     rows.sort(key=lambda r: (r["subject_id"], r["object_id"], r["predicate_id"], r.get("predicate_modifier", "")))
     return rows, dict(sorted(curie_map.items()))
+
+
+def _scope_note(definition: dict) -> str:
+    """A definition for a part of the document only: the mapping holds for the term in that part."""
+    governs = (definition.get("scope") or {}).get("governsElementId")
+    return f"The definition applies only to {governs}." if governs else ""
 
 
 def _legal_sha(definitions: dict) -> str:
@@ -138,8 +151,9 @@ def metadata(state: dict, ontology: Ontology, definitions: dict, curie_map: dict
     version = hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"curie_map": curie_map, "mapping_set_id": state["mappingSetId"], "mapping_set_version": version,
             "mapping_set_title": f"Legal definitions to {ontology.title}",
-            "mapping_set_description": "Reviewed correspondences between the definitions of one legal document (subject) and the "
-                                       "terms of one ontology (object), created with ODOS. A reviewed mapping is not a legal "
+            "mapping_set_description": "Correspondences between the definitions of one legal document (subject) and the terms of one "
+                                       "ontology (object), created with ODOS. mapping_justification tells mappings a person "
+                                       "established or reviewed from those accepted automatically. A mapping is not a legal "
                                        "interpretation and not an executable rule.",
             "license": os.environ.get(LICENSE_ENV, "").strip() or UNSPECIFIED_LICENSE, "sssom_version": SSSOM_VERSION,
             "mapping_tool": "odos.ontology_mapping", "mapping_tool_version": MATCHER_VERSION,

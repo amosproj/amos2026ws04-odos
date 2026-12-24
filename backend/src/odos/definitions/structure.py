@@ -13,6 +13,7 @@ Every candidate keeps the exact text ranges ([start, end) of a node's `text`) it
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import takewhile
 from typing import NamedTuple
@@ -26,15 +27,18 @@ SYMBOLS_TITLE = re.compile(r"^\s*(?:Symbole|Symbols?|Formelzeichen|Abkürzungen|
 DEFINITIONS_INTRO = re.compile(
     r"(?:gelten\s+(?:die\s+)?folgenden?\s+Begriffsbestimmungen|gelten\s+folgende\s+Begriffe|bezeichnet\s+der\s+Ausdruck\s*:?\s*$|"
     r"bezeichnen?\s+die\s+(?:Begriffe|Ausdrücke)\s*:?\s*$|(?:^|[.]\s+)(?:\d{1,2}\s*)?Im\s+Sinne\s+(?:dieses|dieser)\s+\w+\s+(?:ist|sind|bezeichnet)\s*:?\s*$|"
+    r"\b(?:bedeute[nt]|sind|ist)\s+im\s+Sinne\s+(?:dieses|dieser)\s+\w+\s*:\s*$|"  # "Ferner bedeuten im Sinne dieses Gesetzes:"
     r"following\s+(?:terms\s+and\s+)?definitions\s+(?:shall\s+)?apply|following\s+terms\s+(?:shall\s+)?apply|"
-    r"following\s+(?:symbols|abbreviated terms)\s+(?:shall\s+)?apply|gelten\s+die\s+folgenden\s+(?:Symbole|Formelzeichen))", re.I)
+    r"following\s+(?:symbols|abbreviated terms|abbreviations)\s+(?:shall\s+)?apply|gelten\s+die\s+folgenden\s+(?:Symbole|Formelzeichen))", re.I)
 LEADING_QUOTED = re.compile(rf"^\s*{patterns.QUOTED_TERM}\s*(?P<rest>.*)$", re.S)
 ARTICLE_QUOTED = re.compile(rf"^\s*(?:Eine?|Der|Die|Das|A|An|The)\s+{patterns.QUOTED_TERM}\s*,?\s*(?:ist|sind|bezeichnet|is|are|means)\b")
 AUSDRUCK = re.compile(r"\bbezeichnet\s+der\s+Ausdruck\s+[„\"“](?P<t>[^“”\"]+)[“”\"]")
 LABEL = re.compile(r"^\s*(?P<t>[A-ZÄÖÜ][^:;,.()]{0,60}?)\s*(?:\((?P<abbr>[^\s()]{1,12})\)\s*)?:\s*(?P<rest>.*)$", re.S)  # "X (XY): …"
 # "Nachtstunde jede Stunde …" in a list whose other items read "Mondlicht: …": the label without its colon, before a determiner
 BARE_LABEL = re.compile(r"^\s*(?P<t>[A-ZÄÖÜ][\w-]*(?:\s+(?:oder|und)\s+[A-ZÄÖÜ][\w-]*)?)\s+(?P<d>(?:jede[rsnm]?|alle|der|die|das|ein|eine|einer|eines)\s)")
-DEEMED_LIST = re.compile(r"\b(?:gelten|gilt)\s+als\s+[A-ZÄÖÜ][\w-]*\s*:?\s*$")
+# "Im Sinne dieses Gesetzes ist:" with its items ("Betreiber, wer …"): the introduction holds the verb of each item
+VERB_LEAD = re.compile(rf"{patterns.SCOPE_LEAD_DE}\s+(?:ist|sind)(?=\s*:?\s*$)", re.I)
+DEEMED_LIST = re.compile(r"\b(?:gelten|gilt)\s+als\s+(?P<t>(?:[a-zäöüß]+\s+)?[A-ZÄÖÜ][\w-]*)\s*:?\s*$")
 DASH_ITEM = re.compile(r"^\s*[—–\-•]\s+")
 SYMBOL_TABLE_HEAD = re.compile(r"^(?:symbol|formelzeichen|kurzzeichen|zeichen|abkürzung|abbreviation|term|begriff)$", re.I)
 OPEN_END = re.compile(r"(?:\b(?:wer|die|der|das|den|dem|deren|dessen|wenn|soweit|sofern|und|oder|sowie|insbesondere|who|which|that|"
@@ -49,6 +53,11 @@ NOTE_TYPES = {"note", "example"}
 # a note or example that the parser left as ordinary text ("Anmerkung 1 zum Begriff: …", "Note 1 to entry: …", "EXAMPLE: …")
 NOTE_LABEL = re.compile(r"^\s*(?:Anmerkung|ANMERKUNG|Note|NOTE|Beispiel|BEISPIEL|Example|EXAMPLE)(?:\s+\d+)?"
                         r"(?:\s+(?:zum\s+(?:Begriff|Eintrag)|to\s+entry))?\s*:")
+# the title of a heading that groups terminology entries ("Allgemeine Begriffe", "Terms relating to …"): not a term
+# ("general contractor" is one)
+GROUP_TITLE = re.compile(r"\b(?:Begriffe|Benennungen|Definitionen|Definitions)\b|^\W*(?:Allgemeines|General|Terms)\W*$|"
+                         r"^\W*(?:Allgemeines|(?:\w+\s+)?Terms)\s+(?:relating|related|concerning|used|specific|zu|für|for)\b|"
+                         r"^\W*(?:General|Basic|Common|Fundamental|Other|Further|Specific)\s+terms\b", re.I)
 LIST_TYPES = {"number", "point", "letter", "item", "listItem", "dashItem", "subpoint"}
 # the scope kind of a governing unit by its Legal JSON type (other provisions: "paragraph")
 UNIT_KINDS = {"annex": "annex", "clause": "clause", "article": "paragraph", "section": "paragraph", "paragraph": "paragraph",
@@ -181,8 +190,16 @@ class Document:
         return any(self.type(a) in SKIPPED_TYPES for a in [eid, *self.ancestors(eid)])
 
     def explanatory(self, eid: str) -> bool:
-        """A note or example (typed, or labelled in its text): explanatory, never the source of a normative definition."""
-        return bool(NOTE_LABEL.match(self.text(eid))) or any(self.type(a) in NOTE_TYPES for a in [eid, *self.ancestors(eid)])
+        """A note or example (typed, or labelled in its text) or an item of the list one opens: explanatory, never the
+        source of a normative definition."""
+        return bool(NOTE_LABEL.match(self.text(eid))) or any(self.type(a) in NOTE_TYPES or self._continues_note(a) for a in [eid, *self.ancestors(eid)])
+
+    def _continues_note(self, eid: str) -> bool:
+        """An item of the list that a note before it opens ("NOTE 1 The guard may" and the sibling items "— act alone, …")."""
+        if self.type(eid) not in LIST_TYPES:
+            return False
+        opener = next((x for x in self.preceding_siblings(eid) if self.type(x) not in LIST_TYPES), None)
+        return opener is not None and self.type(opener) in NOTE_TYPES and not semantics.ENDED.search(self.text(opener))
 
     def following_siblings(self, eid: str) -> list[str]:
         siblings = self.children.get(self.parent.get(eid), [])
@@ -244,16 +261,25 @@ class Extractor:
         for eid in d.order:  # technical-standard entries outside a titled unit
             if d.type(eid) == "definition" and eid not in in_units and not d.skipped(eid):
                 in_units.update(d.subtree(eid))
-                found += self.term_entry(eid, d.parent[eid] or eid)
+                found += self.entries(eid, d.parent[eid] or eid)
         for eid in d.order:
             if not d.skipped(eid) and d.type(eid) == "table" and d.nodes[eid].get("rows"):
                 found += self.symbol_table(eid)
         from odos.definitions import formulas  # formulas builds on this module's index
         self.equations = formulas.equations(d)
         found += formulas.symbols(d, self.equations, self.unit_of)
+        read: dict[str, list[Part]] = {}  # what the readers of the units have used
+        for part in (p for c in found for p in c.parts):
+            read.setdefault(part.element_id, []).append(part)
+
+        def by_unit(eid: str, start: int, end: int) -> bool:
+            """A sentence the reader of its unit made nothing of ("Im Sinne dieser Verordnung ist ein X …") is read like
+            one of any other provision."""
+            return eid in in_units and (any(p.start < end and start < p.end for p in read.get(eid, ())) or any(a in read for a in d.ancestors(eid)))
+
         for eid in d.order:
             if not d.skipped(eid) and d.type(eid) != "table" and d.text(eid) and not d.explanatory(eid):
-                found += self.embedded(eid, eid in in_units)
+                found += self.embedded(eid, by_unit)
         return deduplicate(found, d)
 
     # ── definition units ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -278,11 +304,13 @@ class Extractor:
     def item(self, eid: str, unit: str, symbols: bool) -> list[Candidate]:
         d = self.d
         kind = d.type(eid)
-        if kind == "definition":
-            return self.term_entry(eid, unit)
         own = d.text(eid)
-        if kind in NOTE_TYPES or kind == "table" or not own:
+        if kind == "definition" or (kind == "clause" and d.title(eid) and not own):
+            return self.entries(eid, unit)
+        if kind in NOTE_TYPES or kind == "table":
             return []
+        if not own:  # a level of the hierarchy without words of its own: the items are below it
+            return [c for child in d.children.get(eid, []) if d.type(child) != "text" for c in self.item(child, unit, symbols)]
         if DEFINITIONS_INTRO.search(own) and not LEADING_QUOTED.match(own) and not AUSDRUCK.search(own):
             # an introduction ("Es bezeichnen die Begriffe:"): its children are the items
             return [c for child in d.children.get(eid, []) for c in self.item(child, unit, symbols)]
@@ -322,21 +350,61 @@ class Extractor:
             c = Candidate(clean_term(m.group("t")), "list_item", eid, "dedicated", rules=["bare-label"], unit_id=unit)
             self.attach(eid, c)
             return [c]
-        if DEEMED_LIST.search(own) and d.children.get(eid):
-            # "Für Zwecke dieser Richtlinie gelten als Geräte" + a list: each listed term is a deemed definition
+        if hit := self.completes_lead(eid):
+            c = Candidate(clean_term(hit.term), "list_item", eid, "dedicated", rules=["lead-verb"], flags=list(hit.flags), unit_id=unit)
+            self.attach(eid, c)
+            c.after = own.index(hit.term) + len(hit.term)
+            return [c]
+        if (m := DEEMED_LIST.search(own)) and d.children.get(eid):
+            # "Für Zwecke dieser Richtlinie gelten als Geräte" + a list: the list says what else the term covers, and
+            # each listed term is a deemed definition
             listed = [c for child in d.children[eid] for c in self.item(child, unit, False)]
             if listed:
-                return listed
+                c = Candidate(clean_term(m.group("t")), "deeming", eid, "dedicated", rules=["deemed-list"], flags=["deeming"], unit_id=unit)
+                self.attach(eid, c)
+                c.definiens = c.parts[1:]
+                return [c, *listed]
         return self.provision(eid, unit)
+
+    def completes_lead(self, eid: str) -> patterns.Hit | None:
+        """What an item defines that is only a sentence together with its introduction ("Im Sinne dieses Gesetzes ist:" and
+        "Betreiber, wer …"): the inverted sentence forms read the two as one."""
+        d = self.d
+        before = (d.parent[eid], *(x for x in d.preceding_siblings(eid) if d.type(x) not in LIST_TYPES))
+        lead = next((m.group(0) for x in before if x and (m := VERB_LEAD.search(d.text(x)))), None)
+        if lead is None or d.type(eid) not in LIST_TYPES:
+            return None
+        hits = patterns.embedded(f"{lead} {d.text(eid)}", "de", inside_unit=False)
+        return next((h for h in hits if h.rule in ("im-sinne-pre", "scoped-inverted") and h.term in d.text(eid)), None)
 
     def labelled_list(self, eid: str) -> bool:
         """Whether most other items of the list `eid` stands in read "Label: …"."""
         others = [x for x in self.d.children.get(self.d.parent.get(eid), []) if x != eid and self.d.type(x) == self.d.type(eid)]
         return len(others) >= 2 and 2 * sum(bool(LABEL.match(self.d.text(x))) for x in others) > len(others)
 
+    def entries(self, eid: str, unit: str) -> list[Candidate]:
+        """A numbered, titled node of a terminology clause and the entries below it, at any depth. The node is an entry
+        itself when it states a meaning of its own; a heading that only groups entries ("3.1 Terms relating to …") is
+        none, and one whose text is a sentence about the group is no definition either."""
+        d = self.d
+        nested = [x for x in d.children.get(eid, []) if self.is_entry(x)]
+        own = [x for x in [eid, *d.children.get(eid, [])] if d.text(x) and (x == eid or d.type(x) == "text") and not d.explanatory(x)]
+        # marked as an entry by the parser, nothing below it, and not the heading of a list ("the following abbreviations apply")
+        plain = d.type(eid) == "definition" and not nested and not (own and DEFINITIONS_INTRO.search(d.text(own[0])))
+        states = bool(own) and not GROUP_TITLE.search(d.title(eid)) and not patterns.statement(d.text(own[0]))
+        out = self.term_entry(eid, unit) if plain or states else []
+        return out + [c for x in nested for c in self.entries(x, unit)]
+
+    def is_entry(self, eid: str) -> bool:
+        return self.d.type(eid) == "definition" or (self.d.type(eid) == "clause" and bool(self.d.title(eid)))
+
     def attach(self, eid: str, c: Candidate) -> None:
-        """All text of the subtree of `eid`, in document order; notes and examples are kept apart."""
+        """All text of the subtree of `eid`, in document order, without the entries nested in it (definitions of their
+        own); notes and examples are kept apart."""
+        nested = {y for x in self.d.subtree(eid) if x != eid and self.is_entry(x) for y in self.d.subtree(x)}
         for x in self.d.subtree(eid):
+            if x in nested:
+                continue
             if self.d.type(x) == "table" or not self.d.text(x):
                 continue
             (c.notes if self.d.explanatory(x) else c.parts).append(whole(self.d, x))
@@ -439,14 +507,16 @@ class Extractor:
         return out
 
     # ── embedded definitions ──────────────────────────────────────────────────────────────────────────────────────────
-    def embedded(self, eid: str, inside_unit: bool) -> list[Candidate]:
+    def embedded(self, eid: str, by_unit: Callable[[str, int, int], bool]) -> list[Candidate]:
         d = self.d
         text = d.text(eid)
         spans = sentences(text)
         out = []
         for k, (start, end) in enumerate(spans):
-            sentence = text[start:end]
+            sentence, inside_unit = text[start:end], by_unit(eid, start, end)
             for hit in patterns.embedded(sentence, d.lang, inside_unit):
+                if hit.rule == "term-then-definition" and any(self.is_entry(a) for a in [eid, *d.ancestors(eid)]):
+                    continue  # an item of an entry's own list ("user (training, supervision)"), not an item of the unit
                 c = self.hit(eid, hit, start, end)
                 if hit.kind != "parenthetical" and not hit.span:  # the sentences that continue its statement ("Als T gilt auch …")
                     stop = end
@@ -455,7 +525,11 @@ class Extractor:
                             break
                         stop = b
                     c.parts = [Part(eid, *trimmed(text, start, stop))]
-                if hit.kind == "parenthetical" and not hit.negated and (whole := self.whole_item(eid, len(spans), hit.term)):
+                if "anaphoric" in hit.flags:  # "Nur eine solche Stelle gilt … als T": the sentence before says which
+                    c.flags.remove("anaphoric")
+                    if before := self.sentence_before(eid, spans[k - 1] if k else None):
+                        c.parts = [before, *c.parts]
+                if hit.kind == "parenthetical" and hit.rule != "abbreviation" and not hit.negated and (whole := self.whole_item(eid, len(spans), hit.term)):
                     c.definiens, c.designates, c.reasons = [whole], "phrase", []
                 items = d.children.get(eid) or d.following_items(eid)
                 dashes = bool(items) and not d.children.get(eid) and bool(DASH_ITEM.match(d.text(items[0])))
@@ -473,6 +547,16 @@ class Extractor:
             found = {c.same for c in out}
             out += [c for c in self.statements(eid, start, end, inside_unit) if c.same not in found]
         return out
+
+    def sentence_before(self, eid: str, previous: tuple[int, int] | None) -> Part | None:
+        """The sentence before one of the element: in its own text, else the last one of the element it continues (its
+        nearest preceding sibling, or its parent)."""
+        d = self.d
+        if previous:
+            return Part(eid, *trimmed(d.text(eid), *previous))
+        host = next(iter([*d.preceding_siblings(eid)[:1], d.parent.get(eid)]), None)
+        spans = sentences(d.text(host)) if host else []
+        return Part(host, *trimmed(d.text(host), *spans[-1])) if host and spans else None
 
     def complement(self, eid: str, classification: tuple[int, int], a: int, b: int) -> Candidate | None:
         """"Kammern sind helle Kammern, wenn …; im Übrigen sind sie Dunkelkammern": the clause [a, b) names the class of
@@ -499,7 +583,7 @@ class Extractor:
         if m := patterns.INSERTED.search(text, start, end):
             spans.append((m.end(), end, True))
         out = []
-        first = clauses(text, start, end)[0]
+        first = next(iter(clauses(text, start, end)), (start, end))
         if (m := patterns.COMMA_COMPLEMENT.search(text, *first)) and (other := self.complement(eid, (first[0], m.start()), m.end(), first[1])):
             out.append(other)  # "…, wenn …, im Übrigen sind sie T": the other branch after a comma
         for a, b, inserted in spans:
@@ -571,8 +655,13 @@ def deduplicate(found: list[Candidate], d: Document) -> list[Candidate]:
         if other is not None and best[key].equation is None and other.equation is not None:  # keep the symbol's equation role
             best[key].equation, best[key].role, best[key].governs = other.equation, other.role, other.governs
     # a Klammerdefinition is introduced once: a later "X (Y)" with the same X and Y in the same division uses the term
-    seen, kept = set(), []
+    seen: set[tuple] = set()
+    kept = []
     for c in best.values():
+        if "abbreviation" in c.rules:  # introduced once, repeated wherever a list names the thing in full
+            if ("abbreviation", c.term) in seen:
+                continue
+            seen.add(("abbreviation", c.term))
         if "klammer" in c.rules:
             before = " ".join(d.part_text(p) for p in c.parts).split("(" + c.term)[0].split()
             repeated = (c.key, before[-1].casefold() if before else "", d.top.get(c.anchor))

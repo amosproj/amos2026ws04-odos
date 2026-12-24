@@ -172,6 +172,35 @@ describe("live processing through the backend", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 502 }))); // the dev server's proxy without a backend
     await expect(processPdf(new File(["x"], "a.pdf"), () => {})).rejects.toThrow("The ODOS backend is not reachable");
   });
+
+  it("does not call a backend that answers with an error of its own unreachable", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Internal Server Error", { status: 500 })));
+    await expect(listDocuments()).rejects.toThrow("The ODOS backend reported an internal error (HTTP 500)");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 }))); // the proxy's empty answer without a backend
+    await expect(listDocuments()).rejects.toThrow("The ODOS backend is not reachable");
+  });
+
+  it("goes on following a document after a short outage, and gives up when the backend stays away or refuses", async () => {
+    vi.useFakeTimers();
+    try {
+      const follow = async (polls: (() => Response)[]) => {
+        let asked = 0;
+        vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+          if (init?.method === "POST") return json(job("processing", { stage: "extracting" }), 202);
+          return url === "/api/jobs/j1" ? polls[Math.min(asked++, polls.length - 1)]() : json(model);
+        }));
+        const ended = processPdf(new File(["x"], "a.pdf"), () => {}).then(() => "processed", (e: Error) => e.message);
+        await vi.advanceTimersByTimeAsync(20_000);
+        return { ended: await ended, asked };
+      };
+      const down = () => new Response("", { status: 502 });
+      expect((await follow([down, down, () => json(done)])).ended).toBe("processed");
+      expect(await follow([down])).toEqual({ ended: expect.stringContaining("not reachable"), asked: 11 });
+      expect(await follow([() => json({ detail: "Unknown job." }, 404)])).toEqual({ ended: "Unknown job.", asked: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("processing stage wording", () => {
@@ -295,7 +324,7 @@ describe("live result view", async () => {
 
   it("keeps the layout and shows no status badges", () => {
     const html = renderToStaticMarkup(<ResultView result={r} pdfUrl="blob:pdf" onReset={() => {}} />);
-    for (const s of ['aria-label="Original PDF"', 'data-url="blob:pdf"', 'aria-label="Recognized legal structure"', "Legal structure", "Artifacts", "Back to documents"]) {
+    for (const s of ['aria-label="Original PDF"', 'data-url="blob:pdf"', 'aria-label="Recognized legal structure"', "Legal structure", "Artifacts", ">Documents</button>"]) {
       expect(html).toContain(s);
     }
     expect(html).not.toMatch(/Processing details|processed as|schema-valid|parser warning|precomputed result|class="chip/);

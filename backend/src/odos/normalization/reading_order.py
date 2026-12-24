@@ -90,6 +90,18 @@ class GlyphLine(BaseModel):
     xs: list[tuple[float, float]]
 
 
+class LineStart(BaseModel):
+    """Where a visual PDF line starts (its first glyph), and, when the line opens with an enumeration marker ("1.",
+    "b)", "(2)", "ii)") set apart by a gap, where the text after the marker starts: the text column of a list item."""
+
+    top: float
+    bottom: float
+    left: float
+    right: float
+    marker: str | None = None
+    body_left: float | None = None
+
+
 class RegionLine(BaseModel):
     """One visual PDF line clipped to a Docling item's box, or to one of its table cells (`cell` = [row, col])."""
 
@@ -139,6 +151,8 @@ class TextLayerEvidence(BaseModel):
     # the size of the letters each page sets most often (its body text), and of the letters inside each item's box(es)
     letter_size: dict[int, float] = {}
     item_letter_size: dict[str, float] = {}
+    # every page: where each visual line starts, and the text column after a leading enumeration marker
+    line_starts: dict[int, list[LineStart]] = {}
     image_formulas: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
 
@@ -219,6 +233,28 @@ def extract_glyph_lines(pdf: Path, pages: list[int]) -> dict[int, list[GlyphLine
             ]  # fmt: skip
     finally:
         doc.close()
+    return out
+
+
+# an enumeration marker at the start of a line (whitespace removed): "1.", "12a.", "3)", "(2)", "b)", "bb)", "(c)", "iv)"
+LINE_MARKER = re.compile(r"\(?(?:\d{1,3}[a-z]?[.)]|[a-zäöü]{1,3}\)|[ivxIVX]{1,5}[.)])")
+MARKER_GAP = 1.5  # pt: between the marker and its text there is at least a space; glyphs of one word nearly touch
+
+
+def line_starts(lines: list[GlyphLine]) -> list[LineStart]:
+    """The start of each glyph line and, after a leading marker followed by a gap, the start of its text."""
+    out = []
+    for ln in lines:
+        glyphs = [(ch, x) for ch, x in zip(ln.text, ln.xs) if not ch.isspace()]
+        if not glyphs:
+            continue
+        compact = "".join(ch for ch, _ in glyphs)
+        m = LINE_MARKER.match(compact)
+        marker = body = None
+        if m and m.end() < len(glyphs) and glyphs[m.end()][1][0] - glyphs[m.end() - 1][1][1] >= MARKER_GAP:
+            marker, body = m.group(), glyphs[m.end()][1][0]
+        out.append(LineStart(top=ln.top, bottom=ln.bottom, left=glyphs[0][1][0], right=max(x[1] for _, x in glyphs),
+                             marker=marker, body_left=body))  # fmt: skip
     return out
 
 
@@ -479,12 +515,14 @@ def write_evidence(pdf: Path, docling_json: Path) -> Path | None:
     pages = sorted(pages)
     try:
         lines, error = extract_text_lines(pdf, pages), None
-        glyphs = extract_glyph_lines(pdf, glyph_pages)
+        every_page = extract_glyph_lines(pdf, sorted(read_page_sizes(Path(docling_json))))  # the line starts of every page
+        glyphs = {p: every_page[p] for p in glyph_pages if p in every_page}
+        starts = {p: line_starts(g) for p, g in every_page.items()}
         item_text, marks, region = extract_item_texts(pdf, items), extract_small_marks(pdf), extract_region_lines(pdf, items)
         contents, inventory = extract_contents_lines(pdf, items), extract_page_inventory(pdf)
         sizes, item_sizes = extract_letter_sizes(pdf, items)
     except Exception as exc:  # noqa: BLE001 - evidence is optional; without it the items just stay flagged
-        lines, item_text, marks, region, glyphs, contents, inventory, sizes, item_sizes = {}, {}, {}, {}, {}, {}, {}, {}, {}
+        lines, item_text, marks, region, glyphs, contents, inventory, sizes, item_sizes, starts = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
         error = f"{type(exc).__name__}: {exc}"[:300]
     image_formulas = {}
     if any(item.label == "formula" for item in items):
@@ -497,7 +535,8 @@ def write_evidence(pdf: Path, docling_json: Path) -> Path | None:
     ev = TextLayerEvidence(pdf_sha256=_sha(pdf) if Path(pdf).is_file() else "", docling_json_sha256=_sha(docling_json),
                            extractor=f"pypdfium2 {version('pypdfium2')}", pages=lines, error=error,
                            item_text=item_text, small_marks=marks, region_lines=region, glyph_lines=glyphs,
-                           contents_lines=contents, page_inventory=inventory, letter_size=sizes, item_letter_size=item_sizes, image_formulas=image_formulas)  # fmt: skip
+                           contents_lines=contents, page_inventory=inventory, letter_size=sizes, item_letter_size=item_sizes, image_formulas=image_formulas,
+                           line_starts=starts)  # fmt: skip
     try:
         text = ev.model_dump_json(indent=1)
     except PydanticSerializationError:  # lone surrogates from the text layer: JSON cannot hold them

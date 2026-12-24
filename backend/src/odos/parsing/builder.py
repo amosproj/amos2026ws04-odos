@@ -9,7 +9,7 @@ DUPLICATE_ID_RESOLVED warning, so ids never silently change meaning.
 from __future__ import annotations
 
 from odos.normalization.docling_reader import SourceItem
-from odos.normalization.hygiene import search_normalize
+from odos.normalization.hygiene import INTERLEAVED_ORDER_PROVEN, search_normalize
 from odos.document_model import Element, ElementType as T, ParserWarning, SourceSpan
 
 ROOT_ID = "doc"
@@ -203,7 +203,7 @@ def apply_source_fields(el: Element, parts: list[SourceItem]) -> None:
         for f in p.boundary_flags:
             el.uncertain = True
             el.uncertainty_reasons.append(f"segment_boundary_uncertain:{f}")
-        for f in p.order_flags:
+        for f in [] if INTERLEAVED_ORDER_PROVEN in p.hygiene_flags else p.order_flags:
             if f"reading_order_uncertain:{f}" not in el.uncertainty_reasons:
                 el.uncertain = True
                 el.uncertainty_reasons.append(f"reading_order_uncertain:{f}")

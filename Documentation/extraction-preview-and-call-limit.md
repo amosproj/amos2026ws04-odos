@@ -1,6 +1,6 @@
 # Extraction preview and correction limits
 
-On the LLM Rule Extraction page, choose **Preview Rule Extraction**. The preview prepares the actual V2 chunk prompts locally. It does not create an extraction, change stored results, or call Bedrock. It shows the model, ready/total chunks, estimated initial input tokens, maximum workflow calls, and output token ceilings.
+On the LLM Rule Extraction page, click **Choose what to extract** ("Extract more or again" when rules are stored). The preview prepares the actual V2 chunk prompts locally. It does not create an extraction, change stored results, or call Bedrock. It shows the model, ready/total chunks, estimated initial input tokens, maximum workflow calls, and output token ceilings.
 
 Choose **1 call** (default for testing) or **up to 3 calls** per chunk, then click **Start paid extraction**. One call means one initial response and no correction requests. Three means the initial response plus at most two JSON/schema correction requests. Valid responses can finish after one call in either mode. Validation checks and reports still run in both modes; results remain drafts. The setting is applied independently to every chunk, not to the whole document. Invalid and partial candidates retain their existing reporting behavior.
 
