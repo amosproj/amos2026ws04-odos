@@ -17,6 +17,9 @@ import copy
 import re
 import unicodedata
 from collections import defaultdict
+from collections.abc import Collection
+
+from odos.rule_json.model import lineage
 
 NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*\Z")
@@ -67,21 +70,46 @@ def _rename(declared: dict, convert) -> tuple[dict[str, str], list[dict]]:
 
 
 class Renaming:
-    """Explicit renaming (old -> new) of entities and facts; a fact of a renamed entity follows its entity."""
+    """Explicit renaming (old -> new) of entities and facts; a fact of a renamed entity follows its entity. `entities` and
+    `facts` are the declarations under their new names: they tell which object a relation or the variable of an aggregate
+    leads to, so that a fact read through one (`crate.lid.mass`, `$lid.mass`) is renamed as well. `own`: the facts the
+    records were written with, by their names before. A step of a path that names one of them (or one of a supertype) means
+    it, whatever else `facts` has under that name."""
 
-    def __init__(self, entity_map: dict[str, str], fact_map: dict[str, str]):
+    def __init__(self, entity_map: dict[str, str], fact_map: dict[str, str], entities: dict | None = None, facts: dict | None = None, own: Collection[str] = ()):
         self.entity_map, self.fact_map = entity_map, fact_map
+        self.entities, self.facts, self.own = entities or {}, facts or {}, own
 
     def entity(self, name: str) -> str:
         return self.entity_map.get(name, name)
 
     def fact(self, name: str) -> str:
-        """The entity renamed first, then the fact (`fact_map` is keyed by names after the entity renaming)."""
-        if name.startswith("$"):
-            return name
+        return self.follow(name, {})[0]
+
+    def follow(self, name: str, bound: dict[str, str | None]) -> tuple[str, str | None]:
+        """The renamed path and the object it leads to: the entity renamed first, then every fact on the path (`fact_map`
+        is keyed by names after the entity renaming). `bound`: the object each variable stands for."""
         head, *rest = name.split(".")
-        moved = ".".join([self.entity(head), *rest])
-        return self.fact_map.get(moved, moved)
+        if not head.startswith("$"):
+            head = self.entity(head)
+        whole = ".".join([head, *rest])
+        if whole in self.own or not self.own and self._known(whole):
+            whole = self.fact_map.get(whole, whole)
+            return whole, self._object(whole)
+        path, owner = [head], bound.get(head) if head.startswith("$") else head
+        for step in rest:
+            line = [f"{e}.{step}" for e in lineage(self.entities, owner)]
+            old = next((n for n in line if n in self.own), None) or next((n for n in line if self._known(n)), f"{owner}.{step}")
+            new = self.fact_map.get(old, old)
+            path.append(new.split(".", 1)[1])
+            owner = self._object(new)
+        return ".".join(path), owner
+
+    def _known(self, fact: str) -> bool:
+        return fact in self.fact_map or fact in self.facts
+
+    def _object(self, fact: str) -> str | None:
+        return (self.facts.get(fact) or {}).get("items")
 
     def rewrite(self, node, top: bool = False):
         return _rewrite(self, node, top)
@@ -113,21 +141,29 @@ class _Names:
             return name
         return self.fact_map.get(name) or (name if name in self.facts else self._fact_name(name))
 
+    def follow(self, name: str, _bound: dict) -> tuple[str, None]:
+        return self.fact(name), None
+
     def rewrite(self, node, top: bool = False):
         return _rewrite(self, node, top)
 
 
-def _rewrite(names, node, top: bool = False):
-    """`node` (a rule, scope or declaration) with every name position rewritten by `names` (`entity`, `fact`)."""
+def _rewrite(names, node, top: bool = False, bound: dict | None = None):
+    """`node` (a rule, scope or declaration) with every name position rewritten by `names` (`entity`, `follow`). `bound`:
+    the objects that the variables of the enclosing aggregates stand for."""
+    bound = bound or {}
     if isinstance(node, list):
-        return [_rewrite(names, x) for x in node]
+        return [_rewrite(names, x, bound=bound) for x in node]
     if not isinstance(node, dict):
         return node
+    inner = bound
+    if isinstance(node.get("over"), str):
+        inner = {**bound, "$" + str(node.get("as") or "item").lstrip("$"): names.follow(node["over"], bound)[1]}
     out = {}
     for key, value in node.items():
         if isinstance(value, str):
             if key in ("fact", "over") or (key == "for" and "rule" in node):
-                value = names.fact(value)
+                value = names.follow(value, bound)[0]
             elif key == "as" and value.startswith("$"):
                 value = "$" + (ascii_name(value[1:]) or value[1:])
             elif key in ("subject", "items") or (key == "is" and "rule" not in node):
@@ -141,7 +177,7 @@ def _rewrite(names, node, top: bool = False):
         elif key == "scopes" and top and isinstance(value, list):
             value = [ascii_id(v) or v if isinstance(v, str) else v for v in value]
         elif key not in ("src", "text", "title", "values", "table"):
-            value = _rewrite(names, value)
+            value = _rewrite(names, value, bound=inner)
         out[key] = value
     return out
 

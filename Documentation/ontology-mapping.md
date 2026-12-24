@@ -208,12 +208,17 @@ ontology versions.
 ## 8. Rule extraction
 
 `llm_context.load` uses the mappings only while the stored definitions are current (section 6 sees to that), and only **accepted decisions that
-still apply**. For each request, a definition's mappings are included when the target defines or uses the term, the
-definition's scope covers it, and they fit their own budget (`ONTOLOGY_CONTEXT_TOKEN_BUDGET` = 2,000 tokens); the legal
-context is never displaced, and a request that no longer fits is rebuilt without them. A term counts as used in any
+still apply**. For each request, a definition's mappings are included when the target defines the term, or uses it and the
+definition is the one that applies there, and they fit their own budget (`ONTOLOGY_CONTEXT_TOKEN_BUDGET` = 2,000 tokens); the
+legal context is never displaced, and a request that no longer fits is rebuilt without them. Which definition applies is
+decided once, with the definitions of the request ([bedrock-rule-extraction.md](bedrock-rule-extraction.md), *Definitions of a
+part*): a mapping of a definition that a narrower part replaces, or of a term that is only part of a longer one ("Abdeckung" in
+"bewegliche Abdeckung"), is not sent. A match nobody has reviewed is sent with `"confirmed": false`, and the system note calls
+it a hint for a name and never knowledge about the term. A term counts as used in any
 inflection; a formula symbol only as written and as a word of its own ("die Steigung h muss", not "H", "hat", "24 h" or
 "a)"), and one that reads like a function word (`a`) only next to an operator. An entry carries the definition
-id, term, names, citation, scope, uncertainty, and per mapping the relation, CURIE, kind, label, owner, parents and range.
+id, term, citation, scope, uncertainty, and per mapping the relation, CURIE, kind, label, owner, parents and range, but not
+the text of the definition: what a term means is said by the definitions of the request.
 **Ontology descriptions are never sent** (35 of 341 described terms in three fixture ontologies carry thresholds, duties or
 citations). The system note says the mappings are not legal text and `concept` must not be written. Without an ontology,
 requests and system prompt are byte-for-byte those of a run without the feature (tested).
@@ -221,7 +226,8 @@ requests and system prompt are byte-for-byte those of a run without the feature 
 After the run `annotate` sets Rule JSON 3.0 `concept` only when: a reviewer accepted the definition's only
 `skos:exactMatch`; the definition applies to the whole document and has no uncertainty about meaning or scope; a
 `definition` rule citing the definition's element names the term; no other definition claims the name with another
-concept; and the term's kind fits the declaration (class or concept → entity; property or enum → fact). A `concept` the
+concept; and the term's kind fits the declaration (class or concept → entity; property or enum → fact). The mappings are read
+again for this step: one withdrawn while the requests ran sets no `concept`. A `concept` the
 model wrote, or one no current mapping confirms, is removed. `_generation.ontologyMapping` records the mapping set
 (`mappingSetId`), the concepts attached, not attached and removed, and the mappings per request.
 

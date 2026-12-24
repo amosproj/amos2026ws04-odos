@@ -12,7 +12,7 @@ from odos.llm.bedrock import BedrockConfig, BedrockUnavailableError
 from odos.llm.chunking.chunk_planner import plan_chunks
 from odos.llm.extraction.request_context import prepare_chunk
 from odos.llm.inputs.common import walk
-from odos.llm.extraction.runner import extract_document
+from odos.llm.extraction.runner import extract_document, finalize
 from test_rule_extraction import ABS1, LEGAL, answer, model_rule
 
 PAR1 = "doc/teil-1/par-1"
@@ -105,11 +105,36 @@ def test_all_transport_failures_raise_and_progress_remains_available(tmp_path):
     assert all(c["status"] == "failed" for c in progress["chunks"])
 
 
-def test_context_only_records_are_kept_but_reported_and_do_not_cover_the_target():
+def test_a_rule_about_text_given_only_as_context_is_set_aside_with_its_reason_and_does_not_cover_the_target():
     result = extract_document(referenced_legal(), client=SequenceClient(answer(other_rule())), element_ids=[PAR1])
-    assert len(result.rules) == 1
-    assert result.report["integration"]["contextOnlyRules"] == [{"chunkIndex": 0, "ruleIds": ["par-2-abs-1"]}]
+    assert result.rules == [] and result.report["integration"]["contextOnlyRules"] == [{"chunkIndex": 0, "ruleIds": ["par-2-abs-1"]}]
+    [aside] = result.rejected
+    assert aside["kind"] == "context" and aside["candidate"]["id"] == "par-2-abs-1" and "only given as background" in aside["reasons"][0]
+    counts = result.generation["counts"]
+    assert (counts["proposed"], counts["rejected"], counts["setAside"]) == (1, 0, 1)  # it is valid, only not this part's
     assert result.generation["coverage"]["sentencesCited"] == 0
+
+
+def test_only_a_rule_whose_wording_stands_in_the_background_is_set_aside():
+    facts = {"pruefer.beauftragt": {"label": "vom Betreiber beauftragt", "type": "boolean"}}
+    record = {"id": "r-1", "type": "requirement", "modality": "must", "subject": "pruefer", "text": "Prüfer handeln im Auftrag des Betreibers.",
+              "require": {"fact": "pruefer.beauftragt"}, "src": ["doc/teil-1/par-1/abs-3"]}
+    target = {"doc/teil-2/par-3", "doc/teil-2/par-3/abs-1"}
+    def kept(src):
+        data = {"entities": {"pruefer": {"label": "Prüfer"}}, "facts": facts, "scopes": [], "rules": [{**record, "src": src}]}
+        part, rejected, _ = finalize(data, data["rules"], "doc/teil-2/par-3", 0, target, None, {"doc/teil-1/par-1/abs-3"})
+        return [r["id"] for r in part.rules], [r["id"] for r in rejected]
+    assert kept(["doc/teil-1/par-1/abs-3"]) == ([], ["r-1"])
+    assert kept(["doc/teil-2/par-3/abs-1", {"element": "doc/teil-1/par-1/abs-3", "role": "definition"}]) == (["r-1"], [])
+    # an element the document does not have is a wrong citation, which the source check of the rule reports
+    assert kept(["doc/teil-2/par-33/abs-1"]) == (["r-1"], [])
+
+
+def test_a_rule_set_aside_is_no_reason_for_a_second_request():
+    client = SequenceClient(answer(model_rule(), other_rule()))
+    result = extract_document(LEGAL, client=client, element_ids=[ABS1], max_model_calls=2)
+    assert len(result.rules) == 1 and [(r["id"], r["kind"]) for r in result.rejected] == [("par-2-abs-1", "context")]
+    assert len(client.calls) == 1 and result.generation["counts"]["setAside"] == 1
 
 
 def test_a_truncated_answer_of_an_element_without_parts_marks_its_part_partial_and_asks_to_select_less():

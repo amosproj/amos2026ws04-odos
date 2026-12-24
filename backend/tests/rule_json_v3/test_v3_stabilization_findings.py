@@ -201,13 +201,13 @@ TOWER = req("r-7", para(4), "sprungturm", no(fact("sprungturm.aufsicht_anwesend"
 def test_a_restrictive_permission_forbids_the_absence_of_its_condition_and_requires_the_condition():
     assert not {"negated_prohibition", "condition_not_in_logic", "modality_wording"} & codes(TOWER)
     duty = {**TOWER, "modality": "must", "require": fact("sprungturm.aufsicht_anwesend")}
-    assert not {"condition_not_in_logic", "modality_wording"} & codes(duty)
+    assert not {"condition_not_in_logic", "modality_wording", "restriction_as_permission"} & codes(duty)
 
 
 @pytest.mark.parametrize("quoted", ["darf nur benutzt werden, wenn", "darf … benutzt werden, wenn"])
 def test_a_restrictive_permission_written_as_a_permission_is_reported_also_when_the_quote_leaves_nur_out(quoted):
     permission = {**TOWER, "modality": "may", "require": fact("sprungturm.aufsicht_anwesend"), "reading": {**TOWER["reading"], "modal": quoted}}
-    assert "modality_wording" in codes(permission)  # as `may` the rule would never fail
+    assert "restriction_as_permission" in codes(permission)  # as `may` the rule would never fail
     plain = req("r-16", para(16), "imbissstand", True, P[16], {"modal": "sind zulässig"}, modality="may")
     assert "modality_wording" not in codes(plain)
 
@@ -222,7 +222,7 @@ def test_only_such_objects_that_meet_a_description_requires_the_description():
     vests = req("r-8", para(15), "boot", fact("boot.schwimmwesten"), P[15],
                 {"modal": "darf nur … verleihen", "conditions": ["die über Schwimmwesten verfügen"]})
     assert not {"condition_not_in_logic", "modality_wording"} & codes(vests)
-    assert "modality_wording" in codes({**vests, "modality": "may"})
+    assert "restriction_as_permission" in codes({**vests, "modality": "may"})
 
 
 # ── softened duties ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -240,24 +240,24 @@ def test_a_quoted_condition_is_held_by_the_exception_that_states_it():
                   {"modal": "sind zu veröffentlichen", "conditions": ["soweit der Schutz von Betriebsgeheimnissen dem nicht entgegensteht"]},
                   exceptions=[{"when": {"judgement": "Steht der Schutz von Betriebsgeheimnissen der Veröffentlichung entgegen?", "id": "geheimnis"},
                                "effect": "not_applicable", "text": "soweit der Schutz von Betriebsgeheimnissen dem nicht entgegensteht", "src": para(7)}])
-    assert "condition_not_in_logic" not in codes(publish)
+    assert not {"condition_not_in_logic", "condition_only_quoted"} & codes(publish)
     always = {k: v for k, v in publish.items() if k != "exceptions"}
-    assert "condition_not_in_logic" in codes(always)
+    assert "condition_only_quoted" in codes(always)
 
 
 def test_a_result_clause_and_an_emphasis_are_no_conditions_a_conditional_clause_is():
     quiet = req("r-12", para(8), "badestelle", {"judgement": "Ist der Lärm so weit gemindert, dass Badegäste nicht gestört werden?", "id": "laerm"},
                 P[8], {"modal": "ist … zu mindern", "conditions": ["so weit zu mindern, dass Badegäste nicht gestört werden"]})
-    assert "condition_not_in_logic" not in codes(quiet)
+    assert not {"condition_not_in_logic", "condition_only_quoted"} & codes(quiet)
     stressed = {**quiet, "reading": {"modal": "ist … zu mindern", "conditions": ["insbesondere dass Badegäste nicht gestört werden"]}}
-    assert "condition_not_in_logic" not in codes(stressed)
+    assert not {"condition_not_in_logic", "condition_only_quoted"} & codes(stressed)
 
 
 def test_a_condition_held_as_an_implication_inside_the_requirement_has_its_place():
     higher = {"op": ">", "args": [fact("turm.hoehe"), {"value": 3, "unit": "m"}]}
     tower = req("r-13", para(9), "turm", {"op": "or", "args": [no(higher), fact("turm.gelaender")]}, P[9],
                 {"modal": "müssen … haben", "conditions": ["wenn sie höher als 3 m sind"]})
-    assert "condition_not_in_logic" not in codes(tower)
+    assert not {"condition_not_in_logic", "condition_only_quoted"} & codes(tower)
     every = {**tower, "require": fact("turm.gelaender")}
     assert {"condition_not_in_logic", "source_value_missing"} & codes(every)
 

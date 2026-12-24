@@ -1,6 +1,6 @@
 > Frontend update: the random-sample controls described below have been replaced by an article/§ checklist and Whole document. See article-checklist-extraction.md. Legacy sample API fields remain supported.
 
-# Stop, additive restart and sample extraction
+# Stop, restart with existing rules and sample extraction
 
 Apply this update to the current develop project with the newer rule-review frontend. The ZIP contains updated/new files only. Copy its folders into the project root beside compose.yaml, merge folders and replace matching files. Do not remove the existing project or Docker volumes. Keep .env unchanged. This cumulative update also retains the earlier preview/call-limit and artifact/navigation frontend changes.
 
@@ -24,11 +24,11 @@ While queued/running, Stop extraction sets a cooperative stop request on the ser
 
 Completed responses are merged and saved as a partial extraction. If stopped while still queued, the job is marked cancelled and previous artifacts stay unchanged. Closing the browser does not stop extraction. A stop marker survives a backend restart and is cleared for a newly accepted extraction request.
 
-## Additive restart
+## Restart with existing rules
 
-Restart no longer replaces the entire rule collection. It keeps all previous rules, accepted/rejected decisions and manual edits, and appends novel model candidates as pending drafts. It skips provisions that already have at least one rule and whose existing rules are all accepted or manually edited. This skip policy saves tokens; it does not prove that the provision was exhaustively extracted. A provision containing both protected and pending rules can be processed again, while its protected records are kept unchanged.
+Restart does not replace the entire rule collection. Every rule a person accepted, rejected or edited stays as it is, with its decision. A draft nobody decided on is replaced where the new run states the same requirement from the same passage again; it keeps its ID. Everything else the new run finds is added as a pending draft, and a draft it does not find again stays with a note (since 2026-12-23; before, every new reading was added beside the old one). The rules are in [rule-json-3.md §4](rule-json-3.md#4-extraction-prompt-version-20-workflow-5). It skips provisions that already have at least one rule and whose existing rules are all accepted or manually edited. This skip policy saves tokens; it does not prove that the provision was exhaustively extracted. A provision containing both protected and pending rules can be processed again, while its protected records are kept unchanged.
 
-Exact structural/logic duplicates are skipped, ignoring generated IDs, review metadata and wording of the summary. Semantically similar but structurally different candidates may still appear and need human review. Existing rules are not deleted. New IDs are made unique when they collide with old IDs. An edited rule stays pending unless a person has accepted that edited version; edits never imply approval.
+Exact structural/logic duplicates are skipped, ignoring generated IDs, review metadata and wording of the summary. A different reading of a rule somebody accepted or edited is not added; the status lists it, so a person can compare. New IDs are made unique when they collide with old IDs. An edited rule stays pending unless a person has accepted that edited version; edits never imply approval.
 
 Every revision receives a fresh extraction/run identity. Carried decisions are bound to unchanged original hashes; manual edits remain the effective review overlay, as in the existing review design. They are used in the UI and approved export. The raw original rule is retained for audit, and the carried overlay is included in generation metadata. Future review events supersede the carried baseline and use event ID zero for the new revision. Old rules and review state are snapshotted in extraction-runs/<runId>/previous-rules.json and previous-reviews.json before the new collection is written. The database's original event history is retained. No database schema change is introduced.
 
@@ -36,7 +36,7 @@ A working review database is required when restarting an existing extraction. If
 
 ## API
 
-POST /api/jobs/{id}/rule-extraction/preview and POST /api/jobs/{id}/rule-extraction accept maxModelCalls (1 or 3), sampleChunks (1 or 3 groups of four, or null for all), sampleSeed (optional reproducible preview seed), sampleArticleIds (the provision IDs returned by the preview), and the existing optional elementIds. API omission of sampleChunks keeps the prior full-scope default; the frontend defaults to sampleChunks=1. Preservation of existing reviewed content is always enabled.
+POST /api/jobs/{id}/rule-extraction/preview and POST /api/jobs/{id}/rule-extraction accept maxModelCalls (1, 2 or 3), sampleChunks (1 or 3 groups of four, or null for all), sampleSeed (optional reproducible preview seed), sampleArticleIds (the provision IDs returned by the preview), and the existing optional elementIds. API omission of sampleChunks keeps the prior full-scope default; the frontend defaults to sampleChunks=1. Preservation of existing reviewed content is always enabled.
 
 POST /api/jobs/{id}/rule-extraction/stop requests a stop, returning 202 for an active extraction and 409 if none is active. Status includes stopRequested and can end as cancelled if no extraction was started. Both endpoint plan and worker use the same cached per-request review snapshot; review writes are serialized with taking that snapshot.
 

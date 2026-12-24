@@ -115,7 +115,7 @@ def test_a_measuring_phrase_quoted_as_a_condition_asks_for_no_condition_but_a_co
     assert findings(BENCHES, "condition_not_in_logic") == []
     assert findings(LIGHT, "condition_not_in_logic") == []
     night = changed(LIGHT, reading={"modal": "ist … zu bemessen", "conditions": ["wenn der Steg nachts genutzt wird"]})
-    assert len(findings(night, "condition_not_in_logic")) == 1  # the counterpart: a real condition without a place
+    assert len(findings(night, "condition_only_quoted")) == 1  # the counterpart: a real condition without a place
 
 
 def test_a_correction_must_not_turn_the_measure_into_a_condition():
@@ -130,9 +130,14 @@ def test_what_a_rule_requires_moves_into_its_condition_only_when_a_problem_is_ab
     moved = changed(RAILING, when={"op": "and", "args": [f("bootssteg.oeffentlich"), f("bootssteg.hat_gelaender")]},
                     require={"op": ">=", "args": [f("bootssteg.breite"), {"value": 2, "unit": "m"}]})
     assert "moves what the rule requires (bootssteg.hat_gelaender) into its condition" in regression(RAILING, moved, "boolean_for_object")
-    assert regression(RAILING, moved, named=["condition_not_in_logic"]) is None
+    # ... and only what the quoted clause states: here the railing is one of the two things that are required
+    assert "changes what the rule requires" in regression(RAILING, moved, named=["condition_not_in_logic"])
+    with_railing = changed(RAILING, text="Öffentlich zugängliche Bootsstege mit Geländer müssen mindestens 2 m breit sein.",
+                           reading={"modal": "müssen", "conditions": ["Öffentlich zugängliche Bootsstege", "mit Geländer"]})
+    assert regression(with_railing, changed(with_railing, when=moved["when"], require=moved["require"]), named=["condition_not_in_logic"]) is None
     emptied = changed(RAILING, when={"op": "and", "args": [f("bootssteg.oeffentlich"), *RAILING["require"]["args"]]}, require=True)
-    assert "replaces the requirement by `true`" in regression(RAILING, emptied, named=["condition_not_in_logic"])
+    assert "changes what the rule requires" in regression(RAILING, emptied, named=["condition_not_in_logic"])
+    assert "replaces the requirement by `true`" in regression(RAILING, emptied, named=["condition_not_in_logic", "fact_of_other_entity"])
 
 
 # ── a condition the provision states is not removed as invented ───────────────────────────────────────────────────────

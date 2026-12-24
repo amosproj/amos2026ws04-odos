@@ -228,14 +228,14 @@ class Document:
 EMBEDDED_SHORT_FORM = re.compile(r"^(?P<t>.+?)\s*\((?P<a>[^()]{1,12})\)\s*$")
 
 
-def split_designation(c: Candidate, own: str, start: int, raw: str) -> None:
-    """„maximal zulässiger Druck (PS)“: the abbreviation or symbol written inside a quoted term is a designation of the
-    term, not part of it (a variant qualifier such as "(Entwurfsmuster)" stays part of the term)."""
+def split_designation(c: Candidate, raw: str, start: int | None) -> None:
+    """„maximal zulässiger Druck (PS)“: the abbreviation or symbol written inside a quoted term or a title is a designation
+    of the term, not part of it (a variant qualifier such as "(Entwurfsmuster)" stays part of the term). `start`: where
+    `raw` is written in the text of the anchor (None: in its title)."""
     m = EMBEDDED_SHORT_FORM.match(raw)
     if m and patterns.looks_abbreviated(m.group("a")):
         c.term = clean_term(m.group("t"))
-        a = start + m.start("a")
-        c.designations.append((m.group("a"), None, Part(c.anchor, a, a + len(m.group("a")))))
+        c.designations.append((m.group("a"), None, None if start is None else Part(c.anchor, start + m.start("a"), start + m.end("a"))))
 
 
 def whole(d: Document, eid: str) -> Part:
@@ -323,7 +323,7 @@ class Extractor:
             return [c]
         if (m := LEADING_QUOTED.match(own)) and len(m.group("t").split()) <= 14:
             c = Candidate(clean_term(m.group("t")), "list_item", eid, "dedicated", rules=["quoted-term"], unit_id=unit)
-            split_designation(c, own, m.start("t"), m.group("t"))
+            split_designation(c, m.group("t"), m.start("t"))
             if alias := re.match(r"^(?:oder|bzw\.|or|und|and)\s+[„\"“‚‘']\s*([^“”\"‘’]{1,80}?)\s*[“”\"‘’]", m.group("rest")):
                 c.aliases.append(clean_term(alias.group(1)))
             self.attach(eid, c)
@@ -414,6 +414,7 @@ class Extractor:
         d = self.d
         term = clean_term(d.title(eid))
         c = Candidate(term, "term_entry", eid, "dedicated", rules=["definition-element"], unit_id=unit)
+        split_designation(c, d.title(eid), None)
         self.attach(eid, c)
         if not c.parts:
             c.flags.append("missing_definition_text")

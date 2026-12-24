@@ -208,6 +208,8 @@ so repeated exports of the same rules and review state are identical; their cano
 
 **Correction suggestions.** A correction that would change what a rule or scope states is not applied (see [rule-json-3.md §4](rule-json-3.md)). The review entry of the rule or scope carries it as `suggestion` (what it changes, the problems it would resolve, the record, the declarations it needs). Taking it over is an ordinary edit: the editor opens with the suggestion, the edit declares the facts and entities it uses, and it is validated like any edit. Nothing is decided by the suggestion itself.
 
+**Other readings.** What a later extraction read in place of a rule or scope that stays is kept with it (`otherReadings`: what is different, the record, the declarations it needs; see [rule-json-3.md §4](rule-json-3.md)). It is not in force and not exported. Taking it over is an ordinary edit, as for a suggestion.
+
 **Uncertain scopes.** Accepting a scope that has an open finding, an unresolved exclusion or an unresolved condition needs a reason (422 without one). The export records, per scope, `unresolvedExclusions`, `unresolvedCondition` and `openFindings`. An accepted scope that is not valid within its rule set blocks the export, as an invalid rule does.
 
 Decisions on 2.0 records are never transferred to 3.0 rules (§5.4).

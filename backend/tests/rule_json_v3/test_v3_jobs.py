@@ -46,7 +46,7 @@ def test_a_3_0_job_writes_a_complete_rule_set_and_reviews_it(job):
     result, state = run(directory, answers_by_part())
     data = json.loads((directory / RULE_JSON).read_text(encoding="utf-8"))
     assert file_version(data) == "3.0" and len(data["rules"]) == len(SPEC["rules"])
-    assert state.status == "completed" and state.ruleJsonVersion == "3.0" and state.promptVersion == "19"
+    assert state.status == "completed" and state.ruleJsonVersion == "3.0" and state.promptVersion == "21"
     assert state.coverage["sentences"] > 0 and state.workflow["ruleJsonVersion"] == "3.0"
     reviews = rv.review_state(directory.name, directory)
     assert reviews["schemaVersion"] == "3.0" and reviews["counts"]["pending"] == len(SPEC["rules"])
@@ -74,6 +74,21 @@ def test_a_revision_keeps_the_previous_rules_and_their_decisions_while_dependenc
     assert after["extractionId"] != state["extractionId"]
     assert after["rules"]["r-5.1.2"]["state"] == "accepted" and after["rules"]["r-7.1.1"]["state"] == "accepted"
     assert (directory / "extraction-runs" / result.generation["runId"] / "previous-rules.json").is_file()
+
+
+def test_a_decision_on_a_scope_stays_in_force_after_a_later_extraction(job):
+    directory, _ = job
+    answers = answers_by_part()
+    run(directory, answers)
+    state = rv.review_state(directory.name, directory)
+    key, entry = next(iter(state["scopes"].items()))
+    rv.record_review(directory.name, directory, rv.ReviewRequest(ruleId=key, extractionId=state["extractionId"], reason="Bereich geprüft",
+                     expectedRuleSha256=entry["ruleSha256"], expectedLastEventId=0, action="accept", reviewer="T"))
+    run(directory, answers)
+    after = rv.review_state(directory.name, directory)
+    assert after["extractionId"] != state["extractionId"] and set(after["scopes"]) == set(state["scopes"])
+    kept = after["scopes"][key]
+    assert (kept["state"], kept["reviewer"], kept["lastEventId"]) == ("accepted", "T", 0) and not kept["stale"]
 
 
 def test_a_new_document_scope_makes_the_carried_decisions_it_governs_stale(job):
@@ -110,7 +125,7 @@ def test_the_preview_estimates_the_3_0_requests_that_are_sent(job, monkeypatch):
     old = {"rules": []}
     (directory / RULE_JSON).write_text(json.dumps(old), encoding="utf-8")
     preview = rx.preview_request(LEGAL, rx.RuleExtractionRequest(), directory)
-    assert preview["ruleJsonVersion"] == "3.0" and preview["promptVersion"] == "19"
+    assert preview["ruleJsonVersion"] == "3.0" and preview["promptVersion"] == "21"
     assert preview["replacedRules"] == {"ruleJsonVersion": "2.0", "rules": 0}
     client = Fake(answers_by_part())
     request = rx.RuleExtractionRequest()
@@ -118,6 +133,24 @@ def test_the_preview_estimates_the_3_0_requests_that_are_sent(job, monkeypatch):
     sent = sum(estimate_tokens(r["system"]) + estimate_tokens(r["user"]) for r in client.requests)
     assert preview["estimatedInitialInputTokens"] == sent
     assert all('"3.0"' in r["system"] for r in client.requests)
+
+
+def test_the_preview_says_which_rules_a_repeated_extraction_leaves_alone(job):
+    directory, _ = job
+    before = rx.preview_request(LEGAL, rx.RuleExtractionRequest(), directory)
+    assert (before["preservedRules"], before["decidedRules"], before["replaceableDrafts"]) == (0, 0, 0)
+    run(directory, answers_by_part())
+    state = rv.review_state(directory.name, directory)
+    entry = state["rules"]["r-5.1.2"]
+    rv.record_review(directory.name, directory, rv.ReviewRequest(ruleId="r-5.1.2", extractionId=state["extractionId"],
+                     expectedRuleSha256=entry["ruleSha256"], expectedLastEventId=0, action="accept", reviewer="T"))
+    whole = rx.preview_request(LEGAL, rx.RuleExtractionRequest(), directory)
+    assert whole["preservedRules"] == len(SPEC["rules"]) and whole["decidedRules"] == 1
+    # only drafts about the selected clause can be replaced, and the accepted rule is none of them
+    clause = [r for r in SPEC["rules"] if model.primary_elements(r)[0].startswith("doc/c-5/")]
+    one = rx.preview_request(LEGAL, rx.RuleExtractionRequest(elementIds=["doc/c-5"]), directory)
+    assert one["decidedRules"] == 1 and one["replaceableDrafts"] == len(clause) - 1 < whole["replaceableDrafts"]
+    assert [d["ontologyMappings"] for d in one["details"]] == [0] and one["details"][0]["definitions"] > 0
 
 
 def test_one_clause_of_a_technical_standard_can_be_selected_and_extracted_alone(job, monkeypatch):
@@ -141,7 +174,7 @@ def test_one_clause_of_a_technical_standard_can_be_selected_and_extracted_alone(
     sent = estimate_tokens(client.requests[0]["system"]) + estimate_tokens(client.requests[0]["user"])
     assert preview["estimatedInitialInputTokens"] == sent
     assert {r["id"] for r in result.rules} == {r["id"] for r in answer["rules"]}
-    assert result.generation["promptVersion"] == "19" and result.generation["modelOutput"]["partial"]
+    assert result.generation["promptVersion"] == "21" and result.generation["modelOutput"]["partial"]
 
 
 def test_a_historical_2_0_job_is_replaced_and_its_decisions_stay_with_the_old_extraction(job):

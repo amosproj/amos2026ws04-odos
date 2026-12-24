@@ -45,6 +45,7 @@ services:
       ODOS_BEDROCK_REGION: ${ODOS_BEDROCK_REGION:-eu-central-1}
       ODOS_BEDROCK_MODEL_ID: ${ODOS_BEDROCK_MODEL_ID:-eu.anthropic.claude-sonnet-4-6}
       ODOS_BEDROCK_MAX_TOKENS: ${ODOS_BEDROCK_MAX_TOKENS:-32000}
+      ODOS_BEDROCK_PROMPT_CACHE: ${ODOS_BEDROCK_PROMPT_CACHE:-on}
       ODOS_RULE_EXTRACTION_MAX_QUEUED: ${ODOS_RULE_EXTRACTION_MAX_QUEUED:-3}
       # Document processing queue (batch upload): documents processed at the same time (each needs Docling's full memory)
       # and documents allowed to wait; see Documentation/batch-document-upload.md

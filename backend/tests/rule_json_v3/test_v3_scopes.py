@@ -459,3 +459,38 @@ def test_a_class_the_wording_restricts_the_document_to_becomes_the_condition():
     assert by_id["s-3"] == CLASS  # `for` with its `when`: untouched
     assert "for" in by_id["s-10"] and "when" not in by_id["s-10"]  # no such wording: reported, not rewritten
     assert exclusive_class_as_condition(rs, legal) == []  # nothing left to do
+
+
+GENERAL = {
+    "de": ("Die Pflichten dieses Anhangs gelten nur, wenn der Steg über tiefem Wasser liegt.", "Dieser Anhang ist jedem Betreiber auszuhändigen.",
+           "Die folgenden Anforderungen sind in der Regel anzuwenden. Werden sie nicht angewandt, weist der Betreiber gleichwertige Sicherheit nach.",
+           "Das Geländer muss mindestens 1 m hoch sein."),
+    "en": ("The obligations of this annex apply only where the jetty stands over deep water.", "A copy of this annex shall be given to every operator.",
+           "As a rule, the following requirements apply. An operator who does not apply them shall prove equivalent safety.",
+           "The railing shall be at least 1 m high."),
+}
+
+
+@pytest.mark.parametrize("language", GENERAL)
+def test_a_general_text_above_a_selected_section_that_no_rule_takes_into_account_is_named(language):
+    deep, handed, usually, height = GENERAL[language]
+    section, element = "doc/anh/h-1/h-1.1", "doc/anh/h-1/h-1.1/txt-1"
+    legal = {**LEGAL, "language": language, "structure": [node("doc/anh", "annex", number="I", children=[
+        node("doc/anh/pt-1", "point", deep, number="1"), node("doc/anh/pt-2", "point", handed, number="2"),
+        node("doc/anh/h-1", "heading", number="1", title="Railings", children=[
+            node("doc/anh/h-1/txt-1", "text", usually), node(section, "heading", number="1.1", title="Height", children=[node(element, "text", height)])])])]}
+    rule = {"id": "r-1", "type": "requirement", "modality": "must", "subject": "steg", "text": height, "src": [element], "review": {"status": "draft"},
+            "require": {"op": ">=", "args": [{"fact": "steg.gelaender_hoehe"}, {"value": 1, "unit": "m"}]}}
+    rs = {"schemaVersion": "3.0", "document": {"id": legal["id"], "title": legal["title"], "language": language}, "entities": {"steg": {"label": "Steg"}},
+          "facts": {"steg.gelaender_hoehe": {"label": "Höhe des Geländers", "type": "quantity", "unit": "m"}}, "rules": [rule]}
+
+    def named(rules, selection):
+        found = [x for x in validate({**rs, "rules": rules}, legal, scope=selection).findings if x["code"] == "general_text_not_selected"]
+        assert all(x["category"] == "human_review" and x["rule"] is None for x in found)
+        return {x["element"] for x in found}
+
+    assert named([rule], [section]) == {"doc/anh/pt-1", "doc/anh/h-1/txt-1"}  # not the point that limits nothing
+    assert named([rule], [section, "doc/anh/pt-1"]) == {"doc/anh/h-1/txt-1"}  # selected: it gets rules of its own
+    assert named([rule], ["doc/anh"]) == named([rule], None) == set()
+    takes = {**rule, "when": {"unresolved": deep, "reason": "Annex, point 1", "src": {"element": "doc/anh/pt-1", "role": "context"}}}
+    assert named([takes], [section]) == {"doc/anh/h-1/txt-1"}

@@ -28,7 +28,8 @@ from dataclasses import dataclass, field
 
 from odos.rule_json.model import Source
 
-# list items of the Legal JSON (`number` "1.", `letter` "a)", `point`/`subpoint` of EU acts, items of standards)
+# list items of the Legal JSON (`number` "1.", `letter` "a)", `point`/`subpoint` of EU acts, items of standards), for
+# every check that looks at lists
 LIST_TYPES = frozenset({"number", "letter", "point", "subpoint", "numeral", "item", "listItem", "dashItem", "list_item", "indent"})
 REPEALED = re.compile(r"^\W*(?:\(?\s*(?:weggefallen|aufgehoben|gestrichen|repealed|deleted)\s*\)?)\W*$", re.I)
 _SELF = (r"(?:verordnung|richtlinie|gesetz(?:es)?|norm|spezifikation|satzung|ordnung|regelung|vorschrift|dokument(?:s)?|"
@@ -70,6 +71,28 @@ KIND_LABEL = {"definition": "definition", "exclusion": "exclusion", "scope": "it
               "obligation": "obligation", "prohibition": "prohibition", "permission": "permission",
               "recommendation": "recommendation", "requirement": "requirement"}
 NORMATIVE_KINDS = frozenset(KIND_LABEL)
+
+
+BULLET = re.compile(r"\s*[-–—•▪·]\s+\S")  # an item of a list that the document structure holds as ordinary text
+
+
+def introducing(structure) -> dict[str, dict]:
+    """For each list item, the element whose text introduces its list: the one before the first item, or the one the
+    items stand in."""
+    found: dict[str, dict] = {}
+
+    def visit(nodes, above: dict) -> None:
+        before = above
+        for node in nodes or []:
+            if not isinstance(node, dict):
+                continue
+            if node.get("type") in LIST_TYPES or BULLET.match(str(node.get("text") or "")):
+                found[str(node.get("id"))] = before
+            elif node.get("text"):
+                before = node
+            visit(node.get("children"), node)
+    visit(structure, {})
+    return found
 
 
 @dataclass

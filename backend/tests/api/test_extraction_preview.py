@@ -29,10 +29,10 @@ class InvalidModel:
 class PreviewTests(unittest.TestCase):
     def test_default_and_validation(self):
         self.assertEqual(rx.RuleExtractionRequest().maxModelCalls, 1)
-        for limit in (1, 3):
+        for limit in (1, 2, 3):
             request = rx.RuleExtractionRequest(maxModelCalls=limit)
             self.assertEqual(rx.RuleExtraction.queued(request).maxModelCalls, limit)
-        for invalid in (0, 2, 4, True, '3', 1.0):
+        for invalid in (0, 4, True, '3', 1.0):
             with self.assertRaises(ValidationError):
                 rx.RuleExtractionRequest(maxModelCalls=invalid)
 
@@ -102,6 +102,6 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual((directory / RULE_JSON).read_text(), 'previous rules')
 
     def test_invalid_direct_limits_rejected_before_client_use(self):
-        for invalid in (0, 2, 4, True):
+        for invalid in (0, 4, True):
             with self.assertRaises(ValueError):
                 extract_document(document(), max_model_calls=invalid)

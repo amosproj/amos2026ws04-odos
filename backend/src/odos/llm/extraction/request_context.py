@@ -2,13 +2,19 @@
 run (`extraction_status`). Which text each target owns is planned by `odos.llm.chunking.chunk_planner` (`plan_chunks`).
 
 A part of a divided provision first receives the governing text of the elements it was divided from (the lead-in of a
-list, the opening of a clause; `Chunk.governing`), whatever the budget. Then each target receives, as context and under
-one token budget (`CONTEXT_TOKEN_BUDGET`), in this order: the elements its
+list, the opening of a clause; `Chunk.governing`), an item of a list what introduces the list and what limits it after its
+last item, and a part selected on its own the same general points as when the plan divides its provision or annex, whatever
+the budget.
+Then each target receives, as context and under one token budget (`CONTEXT_TOKEN_BUDGET`), in this order: the elements its
 text refers to (German "§ 6 Abs. 2", EU "Artikel 10 Absatz 3"/"Anhang IV Teil A", and the references resolved by the
 parser in Legal JSON `crossReferences`), the provisions elsewhere that make an exception to it ("abweichend von § 5",
 "Article 7 shall not apply"), the provisions that state where the document or the part containing the target applies
-(recognised by their title), and the definitions of terms the target uses. Nothing is followed recursively. What does not
-fit, cannot be resolved or is uncertain is reported in the chunk's `contextFindings`.
+(recognised by their title), and what the terms the target uses mean: short entries from the document's Definitions JSON
+(`odos.definitions`), only of definitions that govern the target (of several the one for the innermost part; one for a
+subdivision the target cites stands beside it and says what it applies to), under a small budget of their own
+(`DEFINITION_TOKEN_BUDGET`): whole while they fit, else the long ones shortened to whole pieces with a note on what is
+missing. Nothing is followed recursively. What does not fit, is shortened, cannot be resolved or is uncertain is reported
+in the chunk's `contextFindings`.
 
 The extraction of the parts is `odos.llm.extraction.runner`.
 """
@@ -17,17 +23,26 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import re
 from dataclasses import replace
 
+from odos.definitions import extract_definitions, usage
+from odos.definitions.citations import Citations, Sentences
+from odos.definitions.structure import Document
+from odos.definitions.usage import DefinedTerm
 from odos.llm.inputs.artifacts import build_inputs
-from odos.llm.chunking.chunk_planner import Budget, Chunk, _is_provision, plan_chunks
+from odos.llm.chunking.chunk_planner import UNIT_TYPES, Budget, Chunk, _is_provision, lead_in, plan_chunks
+from odos.rule_json.list_coverage import LIST_TYPES, introducing
 from odos.rule_json.source_text import SCOPE_TITLE
 from odos.llm.errors import DocumentTooLargeError, NotApplicableError
+from odos.llm.extraction import derogations
 from odos.llm.extraction.results import PreparedRequest
 from odos.llm.inputs.common import walk
+from odos.llm.inputs.technical_standard import is_technical_standard
 from odos.llm.chunking.scope import estimate_tokens, scope_document, target_input
 
+log = logging.getLogger("odos.llm.extraction.request_context")
 
 class ExtractionStopped(Exception):
     """Cooperative stop before a new model request; completed responses remain usable."""
@@ -45,6 +60,7 @@ RESPONSE_ACTIONS = {  # what to do about a part whose answer is not complete (`C
                  "again.",
     "not_sent": "The request would exceed the model's context window and was not sent. Select a smaller part.",
     "request_failed": "Retry this target; its extraction has not completed.",
+    "BedrockQuotaError": "The daily token quota of Amazon Bedrock is used up: extract this part again later or tomorrow.",
 }
 
 
@@ -83,6 +99,7 @@ def _chunk_status(response: str, rule_count: int) -> str:
 
 
 CONTEXT_TOKEN_BUDGET = 12_000
+DEFINITION_TOKEN_BUDGET = 2_000  # of it, for what the terms of the target mean (about twenty entries)
 REFERENCE = re.compile(r"(?<!§)§(?!§)\s*(\d+[a-z]?)(?:\s*Abs(?:atz|\.)?\s*(\d+[a-z]?))?", re.I)  # "Abs. 2", "Absatz 2"
 # a German act numbered in articles cites them like §§: "Art. 6 Abs. 2", "Artikel 6 Absatz 2"
 ARTICLE_REFERENCE = re.compile(r"\b(?:Art\.|Artikels?)\s*(\d+[a-z]?)\b(?:\s*Abs(?:atz|\.)?\s*(\d+[a-z]?))?")
@@ -111,20 +128,6 @@ ANNEX_WORD_BEFORE = re.compile(r"\bAnh(?:ang|anges|angs)(?:\s+(?:\d+[a-z]?|[IVX]
 NATIONAL_ITEM_BEFORE = re.compile(r"(?:Nummer|Nr\.)\s*\d+(?:\.\d+)*(?:\s+(?:Absatz|Abs\.)\s*\d+)?(?:\s+(?:Satz|S\.)\s*\d+)?\s+(?:des|der)\s+$")
 # an annex of another act: "Anhang II der Richtlinie 89/654/EWG", "Anhang IV der Verordnung (EU) ..."
 FOREIGN_ANNEX = re.compile(r"\s*(?:der|des)\s+(?:Richtlinie|Verordnung\s*\(|Durchführungsverordnung|Beschlusses?|Entscheidung)")
-# a provision makes an exception to the provision it cites when the citation follows a derogation ("abweichend von
-# § 5", "by way of derogation from Article 7(2)") or is followed by its non-application ("§ 5 Abs. 1 gilt nicht für",
-# "Article 7 shall not apply"). Other exception wording in the citing sentence is uncertain (reported, never supplied),
-# unless the sentence clearly excepts another provision ("Absatz 2 gilt nicht für Vorbauten im Sinne des § 6").
-DEROGATION = (r"(?:abweichend von|in Abweichung von|Ausnahmen? von|ungeachtet|by way of derogation from|in derogation from|"
-              r"derogating from|notwithstanding|as an exception to)")
-NON_APPLICATION = (r"(?:(?:gilt|gelten)\b[^.;:,]{0,80}?\bnicht\b|(?:ist|sind)\b[^.;:,]{0,80}?\bnicht anzuwenden\b|"
-                   r"(?:findet|finden)\b[^.;:,]{0,80}?\bkeine Anwendung\b|(?:shall|does|do)\s+not\s+apply\b|(?:is|are)\s+not\s+applicable\b)")
-DEROGATING = re.compile(DEROGATION + r"\s+(?:(?:den|dem|der|des|die|the)\s+)?(?:(?:Vorschriften|Bestimmungen|Anforderungen|"
-                        r"Regelungen|provisions?|requirements?)\s+(?:des|der|nach|in|aus|of)\s+)?$", re.I)
-DISAPPLYING = re.compile(r"(?:\s*(?:Satz|Nr\.|Nummer|Buchstabe|Unterabsatz|sentence|point|subparagraph)\s+\S+)*\s*" + NON_APPLICATION, re.I)
-CLEAR_EXCEPTION = re.compile(r"\b" + DEROGATION + r"\b|\b" + NON_APPLICATION, re.I)
-EXCEPTION_WORDING = re.compile(r"\b(?:Ausnahmen?|ausgenommen|abweichend|Abweichung|ungeachtet|nicht anzuwenden|keine Anwendung|"
-                               r"exceptions?|except|exempt\w*|derogat\w*|notwithstanding)\b", re.I)
 SENTENCE_END = re.compile(r"[.;!?](?=\s+[A-ZÄÖÜ(„\"])")
 # titles of the provisions that define the terms of a document (those that state its scope: `SCOPE_TITLE`)
 DEFINITIONS_TITLE = re.compile(r"^\s*(?:Begriffe|Begriffsbestimmungen|Definitionen|Definitions|Terms and definitions)\b", re.I)
@@ -298,12 +301,17 @@ def own_citation(formats: list, citation: str) -> str | None:
     return found.pop() if len(found) == 1 else None
 
 
-def _incoming_exceptions(legal: dict, formats: list, owned: set[str]) -> tuple[list[dict], list[dict]]:
+def _incoming_exceptions(legal: dict, printed: dict, formats: list, owned: set[str]) -> tuple[list[dict], list[dict]]:
     """Elements outside the target that make an exception to it, and those whose relation to it is uncertain, each as
     {elementId, excepts, citation}. A citation concerns the target when the cited element contains target text (an
-    exception to "§ 5" also concerns a target "§ 5 Abs. 2"). Only the wording around the citation decides; the cited
-    direction matters ("§ 6 gilt nicht für Anlagen nach § 2" excepts § 6, not § 2)."""
+    exception to "§ 5" also concerns a target "§ 5 Abs. 2"), a cited sentence when it does. The wording around the citation
+    decides whether it is an exception (`odos.llm.extraction.derogations`). A citation
+    may also be relative to the place it stands in ("Absatz 1 gilt nicht für …", "abweichend von Satz 1"): `printed`, the
+    document with the markers of its elements, tells what it names."""
     nodes = {n["id"]: n for n in walk(legal["structure"])}
+    marked = Document(printed)
+    numbered = Sentences(marked)
+    relative = Citations(marked, numbered)
     by_source: dict[str, list[dict]] = {}
     for ref in legal.get("crossReferences", []):
         if ref.get("status") == "resolved" and ref.get("targetElementId") in nodes and "start" in ref:
@@ -321,26 +329,29 @@ def _incoming_exceptions(legal: dict, formats: list, owned: set[str]) -> tuple[l
                     next((m.end() for m in SENTENCE_END.finditer(text, end)), len(text)))
         return text[span[0]:span[1]]
 
-    exceptions, uncertain, seen = [], [], set()
+    exceptions: dict[tuple[str, str], dict] = {}  # (the element, what it excepts): it may cite the same provision for more
+    uncertain: dict[tuple[str, str], dict] = {}
     for node in nodes.values():
         text = node.get("text")
         if not text or node["id"] in owned:
             continue
-        cited = [(m.start(), m.end(), m.group(0), selected) for pattern, resolve in formats
-                 for m in pattern.finditer(text) if (selected := resolve(m, text)[0])]
-        cited += [(r["start"], r["end"], r["text"], nodes[r["targetElementId"]]) for r in by_source.get(node["id"], [])]
-        for start, end, citation, selected in cited:
-            if not owned & {n["id"] for n in walk([selected])} or (node["id"], selected["id"]) in seen:
+        cited: list[tuple[int, int, str, dict, frozenset[int] | None]] = [
+            (m.start(), m.end(), m.group(0), selected, None) for pattern, resolve in formats for m in pattern.finditer(text) if (selected := resolve(m, text)[0])]
+        cited += [(r["start"], r["end"], r["text"], nodes[r["targetElementId"]], None) for r in by_source.get(node["id"], [])]
+        if derogations.may_except(text):
+            cited += [(c.start, c.end, c.text, nodes[t.element], t.sentences) for c in relative.find(text, node["id"])
+                      for t in c.targets if t.element in nodes]
+        for start, end, citation, selected, sentences in cited:
+            ranges = [r for i in numbered.by_unit.get(selected["id"], []) if sentences and numbered.all[i].number in sentences for r in numbered.all[i].ranges]
+            pair = (node["id"], selected["id"])
+            if pair in exceptions or not owned & ({r[0] for r in ranges} or {n["id"] for n in walk([selected])}):
                 continue
-            seen.add((node["id"], selected["id"]))
             item = {"elementId": node["id"], "excepts": selected["id"], "citation": citation}
-            if DEROGATING.search(text[max(0, start - 120):start]) or DISAPPLYING.match(text, end):
-                exceptions.append(item)
-                continue
-            sentence = sentence_of(node["id"], text, start, end)
-            if EXCEPTION_WORDING.search(sentence) and not CLEAR_EXCEPTION.search(sentence):
-                uncertain.append(item)
-    return exceptions, uncertain
+            if derogations.excepts(text, start, end):
+                exceptions[pair] = item
+            elif derogations.uncertain(sentence_of(node["id"], text, start, end)):
+                uncertain.setdefault(pair, item)
+    return list(exceptions.values()), [item for pair, item in uncertain.items() if pair not in exceptions]
 
 
 def _attach(legal: dict, selected: dict, finding: dict, target_ids: set[str], context: list, findings: list, used_tokens: int) -> int:
@@ -478,15 +489,149 @@ def defined_terms(legal: dict) -> list[tuple[str, str, str | None]]:
     return terms
 
 
-def _term_pattern(term: str) -> re.Pattern:
-    """The term with inflected endings ("Gebäude" also finds "Gebäudes", not "Gebäudeklasse")."""
-    words = [re.escape(w) + r"\w{0,3}" for w in term.split()]
-    return re.compile(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", re.IGNORECASE)
+def document_terms(legal: dict, definitions: dict | None = None) -> list[DefinedTerm]:
+    """The defined terms a run looks up in its targets: those of the document's Definitions JSON (`definitions`: the
+    stored one while it is current, else extracted here from the Legal JSON: no model, no write). Only if that
+    extraction fails, the terms the structure itself states (`defined_terms`)."""
+    try:
+        return usage.defined_terms(definitions or extract_definitions(legal).dump(), legal)
+    except Exception:  # a rule extraction never depends on it
+        log.warning("definitions could not be extracted; using the terms the document structure states", exc_info=True)
+        nodes = {n["id"]: n for n in walk(legal["structure"])}
+        texts = {e: [n for n in walk([nodes[e]]) if n.get("text")] for _, e, _ in defined_terms(legal)}
+        return [DefinedTerm(element, term, (term,), frozenset(), element, tuple(n["id"] for n in texts[element]) or (element,), governs,
+                            "definition", True, " ".join(n["text"] for n in texts[element]))
+                for term, element, governs in defined_terms(legal)]
+
+
+def _cited_by(legal: dict, elements: set[str]) -> set[str]:
+    """The subdivisions of a provision that the text of these elements cites ("nach Absatz 3", "§ 2 Abs. 1 bis 3"), not
+    whole provisions ("siehe Anhang B"). `legal` with the printed markers of its elements, which the model input omits."""
+    document = Document(legal)
+    citations = Citations(document, Sentences(document))
+    found = {target.element for e in elements & document.nodes.keys() for c in citations.find(document.text(e), e) for target in c.targets}
+    return {e for e in found if e in citations.cls and citations.cls[e][0] in ("abs", "num", "lit", "ziff")}
+
+
+def _enclosing(legal: dict, elements: set[str]) -> list[str]:
+    """The elements that hold all of these, the innermost first."""
+    above: list[list[str]] = []
+
+    def visit(nodes: list, path: list[str]) -> None:
+        for node in nodes:
+            here = [node["id"], *path]
+            if node["id"] in elements:
+                above.append(here)
+            visit(node.get("children", []), here)
+
+    visit(legal["structure"], [])
+    return [e for e in above[0] if all(e in path for path in above[1:])] if above else []
+
+
+def _definition_context(terms: list[DefinedTerm], wording: str, enclosing: list[str], framing: set[str],
+                        cited: set[str]) -> tuple[list[tuple[DefinedTerm, str | None]], list[dict], dict[str, str]]:
+    """((definition, the term that needs it or None) for the terms the wording uses, findings on the terms not given, what
+    became of each definition by its ID: "unused", "given" or the status of its finding).
+
+    Where a term is defined more than once, the definition for the innermost part that holds the whole target (`enclosing`)
+    applies instead of the wider ones. One for a part of the target only, or for a subdivision the target cites ("eine Höhe
+    nach Absatz 3"), is given beside it: the entry says what it applies to.
+    A term an ordinary provision names or extends ("… in einem eigenen Raum liegen (Schleuse)", "an importer is considered
+    a manufacturer") is a rule of that provision, extracted from its own part: as background it would bring another part's
+    duties into this one. Last come the definitions a given one cites, or whose special meaning it relies on."""
+    used = usage.used_terms(terms, wording)
+    width = {e: k for k, e in enumerate(enclosing)}  # of the part a definition governs; the document is the widest
+    # a definitions provision of a part, or a definition whose words say it is for that part, replaces a wider one; a
+    # remark in running text does not
+    nearest: dict = {}
+    for t in used:
+        if t.governs in width and t.category == "definition" and (t.dedicated or t.stated_scope):
+            nearest[usage.term_key(t)] = min(width[t.governs], nearest.get(usage.term_key(t), len(width)))
+    given: list[tuple[DefinedTerm, str | None]] = []
+    findings, states = [], {t.id: "unused" for t in terms}
+    for t in used:
+        states[t.id] = "given"
+        if t.names_a_rule:
+            status, reason = "own_rule", "An ordinary provision names or extends the term: its own part extracts it as a rule"
+        elif t.governs is not None and t.governs not in framing | cited:
+            status, reason = "out_of_scope", "The term is used, but this definition governs another part of the document"
+        elif ((t.governs is None or t.governs in width) and t.category == "definition"
+              and width.get(t.governs or "", len(width)) > nearest.get(usage.term_key(t), len(width))):
+            status, reason = "superseded", "A narrower part of the document that contains the target defines the term for itself"
+        else:
+            if t.meaning or t.category == "alias":
+                given.append((t, None))
+            continue
+        states[t.id] = status
+        findings.append({"context": "definition", "elementId": t.anchor, "term": t.term, "status": status, "reason": reason})
+    direct, by_id = {t.id for t, _ in given}, {t.id: t for t in terms}
+    for t, _ in list(given):
+        for other in (by_id[i] for i in t.needs if i in by_id and i not in direct):
+            if other.meaning and not other.names_a_rule:
+                given.append((other, t.term))
+                direct.add(other.id)
+    return given, findings, states
+
+
+def _introductions(legal: dict, target: dict) -> list[str]:
+    """The elements that introduce a list of which the target holds items without them ("An jeder Rampe sind:" of a
+    selected "2. Radabweiser anzubringen."), in document order."""
+    given = {n["id"] for n in walk(target["structure"]) if n.get("text") or n.get("rows")}
+    found: set[str] = set()
+    introduced = {item: str(before["id"]) for item, before in introducing(legal["structure"]).items() if before.get("text")}
+    for element in given:
+        while (element := introduced.get(element, "")) and element not in given | found:
+            found.add(element)
+    return [n["id"] for n in walk(legal["structure"]) if n["id"] in found]
+
+
+def _closings(legal: dict, target: dict) -> list[str]:
+    """The texts right after a list that go on with its sentence or limit it ("Satz 1 gilt nicht für Zelte."), of a list of
+    which the target holds items without them: they are about every item (`derogations.CLOSES_A_LIST`)."""
+    given = {n["id"] for n in walk(target["structure"]) if n.get("text") or n.get("rows")}
+    found: list[str] = []
+
+    def visit(nodes: list[dict]) -> None:
+        held = False  # the list just before has an item of the target
+        for node in nodes:
+            if node.get("type") in LIST_TYPES:
+                held = held or any(n["id"] in given for n in walk([node]))
+            elif node.get("type") != "text":
+                held = False
+            elif held and node["id"] not in given and derogations.CLOSES_A_LIST.match(node.get("text") or ""):
+                found.append(node["id"])
+            visit(node.get("children") or [])
+
+    visit(legal["structure"])
+    return found
+
+
+def _lead_ins(legal: dict, target: dict) -> tuple[list[str], list[str]]:
+    """What stands at the start of the provision or annex the target is a part of, and of the sections of it that hold the
+    target (`lead_in`: the general points before the sections of an annex, the opening of a clause), and what is left out of
+    it because it is too long. A part someone selected is governed by it like one the plan divided off."""
+    owned = {n["id"] for n in walk(target["structure"]) if n.get("text") or n.get("rows")}
+    given: list[str] = []
+    left_out: list[str] = []
+
+    def visit(nodes: list[dict], inside: bool) -> None:
+        for node in nodes:
+            if not any(n["id"] in owned for n in walk([node])):
+                continue
+            unit = inside or node.get("type") in UNIT_TYPES or _is_provision(node)
+            found = lead_in(node) if unit else ([], [])
+            if not owned & {*found[0], *found[1]}:  # not for a part of the lead-in itself
+                given.extend(found[0])
+                left_out.extend(found[1])
+            visit(node.get("children") or [], unit)
+
+    visit(legal["structure"], is_technical_standard(legal))
+    return given, left_out
 
 
 def _attach_element(legal: dict, element_id: str, kind: str, items: list, findings: list, used_tokens: int,
                     **extra) -> int:
-    """Add one exception, applicability or definition element under the shared budget, or report it as omitted.
+    """Add one exception or applicability element under the shared budget, or report it as omitted.
     Only its structure, sentences and footnotes: the document metadata is already in the target."""
     document = {k: v for k, v in scope_document(legal, [element_id]).items() if k in ("structure", "sentences", "footnotes")}
     size = estimate_tokens(json.dumps(document, ensure_ascii=False))
@@ -499,26 +644,32 @@ def _attach_element(legal: dict, element_id: str, kind: str, items: list, findin
     return used_tokens + size
 
 
-def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "", ontology=None) -> tuple[PreparedRequest, list[dict]]:
+def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "", ontology=None,
+                  terms: list[DefinedTerm] | None = None) -> tuple[PreparedRequest, list[dict]]:
     """The request of one target with its context (see the module docstring) and the context findings for the report.
     Nothing is followed recursively, and all context shares `CONTEXT_TOKEN_BUDGET`. `system` is the system prompt the
     request will be sent with: the request must fit the context window together with it (`DocumentTooLargeError`).
     `ontology` (`odos.ontology_mapping.llm_context.OntologyContext`): the reviewer-approved mappings of the terms the
-    target uses, under their own budget (`ontologyMappings`); without it the request is unchanged."""
+    target uses, under their own budget (`ontologyMappings`); without it the request is unchanged. `terms`: the
+    document's defined terms (`document_terms`), given by a caller that prepares many parts."""
+    terms = document_terms(legal) if terms is None else terms
     # Build against the already pruned target, preserving a selected Absatz boundary.
     target, scope = target_input(chunk.target, chunk.selected_ids or [chunk.id])
     # The request target is authoritative: never put the original unfiltered chunk back.
-    _, legal, _ = build_inputs(legal)
+    printed, (_, legal, _) = legal, build_inputs(legal)
     chunk = replace(chunk, target=target,
                     path=[{k: v for k, v in part.items() if k in ("id", "type", "number", "title")} for part in chunk.path])
     target_ids = {n["id"] for n in walk(chunk.target["structure"])}
     context, findings, seen = [], [], set()
     used_tokens = 0
-    # the text of the elements this part was divided from: its conditions and exceptions govern every part, so it is
-    # given whole and never waits for the budget
-    governing = []
-    known = {n["id"] for n in walk(legal["structure"])}
-    for element_id in chunk.governing:
+    # the text of the elements this part was divided from or selected in, and what introduces a selected list item: its
+    # conditions and exceptions govern every part, so it is given whole and never waits for the budget
+    governing: list[dict] = []
+    known = {n["id"]: k for k, n in enumerate(walk(legal["structure"]))}
+    before, too_long = _lead_ins(legal, chunk.target)
+    findings += [{"context": "governing", "elementId": element_id, "status": "omitted",
+                  "reason": "The text before the first section or item is too long to be given to each part"} for element_id in too_long]
+    for element_id in sorted({*chunk.governing, *_introductions(legal, chunk.target), *_closings(legal, chunk.target), *before}, key=lambda e: known.get(e, -1)):
         if element_id not in known:
             findings.append({"context": "governing", "elementId": element_id, "status": "omitted",
                              "reason": "The governing element is not part of the model input"})
@@ -527,8 +678,11 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "", ontology=
         governing.append({"elementId": element_id, "document": document})
         findings.append({"context": "governing", "elementId": element_id, "status": "included"})
         used_tokens += estimate_tokens(json.dumps(document, ensure_ascii=False))
-    texts = [n.get("text", "") for n in walk(chunk.target["structure"])]
+    # what the target says: its text and notes, and the text that governs it (the opening of its list). A table cell uses
+    # terms like any text; the citations in it are not followed (a table of corresponding articles names a whole act)
+    texts = [n.get("text", "") for item in (chunk.target, *(g["document"] for g in governing)) for n in walk(item["structure"])]
     texts += [f.get("text", "") for f in chunk.target.get("footnotes", [])]
+    cells = [str(cell) for n in walk(chunk.target["structure"]) for row in n.get("rows") or [] if isinstance(row, list) for cell in row]
     for text in texts:
         if "§§" in text:
             findings.append({"status": "unresolved", "reason": "Plural/range citation requires review", "text": text[:240]})
@@ -538,22 +692,29 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "", ontology=
     formats = _citation_formats(legal)
     framing = target_ids | {part["id"] for part in chunk.path}
     nodes = {n["id"]: n for n in walk(legal["structure"])}
-    exceptions, applicability, definitions = [], [], []
+    # what stands above a selected element: the target names it without its text
+    named_only = {n["id"] for n in walk(chunk.target["structure"]) if not n.get("text") and (nodes.get(n["id"]) or {}).get("text")}
+    exceptions, applicability = [], []
+
+    def given_in_full() -> set[str]:
+        """The target and every element a context item gives (not the ancestors on its path)."""
+        supplied = target_ids - named_only
+        for item in [*governing, *context, *exceptions, *applicability]:
+            root = next(n for n in walk(item["document"]["structure"]) if n["id"] == item["elementId"])
+            supplied |= {n["id"] for n in walk([root])}
+        return supplied
 
     def wanted(element_id: str, governs: str | None) -> bool:
         """Governs the target and is not yet supplied: an element counts as supplied when it, or all of its text, is
-        already in the target or in a context item (an ancestor on a context item's path alone is not)."""
+        already in the target or in a context item."""
         if governs is not None and governs not in framing:
             return False
-        supplied = set(target_ids)
-        for item in [*governing, *context, *exceptions, *applicability, *definitions]:
-            root = next(n for n in walk(item["document"]["structure"]) if n["id"] == item["elementId"])
-            supplied |= {n["id"] for n in walk([root])}
+        supplied = given_in_full()
         own = [n["id"] for n in walk([nodes[element_id]]) if n.get("text") or n.get("rows")]
         return element_id not in supplied | framing and not (own and set(own) <= supplied)
 
     owned = {n["id"] for n in walk(chunk.target["structure"]) if n.get("text") or n.get("rows")}
-    incoming, uncertain = _incoming_exceptions(legal, formats, owned)
+    incoming, uncertain = _incoming_exceptions(legal, printed, formats, owned)
     for item in incoming:
         if wanted(item["elementId"], None):
             used_tokens = _attach_element(legal, item["elementId"], "exception", exceptions, findings, used_tokens,
@@ -568,13 +729,37 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "", ontology=
     # a term is used by the target also when only a heading names it: a selected subdivision "Anforderungen an
     # Bildschirmgeräte" is about them, whatever its sentences call them
     headings = [n.get("title") or "" for n in walk(chunk.target["structure"])] + [part.get("title") or "" for part in chunk.path]
-    wording = "\n".join([*texts, *headings])
-    for term, element_id, governs in defined_terms(legal):
-        if wanted(element_id, governs) and _term_pattern(term).search(wording):
-            used_tokens = _attach_element(legal, element_id, "definition", definitions, findings, used_tokens, term=term)
+    wording = "\n".join([*texts, *cells, *headings])
+    cited = _cited_by(printed, owned) if any(t.governs for t in terms) else set()
+    applicable, definition_findings, states = _definition_context(terms, wording, _enclosing(legal, owned), framing, cited)
+    findings += definition_findings
+    definitions, definition_elements, definition_tokens, supplied = [], set(), 0, given_in_full()
+
+    def entry(term: DefinedTerm, needed_for: str | None, short: bool) -> tuple[dict, int]:
+        said = {"elementId": term.anchor, **term.entry(short), **({"neededFor": needed_for} if needed_for else {})}
+        return said, estimate_tokens(json.dumps(said, ensure_ascii=False))
+
+    applicable = [(t, n) for t, n in applicable if t.anchor in nodes and t.anchor not in supplied and not {e for e in t.elements if e in nodes} <= supplied]
+    if governing:  # the terms of the target itself first, then those only the text above it uses
+        own = {t.id for t in usage.used_terms(terms, "\n".join([*(n.get("text", "") for n in walk(chunk.target["structure"])), *cells, *headings]))}
+        needing = {t.term for t, _ in applicable if t.id in own}
+        applicable.sort(key=lambda item: item[0].id not in own and item[1] not in needing)
+    short = sum(entry(t, n, False)[1] for t, n in applicable) > DEFINITION_TOKEN_BUDGET  # long meanings are whole while all fit
+    for term, needed_for in applicable:
+        said, size = entry(term, needed_for, short)
+        finding = {"context": "definition", "elementId": term.anchor, "term": term.term}
+        if definition_tokens + size > DEFINITION_TOKEN_BUDGET:
+            findings.append({**finding, "status": "omitted", "reason": "The definitions exceed their token budget"})
+            continue
+        definitions.append(said)
+        definition_elements |= {e for e in term.elements if e in nodes}
+        definition_tokens += size
+        beside = {"reason": "Its provision also demands something of it, which is not what the term means: " + "; ".join(term.duties)} if term.duties else {}
+        findings.append({**finding, "status": "shortened", "reason": said["incomplete"]} if "incomplete" in said else {**finding, "status": "included", **beside})
+    used_tokens += definition_tokens
     # then the provisions the target cites, with the budget the framing left (an outline when one is too long); an
     # element already given as framing is not given twice
-    framed = {n["id"] for item in [*exceptions, *applicability, *definitions]  # the given element, not its path
+    framed = {n["id"] for item in [*exceptions, *applicability]  # the given element, not its path
               for root in walk(item["document"]["structure"]) if root["id"] == item["elementId"] for n in walk([root])}
     for pattern, resolve in formats:
         for text in texts:
@@ -591,16 +776,16 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "", ontology=
                     continue
                 if selected["id"] in framed:
                     findings.append({**finding, "status": "included", "elementId": selected["id"],
-                                     "reason": "Given as definition, applicability or exception context"})
+                                     "reason": "Given as applicability or exception context"})
                     continue
                 used_tokens = _attach(legal, selected, finding, target_ids, context, findings, used_tokens)
     if legal.get("crossReferences"):
         used_tokens = _attach_cross_references(legal, chunk.target, context, findings, used_tokens)
-    supplied_ids = set(target_ids)
-    for item in [*governing, *context, *exceptions, *applicability, *definitions]:
+    supplied_ids = target_ids | definition_elements
+    for item in [*governing, *context, *exceptions, *applicability]:
         supplied_ids |= {n["id"] for n in walk(item["document"]["structure"])}
     from odos.ontology_mapping.llm_context import select as select_mappings
-    mappings, mapping_findings = select_mappings(ontology, wording, framing, target_ids, supplied_ids, estimate_tokens)
+    mappings, mapping_findings = select_mappings(ontology, wording, framing, target_ids, supplied_ids, estimate_tokens, states)
     findings += mapping_findings
 
     def message(with_mappings: bool) -> str:
@@ -612,21 +797,23 @@ def prepare_chunk(legal: dict, chunk: Chunk, config, system: str = "", ontology=
                                                         **({"definitions": definitions} if definitions else {}),
                                                         **({"ontologyMappings": mappings} if mappings and with_mappings else {})},
                     # the report keeps every finding; the model needs neither those that repeat a supplied item nor the
-                    # uncertain relations it was not given, nor how the ontology mappings were selected
+                    # uncertain relations it was not given, nor how the definitions and ontology mappings were selected
                     "contextFindings": [f for f in findings if not ("context" in f and (f["status"] in ("included", "uncertain")
-                                                                                         or f["context"] == "ontology"))]}
+                                                                                         or f["context"] in ("ontology", "definition")))]}
         return "Extract only the target provision from this input:\n" + json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
     user = message(True)
     # Citation normalization may see context; coverage must continue to use target only.
-    supplied = copy.deepcopy(chunk.target)
-    sentence_ids = {s["id"] for s in supplied.get("sentences", [])}
-    for item in [*governing, *context, *exceptions, *applicability, *definitions]:
-        doc = item["document"]
+    supplied_document = copy.deepcopy(chunk.target)
+    sentence_ids = {s["id"] for s in supplied_document.get("sentences", [])}
+    sources = [item["document"] for item in [*governing, *context, *exceptions, *applicability]]
+    if definition_elements:
+        sources.append(_own_scope(legal, definition_elements))
+    for doc in sources:
         # Separate trees preserve full source paths; _context indexes them by stable ID.
-        supplied["structure"].extend(copy.deepcopy(doc["structure"]))
-        supplied.setdefault("sentences", []).extend(s for s in doc.get("sentences", []) if s["id"] not in sentence_ids)
+        supplied_document["structure"].extend(copy.deepcopy(doc["structure"]))
+        supplied_document.setdefault("sentences", []).extend(s for s in doc.get("sentences", []) if s["id"] not in sentence_ids)
         sentence_ids.update(s["id"] for s in doc.get("sentences", []))
-    request = PreparedRequest(system=system, user=user, scope=scope, document=supplied,
+    request = PreparedRequest(system=system, user=user, scope=scope, document=supplied_document,
                               estimated_input_tokens=estimate_tokens(system) + estimate_tokens(user),
                               max_output_tokens=config.max_tokens, context_tokens=config.context_tokens,
                               target_document=chunk.target)
@@ -645,10 +832,11 @@ def check_document_request(legal, config, element_ids=None, system: str = ""):
     """Validate the selection per chunk (with the system prompt it will be sent with), rather than rejecting a large
     whole document."""
     _, chunks = plan_chunks(legal, element_ids, Budget.of(config))
+    terms = document_terms(legal)
     failures, applicable = [], 0
     for chunk in chunks:
         try:
-            prepare_chunk(legal, chunk, config, system)
+            prepare_chunk(legal, chunk, config, system, terms=terms)
             applicable += 1
         except NotApplicableError:
             continue  # filtered out (procedural, annex, ...): nothing is sent for it, which is not a failure

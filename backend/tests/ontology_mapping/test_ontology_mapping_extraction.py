@@ -129,14 +129,15 @@ def test_only_accepted_applicable_mappings_reach_the_requests_that_use_their_ter
     assert [(m["term"], [x["ontologyTerm"]["id"] for x in m["mappings"]], [x["relation"] for x in m["mappings"]]) for m in par3] == [
         ("Aufenthaltsräume", [BASE + "OccupiedRoom"], ["skos:exactMatch"])]
     assert par3[0]["citation"] and par3[0]["elementId"] == "par-2/abs-2"
-    # the definition itself is already given as definition context: referenced, not repeated
+    # the definition itself is already given as definition context: referenced; its words are never part of a mapping
     assert "par-2/abs-2" in [d["elementId"] for d in by_target["par-3"]["envelope"]["context"]["definitions"]]
-    assert par3[0]["definitionText"] is None and par3[0]["definitionSupplied"] == "context"
+    assert "definitionText" not in par3[0] and par3[0]["definitionSupplied"] == "context"
+    assert "confirmed" not in par3[0]["mappings"][0]  # a reviewer decided it
     assert par3[0]["mappings"][0]["ontologyTerm"]["parents"] == ["Room (school_building:Room)"]
     # § 2 defines both terms: both mappings, the definitions themselves are in the target and are not repeated
     par2 = {m["term"]: m for m in sent_mappings(by_target["par-2"])}
     assert set(par2) == {"Gebäude", "Aufenthaltsräume"} and par2["Gebäude"]["mappings"][0]["relation"] == "skos:narrowMatch"
-    assert par2["Gebäude"]["definitionText"] is None and par2["Gebäude"]["definitionSupplied"] == "target"
+    assert "definitionText" not in par2["Gebäude"] and par2["Gebäude"]["definitionSupplied"] == "target"
     # rejected and pending mappings influence no request
     for r in recorder.requests:
         assert BASE + "StairwellBase/open_well" not in r["user"] and BASE + "Storey" not in r["user"]
@@ -162,7 +163,7 @@ def context(*entries) -> OntologyContext:
 
 def entry(term, element="par-2/abs-1", governs=None, size=0):
     return {"definitionId": f"def-{term}", "term": term, "names": [term], "elementId": element, "elementIds": [element],
-            "citation": "§ 2", "definitionText": "x" * size, "scope": {"kind": "document" if governs is None else "section", "governsElementId": governs},
+            "citation": "§ 2" + "x" * size, "scope": {"kind": "document" if governs is None else "section", "governsElementId": governs},
             "mappings": [{"relation": "skos:closeMatch", "ontologyTerm": {"id": f"urn:{term}"}}]}
 
 
@@ -199,6 +200,19 @@ def test_unused_terms_are_not_sent_and_the_budget_is_kept():
     items, findings = select(context(*big), wording, set(), {"x"}, set(), estimate)
     assert 0 < len(items) < 10 and any(f["status"] == "omitted" for f in findings)
     assert sum(estimate(json.dumps(i, ensure_ascii=False)) for i in items) <= ONTOLOGY_CONTEXT_TOKEN_BUDGET
+
+
+@pytest.mark.parametrize("state, sent, finding", [("given", True, "included"), ("own_rule", True, "included"), ("unused", False, None),
+                                                  ("superseded", False, "superseded"), ("out_of_scope", False, "out_of_scope")])
+def test_a_mapping_follows_what_the_choice_of_the_definitions_came_to(state, sent, finding):
+    """The definitions of a request are chosen with the nearest scope and the longer term in mind; a mapping of a definition
+    that does not apply would bring its term back in through the ontology."""
+    ctx = context(entry("Anlage", element="par-1/abs-1"))
+    items, findings = select(ctx, "Die Anlage ist zu prüfen.", {"par-9"}, {"par-9"}, set(), estimate, {"def-Anlage": state})
+    assert [i["term"] for i in items] == ["Anlage"] * sent and [f["status"] for f in findings] == ([finding] if finding else [])
+    # the part that states the definition always gets its mapping
+    items, _ = select(ctx, "Die Anlage ist zu prüfen.", {"par-1"}, {"par-1/abs-1"}, set(), estimate, {"def-Anlage": state})
+    assert [i["term"] for i in items] == ["Anlage"]
 
 
 def test_no_context_means_nothing_selected():
@@ -255,6 +269,30 @@ def test_ambiguous_scoped_uncertain_or_approximate_mappings_never_become_a_conce
         assert reason in record["conceptsNotAttached"][0]["reason"]
     else:
         assert record["conceptsNotAttached"] == []
+
+
+def test_a_match_nobody_has_reviewed_never_becomes_a_concept():
+    unreviewed = mapped("Raum", "p2/abs-2", "urn:A")
+    unreviewed["mappings"][0]["confirmed"] = False
+    h = header("raum")
+    record = annotate(h, [definition_rule("raum", "p2/abs-2", "Räume sind ...")], context(unreviewed))
+    assert "concept" not in h["entities"]["raum"] and record["conceptsAttached"] == []
+
+
+def test_a_mapping_withdrawn_while_the_requests_run_is_no_concept_any_more(api):
+    client, job_id, recorder = api
+    rows = review(client, job_id)
+    answer = recorder.converse
+
+    def withdraw_first(system, user, **kwargs):
+        recorder.converse = answer
+        client.post(f"/api/jobs/{job_id}/ontology-mapping/decisions", json={
+            "definitionId": rows["Aufenthaltsräume"], "objectId": BASE + "OccupiedRoom", "action": "reject", "reviewer": "Reviewer A"})
+        return answer(system, user, **kwargs)
+    recorder.converse = withdraw_first
+    rules = extract(client, job_id)
+    assert any(BASE + "OccupiedRoom" in r["user"] for r in recorder.requests)  # sent before it was withdrawn
+    assert "concept" not in rules["entities"]["room_for_staying"] and rules["_generation"]["ontologyMapping"]["conceptsAttached"] == []
 
 
 def test_a_layout_flag_is_not_uncertainty_about_the_meaning():
@@ -358,7 +396,7 @@ def test_automatic_mappings_are_used_by_the_extraction_until_a_person_rejects_th
     assert auto and waiting
     # the preview and the run count exactly the automatic mappings; nothing that waits for a person
     preview = client.post(f"/api/jobs/{job_id}/rule-extraction/preview", json={}).json()
-    assert preview["ontologyContext"]["applicableMappings"] == len(auto)
+    assert preview["ontologyContext"]["applicableMappings"] == preview["ontologyContext"]["unconfirmedMappings"] == len(auto)
     rules = extract(client, job_id)
     sent = {m["definitionId"]: m for r in recorder.requests for m in sent_mappings(r)}
     assert sent and set(sent) <= set(auto) and not set(sent) & waiting  # only automatic ones, and only where the text uses the term
@@ -366,6 +404,8 @@ def test_automatic_mappings_are_used_by_the_extraction_until_a_person_rejects_th
         d = auto[definition_id]["decisions"][0]
         assert [x["ontologyTerm"]["id"] for x in m["mappings"]] == [d["objectId"]] and m["mappings"][0]["relation"] == d["predicate"]
         assert d["predicate"] not in ("skos:exactMatch", "skos:relatedMatch")
+        assert m["mappings"][0]["confirmed"] is False  # nobody has reviewed it, and the model is told so
+    assert '"confirmed": false' in SYSTEM_NOTE and "never knowledge about the term" in SYSTEM_NOTE
     # an automatic mapping is never an exact match: no Rule JSON concept comes from it
     assert all("concept" not in e for e in rules["entities"].values()) and rules["_generation"]["ontologyMapping"]["conceptsAttached"] == []
     assert rules["_generation"]["ontologyMapping"]["applicableMappings"] == len(auto)

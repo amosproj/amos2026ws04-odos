@@ -193,7 +193,8 @@ def node_class(d: Document, eid: str) -> tuple[str, str] | None:
 SEP = r"\s*(?:,|und|oder|bis|sowie|and|or|to)\s*"
 NUM = r"\(?\d+(?:\.\d+)*[a-z]?\)?(?![\w/]|\.\d)"
 NUMS = rf"{NUM}(?:{SEP}{NUM})*"
-ABS_WORDS, SATZ_WORDS, NUM_WORDS = r"Absatz|Absatzes|Absätze|Absätzen|Abs\.|paragraphs?", r"Satz|Satzes|Sätze|Sätzen|sentences?", r"Nummer|Nummern|Nr\.|Nrn\.|[Pp]oints?"
+ABS_WORDS, SATZ_WORDS, NUM_WORDS = (r"Absatz|Absatzes|Absätze|Absätzen|Abs\.|[Pp]aragraphs?", r"Satz|Satzes|Sätze|Sätzen|[Ss]entences?",
+                                    r"Nummer|Nummern|Nr\.|Nrn\.|[Pp]oints?")
 
 
 def _nums(own: str) -> str:

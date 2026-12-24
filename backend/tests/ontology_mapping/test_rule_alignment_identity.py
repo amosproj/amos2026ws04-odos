@@ -47,7 +47,7 @@ MAPPING_SET = f"urn:odos:mapping-set:job-1:{ONTOLOGY.sha256[:16]}"
 def entry(term, local, relation):
     t = next(t for t in ONTOLOGY.terms if t.id == NS + local)
     return {"definitionId": "def-1", "term": term, "names": [term], "elementId": "doc/s-2/p-1", "elementIds": ["doc/s-2/p-1"],
-            "citation": "§ 2", "definitionText": "…", "scope": {"kind": "document", "governsElementId": None},
+            "citation": "§ 2", "scope": {"kind": "document", "governsElementId": None},
             "mappings": [{"relation": relation, "ontologyTerm": {"id": t.id, "curie": f"plant:{local}", "kind": t.kind,
                                                                   "label": local}}]}
 

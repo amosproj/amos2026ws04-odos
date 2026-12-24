@@ -11,7 +11,7 @@ which units are planned. Planning has three steps:
 2. **Splitting.** A unit whose expected answer (`odos.llm.chunking.output_budget`) or input exceeds the `Budget` is divided at
    its structure: its children, in source order, consecutive ones sharing a target as long as it stays within the
    budget, a child that is too large divided in turn. The text a divided element states itself (a lead-in "Folgende
-   Anforderungen gelten:", the opening of a clause), and its lead-in (`_lead_in`: the unnumbered text before its first
+   Anforderungen gelten:", the opening of a clause), and its lead-in (`lead_in`: the unnumbered text before its first
    numbered or structured child, such as an EU article's "Für die Zwecke dieser Verordnung gelten folgende
    Begriffsbestimmungen:", or the general points before the first section of an annex divided into sections; up to
    `LEAD_IN_TOKENS`), belongs to its first part and is given to every other part as governing context
@@ -45,13 +45,14 @@ from odos.llm.inputs.common import walk
 from odos.llm.chunking.scope import estimate_tokens, scope_document
 from odos.llm.inputs.artifacts import build_inputs
 from odos.llm.inputs.technical_standard import is_technical_standard
+from odos.rule_json.model import opening
 
 OUTPUT_FACTOR_ENV = "ODOS_RULE_EXTRACTION_OUTPUT_FACTOR"
 DEFAULT_OUTPUT_FACTOR = 0.5  # the largest archived answer was 1.35 times its estimate (2026-12-09 calibration)
 TARGET_INPUT_TOKENS = 60_000  # estimated input tokens of the text one target owns (its context is added on top)
 MAX_UNITS_PER_TARGET = 4
 MIN_SPLIT_TOKENS = 1_000  # a recovery never plans parts smaller than this
-LEAD_IN_TOKENS = 2_000  # estimated input tokens of the lead-in of a divided element given as governing text (`_lead_in`)
+LEAD_IN_TOKENS = 2_000  # estimated input tokens of the lead-in of a divided element given as governing text (`lead_in`)
 UNIT_TYPES = ("article", "annex", "standard_annex")
 
 
@@ -136,6 +137,11 @@ def _part(node: dict) -> dict:
     return {k: node[k] for k in ("id", "type", "number", "title") if k in node}
 
 
+def _own_tokens(node: dict) -> int:
+    """The estimated input tokens of an element without its children."""
+    return estimate_tokens(json.dumps({k: v for k, v in node.items() if k != "children"}, ensure_ascii=False, separators=(",", ":")))
+
+
 class Index:
     """The nodes of a (scoped) Legal JSON with their parents, own sizes and subtrees."""
 
@@ -155,7 +161,7 @@ class Index:
             own = {k: v for k, v in node.items() if k != "children"}
             text_bearing = _has_text(node)
             self.own_out[nid] = output_budget.estimate([own]).tokens - output_budget.BASE if text_bearing else 0
-            self.own_in[nid] = estimate_tokens(json.dumps(own, ensure_ascii=False, separators=(",", ":"))) if text_bearing else 0
+            self.own_in[nid] = _own_tokens(node) if text_bearing else 0
         self._candidates = {nid for nid, n in self.nodes.items() if self._candidate(n)}
 
     def _add(self, node: dict, parent: str | None) -> None:
@@ -317,43 +323,29 @@ def _cover(index: Index, owned: set[str]) -> tuple[list[str], list[str]]:
     return roots, exclude
 
 
-def _lead_in(index: Index, element: str) -> list[str]:
-    """The text at the start of `element` that governs all of it, within `LEAD_IN_TOKENS`:
-
-    * an element divided into headed sections (an EU annex: "VORBEMERKUNGEN" or "ALLGEMEINE GRUNDSÄTZE", numbered
-      points such as "Die Pflichten … gelten nur, wenn … die entsprechende Gefahr besteht", then sections 1, 2, …):
-      everything before its first section, with its sub-items;
-    * otherwise the unnumbered text elements without children before its first numbered or structured child (none when
-      all its children are such text: then there is no list)."""
-    out, used, children = [], 0, index.children(element)
-    if any(index.nodes[c].get("type") == "heading" for c in children):
-        for child in children:
-            if index.nodes[child].get("type") == "heading":
-                break
-            texts = index.text_elements(index.subtree(child))
-            used += index.input(texts)
-            if used > LEAD_IN_TOKENS:
-                break
-            out.extend(index.sorted(texts))
-        return out
-    for child in children:
-        node = index.nodes[child]
-        if node.get("children") or node.get("number") or not _has_text(node):
-            break
-        used += index.own_in[child]
-        if used > LEAD_IN_TOKENS:
-            break
-        out.append(child)
-    return out if len(out) < len(children) else []
+def lead_in(node: dict) -> tuple[list[str], list[str]]:
+    """The text elements at the start of an element that govern all of it (`model.opening`, with their sub-items), and those
+    of them `LEAD_IN_TOKENS` leaves out (a point is given whole or not at all; a long one does not displace the short ones
+    after it)."""
+    given: list[str] = []
+    left_out: list[str] = []
+    used = 0
+    for child in opening(node):
+        texts = [n for n in walk([child]) if _has_text(n)]
+        size = sum(map(_own_tokens, texts))
+        fits = used + size <= LEAD_IN_TOKENS
+        used += size * fits
+        (given if fits else left_out).extend(n["id"] for n in texts)
+    return given, left_out
 
 
 def _governing(index: Index, owned: set[str], within: frozenset[str]) -> list[str]:
     """The text of the divided elements (inside `within`) above the target that the target does not own: their own
-    text and their lead-in (`_lead_in`)."""
+    text and their lead-in (`lead_in`)."""
     roots, _ = _cover(index, owned)
     above = {a for r in roots for a in index.ancestors(r)} & within
     governing = {a for a in above if a not in owned and _has_text(index.nodes[a])}
-    governing |= {e for a in above for e in _lead_in(index, a) if e not in owned}
+    governing |= {e for a in above for e in lead_in(index.nodes[a])[0] if e not in owned}
     return index.sorted(governing)
 
 

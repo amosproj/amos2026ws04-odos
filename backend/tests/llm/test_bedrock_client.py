@@ -22,6 +22,7 @@ from odos.llm.bedrock import (
     BedrockConfigError,
     BedrockContextLimitError,
     BedrockError,
+    BedrockQuotaError,
     BedrockRequestError,
     BedrockResponseError,
     BedrockThrottledError,
@@ -159,6 +160,55 @@ def test_per_call_limits_override_the_configuration():
     assert fake.calls[0]["inferenceConfig"] == {"maxTokens": 16, "temperature": 0.5}
 
 
+# ── prompt cache ──────────────────────────────────────────────────────────────────────────────────────────────────────
+CACHE_POINT = {"cachePoint": {"type": "default"}}
+CACHED_BODY = {**OK_BODY, "usage": {"inputTokens": 12, "outputTokens": 3, "cacheReadInputTokens": 700, "cacheWriteInputTokens": 80}}
+
+
+def test_the_shared_part_of_the_system_prompt_and_the_whole_of_it_are_cached():
+    fake = FakeBoto(result=CACHED_BODY)
+    response = BedrockClient(BedrockConfig(), client=fake).converse("instructions vocabulary", "u", cache_until=13)
+    assert fake.calls[0]["system"] == [{"text": "instructions "}, CACHE_POINT, {"text": "vocabulary"}, CACHE_POINT]
+    assert "".join(b.get("text", "") for b in fake.calls[0]["system"]) == "instructions vocabulary"  # the model reads the same text
+    # Bedrock reports what it read from and wrote to the cache beside `inputTokens`: a report counts all of the input
+    assert (response.input_tokens, response.cache_read_tokens, response.cache_write_tokens) == (792, 700, 80)
+
+
+def test_a_prompt_that_is_shared_as_a_whole_has_one_cache_point():
+    fake = FakeBoto(result=OK_BODY)
+    BedrockClient(BedrockConfig(), client=fake).converse("instructions", "u", cache_until=12)
+    assert fake.calls[0]["system"] == [{"text": "instructions"}, CACHE_POINT]
+
+
+@pytest.mark.parametrize("environ, cache_until", [({}, None), ({"ODOS_BEDROCK_PROMPT_CACHE": "off"}, 6), ({"ODOS_BEDROCK_PROMPT_CACHE": "0"}, 6)])
+def test_nothing_is_cached_unless_the_request_says_what_is_shared_and_the_cache_is_on(environ, cache_until):
+    fake = FakeBoto(result=OK_BODY)
+    response = BedrockClient(BedrockConfig.from_env(environ), client=fake).converse("shared rest", "u", cache_until=cache_until)
+    assert fake.calls[0]["system"] == [{"text": "shared rest"}] and response.cache_read_tokens == 0
+
+
+def test_a_model_that_refuses_cache_points_is_asked_without_them_and_not_again():
+    class Refusing(FakeBoto):
+        def converse(self, **kwargs):
+            self.calls.append(kwargs)
+            if CACHE_POINT in kwargs["system"]:
+                raise client_error("AccessDeniedException", "You invoked an unsupported model or your request did not allow prompt caching.")
+            return OK_BODY
+
+    fake = Refusing()
+    client = BedrockClient(BedrockConfig(), client=fake)
+    assert client.converse("shared rest", "u", cache_until=6).text == "ok"
+    assert client.converse("shared rest", "again", cache_until=6).text == "ok"
+    assert [CACHE_POINT in c["system"] for c in fake.calls] == [True, False, False]
+
+
+def test_another_refusal_is_not_taken_for_one_of_the_cache():
+    client = BedrockClient(BedrockConfig(), client=FakeBoto(error=client_error("AccessDeniedException", "no access to the model")))
+    with pytest.raises(BedrockAuthError):
+        client.converse("shared rest", "u", cache_until=6)
+    assert len(client.client.calls) == 1
+
+
 # ── authentication ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -246,6 +296,8 @@ def test_malformed_responses_are_response_errors(body):
     (client_error("Whatever", "unauthorized", 401), BedrockAuthError),
     (client_error("ThrottlingException", "slow down", 429), BedrockThrottledError),
     (client_error("ServiceQuotaExceededException", "quota", 400), BedrockThrottledError),
+    (client_error("ThrottlingException", "Too many tokens per day, please wait before trying again.", 429), BedrockQuotaError),
+    (client_error("ThrottlingException", "Too many tokens, please wait before trying again.", 429), BedrockThrottledError),
     (client_error("ModelTimeoutException", "model timed out", 408), BedrockTimeoutError),
     (client_error("ServiceUnavailableException", "down", 503), BedrockUnavailableError),
     (client_error("InternalServerException", "oops", 500), BedrockUnavailableError),

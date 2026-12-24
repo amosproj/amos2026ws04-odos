@@ -405,7 +405,7 @@ export const CLASS_UI: Record<ReviewClass, { label: string; icon: IconName; text
   potential_issues: { label: "Potential issues", icon: "alert",
     text: "A check found something that may be a defect of the extraction. Each reason below says what; the rule may still be right." },
   requires_judgement: { label: "Requires human judgement", icon: "user",
-    text: "The rule states what the text states, and the text leaves something to a person (a judgement, wording without logic, an assumption, content outside the extraction). This is not a defect." },
+    text: "The checks found no defect, but something is left to a person: a judgement, wording without logic, an assumption, content outside the extraction, or a correction to confirm. Each reason below says what." },
   invalid: { label: "Not valid Rule JSON 3.0", icon: "braces", text: "It cannot be accepted yet. Correct it with Edit, or reject it if the passage is not an operative rule." },
 };
 /** What one finding means: a possible defect, a person's judgement, an assumption, missing context, a provision outside the selection. */

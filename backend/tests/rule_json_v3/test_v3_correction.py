@@ -118,7 +118,10 @@ def test_the_source_check_gets_the_source_and_the_rules_and_no_schema():
     assert [r["id"] for r in payload["rules"]["rules"]] == ["r-2-4", "r-2-3"] and all("review" not in r for r in payload["rules"]["rules"])
     assert payload["rules"]["rules"][1]["require"]["op"] == ">" and "forbid" not in payload["rules"]["rules"][1]  # plain 3.0
     assert len(check["system"]) + len(check["user"]) < 0.5 * len(fake.requests[0]["system"])
-    assert [r["kind"] for r in fake.requests if r["target"] == PART] == ["initial", "verify"]  # nothing to correct: two requests
+    # no rule to correct; the third request asks for the statements of the part that no rule makes
+    assert [r["kind"] for r in fake.requests if r["target"] == PART] == ["initial", "verify", "correction"]
+    asked = fake.requests[-1]["user"] if fake.requests[-1]["target"] == PART else next(r["user"] for r in fake.requests if r["target"] == PART and r["kind"] == "correction")
+    assert "\n- passage " in asked and "\n- rule " not in asked
     assert part_report(result)["verification"] == {**part_report(result)["verification"], "performed": True, "reported": 0, "grounded": 0, "open": 0}
 
 
@@ -252,6 +255,23 @@ def test_what_a_problem_names_may_change():
     assert correction.regression(HEATED, more, {"missing_condition"}, {}, FACTS) is None  # saying more is not a regression
 
 
+def test_an_exception_for_every_case_may_give_up_what_it_repeats_once_it_has_its_case():
+    limit = cmp(">=", "bootshaus.uferabstand", 5, "m")
+    always = {"when": True, "effect": "replace", "require": limit, "src": "doc/par-2/abs-4", "text": "geringere Abstände sind zulässig, wenn ein Zaun steht"}
+    fenced = {"bootshaus.zaun_vorhanden": {"label": "Zaun vorhanden", "type": "boolean"}}
+    before = changed(HEATED, exceptions=[always])
+    released = changed(before, exceptions=[{k: v for k, v in always.items() if k != "require"}
+                                           | {"when": {"fact": "bootshaus.zaun_vorhanden"}, "effect": "not_applicable"}])
+    codes = {"always_true", "exception_condition_missing"}
+    assert correction.regression(before, released, codes, fenced, {**FACTS, **fenced}) is None
+    # a value that the exception's own wording states stays required, and so does the rule's own limit
+    lower = {**always, "require": cmp(">=", "bootshaus.uferabstand", 3, "m"), "text": "3 m genügen, wenn ein Zaun steht"}
+    lost = correction.regression(changed(before, exceptions=[lower]), released, codes, fenced, {**FACTS, **fenced})
+    assert "drops the value(s) 3" in lost
+    emptied = changed(released, require={"fact": "bootshaus.zaun_vorhanden"})
+    assert "drops the value(s) 5" in correction.regression(before, emptied, codes, fenced, {**FACTS, **fenced})
+
+
 def test_the_model_may_leave_a_rule_as_it_is_and_the_finding_stays_for_the_reviewer():
     for reply, outcome in (({"rules": [], "unchanged": [{"rule": "r-2-1", "reason": "Der Auslöser ist die Vorlagepflicht selbst."}]}, "declined"),
                            ({"rules": [NO_TRIGGER]}, "declined"),  # returned as it was
@@ -300,7 +320,7 @@ def test_never_more_than_three_requests_for_a_part():
     # a source check is sent only while a request is left for the correction it may ask for
     assert all(sum(r["target"] == part for r in fake.requests) <= 3 for part in ("doc/par-1", PART))
     with pytest.raises(ValueError):
-        extract(answer(HEATED), calls=2)
+        extract(answer(HEATED), calls=4)
 
 
 # ── offline reprocessing and review decisions ─────────────────────────────────────────────────────────────────────────

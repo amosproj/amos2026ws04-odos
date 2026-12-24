@@ -34,6 +34,7 @@ from odos.llm.bedrock import (
     BedrockConfigError,
     BedrockContextLimitError,
     BedrockError,
+    BedrockQuotaError,
     BedrockRequestError,
     BedrockResponseError,
     BedrockThrottledError,
@@ -43,7 +44,7 @@ from odos.llm.bedrock import (
 )
 from odos.llm.errors import DocumentTooLargeError, ExtractionCancelled, InvalidScopeError, NotApplicableError
 from odos.llm.extraction.results import ExtractionResult, write_rules_json
-from odos.llm.extraction.request_context import check_document_request, prepare_chunk
+from odos.llm.extraction.request_context import check_document_request, document_terms, prepare_chunk
 from odos.llm.chunking.chunk_planner import Budget
 from odos.llm.extraction import prompt
 from odos.rule_json.schemas import VERSION as RULE_JSON_VERSION, file_version
@@ -63,6 +64,7 @@ REVIEW = {"status": "draft", "humanReviewRequired": True,
 ERRORS: tuple[tuple[type[Exception], str, str], ...] = (
     (BedrockConfigError, "not_configured", "Amazon Bedrock is not configured on the server."),
     (BedrockAuthError, "bedrock_auth", "Amazon Bedrock rejected the credentials or the model access."),
+    (BedrockQuotaError, "bedrock_quota", "The daily token quota of Amazon Bedrock is used up. Try again later or tomorrow."),
     (BedrockThrottledError, "bedrock_throttled", "Amazon Bedrock is busy. Try again later."),
     (BedrockTimeoutError, "bedrock_timeout", "Amazon Bedrock did not answer in time."),
     (BedrockUnavailableError, "bedrock_unavailable", "Amazon Bedrock is not available."),
@@ -86,7 +88,7 @@ class RuleExtractionRequest(BaseModel):
 
     model_config = {"extra": "forbid"}
     elementIds: list[str] | None = Field(default=None, min_length=1, max_length=MAX_ELEMENT_IDS)
-    maxModelCalls: Literal[1, 3] = 1
+    maxModelCalls: Literal[1, 2, 3] = 1
     articleIds: list[str] | None = Field(default=None, max_length=MAX_ELEMENT_IDS)
     sampleChunks: Literal[1, 3] | None = None
     sampleSeed: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
@@ -96,11 +98,10 @@ class RuleExtractionRequest(BaseModel):
 
     @field_validator("maxModelCalls", "sampleChunks", mode="before")
     @classmethod
-    def valid_call_limit(cls, value):
-        if value is None:
-            return value
-        if type(value) is not int or value not in (1, 3):
-            raise ValueError("maxModelCalls must be the integer 1 or 3")
+    def valid_call_limit(cls, value, info):
+        allowed = (1, 3) if info.field_name == "sampleChunks" else (1, 2, 3)
+        if value is not None and (type(value) is not int or value not in allowed):
+            raise ValueError(f"{info.field_name} must be one of the integers {', '.join(map(str, allowed))}")
         return value
 
 
@@ -110,7 +111,7 @@ class RuleExtraction(BaseModel):
 
     status: Literal["queued", "running", "completed", "failed", "cancelled"]
     scope: list[str] | Literal["document"] = "document"
-    maxModelCalls: Literal[1, 3] | None = None  # unknown for status files from earlier versions
+    maxModelCalls: Literal[1, 2, 3] | None = None  # unknown for status files from earlier versions
     stopRequested: bool = False
     sampleChunks: Literal[1, 3] | None = None
     requestedAt: str
@@ -288,12 +289,17 @@ def plan_request(legal, request, directory=None, budget=None):
         chunks, skipped, eligible = document_targets(scoped, selected, previous, reviews, budget)
         if not chunks and not skipped:
             raise HTTPException(422, "The requested parts are not part of this document.", headers=_code("invalid_scope"))
-    from odos.ontology_mapping.llm_context import load as load_mappings
+    from odos.ontology_mapping.llm_context import load as load_mappings, stored_definitions
+    definitions = stored_definitions(directory)[0] if directory is not None else None
+    if definitions and definitions.get("legalJsonSource") != "original":
+        definitions = None  # they come from the text a reviewer corrected; rules are extracted from the original (`legal`)
     return {"chunks": chunks, "previous": previous, "reviews": reviews, "skipped": skipped, "replaced": replaced,
             "eligible": eligible, "sampleArticles": sample_articles, "availableArticles": available_articles,
             "budget": budget, "scoped": scoped,
             # reviewer-approved ontology mappings that still apply (None without an uploaded ontology)
-            "ontology": load_mappings(directory)}
+            "ontology": load_mappings(directory),
+            # the terms the document defines (its current Definitions JSON), for the definitions each part is given
+            "terms": document_terms(legal, definitions)}
 
 
 def preview_request(legal: dict, request: RuleExtractionRequest, directory=None) -> dict:
@@ -311,9 +317,9 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
             planned = {"kind": chunk.kind, "estimatedOutputTokens": chunk.estimate.get("outputTokens"),
                        **({"overBudget": chunk.over_budget} if chunk.over_budget else {})}
             try:
-                prepared, found = prepare_chunk(legal, chunk, config, system, ontology=ontology)
-                sent = [f for f in found if f.get("context") == "ontology" and f["status"] == "included"]
-                planned["ontologyMappings"] = len(sent)
+                prepared, found = prepare_chunk(legal, chunk, config, system, ontology=ontology, terms=context["terms"])
+                sent = [f["context"] for f in found if f.get("context") in ("ontology", "definition") and f["status"] in ("included", "shortened")]
+                planned["ontologyMappings"], planned["definitions"] = sent.count("ontology"), sent.count("definition")
                 estimate = estimate_tokens(system) + estimate_tokens(prompt.user_message(prepared.user))
                 details.append({"elementId": chunk.id, "estimatedInputTokens": estimate, "ready": True, **planned})
             except DocumentTooLargeError:
@@ -322,8 +328,10 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
         raise HTTPException(422, "The selected element IDs are not part of the reduced V2 input.") from None
     except BedrockConfigError:
         raise HTTPException(503, "Amazon Bedrock model settings are not configured correctly.") from None
+    from odos.llm.extraction.incremental import outlook
     from odos.llm.extraction.runner import MAX_RECOVERY_TARGETS
     ready = sum(d["ready"] for d in details)
+    before = outlook(context["previous"], context["reviews"], lambda element: any(c.owns(element) for c in chunks))
     # worst case: the bounded recovery divides cut-off parts into at most MAX_RECOVERY_TARGETS more targets per run
     recovery_calls = (MAX_RECOVERY_TARGETS if chunks else 0) * request.maxModelCalls
     replaced = context.get("replaced")
@@ -339,6 +347,7 @@ def preview_request(legal: dict, request: RuleExtractionRequest, directory=None)
             "selectedArticleIds": [a["id"] for a in context.get("sampleArticles", [])],
             "protectedChunksSkipped": len(context["skipped"]),
             "eligibleChunks": context["eligible"], "preservedRules": len(context["previous"].get("rules", [])), "readyChunks": ready,
+            "decidedRules": before["decided"], "replaceableDrafts": before["drafts"],
             "blockedChunks": len(chunks) - ready, "canStart": ready > 0,
             "maxModelCalls": request.maxModelCalls, "maximumModelCalls": ready * request.maxModelCalls,
             "estimatedInitialInputTokens": sum(d["estimatedInputTokens"] or 0 for d in details),
@@ -367,13 +376,13 @@ def check_request(legal: dict, request: RuleExtractionRequest) -> None:
             check_document_request(legal, config, request.elementIds, prompt.system_prompt(legal, _vocabulary(None).prompt_text()))
         else:
             chunks = request._context["chunks"]
-            ontology = cast(dict, request._context).get("ontology")
+            ontology, terms = (cast(dict, request._context).get(k) for k in ("ontology", "terms"))
             system = prompt.system_prompt(legal, _vocabulary(request._context).prompt_text(), ontology_note=bool(ontology))
             ready = 0
             oversized = []
             for chunk in chunks:
                 try:
-                    prepare_chunk(legal, chunk, config, system, ontology=ontology)
+                    prepare_chunk(legal, chunk, config, system, ontology=ontology, terms=terms)
                     ready += 1
                 except DocumentTooLargeError as error:
                     oversized.append(error)
@@ -453,18 +462,19 @@ def _extract(directory: Path, legal: dict, request: RuleExtractionRequest, conte
                               planned_chunks=context["chunks"], should_stop=stopped, budget=context.get("budget"),
                               runs_dir=directory / "extraction-runs", max_model_calls=request.maxModelCalls,
                               accept_partial=os.environ.get("ODOS_RULE_EXTRACTION_ACCEPT_PARTIAL") == "1",
-                              on_stage=on_stage, on_request=on_request, ontology=ontology)
+                              on_stage=on_stage, on_request=on_request, ontology=ontology, terms=context.get("terms"))
     if context["previous"]:
         snapshot = directory / "extraction-runs" / result.generation["runId"]
         write_report(context["previous"], snapshot / "previous-rules.json")
         write_report(context["reviews"], snapshot / "previous-reviews.json")
         result = merge_previous(result, context["previous"], context["reviews"], legal)
     _snapshot_replaced(directory, result, context)
-    from odos.ontology_mapping.llm_context import annotate
-    record = annotate(result.header, result.rules, ontology)  # without an ontology: empty, rules.json exactly as before
-    if record:
-        if ontology is not None:
-            record["requests"] = _mapping_usage(result.report or {})
+    from odos.ontology_mapping.llm_context import annotate, load as load_mappings
+    # what the reviewer has decided by now: a mapping may have been withdrawn while the requests ran
+    record = annotate(result.header, result.rules, load_mappings(directory) if ontology is not None else None)
+    if ontology is not None:
+        record["requests"] = _mapping_usage(result.report or {})
+    if record:  # without an ontology: empty, rules.json exactly as before
         for target in (result.generation, result.report):
             if target is not None:
                 target["ontologyMapping"] = record

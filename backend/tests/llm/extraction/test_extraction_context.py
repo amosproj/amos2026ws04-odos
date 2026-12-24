@@ -247,6 +247,119 @@ def test_an_incoming_exception_shares_the_budget_and_is_reported_when_omitted(mo
             "status": "omitted", "reason": "The exception context exceeds the token budget"} in findings
 
 
+def selected_body(legal: dict, *selected: str):
+    chunks = plan_chunks(legal, list(selected))[1]
+    request, findings = prepare_chunk(legal, chunks[0], BedrockConfig())
+    return json.loads(request.user.split("\n", 1)[1]), findings
+
+
+OPENING = "Pavillons müssen einen festen Boden haben."
+
+
+@pytest.mark.parametrize("exception, excepted", [
+    ("Absatz 1 gilt nicht für Pavillons unter 10 m² Grundfläche.", True), ("Abweichend von Absatz 1 genügt bei Messen eine Matte.", True),
+    ("Die Absätze 1 und 2 gelten nicht für Zelte.", True), ("Absatz 1 Satz 1 ist auf Messen nicht anzuwenden.", True),
+    ("Absatz 1 gilt auch für Zelte.", False), ("Absatz 2 gilt nicht für Zelte nach Absatz 1.", False), ("Zelte nach Absatz 1 sind anzuzeigen.", False),
+    # the same exception in another order of words
+    ("Für Zelte gilt Absatz 1 nicht.", True), ("Auf Zelte findet Absatz 1 keine Anwendung.", True), ("Auf Zelte ist Absatz 1 nicht anzuwenden.", True),
+    ("Zelte sind von Absatz 1 ausgenommen.", True), ("Von Absatz 1 kann auf Messen abgewichen werden.", True),
+    ("Die Anforderungen des Absatzes 1 gelten nicht für Zelte.", True), ("Statt des Bodens nach Absatz 1 genügt bei Messen eine Matte.", True),
+    # what says "nicht" of something else extends the provision, or leaves it as it is
+    ("Absatz 1 gilt auch für nicht genutzte Pavillons.", False), ("Absatz 1 gilt auch, wenn der Pavillon nicht genutzt wird.", False),
+    ("Absatz 1 gilt nicht nur für Pavillons, sondern auch für Zelte.", False), ("Absatz 2 gilt für Zelte nach Absatz 1 nicht.", False),
+    ("Unbeschadet des Absatzes 1 sind Zelte zu prüfen.", False),
+    # it is not the first citation that counts
+    ("Zelte nach Absatz 1 sind anzuzeigen. Absatz 1 gilt nicht für Zelte unter 10 m².", True), ("Absatz 1 gilt auch für Zelte. Abweichend von Absatz 1 genügt bei Messen eine Matte.", True),
+])
+def test_an_exception_that_cites_its_neighbour_reaches_a_neighbour_selected_alone(exception, excepted):
+    """"Absatz 1 gilt nicht für …" two paragraphs on: whoever selects Absatz 1 alone gets a requirement without its exception."""
+    legal = with_section(GERMAN, 1, section("doc/teil-2/par-7", "7", "Böden", OPENING, "Böden müssen eben sein.", exception))
+    body, findings = selected_body(legal, "doc/teil-2/par-7/abs-1")
+    assert [(e, x) for e, x, _ in exceptions_of(body)] == [("doc/teil-2/par-7/abs-3", "doc/teil-2/par-7/abs-1")] * excepted
+    # with its neighbours in the target, it is no context
+    assert exceptions_of(selected_body(legal, "doc/teil-2/par-7")[0]) == []
+
+
+def test_an_exception_to_one_sentence_reaches_only_the_part_that_holds_the_sentence():
+    legal = with_section(GERMAN, 1, section("doc/teil-2/par-7", "7", "Böden", "1 Pavillons müssen einen festen Boden haben. 2 Er muss eben sein.",
+                                            "Absatz 1 Satz 2 gilt nicht für Pavillons auf Messen.", "Abweichend von Satz 1 genügt eine Matte."))
+    body, _ = selected_body(legal, "doc/teil-2/par-7/abs-1")
+    # "Satz 1" in Absatz 3 is the first sentence of Absatz 3 itself: no exception to Absatz 1
+    assert [e for e, *_ in exceptions_of(body)] == ["doc/teil-2/par-7/abs-2"]
+
+
+@pytest.mark.parametrize("exception, excepted", [("Paragraph 1 shall not apply to booths.", True), ("Paragraphs 1 and 2 do not apply to tents.", True), ("By way of derogation from paragraph 1, a mat suffices at fairs.", True),
+                                                 ("Tents shall be exempt from paragraph 1.", True), ("Booths are not subject to the requirements of paragraph 1.", True),
+                                                 ("Paragraph 1 shall also apply to tents.", False), ("Paragraph 1 applies also to pavilions that are not used.", False)])
+def test_a_relative_exception_of_an_eu_act_is_found_as_well(exception, excepted):
+    legal = {"schemaVersion": "2.0", "id": "act", "title": "Invented Regulation on Pavilions", "documentType": "eu_regulation", "legalSystem": "eu", "language": "en", "structure": [
+        {"id": "doc/art-4", "type": "article", "number": "4", "title": "Floors", "children": [
+            {"id": f"doc/art-4/para-{k}", "type": "paragraph", "number": str(k), "marker": f"{k}.", "text": text}
+            for k, text in enumerate(("Pavilions shall have a firm floor.", exception), 1)]}]}
+    body, _ = selected_body(legal, "doc/art-4/para-1")
+    assert [(e, x) for e, x, _ in exceptions_of(body)] == [("doc/art-4/para-2", "doc/art-4/para-1")] * excepted
+
+
+def test_the_text_that_closes_a_divided_list_is_given_to_every_part_of_it():
+    """"Satz 1 gilt nicht für Zelte." after the last of sixty items holds for each of them. It was in the last part only."""
+    items = [f"eine Vorrichtung der Bauart {k} mit verschließbaren, besonders gekennzeichneten und jährlich geprüften Türen aus nicht brennbaren Stoffen, "
+             f"die von außen ohne Schlüssel zu öffnen sind und höchstens {k} kg wiegen," for k in range(1, 61)]
+    legal = with_section(GERMAN, 1, section("doc/teil-2/par-7", "7", "Pavillons auf Messen", "Pavillons müssen haben:", "Sie sind jährlich zu prüfen."))
+    listed = legal["structure"][1]["children"][-1]["children"][0]
+    listed["children"] = [{"id": f"{listed['id']}/nr-{k}", "type": "number", "number": f"{k}.", "marker": f"{k}.", "text": t, "pages": [1]} for k, t in enumerate(items, 1)]
+    listed["children"].append({"id": f"{listed['id']}/txt-1", "type": "text", "text": "Satz 1 gilt nicht für Zelte.", "pages": [1]})
+    said = [prepare_chunk(legal, c, BedrockConfig())[0].user for c in plan_chunks(legal)[1]]
+    holding = [s for s in said if "Vorrichtung der Bauart" in s]
+    assert len(holding) > 1 and all(s.count("Satz 1 gilt nicht für Zelte.") == 1 and "Pavillons müssen haben:" in s for s in holding)
+    # so it is for an item that is selected alone, and the next paragraph closes no list
+    body, _ = selected_body(legal, f"{listed['id']}/nr-2")
+    said = json.dumps(body["context"]["governingText"], ensure_ascii=False)
+    assert "Satz 1 gilt nicht für Zelte." in said and "jährlich zu prüfen" not in said and "Bauart 3 " not in said
+
+
+# ── the general points of an annex and the opening of a clause reach a section selected alone ─────────────────────────
+def annex(*opening):
+    return {"schemaVersion": "2.0", "id": "act", "title": "Erfundene Richtlinie", "documentType": "eu_directive", "legalSystem": "eu", "language": "de", "structure": [
+        {"id": "doc/annex-1", "type": "annex", "number": "I", "title": "Anforderungen", "children": [
+            {"id": "doc/annex-1/txt-1", "type": "text", "text": opening[0]},
+            *[{"id": f"doc/annex-1/pt-{k}", "type": "point", "number": str(k), "marker": f"{k}.", "text": text} for k, text in enumerate(opening[1:], 1)],
+            {"id": "doc/annex-1/sec-1", "type": "heading", "number": "1.1", "title": "Böden", "children": [
+                {"id": "doc/annex-1/sec-1/txt-1", "type": "text", "text": "Böden müssen eben sein."}]},
+            {"id": "doc/annex-1/sec-2", "type": "heading", "number": "1.2", "title": "Wände", "children": [
+                {"id": "doc/annex-1/sec-2/txt-1", "type": "text", "text": "Wände müssen fest sein."}]}]}]}
+
+
+GENERAL = ("ALLGEMEINE GRUNDSÄTZE", "Die Anforderungen dieses Anhangs gelten nur, wenn die betreffende Gefährdung besteht.")
+
+
+def test_a_selected_section_of_an_annex_is_given_the_general_points_that_govern_it():
+    body, findings = selected_body(annex(*GENERAL), "doc/annex-1/sec-1")
+    assert ids(body["context"]["governingText"]) == ["doc/annex-1/txt-1", "doc/annex-1/pt-1"]
+    said = json.dumps(body["context"]["governingText"], ensure_ascii=False)
+    assert GENERAL[1] in said and "Wände" not in said and GENERAL[1] not in json.dumps(body["target"], ensure_ascii=False)
+    assert "governingText" not in selected_body(annex(*GENERAL), "doc/annex-1")[0]["context"]  # selected as a whole, it has them
+    assert ids(selected_body(annex(*GENERAL), "doc/annex-1/pt-1")[0]["context"]["governingText"]) == ["doc/annex-1/txt-1"]  # a point only its introduction
+
+
+def test_the_provisions_a_table_of_corresponding_articles_names_are_not_given_with_it():
+    legal = annex(*GENERAL)
+    legal["structure"] += [
+        {"id": "doc/art-1", "type": "article", "number": "1", "title": "Böden", "text": "Böden müssen eben sein."},
+        {"id": "doc/annex-2", "type": "annex", "number": "II", "title": "Entsprechungstabelle", "children": [
+            {"id": "doc/annex-2/txt-1", "type": "text", "text": "Die Angaben folgen Anhang I."},
+            {"id": "doc/annex-2/tab-1", "type": "table", "rows": [["Alt", "Neu"], ["Artikel 1", "Artikel 1"]]}]}]
+    body, _ = selected_body(legal, "doc/annex-2")
+    assert ids(body["context"]["referencedProvisions"]) == ["doc/annex-1"]  # what its text cites
+
+
+def test_general_points_too_long_for_every_part_are_reported_and_not_cut_silently():
+    body, findings = selected_body(annex(GENERAL[0], "Es gelten die folgenden Grundsätze. " * 400, GENERAL[1]), "doc/annex-1/sec-1")
+    said = json.dumps(body["context"], ensure_ascii=False)
+    assert "Grundsätze. Es gelten" not in said and GENERAL[1] in said  # the short condition after the long point is still given
+    [left_out] = [f for f in findings if f.get("context") == "governing" and f["status"] == "omitted"]
+    assert left_out["elementId"] == "doc/annex-1/pt-1" and "too long" in left_out["reason"]
+
+
 def test_german_citations_spelled_out_resolve_the_absatz_and_another_statute_stays_unresolved():
     legal = copy.deepcopy(GERMAN)
     legal["structure"][1]["children"][1]["children"][0]["text"] += (" § 1 Absatz 2 gilt entsprechend; "

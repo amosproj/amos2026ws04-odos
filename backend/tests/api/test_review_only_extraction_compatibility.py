@@ -7,6 +7,7 @@ from pathlib import Path
 from odos import legal_structure_reviews as reviews
 from odos import rule_extraction_jobs as jobs
 from odos.artifact_names import LEGAL_JSON, RULE_JSON
+from odos.definitions import artifacts
 from odos.llm.bedrock import BedrockConfig, BedrockResponse
 from odos.llm.inputs.common import walk
 
@@ -76,6 +77,24 @@ class ReviewOnlyExtractionCompatibilityTests(unittest.TestCase):
             self.assertNotIn('"marker"', json.dumps(model.calls))
             self.assertEqual((directory / LEGAL_JSON).read_bytes(), original)
             self.assertEqual((directory / reviews.STATE_FILE).read_bytes(), review_before)
+
+    def test_what_a_term_means_comes_from_the_text_the_rules_are_read_from(self):
+        """A reviewer corrects the definition of a term; the rules are still read from the original. Definitions stored from
+        the corrected text beside them would give one request two meanings of the term."""
+        document = legal()
+        document["structure"].insert(0, {"id": "doc/art-1", "type": "article", "number": "1", "title": "Begriffsbestimmungen", "pages": [1],
+                                         "germanType": "Artikel", "marker": "Artikel 1",
+                                         "text": "Lichte Breite ist das Maß zwischen den Pfosten, höchstens 5 m."})
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / LEGAL_JSON).write_text(json.dumps(document), encoding="utf-8")
+            initial = reviews.review_view(directory)
+            reviews.record_decision(directory, reviews.StructureDecision(
+                elementId="doc/art-1", action="edit", reviewer="Reviewer", expectedRevision=initial["revision"], sourceSha256=initial["sourceSha256"],
+                text="Lichte Breite ist das Maß zwischen den Pfosten, höchstens 9 m."))
+            self.assertEqual(artifacts.current_definitions(directory)["legalJsonSource"], "reviewed")
+            given = [d for call in self.run_selected(directory).calls for d in call["context"]["definitions"]]
+            self.assertTrue(given and all("höchstens 5 m" in d["means"] for d in given))
 
 
 if __name__ == "__main__":

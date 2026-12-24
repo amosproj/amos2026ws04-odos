@@ -77,7 +77,8 @@ def _closest_branch(error: ValidationError) -> ValidationError:
     """The error of the `oneOf` / `anyOf` branch the value was evidently meant for. jsonschema's `best_match` may pick
     a branch for another kind of value ("expected type number, string, boolean" for an operation whose fact name is
     wrong). A branch fits unless it fails at the value itself on its type, or requires keys of which the value has
-    none (an operation has `op`, a fact reference `fact`); of the fitting branches the one whose error lies deepest wins."""
+    none (an operation has `op`, a fact reference `fact`); of the fitting branches the one whose error lies deepest wins,
+    then the one with the fewest errors."""
     branches: dict = {}
     for sub in error.context:
         branches.setdefault(sub.relative_schema_path[0] if sub.relative_schema_path else None, []).append(sub)
@@ -98,8 +99,7 @@ def _closest_branch(error: ValidationError) -> ValidationError:
 
     fitting = [errors for errors in branches.values() if fits(errors)]
     if len(fitting) >= 1:
-        deepest = max(fitting, key=lambda errors: max(len(e.absolute_path) for e in errors))
-        return best_match(deepest)
+        return best_match(max(fitting, key=lambda errors: (max(len(e.absolute_path) for e in errors), -len(errors))))
     return best_match(error.context)
 
 
@@ -114,10 +114,15 @@ def describe_schema_error(error: ValidationError) -> str:
     rule, expected, instance = error.validator, error.validator_value, error.instance
     if rule == "required":
         what = "missing required property " + ", ".join(repr(k) for k in expected if not isinstance(instance, dict) or k not in instance)
+    elif rule == "dependentRequired" and isinstance(expected, dict) and isinstance(instance, dict):
+        what = "; ".join(f"{k!r} needs " + ", ".join(repr(n) for n in needs if n not in instance)
+                         for k, needs in expected.items() if k in instance and not set(needs) <= set(instance))
     elif rule == "additionalProperties" and isinstance(instance, dict) and isinstance(error.schema, dict):
         known = set(error.schema.get("properties", {}))
         extra = sorted(k for k in instance if k not in known)
         what = "unexpected property " + ", ".join(repr(k) if isinstance(k, str) and _NAME.match(k) else "<name omitted>" for k in extra)
+        if extra == ["forbid"] and "require" in instance:
+            what += " beside 'require': a sentence with a prohibition and a duty is two rules"
     elif rule == "enum":
         what = f"not one of {_compact(expected)}"
     elif rule == "const":
@@ -126,11 +131,21 @@ def describe_schema_error(error: ValidationError) -> str:
         what = f"expected type {_compact(expected)}"
     elif rule == "pattern" and isinstance(expected, str) and "[a-z][a-z0-9_]*" in expected:
         what = "not a name in ASCII snake_case (a-z, 0-9, _; entity.property for a fact)"
+        if isinstance(instance, str) and instance.startswith("$"):
+            what = ("an item of a quantifier has no value or list of its own here: compare a fact of it (`$item.property`, for its "
+                    "kind an enum); a quantifier over the parts of an item is a fact of that item (a number, or yes/no)")
     elif rule == "minItems":
         what = f"needs at least {expected} item(s)"
     elif rule == "not" and isinstance(expected, dict) and set(expected) == {"required"}:
         what = ("property " + ", ".join(repr(k) for k in expected["required"])
                 + " is not allowed here: it is mutually exclusive with another property of the record that is also present")
+    elif rule == "not" and isinstance(expected, dict) and isinstance(instance, dict) and isinstance(expected.get("anyOf"), list) \
+            and all(isinstance(e, dict) and set(e) == {"required"} for e in expected["anyOf"]):
+        extra = [k for e in expected["anyOf"] for k in e["required"] if k in instance]
+        kind = instance.get("type") if isinstance(instance.get("type"), str) else "record"
+        what = f"a {kind} has no " + ", ".join(repr(k) for k in extra)
+        if kind == "definition":
+            what += ": a case the text leaves out or treats differently is part of `means`"
     elif rule == "not":
         what = f"must not match {_compact(expected)}"
     else:

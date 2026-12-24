@@ -142,12 +142,33 @@ describe("generation facts and page helpers", () => {
     expect(toRuleResults(rulesFile([RULE_FIRE], { coverage: { sentences: "10" } }))!.generation!.coverage).toBeUndefined();
     expect(toRuleResults(rulesFile([RULE_FIRE], { counts: { repaired: 2 } }))!.generation!.repaired).toBe(2);
     expect(toRuleResults(rulesFile([RULE_FIRE], { workflow: { sourceCheck: { partsChecked: 1, grounded: 2, dropped: 0, open: 1 },
-      corrections: { requested: 4, applied: 1, suggested: 1, rejected: 1, declined: 1 } } }))!.generation!.followUp)
-      .toEqual({ partsChecked: 1, grounded: 2, dropped: 0, open: 1, requested: 4, applied: 1, suggested: 1, rejected: 1, declined: 1, failed: 0 });
+      corrections: { requested: 7, failed: 1, applied: 3, technical: 1, changed: 1, added: 1, suggested: 1, rejected: 1, declined: 1 } } }))!.generation!.followUp)
+      .toEqual({ partsChecked: 1, grounded: 2, dropped: 0, open: 1, requested: 7, applied: 3, suggested: 1, rejected: 1, declined: 1, failed: 0, correctionFailed: 1,
+                 kinds: { technical: 1, changed: 1, added: 1 } });
+    // a file from before they were told apart does not say what its applied corrections changed
+    expect(toRuleResults(rulesFile([RULE_FIRE], { workflow: { corrections: { requested: 1, applied: 1 } } }))!.generation!.followUp).toMatchObject({ applied: 1, kinds: null });
     expect(toRuleResults(rulesFile([RULE_FIRE], { workflow: { sourceCheck: { partsChecked: 0, failed: 2 }, corrections: { requested: 0 } } }))!
       .generation!.followUp?.failed).toBe(2);
     expect(toRuleResults(rulesFile([RULE_FIRE], { workflow: { sourceCheck: { partsChecked: 0 }, corrections: { requested: 0 } } }))!.generation!.followUp).toBeUndefined();
     expect(toRuleResults(rulesFile([RULE_FIRE], { modelId: "m" }))!.generation!.followUp).toBeUndefined();
+  });
+
+  it("reads what a repeated extraction did with the earlier rules", () => {
+    const other = { id: "r-1", record: { id: "r-1x", text: "Anders gelesen." } };
+    const incremental = { previousRulesRetained: 5, newCandidates: 4, alreadyStated: [{ id: "r-2", candidate: "r-9" }], draftsReplaced: [{ id: "r-3", by: "r-3b" }],
+                          draftsNotFoundAgain: ["r-4"], otherReadings: [other, { id: "r-5" }], besideOthers: [{ id: "r-6", other: "r-1" }, { id: "r-7" }] };
+    expect(toRuleResults(rulesFile([RULE_FIRE], { incremental }))!.generation!.merge)
+      .toEqual({ kept: 5, repeated: 1, replaced: 1, notFound: ["r-4"], otherReadings: [{ id: "r-1", text: "Anders gelesen.", record: other.record }],
+                 beside: [{ id: "r-6", other: "r-1" }] });
+    // a first extraction, and a file from before drafts were replaced
+    expect(toRuleResults(rulesFile([RULE_FIRE], {}))!.generation!.merge).toBeUndefined();
+    expect(toRuleResults(rulesFile([RULE_FIRE], { incremental: { previousRulesRetained: 5, exactDuplicatesSkipped: 2 } }))!.generation!.merge).toBeUndefined();
+  });
+
+  it("keeps the mark of a statement left out of a passage that rules cite", () => {
+    const uncitedNormative = [{ id: "doc/p-1", text: "Pictograms should be preferred.", statement: true }, { id: "doc/p-2", text: "Signs shall be lit." }];
+    expect(toRuleResults(rulesFile([RULE_FIRE], { coverage: { uncitedNormative } }))!.generation!.uncitedNormative)
+      .toEqual([{ id: "doc/p-1", text: "Pictograms should be preferred.", statement: true }, { id: "doc/p-2", text: "Signs shall be lit." }]);
   });
 
   it("keeps only page numbers that can be pages of the document", () => {

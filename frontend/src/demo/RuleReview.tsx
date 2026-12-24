@@ -17,7 +17,7 @@ import {
   type Overview, type ReviewFilter, type RuleCategory, type RuleItem,
 } from "./ruleResults";
 import type { ReviewApi } from "./useRuleReviews";
-import type { CorrectionSuggestion, ExportReadiness } from "./live";
+import type { CorrectionSuggestion, ExportReadiness, OtherReading } from "./live";
 import { Rule3View, ScopeView } from "./Rule3View";
 import { kind3 } from "./rule3";
 
@@ -274,6 +274,7 @@ interface CardProps {
 export function ReviewMain({ rule, position, count, scope, onPrevious, onNext, onShowInPdf, onGoToSource, highlights, review, reviewer, onReviewer, advance, onAdvance, onSelectRule, unsaved }: CardProps) {
   const isScope = isScopeItem(rule);
   const kind = isScope ? "Scope" : kind3(rule.effective);
+  const takeOver = review.api.kind === "ready" && review.form === null ? (record: Record<string, unknown>) => review.openEdit(record) : undefined;
   return (
     <section className="rv-center" aria-label="Review rule">
       <header className="rv-center-head">
@@ -295,8 +296,8 @@ export function ReviewMain({ rule, position, count, scope, onPrevious, onNext, o
         </div>
         {isScope ? <ScopeView scope={rule} onSelectRule={onSelectRule} onShowInPdf={onGoToSource ?? onShowInPdf} />
           : <><GoverningScopes ruleId={rule.id} api={review.api} onSelectRule={onSelectRule} /><Rule3View rule={rule} onSelectRule={onSelectRule} onShowInPdf={onGoToSource ?? onShowInPdf} /></>}
-        {review.entry?.suggestion && <SuggestionPanel suggestion={review.entry.suggestion} noun={isScope ? "scope" : "rule"}
-          onUse={review.api.kind === "ready" && review.form === null ? () => review.openEdit(review.entry!.suggestion!.record) : undefined} />}
+        {review.entry?.suggestion && <SuggestionPanel suggestion={review.entry.suggestion} noun={isScope ? "scope" : "rule"} onUse={takeOver} />}
+        {(review.entry?.otherReadings ?? []).map((reading, i) => <OtherReadingPanel key={i} reading={reading} noun={isScope ? "scope" : "rule"} onUse={takeOver} />)}
         <Decision review={review} reviewer={reviewer} onReviewer={onReviewer} advance={advance} onAdvance={onAdvance} />
       </article>
     </section>
@@ -394,18 +395,40 @@ function SourceButtons({ highlights, onShowInPdf, onGoToSource }: { highlights: 
 }
 // ── a correction suggestion ────────────────────────────────────────────────────────────────────────────────────────────
 
+interface OfferProps { noun: string; onUse?: (record: Record<string, unknown>) => void }
+
 /** A semantic correction the extraction kept for the reviewer: what it would change and why. It is not in force: the record
  *  above is as extracted, with its findings. "Edit with suggestion" opens the JSON editor with the suggested record. */
-function SuggestionPanel({ suggestion, noun, onUse }: { suggestion: CorrectionSuggestion; noun: string; onUse?: () => void }) {
-  const declared = [...Object.keys(suggestion.declarations?.entities ?? {}), ...Object.keys(suggestion.declarations?.facts ?? {})];
+function SuggestionPanel({ suggestion, noun, onUse }: OfferProps & { suggestion: CorrectionSuggestion }) {
   return (
-    <details className="alert rv-suggestion" aria-label="Correction suggestion">
-      <summary><Icon name="info" size={14} />Correction suggestion (not applied): it would change the {suggestion.changes.join(", ") || "record"} of this {noun}.</summary>
-      <p>A model proposed this correction for {suggestion.problems.join(", ") || "a problem of the checks"}{suggestion.resolves.length ? `; the suggested ${noun} no longer has ${suggestion.resolves.join(", ")}` : ""}.
-        It changes what the {noun} states, so it is applied only if you take it over. The {noun} above is as extracted, with its findings.</p>
+    <Offer label="Correction suggestion" title={`Correction suggestion (not applied): it would change the ${suggestion.changes.join(", ") || "record"} of this ${noun}.`}
+      offer={suggestion} action="Edit with suggestion" onUse={onUse}>
+      A model proposed this correction for {suggestion.problems.join(", ") || "a problem of the checks"}{suggestion.resolves.length ? `; the suggested ${noun} no longer has ${suggestion.resolves.join(", ")}` : ""}.
+      It changes what the {noun} states, so it is applied only if you take it over. The {noun} above is as extracted, with its findings.
+    </Offer>
+  );
+}
+
+/** What another extraction of the same passage read there. The record above stays in force until the reviewer takes it over. */
+function OtherReadingPanel({ reading, noun, onUse }: OfferProps & { reading: OtherReading }) {
+  return (
+    <Offer label="Another reading" title={`Another extraction read this ${noun} with a different ${reading.changes.join(", ") || "record"} (not applied).`}
+      offer={reading} action="Edit with this reading" onUse={onUse}>
+      Both versions state the same passage. The {noun} above stays in force: compare both with the text, and take this one over if it is the right one.
+    </Offer>
+  );
+}
+
+/** A record that is not in force, which an edit can take over. */
+function Offer({ label, title, offer, action, onUse, children }: { label: string; title: string; offer: OtherReading; action: string; onUse?: OfferProps["onUse"]; children: ReactNode }) {
+  const declared = [...Object.keys(offer.declarations?.entities ?? {}), ...Object.keys(offer.declarations?.facts ?? {})];
+  return (
+    <details className="alert rv-suggestion" aria-label={label}>
+      <summary><Icon name="info" size={14} />{title}</summary>
+      <p>{children}</p>
       {declared.length > 0 && <p className="rex-muted">It declares {declared.map((d, i) => <span key={d}>{i ? ", " : ""}<code>{d}</code></span>)}; they are declared with your edit when it uses them.</p>}
-      <pre className="rv-suggestion-json">{JSON.stringify(suggestion.record, null, 2)}</pre>
-      {onUse && <div className="rex-actions"><button type="button" className="btn small" onClick={onUse}><Icon name="edit" size={14} />Edit with suggestion</button></div>}
+      <pre className="rv-suggestion-json">{JSON.stringify(offer.record, null, 2)}</pre>
+      {onUse && <div className="rex-actions"><button type="button" className="btn small" onClick={() => onUse(offer.record)}><Icon name="edit" size={14} />{action}</button></div>}
     </details>
   );
 }

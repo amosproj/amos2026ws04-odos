@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from collections.abc import Set
 from dataclasses import dataclass, field
 
 from odos.rule_json import model
@@ -50,7 +51,8 @@ def scope_key(scope_id: str) -> str:
 def effective_ruleset(ruleset: dict, edits: dict[str, dict]) -> dict:
     """The rule set with each human-edited rule and scope in place of its original (the originals are not changed).
     `edits` is keyed by rule ID, and by `scope:<id>` for a scope. A fact or entity that an edit reads and only a
-    correction suggestion declares (`_generation.correctionSuggestions`) is declared with it: the reviewer took it over."""
+    correction suggestion or another reading declares (`_generation.correctionSuggestions`, `otherReadings`) is declared
+    with it: the reviewer took it over."""
     out = dict(ruleset)
     out["rules"] = [edits.get(rule.get("id")) or rule if isinstance(rule, dict) else rule for rule in ruleset.get("rules", [])]
     if isinstance(ruleset.get("scopes"), list):
@@ -67,10 +69,17 @@ def suggestions(ruleset: dict) -> list[dict]:
     return [s for s in generation.get("correctionSuggestions") or [] if isinstance(s, dict) and isinstance(s.get("record"), dict)]
 
 
+def other_readings(ruleset: dict) -> list[dict]:
+    """What another extraction read differently from a record of the rule set (`_generation.otherReadings`): kept for the
+    reviewer in the form of a suggestion, not in force."""
+    generation = model.as_dict(ruleset.get("_generation"))
+    return [r for r in generation.get("otherReadings") or [] if isinstance(r, dict) and isinstance(r.get("record"), dict)]
+
+
 def _declare_suggested(out: dict, ruleset: dict, edited: list[dict]) -> None:
     offered_facts: dict = {}
     offered_entities: dict = {}
-    for suggestion in suggestions(ruleset):
+    for suggestion in [*suggestions(ruleset), *other_readings(ruleset)]:
         declarations = suggestion.get("declarations") if isinstance(suggestion.get("declarations"), dict) else {}
         offered_facts.update({k: v for k, v in (declarations.get("facts") or {}).items() if isinstance(v, dict)})
         offered_entities.update({k: v for k, v in (declarations.get("entities") or {}).items() if isinstance(v, dict)})
@@ -111,15 +120,20 @@ def unresolved_exclusions(scope: dict) -> list[int]:
             if any("unresolved" in n for n, _ in model.walk({"u": u}))]
 
 
+def scope_declarations(ruleset: dict, scope: dict) -> tuple[set[str], set[str]]:
+    """The facts and entities a decision on a scope depends on."""
+    read = read_facts({k: v for k, v in scope.items() if k != "text"}, ruleset)
+    owners = {n.split(".", 1)[0] for n in read} | ({scope["subject"]} if isinstance(scope.get("subject"), str) else set())
+    return read, set().union(set(), *(set(model.lineage(ruleset.get("entities", {}) or {}, e)) for e in owners))
+
+
 def scope_dependency_sha256(ruleset: dict, scope_id: str) -> str:
     """The hash a decision on a scope is bound to: the scope (without `text`) and the declarations of the facts and
     entities it reads."""
     scope = scopes_by_id(ruleset).get(scope_id) or {}
     facts = ruleset.get("facts", {}) or {}
     entities = ruleset.get("entities", {}) or {}
-    read = read_facts({k: v for k, v in scope.items() if k != "text"}, ruleset)
-    owners = {n.split(".", 1)[0] for n in read} | ({scope["subject"]} if isinstance(scope.get("subject"), str) else set())
-    lineage = set().union(set(), *(set(model.lineage(entities, e)) for e in owners))
+    read, lineage = scope_declarations(ruleset, scope)
     return sha256({"version": HASH_VERSION, "scope": {k: v for k, v in scope.items() if k != "text"},
                    "facts": {n: facts.get(n) for n in sorted(read)}, "entities": {e: entities.get(e) for e in sorted(lineage)}})
 
@@ -196,6 +210,7 @@ class Closure:
     entities: set[str] = field(default_factory=set)
     scopes: set[str] = field(default_factory=set)
     resolutions: list[tuple] = field(default_factory=list)
+    reached: set[tuple] = field(default_factory=set)  # with `meaning`: (rule, kind of object) that some relation leads to
 
 
 @dataclass
@@ -214,9 +229,10 @@ class Context:
 
 
 def closure(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, context: Context | None = None,
-            within: set[str] | frozenset[str] | None = None) -> Closure:
+            within: set[str] | frozenset[str] | None = None, meaning: bool = False) -> Closure:
     """`within` (the export): a rule outside it is recorded in `rules` but not followed, so that the declarations an
-    export carries come only from the rules it contains. Without `within` (the hash) every dependency is followed."""
+    export carries come only from the rules it contains. Without `within` (the hash) every dependency is followed.
+    `meaning`: see `decision_payload`."""
     ctx = context or Context(ruleset, parent_of)
     entities = ruleset.get("entities", {}) or {}
     facts = ruleset.get("facts", {}) or {}
@@ -238,26 +254,46 @@ def closure(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, c
         deps = model.dependencies(ruleset, rule, ctx.targets, ctx.parent_of)
         scopes = model.governing_scopes(ruleset, rule, ctx.parent_of)
         body = {k: v for k, v in rule.items() if k not in ("review", "text", "title", "src", "references")}
-        read = deps.facts | read_facts(body, ruleset) | set().union(set(), *(read_facts(s, ruleset) for s in scopes))
-        out.facts |= read
+        named = read_facts(body, ruleset) | set().union(set(), *(read_facts(s, ruleset) for s in scopes))
+        read, subject = deps.facts | named, rule.get("subject")
         out.scopes |= deps.scopes
         out.entities |= deps.entities
-        for name in read | _reaching(rule.get("subject"), read, entities, facts):
+        if meaning:  # a way that nobody names counts by where it leads: a later extraction may declare a second one
+            implied = model.implied_links(ruleset, rule, ctx.parent_of)
+            read -= implied - named
+            for name in implied | ways(subject, read, entities, facts):
+                owner = name.split(".", 1)[0]
+                out.reached.add((current, model.as_dict(facts.get(name)).get("items") if model.related(entities, subject, owner) else owner))
+        else:
+            read |= reaching(subject, read, entities, facts)
+        for name in read:
             out.facts.add(name)
             out.entities |= set(model.lineage(entities, name.split(".", 1)[0]))
-            items = (facts.get(name) or {}).get("items")
+            items = model.as_dict(facts.get(name)).get("items")
             if isinstance(items, str):
                 out.entities |= set(model.lineage(entities, items))
             if name in ctx.defined:
                 queue.append(ctx.defined[name])
+        targets = ctx.targets.of(current) if rule.get("type") == "derogation" else []
+        if meaning and targets and "rule" not in (rule.get("target") or {}):  # whatever else lies in that passage
+            deps.rules = model.rules_referenced(body) - {current}
+            out.resolutions += [(current, status, None, None) for status in {r.status for r in targets}] if current == rule_id else []
+            targets = []
         queue.extend(sorted(deps.rules | deps.definitions | deps.derogations))
-        for resolution in ctx.targets.incoming(current) + (ctx.targets.of(current) if rule.get("type") == "derogation" else []):
+        for resolution in ctx.targets.incoming(current) + targets:
             out.resolutions.append((resolution.derogation, resolution.status, resolution.rule, resolution.node))
     out.resolutions = sorted(set(out.resolutions), key=lambda r: tuple(str(x) for x in r))
     return out
 
 
-def _reaching(subject, read: set[str], entities: dict, facts: dict) -> set[str]:
+def ways(subject, read: Set[str], entities: dict, facts: dict) -> set[str]:
+    """Every relation and collection through which a rule about the subject may read a fact of another object without naming
+    the way: those of the subject (`reaching`), and the collections of the other object that hold it."""
+    wholes = (model.whole_links({"entities": entities, "facts": facts}, subject, o) for o in {n.split(".", 1)[0] for n in read})
+    return reaching(subject, read, entities, facts).union(*wholes)
+
+
+def reaching(subject, read: Set[str], entities: dict, facts: dict) -> set[str]:
     """The relations and collections of the subject through which it may read a fact of another kind of object directly
     (as the validator accepts it): without them the rule would not be valid where it is exported or hashed."""
     if not isinstance(subject, str):
@@ -310,7 +346,7 @@ def export_needs(ruleset: dict, rule_id: str, parent_of: ParentOf = default_pare
     scopes = model.governing_scopes(ruleset, rule, ctx.parent_of)
     body = {k: v for k, v in rule.items() if k not in ("review", "text", "title", "src", "references")}
     read = deps.facts | read_facts(body, ruleset) | set().union(set(), *(read_facts(s, ruleset) for s in scopes))
-    read |= _reaching(rule.get("subject"), read, entities, facts)
+    read |= reaching(rule.get("subject"), read, entities, facts)
     wanted = (deps.definitions | {ctx.defined[n] for n in read if n in ctx.defined} | model.rules_referenced(body)) - {rule_id}
     out = Needs()
     # a derogation that names this rule as its target limits it even where the target cannot be resolved (a derogation of
@@ -367,9 +403,17 @@ def consistent_subset(candidates: set[str], graph: dict[str, Needs], waived: set
     return keep, excluded
 
 
-def dependency_payload(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, context: Context | None = None) -> dict:
+def decision_payload(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, context: Context | None = None) -> dict:
+    """What a rule says, with all that can change it: `dependency_payload` without the other requirements of a passage that
+    one of its derogations takes out, and without further relations to an object that the rule already reads. A later
+    extraction may add these; a decision on the rule stands."""
+    return dependency_payload(ruleset, rule_id, parent_of, context, meaning=True)
+
+
+def dependency_payload(ruleset: dict, rule_id: str, parent_of: ParentOf = default_parent, context: Context | None = None,
+                       meaning: bool = False) -> dict:
     ctx = context or Context(ruleset, parent_of)
-    c = closure(ruleset, rule_id, parent_of, ctx)
+    c = closure(ruleset, rule_id, context=ctx, meaning=meaning)
     rule = ctx.by_id.get(rule_id) or {}
     entities, facts = ruleset.get("entities", {}) or {}, ruleset.get("facts", {}) or {}
     scopes = {s.get("id"): s for s in ruleset.get("scopes", []) or [] if isinstance(s, dict)}
@@ -382,6 +426,7 @@ def dependency_payload(ruleset: dict, rule_id: str, parent_of: ParentOf = defaul
         "entities": {name: entities.get(name) for name in sorted(c.entities)},
         "scopes": {sid: scopes.get(sid) for sid in sorted(c.scopes, key=str)},
         "targets": [list(r) for r in c.resolutions],
+        **({"reached": sorted(c.reached, key=str)} if meaning else {}),
     }
 
 
@@ -453,6 +498,7 @@ def export(ruleset: dict, accepted: dict[str, dict], waived: set[str] | frozense
     rule set. A derogation whose target is ambiguous or unresolved is not exported. References to rules outside the
     export keep their citation and lose the `rule` link. Raises `Incomplete` when anything would dangle. `hashes`
     (`dependency_hashes`) and `context` of the same `ruleset` and `parent_of` may be passed so they are not recomputed."""
+    from odos.rule_json.completeness import not_selected
     from odos.rule_json.validate import validate
 
     ctx = context or Context(ruleset, parent_of)
@@ -518,7 +564,7 @@ def export(ruleset: dict, accepted: dict[str, dict], waived: set[str] | frozense
                for rid in order if isinstance(rid, str) for d in sorted(graph[rid].derogations & waived)]
     # rules of a selection that left out the provision saying where the document applies carry no scope: the export
     # says so, so that nobody takes "no scope" for "applies everywhere"
-    unselected = sorted({f["element"] for f in checked if f["code"] == "applicability_not_selected" and f.get("element")})
+    unselected = not_selected(checked)
     # exported requirements in the part of a restricting scope that cannot reach them (another kind of object, no declared
     # relation) carry no restriction: the export names them, so that "no scope" is not read as "applies to every object"
     exported = {**ruleset, "rules": out["rules"]}

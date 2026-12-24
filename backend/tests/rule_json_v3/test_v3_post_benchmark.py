@@ -182,9 +182,9 @@ def test_an_exception_that_is_the_negated_requirement_is_invalid():
 
 def test_a_sentence_that_denies_sufficiency_is_no_missing_exception():
     quoted = replaced(ROOF, reading={**ROOF["reading"], "exceptions": ["Ein Dach ohne Regenrinne genügt dieser Anforderung nicht"]})
-    assert "exception_not_in_logic" not in {x["code"] for x in validate(ruleset(with_rule(quoted)), GH).findings}
+    assert not {"exception_not_in_logic", "exception_only_quoted"} & {x["code"] for x in validate(ruleset(with_rule(quoted)), GH).findings}
     real = replaced(ROOF, reading={**ROOF["reading"], "exceptions": ["es sei denn, das Dach ist begrünt"]})
-    assert "exception_not_in_logic" in {x["code"] for x in validate(ruleset(with_rule(real)), GH).findings}
+    assert "exception_only_quoted" in {x["code"] for x in validate(ruleset(with_rule(real)), GH).findings}
 
 
 def test_an_exception_that_contradicts_its_rule_never_applies():
@@ -220,6 +220,21 @@ def test_a_measuring_convention_no_requirement_reads_is_reported():
     facts = {**FACTS, "gartenhaus.dachueberstand_beruecksichtigt": {"label": "Dachüberstand bleibt außer Betracht", "type": "boolean"}}
     rs = {**ruleset([ROOF, GREEN, direct, unread, EQUIPMENT, MANUAL]), "facts": facts}
     assert ("convention_not_applied", "def-3-2") in found(rs)
+
+
+def test_a_measuring_convention_may_be_read_by_the_definition_of_what_is_measured():
+    """The requirement reads the measured distance, and the definition of that distance reads the convention."""
+    counted = "gartenhaus.dachueberstand_angerechnet"
+    convention = replaced(CONVENTION, defines=counted, means=cmp(">", "gartenhaus.dachueberstand", 0.5, "m"))
+    measured = {**replaced(CONVENTION, id="def-3-1", text="bemessener Abstand"), "src": ["doc/art-3/para-1"], "means": {
+        "cases": [{"when": f(counted), "then": {"op": "-", "args": [f("gartenhaus.abstand_wand"), f("gartenhaus.dachueberstand")]}}],
+        "else": f("gartenhaus.abstand_wand")}}
+    facts = {**FACTS, counted: {"label": "Dachüberstand wird angerechnet", "type": "boolean"}}
+    whole = {**ruleset([ROOF, GREEN, DISTANCE, convention, measured, EQUIPMENT, MANUAL]), "facts": facts}
+    assert ("convention_not_applied", "def-3-2") not in found(whole)
+    # what only the convention itself names is read by nobody
+    unread = {**ruleset([ROOF, GREEN, DISTANCE, convention, EQUIPMENT, MANUAL]), "facts": facts}
+    assert ("convention_not_applied", "def-3-2") in found(unread)
 
 
 def test_an_item_of_a_list_left_out_of_the_logic_is_reported():

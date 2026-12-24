@@ -285,7 +285,7 @@ async function loadLiveResult(job: Job): Promise<DemoResult> {
 export interface RuleExtractionStatus {
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   scope?: string[] | "document";
-  maxModelCalls?: 1 | 3 | null;
+  maxModelCalls?: ModelCalls | null;
   /** The Rule JSON version of the extraction ("3.0"); null in the status of an extraction from before 3.0. */
   ruleJsonVersion?: string | null;
   stopRequested?: boolean;
@@ -315,33 +315,40 @@ export const extractionActive = (s: RuleExtractionStatus | null | undefined) => 
 
 const ruleExtractionUrl = (job: string) => `${API}/jobs/${job}/rule-extraction`;
 
-/** Starts a rule extraction of the whole document (a paid Amazon Bedrock call; the backend refuses a second one while one
- *  is queued or running with 409). Resolves with the queued status at once; the extraction runs on the server. */
+/** Requests per part of the text: the extraction alone; plus one correction where a check found a clear problem or a passage has
+ *  no rule; plus a source check by the model before that correction. */
+export type ModelCalls = 1 | 2 | 3;
 export interface RuleExtractionPreview {
   inputView: string; modelId: string; chunks: number; readyChunks: number; blockedChunks: number;
-  canStart: boolean; maxModelCalls: 1 | 3; maximumModelCalls: number;
+  canStart: boolean; maxModelCalls: ModelCalls; maximumModelCalls: number;
   estimatedInitialInputTokens: number; maximumOutputTokens: number; outputTokensPerCall: number;
+  /** The ceiling with the bounded recovery of parts whose answer is cut off. */
+  worstCaseOutputTokens?: number;
   estimateNote: string;
   articleIds?: string[] | null;
   availableArticles?: Array<{ id: string; type: string; number: string; title: string; eligible: boolean }>;
   sampleSeed?: number | null; selectedArticleIds?: string[];
   sampleArticles?: Array<{ id: string; type: string; number: string; title: string; group: number }>;
   sampleChunks?: 1 | 3 | null; protectedChunksSkipped?: number; preservedRules?: number; eligibleChunks?: number;
+  /** Of the previous rules: those a person decided on (they stay as they are), and the drafts nobody decided on that this run may replace. */
+  decidedRules?: number; replaceableDrafts?: number;
   ruleJsonVersion?: string;
   promptVersion?: string;
   /** Saved Rule JSON 2.0 rules (from before 3.0) that this run replaces: a copy is kept, their decisions stay with the old extraction. */
   replacedRules?: { ruleJsonVersion: string; rules: number } | null;
   /** The reviewed ontology mappings this run gives the model (null: no ontology for this document). */
-  ontologyContext?: { applicableMappings: number; definitionsWithMappings: number; excluded: Record<string, number>; definitionsState?: string } | null;
+  ontologyContext?: { applicableMappings: number; unconfirmedMappings?: number; definitionsWithMappings: number; excluded: Record<string, number>; definitionsState?: string } | null;
   /** Mappings that an update made unusable until somebody checks them (null: none). */
   ontologyUpdate?: MappingUpdate | null;
 }
-const extractionBody = (maxModelCalls: 1 | 3, articleIds: string[] | null) => JSON.stringify({ maxModelCalls, articleIds });
-export const previewRuleExtraction = (jobId: string, maxModelCalls: 1 | 3, articleIds: string[] | null = null) =>
+const extractionBody = (maxModelCalls: ModelCalls, articleIds: string[] | null) => JSON.stringify({ maxModelCalls, articleIds });
+export const previewRuleExtraction = (jobId: string, maxModelCalls: ModelCalls, articleIds: string[] | null = null) =>
   call<RuleExtractionPreview>(`${ruleExtractionUrl(jobId)}/preview`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: extractionBody(maxModelCalls, articleIds),
   });
-export const startRuleExtraction = (jobId: string, maxModelCalls: 1 | 3 = 1, articleIds: string[] | null = null) =>
+/** Starts a rule extraction (paid Amazon Bedrock calls; the backend refuses a second one while one is queued or running with
+ *  409). Resolves with the queued status at once; the extraction runs on the server. */
+export const startRuleExtraction = (jobId: string, maxModelCalls: ModelCalls = 1, articleIds: string[] | null = null) =>
   call<RuleExtractionStatus>(ruleExtractionUrl(jobId), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: extractionBody(maxModelCalls, articleIds),
   });
@@ -459,6 +466,9 @@ export interface RuleReviewEntry {
   /** 3.0: a semantic correction the extraction kept for the reviewer. It is not in force: the record stays as extracted with
    *  its findings until a person takes the suggestion over by an edit. */
   suggestion?: CorrectionSuggestion | null;
+  /** 3.0: what other extractions of the same passage read there. Not in force either: the record stays as it is until a
+   *  person takes one over by an edit. */
+  otherReadings?: OtherReading[];
   /** 3.0: the rule is valid itself, but its meaning depends on these rules, which are not valid in the rule set (a
    *  definition of a fact it reads, a rule it refers to, a derogation that changes it). It cannot be exported until they
    *  are fixed. A review state, not a finding of this rule. */
@@ -477,17 +487,20 @@ export interface RuleReviewEntry {
 
 export type Rejection = "extraction_error" | "not_applicable";
 
-export interface CorrectionSuggestion {
-  /** what the suggestion changes, in reviewer terms ("conditions", "subject", "requirement", …) */
+export interface OtherReading {
+  /** in what the record differs from the one in the rule set, in reviewer terms ("conditions", "subject", "requirement", …) */
   changes: string[];
+  /** the other record (its id is the id of the one in the rule set) */
+  record: Record<string, unknown>;
+  /** the facts and entities it reads; those the rule set does not declare are declared when an edit uses them */
+  declarations: { entities?: Record<string, unknown>; facts?: Record<string, unknown> };
+}
+
+export interface CorrectionSuggestion extends OtherReading {
   /** the problems the record was sent back for, and those the suggested record no longer has */
   problems: string[];
   resolves: string[];
   reason: string | null;
-  /** the suggested record (its id is the record's own) */
-  record: Record<string, unknown>;
-  /** facts and entities only the suggestion declares; they are declared when an edit uses them */
-  declarations: { entities?: Record<string, unknown>; facts?: Record<string, unknown> };
 }
 
 export interface RuleFinding {

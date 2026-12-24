@@ -110,6 +110,8 @@ def parse(code: str) -> Unit:
     if text == "Nm":  # the newton metre as documents write it ("40 000 Nm"; live extraction of 2026-12-15: an unread
         text = "N.m"  # declaration in Nm blocked a whole export). "N" is no SI prefix, so the reading is unambiguous;
         # lowercase "nm" (the nanometre) is never read as it: the registry has no nano prefix, so "nm" stays unknown
+    if text in ("rpm", "r/min", "U/min", "min-1"):  # revolutions per minute as documents and data sheets write them
+        text = "1/min"
     if text in ("°", "º"):  # the degree of angle as documents write it ("75°"; benchmark of 2026-12-04: a correct rule was invalid)
         text = "deg"
     if text in _ATOMS:

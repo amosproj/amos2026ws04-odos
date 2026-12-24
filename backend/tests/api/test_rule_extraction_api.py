@@ -17,7 +17,7 @@ import odos.api
 import odos.rule_extraction_jobs as rx
 from odos.api import app
 from odos.artifact_names import RULE_JSON
-from odos.llm.bedrock import BedrockConfig, BedrockError, BedrockRequestError, BedrockResponse, BedrockThrottledError, BedrockUnavailableError
+from odos.llm.bedrock import BedrockConfig, BedrockError, BedrockQuotaError, BedrockRequestError, BedrockResponse, BedrockThrottledError, BedrockUnavailableError
 from odos.pipeline import Outcome
 from odos.llm.extraction import verification
 
@@ -117,7 +117,7 @@ def test_extraction_returns_at_once_runs_in_the_background_and_saves_the_rules_a
     done = wait_for_extraction(client, job_id)
     assert fake.calls == 3  # extraction, source check and the correction of the invalid record
     assert done["status"] == "completed" and done["rulesFile"] == RULE_JSON and done["errorCode"] is None
-    assert done["ruleJsonVersion"] == "3.0" and done["promptVersion"] == "19"
+    assert done["ruleJsonVersion"] == "3.0" and done["promptVersion"] == "21"
     assert (done["counts"]["proposed"], done["counts"]["retained"], done["counts"]["rejected"]) == (2, 1, 1)
     assert done["coverage"]["sentences"] == 2 and done["coverage"]["sentencesCited"] == 1
     assert done["coverage"]["uncitedSentenceIds"] == ["doc/par-6/abs-2/satz-1"]
@@ -231,6 +231,15 @@ def test_a_bedrock_failure_is_a_failed_status_with_a_fixed_message_and_the_old_r
     check_a_bedrock_failure_is_reported_without_the_error_text(*api, monkeypatch)
 
 
+def test_a_used_up_daily_quota_is_not_reported_as_a_busy_service(api, monkeypatch):
+    client, job_id = api
+    use(monkeypatch, FakeBedrock(BedrockQuotaError("Bedrock ThrottlingException: Too many tokens per day, please wait before trying again.")))
+    start(client, job_id)
+    failed = wait_for_extraction(client, job_id)
+    assert (failed["status"], failed["errorCode"]) == ("failed", "bedrock_quota")
+    assert failed["message"] == "The daily token quota of Amazon Bedrock is used up. Try again later or tomorrow."
+
+
 def test_a_failed_extraction_reports_the_aws_facts_in_status_and_log_but_no_content(api, monkeypatch, caplog):
     check_a_failed_extraction_reports_the_aws_facts_but_no_content(*api, monkeypatch, caplog)
 
@@ -291,10 +300,10 @@ def test_unreadable_answers_are_preserved_and_repaired_at_most_once(api, monkeyp
 
 def test_a_malformed_first_answer_and_a_valid_correction_complete(api, monkeypatch):
     client, job_id = api
-    use(monkeypatch, FakeBedrock(answer(text="Here: {not json"), answer(RULE)))
+    use(monkeypatch, FakeBedrock(answer(text="Here: {not json"), answer(RULE), answer()))
     start(client, job_id, {"maxModelCalls": 3})
     done = wait_for_extraction(client, job_id)
-    # the answer, its repair and the source check of the repaired rule
+    # the answer, its repair and the question for the statement of Absatz 2, which no rule makes
     assert done["status"] == "completed" and done["modelOutput"] == {"requests": 3, "parse": "workflow", "partial": False}
 
 
@@ -457,7 +466,7 @@ def test_api_defaults_to_one_call_and_can_keep_invalid_candidates_without_retry(
     assert done["workflow"]["maxModelCallsPerChunk"] == 1
 
 
-@pytest.mark.parametrize("limit", [0, 2, 4, True, "3", 1.0])
+@pytest.mark.parametrize("limit", [0, 4, True, "3", 1.0])
 def test_preview_and_start_reject_invalid_call_limits(api, limit):
     client, job_id = api
     assert start(client, job_id, {"maxModelCalls": limit}).status_code == 422

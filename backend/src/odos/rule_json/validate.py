@@ -16,15 +16,17 @@ correctly or completely; `coverage` only measures which source text is cited."""
 
 from __future__ import annotations
 
+import functools
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from odos.rule_json import completeness, fidelity, list_coverage, semantics
+from odos.rule_json import completeness, fidelity, list_coverage, meaning, semantics, statement_coverage
 from odos.rule_json import units as U
 from odos.rule_json.model import (
-    LEAVES, ParentOf, Source, Targets, all_sources, default_parent, derived_facts, facts_used, governing_scopes, is_a, lineage,
+    LEAVES, ParentOf, Source, Targets, all_sources, default_parent, derived_facts, fact_of, facts_used, governing_scopes, is_a, lineage,
     scope_exceptions, scope_parts, scope_relations, within,
     node_ids, pointer, primary_elements, related, replace_conflicts, resolve_targets, rules_by_id, rules_referenced,
     sources, walk,
@@ -144,7 +146,7 @@ class Validator:
 
     def fact_type(self, name: str, path, node, subject: str | None, env: dict) -> Type:
         resolved, decl = self.resolve_fact(name, path, node, subject, env)
-        if decl is None:
+        if not isinstance(decl, dict):
             return ANY
         kind = decl.get("type")
         if kind == "quantity":
@@ -187,14 +189,14 @@ class Validator:
                     self.add("invalid_logic", "fact_of_other_entity",
                              f"fact {name} belongs to {owner}, which is neither the subject {subject}, a type of it, nor reached through a relation: "
                              f"declare the relation the text names or presupposes between them (a fact of {subject} with type relation and "
-                             f"items {owner}) and read the fact through it ({subject}.<relation>.{'.'.join(name.split('.')[1:])}), or make "
-                             f"{owner} the subject when the requirement is about it", path, node=node)
+                             f"items {owner}) and read the fact through it ({subject}.<relation>.{'.'.join(name.split('.')[1:])}). Only when the "
+                             f"rule demands something of the {owner} itself, make {owner} the subject", path, node=node)
         if not parts[0].startswith("$") and len(rest) > 1 and name in self.facts:
             self.used.add(name)  # declared as written (a dotted name such as machine.control_system.safe)
             return name, self.facts[name]
         while rest:
             # a property declared on the entity or one of its supertypes
-            decl_name = next((f"{e}.{rest[0]}" for e in lineage(self.entities, owner) if f"{e}.{rest[0]}" in self.facts), None)
+            decl_name = fact_of(self.entities, self.facts, owner, rest[0])
             if decl_name is None and owner and "." not in name.lstrip("$") and f"{owner}.{rest[0]}" in self.facts:
                 decl_name = f"{owner}.{rest[0]}"
             if decl_name is None:
@@ -448,6 +450,9 @@ class Validator:
         return Type("num", out)
 
     def _compare(self, op, args, kinds, x, path) -> None:
+        # a class may be a number (1 to 4): as a value that the enum lists it is no quantity
+        listed = [v for k in kinds if k.kind == "enum" for v in self.facts.get(k.ref, {}).get("values", [])]
+        kinds = [Type("text") if _number(a) and a in listed else k for a, k in zip(args, kinds)]
         nums = [k for k in kinds if k.kind == "num" and k.dim is not None]
         if any(k.dim != nums[0].dim for k in nums):
             self.add("invalid_logic", "dimension_mismatch", f"{op} compares {', '.join(U.describe(k.dim) for k in kinds if k.kind == 'num')}", path, node=x)
@@ -501,6 +506,7 @@ class Validator:
         self._duplicates_and_conflicts()
         semantics.check(self)
         completeness.logic(self)
+        meaning.check(self)
         if self.legal:
             self._sources()
         self._one_finding_per_value()
@@ -526,7 +532,9 @@ class Validator:
             if isinstance(rule.get("require"), bool) and rule.get("modality") != "may":
                 self.add("invalid_logic", "constant_requirement",
                          "the requirement is a constant: nothing is checked. State what is required (a comparison, evidence, "
-                         "an action, a judgement), or keep the wording as `unresolved`.", ("require",))
+                         "an action, a judgement), or keep the wording as `unresolved`."
+                         + (" The wording allows something only in the case that `when` holds: that case is what is required."
+                            if "when" in rule and semantics.RESTRICTED.search(str(rule.get("text"))) else ""), ("require",))
             self.expect_bool(rule.get("when"), ("when",), subject, {})
             for i, e in enumerate(rule.get("exceptions", [])):
                 self._exception(rule, e, ("exceptions", i))
@@ -577,7 +585,9 @@ class Validator:
         declared = self.fact_type(name, ("defines",), None, None, {})
         if not self.compatible(kind, declared):
             self.add("invalid_logic", "definition_type", f"{name} is declared as {decl.get('type')} {decl.get('unit', '')}".rstrip()
-                     + f" but defined as a {kind.kind} value{' of ' + U.describe(kind.dim) if kind.kind == 'num' else ''}", ("means",))
+                     + f" but defined as a {kind.kind} value{' of ' + U.describe(kind.dim) if kind.kind == 'num' else ''}"
+                     + (". A class given value by value is one definition: `means` {\"cases\": [{\"when\": the criteria, \"then\": the "
+                        "value}, …]}, all its values together" if decl.get("type") == "enum" and kind.kind == "bool" else ""), ("means",))
         if name in facts_used(rule["means"]):
             self.add("invalid_logic", "cycle", f"{name} is defined in terms of itself", ("means",))
 
@@ -604,8 +614,11 @@ class Validator:
             self.add("invalid_logic", "missing_require", f"{e.get('effect')} exception without its own requirement", path, node=e)
         if e.get("effect") in ("not_applicable", "review") and "require" in e:
             self.add("invalid_logic", "unused_require", f"{e.get('effect')} exception carries a requirement that is never used", path, node=e)
-        if e.get("effect") == "not_applicable" and "when" in rule and _same(e.get("when"), rule.get("when")):
-            self.add("invalid_logic", "self_disabling", "exception condition equals the rule's own condition: the rule disables itself", path, node=e)
+        if e.get("effect") == "not_applicable" and "when" in rule and (
+                _same(e.get("when"), rule["when"])
+                or e.get("when") is not True and not e.get("exceptions") and completeness.implies(rule["when"], e.get("when"))):
+            self.add("invalid_logic", "self_disabling", "the exception holds in every case the rule applies to: the rule disables itself. Its "
+                     "condition belongs to the exception only.", path, node=e)
         if e.get("effect") == "alternative" and _same(e.get("require"), rule.get("require")):
             self.add("potential_issue", "same_alternative", "alternative requirement is identical to the main requirement", path, node=e)
         if e.get("effect") == "review":
@@ -646,6 +659,20 @@ class Validator:
             if re.search(r"(in_scope|applicable|anwendbar|excluded|covered|geltungsbereich)", name):
                 self.add("potential_issue", "scope_as_obligation", f"the requirement only tests {name}: probably applicability written as a duty", ("require",))
 
+    def _own_exceptions(self, rule: dict) -> list[dict]:
+        """The exceptions of a rule without those that only take a case out of it for which another rule states the cited
+        sentence: what that sentence demands (its values, its conditions) is the other rule's, not this one's."""
+        def stated_elsewhere(exception) -> bool:
+            if not isinstance(exception, dict) or exception.get("effect") != "not_applicable":
+                return False
+            cited = _passages(exception)
+            return bool(cited) and any(r is not rule and cited <= passages for r, passages in self._requirement_passages)
+        return [e for e in rule.get("exceptions") or [] if not stated_elsewhere(e)]
+
+    @functools.cached_property
+    def _requirement_passages(self) -> list[tuple[dict, set]]:
+        return [(r, _passages(r)) for r in self.rules if r.get("type") == "requirement"]
+
     def _wording(self, rule: dict) -> None:
         """Thresholds that the rule's own text states but no logic contains (a requirement that appears only in a
         description). Section numbers, citations and examples are not thresholds."""
@@ -653,7 +680,8 @@ class Validator:
         language = (self.rs.get("document") or {}).get("language")
         values = logic_numbers(rule)
         texts = [(("text",), rule.get("text")), (("title",), rule.get("title"))]
-        texts += [(("exceptions", i, "text"), e.get("text")) for i, e in enumerate(rule.get("exceptions", []))]
+        own = {id(e) for e in self._own_exceptions(rule)}
+        texts += [(("exceptions", i, "text"), e.get("text")) for i, e in enumerate(rule.get("exceptions", [])) if id(e) in own]
         missing = []
         for path, text in texts:
             if not isinstance(text, str):
@@ -690,7 +718,7 @@ class Validator:
                 self.add("invalid_logic", "unit_on_non_quantity", f"fact {name} has a unit but is a {decl.get('type')}", ("facts", name), rule=None)
             if decl.get("type") == "enum" and len(set(map(str, decl.get("values", [])))) != len(decl.get("values", [])):
                 self.add("invalid_logic", "enum_duplicate", f"fact {name} lists a value twice", ("facts", name), rule=None)
-            labels.setdefault(_norm(decl.get("label", "")), []).append(name)
+            labels.setdefault(_norm(str(decl.get("label") or "")), []).append(name)
         for names in labels.values():
             owners = {n.split(".", 1)[0] for n in names}
             if len(names) > 1 and len({tuple(lineage(self.entities, o))[-1:] for o in owners}) == 1:
@@ -698,6 +726,12 @@ class Validator:
                 message = (f"fact {inherited[0][0]} repeats {inherited[0][1]}, which {inherited[0][0].split('.', 1)[0]} inherits from its supertype: "
                            f"one fact under two names?" if inherited else f"facts {sorted(names)} have the same label: one concept or two?")
                 self.add("potential_issue", "possible_synonyms", message, ("facts",), rule=None)
+
+    def _scope_logic(self, scope: dict, path: tuple) -> None:
+        for key in ("when", "for"):
+            self.expect_bool(scope.get(key), (*path, key), scope.get("subject"), {})
+        for j, exclusion in enumerate(scope.get("unless", [])):
+            self.expect_bool(exclusion, (*path, "unless", j), scope.get("subject"), {})
 
     def _scopes(self) -> None:
         ids = set()
@@ -710,14 +744,10 @@ class Validator:
             subject = scope.get("subject")
             if subject and subject not in self.entities:
                 self.add("invalid_logic", "undeclared_entity", f"scope {scope.get('id')}: subject {subject!r} is not declared", ("scopes", i), rule=None)
-            self.expect_bool(scope.get("when"), ("scopes", i, "when"), subject, {})
-            if "for" in scope:
-                self.expect_bool(scope.get("for"), ("scopes", i, "for"), subject, {})
-                if isinstance(scope["for"], bool):
-                    self.add("invalid_logic", "constant_condition", f"scope {scope.get('id')}: `for` is the constant {scope['for']}: "
-                             "it names the class of objects the scope restricts, or is left out", ("scopes", i, "for"), rule=None)
-            for j, u in enumerate(scope.get("unless", [])):
-                self.expect_bool(u, ("scopes", i, "unless", j), subject, {})
+            self._scope_logic(scope, ("scopes", i))
+            if isinstance(scope.get("for"), bool):
+                self.add("invalid_logic", "constant_condition", f"scope {scope.get('id')}: `for` is the constant {scope['for']}: "
+                         "it names the class of objects the scope restricts, or is left out", ("scopes", i, "for"), rule=None)
             parts, excepted = scope_parts(scope), scope_exceptions(scope)
             if "document" in parts and len(parts) > 1:
                 self.add("invalid_logic", "scope_parts", f"scope {scope.get('id')}: `governs` names the whole document and "
@@ -855,7 +885,9 @@ class Validator:
                     nodes[n["id"]] = n
                     parent[n["id"]] = above
                     visit(n.get("children"), n["id"])
-        visit(legal.get("structure"))
+        structure = legal.get("structure")
+        visit(structure)
+        introducing = list_coverage.introducing(structure)
         # a sentence is a sentence of the element it stands in and of every element around that one: the text after
         # a list is an element of its own inside the Absatz whose sentences it continues
         sentence_elements: dict[str, set[str]] = {}
@@ -874,7 +906,7 @@ class Validator:
         recommend = dict(profile.recommendation_words).get(lang)
         binding = dict(profile.binding_words).get(lang)
         requirements = [r for r in self.rules if r.get("type") == "requirement"]
-        cited_by = {id(r): source.units_cited(_citations(r)) for r in requirements}
+        cited_by = {id(r): source.units_cited(_citations({**r, "exceptions": self._own_exceptions(r)})) for r in requirements}
         numbers_of = {id(r): logic_numbers(r) for r in requirements}
         for scope_index, scope_entry in enumerate(self.rs.get("scopes", []) or []):
             if isinstance(scope_entry, dict):
@@ -890,6 +922,7 @@ class Validator:
                     self.add("potential_issue", "informative_primary", f"cites informative {nodes[s.element].get('type')} {s.element} as its wording", element=s.element)
             if rule.get("type") == "definition":
                 self._definition_values(rule, source, language, cited_by, numbers_of)
+                meaning.rest_of_cases(self, rule, [source.text_of(u) for u in sorted(source.units_cited(_citations(rule)))], lang)
             if rule.get("type") != "requirement":
                 continue
             cited = cited_by[id(rule)]
@@ -904,6 +937,9 @@ class Validator:
             semantics.condition_as_requirement(self, rule, cited, source, nodes, lang)
             semantics.inverted_limit(self, rule, cited, source, lang)
             semantics.condition_not_in_logic(self, rule, cited, source, lang)
+            meaning.exceptions_of_parts(self, rule, nodes)
+            meaning.examples(self, rule, introducing)
+            meaning.limit_boundary(self, rule, cited, source, lang)
             # a sentence several rules share: each holds its part of the values ("h mindestens …, a mindestens …")
             shared = [(cited_by[id(r)] & cited, numbers_of[id(r)]) for r in requirements if r is not rule and cited_by[id(r)] & cited]
             missing = [q.text for q in stated_quantities(text, language, source) if not _matches(q, values)
@@ -918,6 +954,7 @@ class Validator:
                 if modality in ("should", "should_not") and re.search(binding, text, re.I) and not re.search(recommend, text, re.I):
                     self.add("potential_issue", "modality_wording", "the wording is binding, the modality a recommendation")
         self._rule = None
+        meaning.neighbours(self, parent, source, lang)
         fidelity.check(self, fidelity.wording_of(legal))
         completeness.check_sources(self, legal)
         self.report.coverage = coverage(self.rs, legal, self.scope, rejected=self.rejected, exclude=self.exclude)
@@ -929,7 +966,8 @@ class Validator:
                 self.add("source_mismatch", "uncited_normative", f"possibly missing {label} (list item {entry['id'].rsplit('/', 1)[-1]}), "
                          f"no rule cites it: {entry['text'][:120]}", rule=None, element=element)
                 continue
-            self.add("source_mismatch", "uncited_normative", f"normative text no rule cites: {entry['text'][:120]}", rule=None, element=element)
+            self.add("source_mismatch", "uncited_normative", ("statement no rule makes, in a passage cited for another one: "
+                     if entry.get("statement") else "normative text no rule cites: ") + entry["text"][:240], rule=None, element=element)
         held, index = set(), completeness.Index(legal)
         for entry in self.report.coverage.get("uncitedExplained", []):
             if entry.get("listItem") and entry.get("reason") == "cited_only_by_rejected":
@@ -1022,8 +1060,9 @@ def _interval(req):
     return None
 
 
-def logic_numbers(rule: dict) -> list[tuple[float, str | None]]:
-    """Every number of a rule's logic with its unit (table values included), as written."""
+def logic_numbers(rule: dict, durations: bool = True) -> list[tuple[float, str | None]]:
+    """Every number of a rule's logic with its unit (table values included), as written; `durations`: also those of a
+    period ("P14D"), which a text may write in another unit."""
     out: list[tuple[float, str | None]] = []
     body = {k: v for k, v in rule.items() if k in ("when", "require", "exceptions", "means")}
 
@@ -1050,10 +1089,10 @@ def logic_numbers(rule: dict) -> list[tuple[float, str | None]]:
             for k, v in x.items():
                 if k not in ("table", "src", "id", "text", "reason"):
                     visit(v, unit)
-                if k == "duration" and isinstance(v, str):
+                if durations and k == "duration" and isinstance(v, str):
                     out.extend((float(n), None) for n in re.findall(r"\d+(?:\.\d+)?", v))
             for k in ("within", "for"):
-                if isinstance(x.get(k), str):
+                if durations and isinstance(x.get(k), str):
                     out.extend((float(n), None) for n in re.findall(r"\d+(?:\.\d+)?", x[k]))
     visit(body)
     return out
@@ -1086,6 +1125,11 @@ def _matches(q, values: list[tuple[float, str | None]]) -> bool:
             except U.UnknownUnit:
                 continue
     return False
+
+
+def _passages(record: dict) -> set[tuple[str, str | None]]:
+    """The elements and sentences a record names as its own wording."""
+    return {(s.element, s.sentence) for s in sources(record.get("src")) if s.role == "primary"}
 
 
 def _citations(rule: dict) -> list[Source]:
@@ -1122,14 +1166,17 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
     candidate holds it), `referenced` (a table or formula a rule cites as reference or context, so its values are
     used, or text a rule cites with role `reference` as completing it), `definition_used` (a definition rules cite with role `definition`), `declared` (a table of symbols whose
     rows are declared facts), `reference_list` (a table that lists provisions of the document) and `possibility`
-    (a technical standard's "kann"/"can": no rule)."""
+    (a technical standard's "kann"/"can": no rule), `introduction` (the beginning of a sentence that other elements
+    continue: list items, each of which is looked at by itself, or text a rule cites). An entry with `statement` is one
+    statement of a passage that is cited for another one (`statement_coverage`)."""
     from odos.rule_json.document_profiles import profile_for
     from odos.rule_json.source_text import NORMATIVE_WORDING, SourceText, coverage as record_coverage
     source = SourceText.of(legal, scope, exclude)
     cited = [_citations(r) for r in ruleset.get("rules", []) if isinstance(r, dict)]
     cited += [[s for node, _ in walk(scope_entry) if "src" in node for s in sources(node["src"])]
               for scope_entry in ruleset.get("scopes", []) or [] if isinstance(scope_entry, dict)]
-    candidates = [_candidate_citations(c.get("candidate")) for c in rejected or [] if isinstance(c, dict)]
+    # a candidate set aside because it states another part's text ("context") does not hold that text: its own part decides
+    candidates = [_candidate_citations(c.get("candidate")) for c in rejected or [] if isinstance(c, dict) and c.get("kind") != "context"]
     result = record_coverage(cited, source, candidates)
     # 3.0 only (2026-12-04): operative statements the shared wording patterns do not count as normative
     pattern = OPERATIVE.get((legal.get("language") or "").split("-")[0].lower())
@@ -1175,9 +1222,13 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
             if rows and sum(bool(REFERENCE_CELL.match(r[0])) for r in rows) * 2 >= len(rows):
                 return "reference_list"
         pattern = NORMATIVE_WORDING.get(language)
-        if standard and pattern and POSSIBILITY.search(source.text_of(unit)) \
-                and not re.search(pattern, POSSIBILITY.sub(" ", source.text_of(unit)), re.I):
+        text = entry["text"] if entry.get("statement") else source.text_of(unit)
+        if standard and pattern and POSSIBILITY.search(text) and not re.search(pattern, POSSIBILITY.sub(" ", text), re.I):
             return "possibility"
+        # the items of a list are looked at one by one; other text completes the sentence when a rule cites it
+        if not entry.get("statement") and statement_coverage.unfinished(text) and any(
+                e in reached or index.nodes[e].get("type") in list_coverage.LIST_TYPES for e in continuing.get(source.element_of(unit), ())):
+            return "introduction"
         return "possibly_missing"
 
     # list items (2026-12-05): a list read as one sentence is not cited as a whole by a record that cites one item;
@@ -1188,11 +1239,24 @@ def coverage(ruleset: dict, legal: dict, scope: list[str] | None = None, rejecte
     items = list_coverage.coverage(legal, source, cited, candidates, defining_elements=defining, applying_elements=applying)
     result["uncitedNormative"] = [e for e in result["uncitedNormative"] if e["id"] not in items["sentences"]] + items["uncited"]
     result["listItems"] = items["summary"]
+    # what completes a sentence that an element leaves open: the elements in it, and the items of a list after it
+    continuing: dict[str, list[str]] = {}
+    for item, introduction in list_coverage.introducing(legal.get("structure")).items():
+        if item in index.nodes:
+            continuing.setdefault(str(introduction.get("id")), []).append(item)
+    for element, above in index.parent.items():
+        if above:
+            continuing.setdefault(above, []).append(element)
+    # a passage of several statements is cited as soon as one of them has a rule: the others are looked at one by one
+    records = [r for r in [*ruleset.get("rules", []), *(ruleset.get("scopes") or [])] if isinstance(r, dict)]
+    result["uncitedNormative"] += statement_coverage.unstated(ruleset, source, records, continuing.keys())
+    reached = {above for citations in cited for c in citations if c.role == "primary" for above in index.line(c.element)}
     for entry in result["uncitedNormative"]:
         entry["reason"] = entry.get("reason") or reason(entry)
     result["uncitedExplained"] = [e for e in result["uncitedNormative"] if e["reason"] != "possibly_missing"]
     result["uncitedNormative"] = [e for e in result["uncitedNormative"] if e["reason"] == "possibly_missing"]
     return result
+
 
 
 def evaluability(rule: dict, ruleset: dict | None = None) -> dict:
@@ -1216,6 +1280,23 @@ def evaluability(rule: dict, ruleset: dict | None = None) -> dict:
     cls = next((k for k in order if k in needs), "facts")
     return {"class": {"facts": "deterministic", "evidence": "evidence", "action": "procedure", "judgement": "human_judgement",
                       "unresolved": "unresolved"}[cls], "needs": sorted(needs)}
+
+
+def reader(entities: dict, facts: dict, rules: list[dict]) -> Callable[[dict], tuple[frozenset, frozenset]]:
+    """A function that gives, for one rule or scope, the declared facts it reads as the validator resolves them (also those
+    of a supertype, at the end of a relation, of the items of a collection), and what is wrong with it under these
+    declarations, as (code, path). `rules`: the rules it may refer to."""
+    validator = Validator({"entities": entities, "facts": facts, "rules": rules})
+
+    def read(record: dict) -> tuple[frozenset, frozenset]:
+        validator.used, validator.report = set(), Report()
+        validator._rule = {k: v for k, v in record.items() if k not in ("text", "title", "review")}
+        if "type" in record:
+            validator._check_rule(validator._rule)
+        else:
+            validator._scope_logic(record, ())
+        return frozenset(validator.used), frozenset((f["code"], f["path"]) for f in validator.report.findings if f["category"] == "invalid_logic")
+    return read
 
 
 def validate(ruleset: dict, legal: dict | None = None, parent_of: ParentOf | None = None,
