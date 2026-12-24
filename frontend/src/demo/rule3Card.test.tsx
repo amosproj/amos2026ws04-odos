@@ -111,16 +111,20 @@ describe("the extraction status", () => {
     expect(block.textContent).toContain("The correction could not be used for 1 part (the request failed, or its answer was not readable): its rules stand as first extracted, with their findings.");
   });
 
-  it("says what a repeated extraction did with the earlier rules and shows how a reviewed one was read this time", () => {
-    const merge = { kept: 5, repeated: 3, replaced: 2, notFound: ["r-4"], otherReadings: [{ id: "r-1", text: "Türen müssen 90 cm breit sein.", record: { id: "r-1x", modality: "must" } }] };
+  it("says what a repeated extraction did with the earlier rules, and shows what it read differently and what it left for a person", () => {
+    const merge = { kept: 5, repeated: 3, replaced: 2, notFound: ["r-4"], otherReadings: [{ id: "r-1", text: "Türen müssen 90 cm breit sein.", record: { id: "r-1x", modality: "must" } }],
+                    beside: Array.from({ length: 9 }, (_, i) => ({ id: `r-2-${i}`, other: "r-2" })) };
     const host = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, merge }} />);
     const block = host.querySelector('[aria-label="Merged with earlier rules"]')!;
     expect(block.textContent).toContain("5 earlier rules kept as they were, 2 unreviewed drafts replaced by their new version, 3 of the new candidates already stated by an earlier rule.");
     expect(block.textContent).toContain("Not found again, although the passage was read: r-4.");
-    expect(block.textContent).toContain("One reviewed rule was read differently this time. The reviewed version stays in force");
+    expect(block.textContent).toContain("One rule has another reading. The rule in the list stays in force");
     expect(block.querySelector("details pre")?.textContent).toContain('"modality": "must"');
-    const plain = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, merge: { ...merge, notFound: [], otherReadings: [] } }} />);
-    expect(plain.querySelector('[aria-label="Merged with earlier rules"]')!.textContent).not.toMatch(/Not found again|read differently/);
+    expect(block.textContent).toContain("9 new rules stay beside an earlier rule of the same passage");
+    expect([...block.querySelectorAll("li")].map((li) => li.textContent)).toEqual(merge.beside.slice(0, 8).map((b) => `${b.id} beside r-2`));
+    expect(block.textContent).toContain("and 1 more");
+    const plain = render(<ExtractionStatusPanel generation={{ status: { complete: true, parts: [part] }, merge: { ...merge, notFound: [], otherReadings: [], beside: [] } }} />);
+    expect(plain.querySelector('[aria-label="Merged with earlier rules"]')!.textContent).not.toMatch(/Not found again|another reading|stay beside/);
   });
 
   it("tells a statement left out of a cited passage from a passage nothing cites", () => {

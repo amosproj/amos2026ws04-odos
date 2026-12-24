@@ -473,6 +473,10 @@ class _RuleSet:
         index = {i: s.get("id") for i, s in enumerate(self.ruleset.get("scopes", []) or []) if isinstance(s, dict)}
         # semantic corrections the extraction kept for the reviewer: shown with their record, never in force
         self.suggestions = {(x.get("kind"), x.get("target")): x for x in review3.suggestions(data)}
+        # what other extractions of the same passage read there: likewise
+        self.readings: dict[tuple, list[dict]] = {}
+        for x in review3.other_readings(data):
+            self.readings.setdefault((x.get("kind"), x.get("target")), []).append({k: x.get(k) for k in ("changes", "record", "declarations")})
         self.scope_findings: dict[str, list[dict]] = {}
         for f in self.findings:
             parts = str(f.get("path") or "").strip("/").split("/")
@@ -514,6 +518,7 @@ class _RuleSet:
             "unresolvedCondition": any("unresolved" in n for n, _ in rule_model.walk({"w": scope.get("when")})),
             "affectedRules": self.governed.get(scope_id, []),
             "suggestion": self.suggestion("scope", scope_id),
+            "otherReadings": self.readings.get(("scope", scope_id), []),
         })
         return out
 
@@ -650,6 +655,7 @@ class _RuleSet:
             "findings": findings[:MAX_FINDINGS],
             **self._classified(findings, out["validity"]["valid"], rule_id),
             "suggestion": self.suggestion("rule", rule_id),
+            "otherReadings": self.readings.get(("rule", rule_id), []),
             # valid itself, but its meaning depends on a rule that is not valid: it cannot be exported until that is fixed
             "blockedByDependency": self.blocked_by_dependency(rule_id) if out["validity"]["valid"] else [],
         })

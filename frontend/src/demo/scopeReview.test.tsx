@@ -50,7 +50,9 @@ function install() {
   rules["r-1.2"] = entry({ suggestion: { changes: ["conditions"], problems: ["condition_not_in_logic"], resolves: ["condition_not_in_logic"],
     reason: "the correction changes the conditions of the rule: kept as a suggestion for the reviewer, the original stays with its findings",
     record: { ...r12, id: "r-1.2", src: ["doc/other"], when: { fact: "stair.in_building" } },
-    declarations: { entities: {}, facts: { "stair.in_building": { label: "In einem Gebäude", type: "boolean" } } } } });
+    declarations: { entities: {}, facts: { "stair.in_building": { label: "In einem Gebäude", type: "boolean" } } } },
+    otherReadings: [{ changes: ["requirement", "conditions"], record: { ...r12, id: "r-1.2", modality: "should" },
+      declarations: { facts: { "stair.steps": { label: "Stufen", type: "count" } } } }] });
   scopes = { [KEY]: entry({ kind: "scope", origin: undefined, unresolvedExclusions: [2], unresolvedCondition: false, affectedRules: ["r-1.1", "r-1.2"],
                             findings: [{ category: "human_review", code: "unresolved", message: "a person decides: Treppen in fliegenden Bauten", path: "/scopes/0/unless/1", element: P3 }] }) };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -184,6 +186,18 @@ describe("a Rule JSON 3.0 scope in Rule Review", () => {
     expect(draft.when).toEqual({ fact: "stair.in_building" });
     expect(draft.src).toEqual(r12.src); // what the system owns is the record's own
     expect(bodies).toHaveLength(0); // nothing is sent before the reviewer saves
+  });
+
+  it("shows what another extraction read in place of a rule, and an edit can take it over", async () => {
+    await click(qa<HTMLButtonElement>("button").find((b) => /r-1\.2|Steigung und Auftritt/.test(b.textContent ?? "")));
+    const panel = q('[aria-label="Another reading"]')!;
+    expect(panel.querySelector("summary")?.textContent).toBe("Another extraction read this rule with a different requirement, conditions (not applied).");
+    expect(panel.textContent).toContain("The rule above stays in force");
+    expect(panel.textContent).toContain("stair.steps");
+    await click(button("Edit with this reading"));
+    expect((JSON.parse(q<HTMLTextAreaElement>('textarea[aria-label="Edited Rule JSON"]')!.value) as Record<string, unknown>).modality).toBe("should");
+    expect(bodies).toHaveLength(0);
+    expect(button("Edit with this reading")).toBeUndefined(); // the open form is finished or cancelled first
   });
 
   it("says on a rule that no scope governs it when the rule set has scopes", async () => {

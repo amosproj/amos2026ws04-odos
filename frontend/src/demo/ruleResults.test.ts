@@ -156,9 +156,10 @@ describe("generation facts and page helpers", () => {
   it("reads what a repeated extraction did with the earlier rules", () => {
     const other = { id: "r-1", record: { id: "r-1x", text: "Anders gelesen." } };
     const incremental = { previousRulesRetained: 5, newCandidates: 4, alreadyStated: [{ id: "r-2", candidate: "r-9" }], draftsReplaced: [{ id: "r-3", by: "r-3b" }],
-                          draftsNotFoundAgain: ["r-4"], otherReadings: [other, { id: "r-5" }] };
+                          draftsNotFoundAgain: ["r-4"], otherReadings: [other, { id: "r-5" }], besideOthers: [{ id: "r-6", other: "r-1" }, { id: "r-7" }] };
     expect(toRuleResults(rulesFile([RULE_FIRE], { incremental }))!.generation!.merge)
-      .toEqual({ kept: 5, repeated: 1, replaced: 1, notFound: ["r-4"], otherReadings: [{ id: "r-1", text: "Anders gelesen.", record: other.record }] });
+      .toEqual({ kept: 5, repeated: 1, replaced: 1, notFound: ["r-4"], otherReadings: [{ id: "r-1", text: "Anders gelesen.", record: other.record }],
+                 beside: [{ id: "r-6", other: "r-1" }] });
     // a first extraction, and a file from before drafts were replaced
     expect(toRuleResults(rulesFile([RULE_FIRE], {}))!.generation!.merge).toBeUndefined();
     expect(toRuleResults(rulesFile([RULE_FIRE], { incremental: { previousRulesRetained: 5, exactDuplicatesSkipped: 2 } }))!.generation!.merge).toBeUndefined();

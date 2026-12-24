@@ -466,6 +466,9 @@ export interface RuleReviewEntry {
   /** 3.0: a semantic correction the extraction kept for the reviewer. It is not in force: the record stays as extracted with
    *  its findings until a person takes the suggestion over by an edit. */
   suggestion?: CorrectionSuggestion | null;
+  /** 3.0: what other extractions of the same passage read there. Not in force either: the record stays as it is until a
+   *  person takes one over by an edit. */
+  otherReadings?: OtherReading[];
   /** 3.0: the rule is valid itself, but its meaning depends on these rules, which are not valid in the rule set (a
    *  definition of a fact it reads, a rule it refers to, a derogation that changes it). It cannot be exported until they
    *  are fixed. A review state, not a finding of this rule. */
@@ -484,17 +487,20 @@ export interface RuleReviewEntry {
 
 export type Rejection = "extraction_error" | "not_applicable";
 
-export interface CorrectionSuggestion {
-  /** what the suggestion changes, in reviewer terms ("conditions", "subject", "requirement", …) */
+export interface OtherReading {
+  /** in what the record differs from the one in the rule set, in reviewer terms ("conditions", "subject", "requirement", …) */
   changes: string[];
+  /** the other record (its id is the id of the one in the rule set) */
+  record: Record<string, unknown>;
+  /** the facts and entities it reads; those the rule set does not declare are declared when an edit uses them */
+  declarations: { entities?: Record<string, unknown>; facts?: Record<string, unknown> };
+}
+
+export interface CorrectionSuggestion extends OtherReading {
   /** the problems the record was sent back for, and those the suggested record no longer has */
   problems: string[];
   resolves: string[];
   reason: string | null;
-  /** the suggested record (its id is the record's own) */
-  record: Record<string, unknown>;
-  /** facts and entities only the suggestion declares; they are declared when an edit uses them */
-  declarations: { entities?: Record<string, unknown>; facts?: Record<string, unknown> };
 }
 
 export interface RuleFinding {

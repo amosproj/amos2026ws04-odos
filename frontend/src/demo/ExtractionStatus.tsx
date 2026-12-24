@@ -262,10 +262,15 @@ export function ExtractionStatusPanel({ generation, rejected: candidates = [], s
                   {merge.replaced === 1 ? " its" : " their"} new version, {merge.repeated} of the new candidates already stated by an earlier rule. A rule somebody accepted, rejected or edited is never changed.</p>
                 {merge.notFound.length > 0 && <p>Not found again, although the passage was read: {listOf(merge.notFound)}. Check that the text really makes these statements.</p>}
                 {merge.otherReadings.length > 0 && <>
-                  <p>{merge.otherReadings.length === 1 ? "One reviewed rule was" : `${merge.otherReadings.length} reviewed rules were`} read differently this time. The reviewed version stays in force; compare them if in doubt:</p>
+                  <p>{merge.otherReadings.length === 1 ? "One rule has" : `${merge.otherReadings.length} rules have`} another reading. The rule in the list stays in force; the other reading is kept with it, and an edit can take it over:</p>
                   {merge.otherReadings.map((o, i) => (
                     <details key={`${o.id}-${i}`}><summary><code>{o.id}</code> {o.text}</summary><pre className="rv-suggestion-json">{JSON.stringify(o.record, null, 2)}</pre></details>
                   ))}
+                </>}
+                {merge.beside.length > 0 && <>
+                  <p>{merge.beside.length === 1 ? "One new rule stays" : `${merge.beside.length} new rules stay`} beside an earlier rule of the same passage that says something else. Check whether the text demands both, and reject the one it does not make:</p>
+                  <ul>{merge.beside.slice(0, MAX_LISTED).map((b) => <li key={b.id}><code>{b.id}</code> beside <code>{b.other}</code></li>)}</ul>
+                  {merge.beside.length > MAX_LISTED && <p>and {merge.beside.length - MAX_LISTED} more (each of them has an open point that says so).</p>}
                 </>}
               </Item>
             )}

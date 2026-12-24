@@ -129,8 +129,10 @@ export interface RuleGeneration {
                failed: number; correctionFailed: number };
   /** 3.0, an extraction of a document that already had rules: what became of them. */
   merge?: { kept: number; repeated: number; replaced: number; notFound: string[];
-            /** what the new extraction read differently from a rule somebody decided on (the rule stays; this is not in the rule set) */
-            otherReadings: Array<{ id: string; text: string; record: Record<string, unknown> }> };
+            /** what one of the two extractions read differently from a rule of the set (the rule stays; this is kept with it) */
+            otherReadings: Array<{ id: string; text: string; record: Record<string, unknown> }>;
+            /** new rules that stay beside an earlier one of the same passage: whether they are one requirement is for a person to say */
+            beside: Array<{ id: string; other: string }> };
 }
 
 /** `_generation.extractionStatus`: the extraction itself, not the advisory checks of single rules. */
@@ -358,6 +360,10 @@ function mergeOf(value: unknown): RuleGeneration["merge"] {
     otherReadings: (Array.isArray(x.otherReadings) ? x.otherReadings : []).flatMap((o) => {
       const reading = record(o), read = record(reading?.record);
       return reading && read && str(reading.id) ? [{ id: str(reading.id)!, text: str(read.text) ?? "", record: read }] : [];
+    }),
+    beside: (Array.isArray(x.besideOthers) ? x.besideOthers : []).flatMap((b) => {
+      const pair = record(b), id = str(pair?.id), other = str(pair?.other);
+      return id && other ? [{ id, other }] : [];
     }),
   };
 }
