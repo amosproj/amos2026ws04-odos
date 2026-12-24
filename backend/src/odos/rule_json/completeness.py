@@ -31,6 +31,9 @@ With the Legal JSON:
 * `applicability_not_selected` (for a person, never a defect of a rule): only some provisions were extracted, and the
   provision that says where the document applies is not among them. The rules then carry no scope; the status of the
   extraction and the approved export say so;
+* `general_text_not_selected` (for a person as well): the same for a general text above the extracted provisions ("Die
+  Pflichten dieses Anhangs gelten nur, wenn …", "The following requirements apply as a rule. Where they are not applied …")
+  that no rule or scope takes into account;
 * `exclusions_incomplete`: a scope cites an exclusion list, but items of it are no entry of `unless`;
 * `exclusion_not_stated`: an entry of `unless` cites no wording that excludes anything (an invented restriction);
 * `list_item_not_in_logic`: a requirement cites the items of a list, its logic cites some of them by `src`, and one it
@@ -55,11 +58,13 @@ from collections.abc import Iterator
 from fractions import Fraction
 from itertools import product
 
+from odos.definitions.text import sentences
 from odos.rule_json.fidelity import conjuncts, grounded, norm
 from odos.rule_json.list_coverage import LIST_TYPES
 from odos.rule_json.model import (
-    OPPOSITE, TURNED, governing_scopes, primary_elements, scope_exceptions, scope_parts, scope_reaches, sources, walk,
+    OPPOSITE, TURNED, governing_scopes, opening, primary_elements, scope_exceptions, scope_parts, scope_reaches, sources, walk,
 )
+from odos.rule_json.review import read_facts
 
 CMP = {"==", "!=", "<", "<=", ">", ">="}
 MAX_DISJUNCTS = 64
@@ -495,6 +500,18 @@ def applicability_provisions(legal: dict, index: Index | None = None) -> list[st
     return [e for e in found if not any(o != e and index.within(e, o) for o in found)]
 
 
+# a sentence about the provisions below it that says when they apply, for what, or that something else may stand in for them
+_PROVISIONS = {"de": r"\w*(?:bestimmung|anforderung|vorschrift|pflicht|regelung|vorgabe)\w*", "en": r"(?:provision|requirement|obligation|rule)s?"}
+_LIMITED = {"de": r"nur|wenn|sofern|soweit|falls|es\s+sei\s+denn|in\s+der\s+regel|nicht", "en": r"only|if|unless|where|as\s+a\s+(?:general\s+)?rule|not"}
+_APPLIED = {"de": r"gilt|gelten|anzuwenden|angewandt|angewendet|anwendbar|anwendung", "en": r"appl(?:y|ies|ied|icable)"}
+
+
+def _limits_what_follows(text: str, language: str) -> bool:
+    return language in _PROVISIONS and any(
+        all(re.search(rf"(?i)\b(?:{words[language]})\b", text[start:end]) for words in (_PROVISIONS, _LIMITED, _APPLIED))
+        for start, end in sentences(text))
+
+
 def _cited(record: dict) -> set[str]:
     return {s.element for node, _ in walk(record) if isinstance(node, dict) and "src" in node for s in sources(node["src"])}
 
@@ -506,6 +523,26 @@ def _items(index: Index, element: str) -> list[str]:
 def not_selected(findings: list[dict]) -> list[str]:
     """The provisions that say where the document applies and were not among the selected ones: the rules carry no scope."""
     return sorted({f["element"] for f in findings if f["code"] == "applicability_not_selected" and f.get("element")})
+
+
+def _general_texts(v, index: Index, language: str, selected) -> None:
+    """The general texts above the extracted provisions that are not among them (`model.opening`)."""
+    records = [r for key in ("rules", "scopes") for r in v.rs.get(key, []) or [] if isinstance(r, dict)]
+    cited = set().union(*map(_cited, records))
+    below: dict[str, set[str]] = {}
+    for rule in records:
+        for element in primary_elements(rule) if rule.get("type") == "requirement" else ():
+            for above in list(index.line(index.parent.get(element))):
+                for node in opening(index.nodes[above]):
+                    below.setdefault(node["id"], set()).add(rule["id"])
+    for element, rules in below.items():
+        text = str(index.nodes[element].get("text") or "")
+        if selected(element) or any(index.within(c, element) for c in cited) or not _limits_what_follows(text, language):
+            continue
+        v.add("human_review", "general_text_not_selected",
+              f"{element} stands above {len(rules)} of these rules and says when such provisions apply or what may stand in for them "
+              f"({' '.join(text.split())[:160]!r}), but is not among the selected provisions, and no rule or scope takes it into account. Extract it "
+              "as well, or decide it for these rules outside this rule set.", (), rule=None, element=element)
 
 
 def check_sources(v, legal: dict) -> None:
@@ -551,6 +588,8 @@ def check_sources(v, legal: dict) -> None:
                   "applies to every object, also to the objects the text excludes, so a check could report compliance for an "
                   "object the document does not cover. Write the scope (`governs`, `subject`, `when`, one `unless` entry per "
                   "exclusion), citing this provision.", ("scopes",), rule=None, element=provision)
+    if selection:
+        _general_texts(v, index, language, selected)
     excluding, restricting = EXCLUDING.get(language), RESTRICTING.get(language)
     provisions = applicability_provisions(legal, index)
 
@@ -690,10 +729,8 @@ def _conventions(v, legal: dict, language: str) -> None:
         if r.get("type") not in ("requirement", "definition"):
             continue
         subjects.add(r.get("subject") if r["type"] == "requirement" else None)
-        for node, _ in walk({k: r.get(k) for k in ("when", "require", "exceptions", "means")}):
-            for key in ("fact", "over"):
-                if isinstance(node.get(key), str) and node[key] != r.get("defines") and not node[key].startswith("$"):
-                    read.add(node[key])  # by a requirement, or by the definition of what a requirement reads
+        # by a requirement, or by the definition of what a requirement reads, also through a relation or `$item.property`
+        read |= read_facts({k: r.get(k) for k in ("when", "require", "exceptions", "means")}, v.rs) - {r.get("defines")}
     owners = {name.split(".", 1)[0] for name in read} | {(v.facts.get(name) or {}).get("items") for name in read} | subjects
     for rule in v.rules:
         if rule.get("type") != "definition" or not isinstance(rule.get("defines"), str):
@@ -757,6 +794,14 @@ def _target_sides(when) -> list[tuple[str, tuple, str]]:
             if q:
                 out.append((_OP_SIDE[c["op"]], q, a["fact"]))
     return out
+
+
+def opposite_bound(condition: dict, text: str) -> bool:
+    """Whether a comparison demands the other side of a bound that the text states ("weniger als 100 m²", at least 100 m²). A
+    text whose bound cannot be read is taken to state it."""
+    stated = _stated_sides(text)
+    return not stated or any(q == quantity and ((side, s) in _OPPOSITE or (s, side) in _OPPOSITE)
+                             for side, quantity, _ in _target_sides(condition) for s, q, _ in stated)
 
 
 def _derogation_wording(v, index: Index) -> None:

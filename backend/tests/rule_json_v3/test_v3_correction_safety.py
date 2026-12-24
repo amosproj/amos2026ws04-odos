@@ -115,7 +115,7 @@ def test_a_measuring_phrase_quoted_as_a_condition_asks_for_no_condition_but_a_co
     assert findings(BENCHES, "condition_not_in_logic") == []
     assert findings(LIGHT, "condition_not_in_logic") == []
     night = changed(LIGHT, reading={"modal": "ist … zu bemessen", "conditions": ["wenn der Steg nachts genutzt wird"]})
-    assert len(findings(night, "condition_not_in_logic")) == 1  # the counterpart: a real condition without a place
+    assert len(findings(night, "condition_only_quoted")) == 1  # the counterpart: a real condition without a place
 
 
 def test_a_correction_must_not_turn_the_measure_into_a_condition():

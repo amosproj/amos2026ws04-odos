@@ -7,8 +7,10 @@ except where the logic alone shows that the rule can never be violated (`invalid
 
 * `restriction_inverted`: "may only X" with X as the forbidden state (or its negation as the required one), or a
   prohibition whose fact names what alone stays permitted ("possible only with Y");
-* `negation_counted_twice`: one negation of the wording is both the prohibition and a "not" in the fact it forbids;
+* `negation_counted_twice`: the fact holds every negation of the sentence, and the rule negates it once more;
 * `cannot_be_violated`: the rule's condition already implies its requirement;
+* `condition_always_met`: the condition is that another rule applies, and that rule applies to every object (it has no
+  condition, exception, scope or derogation);
 * `cannot_be_met`: every object the rule applies to fails it, because its condition contradicts what it demands or because
   an exception releases exactly the objects that meet it;
 * `limit_boundary`: the wording and the logic put the limit itself on different sides ("exceeds 70" and `>= 70`);
@@ -20,7 +22,8 @@ except where the logic alone shows that the rule can never be violated (`invalid
 * `special_case_not_excepted`: another rule of the same provision sets a weaker limit of the same thing for one case;
 * `waiver_not_excepted`: another rule of the same provision permits doing without what this rule requires;
 * `either_or_not_in_logic`: the wording leaves a choice ("either … or"), the logic none;
-* `criterion_not_stated`: a definition whose text names a value and that has no criterion;
+* `criterion_not_stated`: a definition of a kind of thing whose text names a value and that has no criterion, or only open
+  wording. How a quantity is measured is no criterion;
 * `rest_not_stated`: a classification whose wording gives all other objects to one class, and whose logic does not;
 * `several_as_one`: the wording speaks of several objects, and one is enough for the logic;
 * `examples_as_duty`: the items of a list introduced as examples are each demanded.
@@ -32,24 +35,23 @@ from __future__ import annotations
 import re
 
 from odos.rule_json.completeness import implies
-from odos.rule_json.fidelity import NEG, NOT_NAMING, SHORT_STOP, STOP, _roots, _shares, conjuncts, norm
+from odos.rule_json.fidelity import (
+    ABSENT, NEG, NOT_NAMING, SHORT_STOP, STOP, UN_WORD, _roots, _shares, conjuncts, in_language, negates, norm,
+)
 from odos.rule_json.list_coverage import LIST_TYPES
-from odos.rule_json.model import OPPOSITE, TURNED, as_dict, as_list, primary_elements, related, sources, walk
+from odos.rule_json.model import OPPOSITE, TURNED, as_dict, as_list, governing_scopes, primary_elements, related, sources, walk
+from odos.rule_json.review import read_facts
 from odos.rule_json.semantics import (
     CONDITIONAL, LIMIT, NEGATIVE_NAME, PERMITTED_SIDE, PROHIBITIONS, RANGE, RESTRICTED, beside, states, with_literal,
 )
 from odos.rule_json.source_text import quantities
 from odos.rule_json.statement_coverage import MODAL_VERB
 
-NEGATIONS = re.compile("|".join(NEG.values()), re.I)
 # words that forbid or negate without a "not": one more negation of the wording
 FORBIDDING = re.compile(r"\b(?:unzulässig\w*|untersagt|verboten\w*|ausgeschlossen|prohibited|forbidden|banned)\b", re.I)
-_UN = r"un(?!ter|mittelbar|gefähr|verzüglich|less\b|iversal)\w{4,}"  # "ungeschützt", "unauthorised"
-# an absence the wording names, which a fact may state with a "not" ("nicht ohne Prüfung": "nicht geprüft")
-ABSENT = re.compile(rf"\b(?:ohne|fehl(?:en\w*|t)|without|lack\w*|missing|{_UN})\b", re.I)
 # words that name what is not meant ("anderes Personal", "other than"), or the other side of it ("nur nach …": "vor …")
 OTHERWISE = re.compile(r"\b(?:ander(?:e[nmrs]?|s|weitig\w*)|sonstig\w*|außer(?:halb)?|(?:ent)?gegen|vor|oberhalb|jenseits|"
-                       rf"other(?:wise)?|except|outside|against|before|beyond|above|non-?\w+|{_UN})\b", re.I)
+                       rf"other(?:wise)?|except|outside|against|before|beyond|above|non-?\w+|{UN_WORD})\b", re.I)
 # the side of a limit its value itself lies on, by the words directly before or after it. Negating the sentence does
 # not change it: "more than 5", "not more than 5" and "at most 5" all separate 5 and less from what is above 5
 BOUNDARY = {
@@ -78,8 +80,17 @@ WAIVER = {
     "en": re.compile(r"\b(?:permitted|allowed|may\s+be\s+\w+)\s+without\s+(?P<x>[^.;:,]{3,140})|\bneed\s+not\s+(?!be\b)(?P<y>[^.;:,]{3,140})|"
                      r"(?:^|[,;:.]\s+)(?P<z>[^.;:,]{3,140}?)\s+(?:(?:is|are)\s+not\s+(?:required|necessary|needed)|need\s+not\s+be\s+\w+|may\s+be\s+(?:omitted|waived|dispensed\s+with))", re.I),
 }
+# the same with a list or a relative clause between what is waived and the verb: "Matten im Lager, im Keller und im Hof sind
+# nicht erforderlich"
+WAIVED_LIST = {
+    "de": re.compile(r"^(?P<z>[^.;:]{3,240}?)\s+(?:(?:ist|sind)\s+nicht\s+(?:erforderlich|notwendig)|(?:kann|können|darf|dürfen)\s+(?:entfallen|unterbleiben|wegfallen))", re.I),
+    "en": re.compile(r"^(?P<z>[^.;:]{3,240}?)\s+(?:(?:is|are)\s+not\s+(?:required|necessary|needed)|may\s+be\s+(?:omitted|waived|dispensed\s+with))\b", re.I),
+}
 # a sentence that begins with a circumstance names its subject after the verb
-ADVERBIAL = re.compile(r"(?:in|im|bei|beim|für|unter|nach|ab|bis|auf|an|am|mit|ohne|abweichend|dort|hier|dann|dabei|hierbei|insoweit)\b", re.I)
+ADVERBIAL = re.compile(r"(?:in|im|bei|beim|für|unter|nach|ab|bis|auf|an|am|mit|ohne|abweichend|dort|hier|dann|dabei|hierbei|insoweit|aus|außer|außerhalb|"
+                       r"durch|gegen|gegenüber|gemäß|hinter|innerhalb|neben|oberhalb|seit|statt|anstelle|trotz|über|um|unterhalb|unbeschadet|von|vom|vor|"
+                       r"während|wegen|zu|zum|zur|zwischen|wenn|falls|sofern|soweit|at|on|for|under|with|during|if|when|where|who|which|that|after|before|"
+                       r"besides|between|by|despite|from|inside|instead|next|outside|to|within)\b", re.I)
 ORDINAL = re.compile(r"\b(?:erste|zweite|dritte|vierte)[nrsm]?\b|\b(?:first|second|third|fourth)\b", re.I)
 EITHER = re.compile(r"\bentweder\b.{2,}?\boder\b|\beither\b(?!\s+(?:of|side|end|hand|direction|way|case)\b).{2,}?\bor\b", re.I | re.S)
 OR = re.compile(r"\b(?:oder|bzw|or)\b", re.I)
@@ -102,34 +113,45 @@ def check(v) -> None:
     """The checks that need only the rule set (`v`: the validator)."""
     language = ((v.rs.get("document") or {}).get("language") or "").split("-")[0].lower()
     for rule in v.rules:
-        if rule.get("type") == "definition" and "means" not in rule and (values := quantities(str(rule.get("text") or ""), language)):
+        if rule.get("type") == "definition" and ("means" not in rule or "unresolved" in as_dict(rule["means"])) \
+                and as_dict(v.facts.get(str(rule.get("defines")))).get("type") != "quantity" \
+                and (values := quantities(str(rule.get("text") or ""), language)):
             v.add("potential_issue", "criterion_not_stated",
                   f"the definition names a value ({values[0].text!r}) and states no criterion: what it defines cannot be told apart by it. State "
                   "the criterion with its value in `means`.", ("means",), rule=rule.get("id"))
-        _open_wording(v, rule)
+        _open_wording(v, rule, language)
         _several(v, rule)
         if rule.get("type") != "requirement" or "require" not in rule:
             continue
         v._rule = rule
-        _polarity(v, rule)
+        _polarity(v, rule, language)
+        _always_met(v, rule)
         _alternatives(v, rule)
         _effect(v, rule)
-        for i, e in enumerate(rule.get("exceptions") or []):
+        exceptions = rule.get("exceptions") or []
+        quoted = as_list(as_dict(rule.get("reading")).get("exceptions"))
+        for i, e in enumerate(exceptions):
             if isinstance(e, dict):
-                _exception(v, rule, e, ("exceptions", i), language)
+                own = e.get("text") or (quoted[i] if len(quoted) == len(exceptions) else "")
+                _exception(v, rule, e, own, ("exceptions", i), language)
     v._rule = None
 
 
 # ── what a rule names ─────────────────────────────────────────────────────────────────────────────────────────────────
-def _said(v, node) -> str:
-    """The words a leaf of an expression states: the label and name of a fact, or its own text."""
+def _wordings(v, node) -> tuple[str, ...]:
+    """What a leaf of an expression states: the label of a fact, or of the collection it counts, and its name, or its own text."""
     if not isinstance(node, dict):
-        return ""
-    if isinstance(node.get("fact"), str):
-        prop = node["fact"].split(".", 1)[-1] if "." in node["fact"] else node["fact"]
-        declared = v.facts.get(node["fact"]) or next((d for n, d in v.facts.items() if n.endswith("." + prop.rsplit(".", 1)[-1])), None) or {}
-        return f"{declared.get('label') or ''} {prop.replace('_', ' ').replace('.', ' ')}"
-    return " ".join(str(node[k]) for k in ("judgement", "unresolved", "evidence", "action") if isinstance(node.get(k), str))
+        return ("",)
+    name = node.get("fact", node.get("over"))
+    if isinstance(name, str):
+        prop = name.split(".", 1)[-1]
+        declared = v.facts.get(name) or next((d for n, d in v.facts.items() if n.endswith("." + prop.rsplit(".", 1)[-1])), None) or {}
+        return str(declared.get("label") or ""), prop.replace("_", " ").replace(".", " ")
+    return (" ".join(str(node[k]) for k in ("judgement", "unresolved", "evidence", "action") if isinstance(node.get(k), str)),)
+
+
+def _said(v, node) -> str:
+    return " ".join(_wordings(v, node))
 
 
 def _quoted(v, leaf: dict) -> str:
@@ -153,14 +175,13 @@ def _statement(rule: dict) -> str:
     return text
 
 
-def _negates(node) -> bool:
-    """Whether an expression turns anything it reads into its opposite."""
-    return any(n.get("op") in ("not", "!=", "not_in", "none") or False in as_list(n.get("args"))
-               or n.get("op") in ("==", "<", "<=") and 0 in as_list(n.get("args")) for n, _ in walk(node))
+def _negations(text: str, language: str) -> int:
+    """How often a text negates: "not", "no", "forbidden", "without" and the like."""
+    return sum(len(pattern.findall(text)) for pattern in (in_language(NEG, language), FORBIDDING, in_language(ABSENT, language)))
 
 
 # ── polarity ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-def _polarity(v, rule: dict) -> None:
+def _polarity(v, rule: dict, language: str) -> None:
     require, prohibition = rule["require"], rule.get("modality") in PROHIBITIONS
     leaf, negated = require, False
     while isinstance(leaf, dict) and leaf.get("op") in ("not", "all", "any", "none", "and", "or") and len(as_list(leaf.get("args"))) == 1:
@@ -168,11 +189,11 @@ def _polarity(v, rule: dict) -> None:
     # wording kept as `unresolved` is the sentence itself, with its negation: a person reads it, no engine does
     if not isinstance(leaf, dict) or "op" in leaf or "unresolved" in leaf or not prohibition and rule.get("modality") not in ("must", "should"):
         return
-    said, statement, sentence = norm(_said(v, leaf)), _statement(rule), norm(rule.get("text"))
-    negations = len(NEGATIONS.findall(sentence)) + len(FORBIDDING.findall(sentence))
+    said, statement, sentence, negating = norm(_said(v, leaf)), _statement(rule), norm(rule.get("text")), in_language(NEG, language)
+    negations = len(negating.findall(sentence)) + len(FORBIDDING.findall(sentence))
     only = RESTRICTED.search(statement)
-    if only and said and not negations and prohibition != negated and not _negates(rule.get("when")) and not rule.get("exceptions") \
-            and not NEGATIVE_NAME.search(said) and all(word in sentence for word in OTHERWISE.findall(said)) \
+    if only and said and not negations and prohibition != negated and not any(negates(n) for n, _ in walk(rule.get("when"))) and not rule.get("exceptions") \
+            and not in_language(NEGATIVE_NAME, language).search(said) and all(word in sentence for word in OTHERWISE.findall(said)) \
             and (RESTRICTED.search(said) or _shares(_first_words(statement[only.end():]), _roots(said))):
         v.add("potential_issue", "restriction_inverted",
               f"the wording permits only what this rule {'forbids' if prohibition else 'rules out'} ({_quoted(v, leaf)}): for "
@@ -182,18 +203,22 @@ def _polarity(v, rule: dict) -> None:
         v.add("potential_issue", "restriction_inverted",
               f"the fact names what alone stays permitted ({_quoted(v, leaf)}), and this rule {'forbids' if prohibition else 'rules out'} "
               "exactly that: demand the restricted state (`must`), or forbid the state the wording forbids, without \"only\".", ("require",))
-    elif prohibition and not negated and not only and negations + len(ABSENT.findall(sentence)) <= 1 and NEGATIONS.search(said):
+    elif prohibition != negated and not only and negating.search(said) \
+            and max(_negations(norm(w), language) for w in _wordings(v, leaf)) >= _negations(statement, language) \
+            and (prohibition or negating.search(norm(as_dict(rule.get("reading")).get("modal")))):
+        # the fact holds every negation of the sentence ("remains not without its fixings"): it is what the text demands
+        again = rule["modality"] if prohibition else "not"
         v.add("potential_issue", "negation_counted_twice",
-              f"the wording negates once, the rule twice: as {rule['modality']} and in the fact it forbids ({_quoted(v, leaf)}). It "
+              f"the fact already holds the negation of the wording ({_quoted(v, leaf)}), and the rule negates it once more (`{again}`): it "
               "then requires what the wording forbids. State the forbidden state without the negation.", ("require",))
 
 
-def _open_wording(v, rule: dict) -> None:
+def _open_wording(v, rule: dict, language: str) -> None:
     """Wording kept as `unresolved` is the condition or requirement as the text states it, its negation included."""
     for node, path in walk({k: rule[k] for k in ("when", "require", "exceptions", "means") if k in rule}):
         kept = [a["unresolved"] for a in as_list(node.get("args")) if isinstance(a, dict) and isinstance(a.get("unresolved"), str)] \
             if node.get("op") == "not" else []
-        if kept and NEGATIONS.search(kept[0]):
+        if kept and in_language(NEG, language).search(kept[0]):
             v.add("potential_issue", "negation_counted_twice",
                   f"the kept wording negates by itself ({kept[0][:80]!r}), and the logic negates it once more, which states the opposite: "
                   "keep the wording without `not`.", path, rule=rule.get("id"))
@@ -241,6 +266,18 @@ def _alternatives(v, rule: dict) -> None:
 
 
 # ── whether the rule can decide anything ──────────────────────────────────────────────────────────────────────────────
+def _always_met(v, rule: dict) -> None:
+    """"X is applicable" as a condition, where X has neither a condition nor an exception, no scope of its own and no derogation."""
+    for c in conjuncts(rule.get("when")):
+        other = v.by_id.get(c.get("rule")) if isinstance(c, dict) and c.get("is") == "applicable" and "for" not in c else None
+        if other and other.get("type") == "requirement" and other.get("when") in (None, True) and not other.get("exceptions") \
+                and not v.targets.incoming(str(other.get("id"))) \
+                and all(s in governing_scopes(v.rs, rule, v.parent_of) for s in governing_scopes(v.rs, other, v.parent_of)):
+            v.add("potential_issue", "condition_always_met",
+                  f"the condition is that {other.get('id')} applies, and {other.get('id')} applies to every object: the condition says nothing. "
+                  "State what the wording makes the condition, or none.", ("when",))
+
+
 def _effect(v, rule: dict) -> None:
     exceptions = [e for e in rule.get("exceptions") or [] if isinstance(e, dict)]
     if rule.get("modality") == "may" or isinstance(rule["require"], bool) or any(e.get("effect") == "replace" for e in exceptions):
@@ -268,8 +305,9 @@ def _effect(v, rule: dict) -> None:
 
 
 # ── exceptions ────────────────────────────────────────────────────────────────────────────────────────────────────────
-def _exception(v, rule: dict, e: dict, path: tuple, language: str) -> None:
-    always, text = e.get("when") in (None, True), norm(e.get("text"))
+def _exception(v, rule: dict, e: dict, words: str, path: tuple, language: str) -> None:
+    """`words`: what the exception quotes, in its own `text` or at its place in the rule's reading."""
+    always, text = e.get("when") in (None, True), norm(words)
     conditional = CONDITIONAL[language].search(text) if language in CONDITIONAL else None
     marker = conditional if always else None
     named = _roots(re.split(r"[;.]", text[marker.end():], maxsplit=1)[0]) if marker else set()
@@ -335,7 +373,8 @@ def examples(v, rule: dict, introducing: dict[str, dict]) -> None:
 def rest_of_cases(v, rule: dict, texts: list[str], language: str) -> None:
     """Called with the cited wording. A definition by cases decides an object that no case covers only with `else`."""
     means = rule.get("means")
-    if language not in REST or not isinstance(means, dict) or not isinstance(means.get("cases"), list) or "else" in means:
+    if language not in REST or not isinstance(means, dict) or not isinstance(means.get("cases"), list) or "else" in means \
+            or any(isinstance(case, dict) and case.get("when") is True for case in means["cases"]):  # another way to write `else`
         return
     rest = next((piece.strip() for text in texts for piece in re.split(r"[;:]|\.\s", text)
                  if REST[language].search(piece) and not re.search(r"\d", piece) and not PROVISIONS.search(piece)), None)
@@ -397,23 +436,27 @@ def neighbours(v, parent: dict, source, language: str) -> None:
     duties = [r for r in v.rules if r.get("type") == "requirement" and r.get("modality") in ("must", "should") and "require" in r]
     places = {id(r): {p for e in primary_elements(r) for p in (e, parent.get(e)) if p} for r in v.rules}
     limits = {id(r): _stated_limits(norm(r.get("text")), _subject_words(v, r), source, language) for r in duties}
+    # an object and the objects of one of its relations ("die Halle muss Matten haben", "Matten im Lager sind nicht erforderlich")
+    parts = {frozenset((name.split(".", 1)[0], d["items"])) for name, d in v.facts.items() if isinstance(d, dict) and isinstance(d.get("items"), str)}
     for other in v.rules:
         waived = _waived(other, language)
         special = other in duties and other.get("when") not in (None, True) and limits[id(other)]
         if not waived and not special:
             continue
         for rule in duties:
-            if rule is other or not places[id(rule)] & places[id(other)] or not related(v.entities, rule.get("subject"), other.get("subject")) \
-                    or _excepts(rule, other):
+            if rule is other or not places[id(rule)] & places[id(other)] or _excepts(rule, other) or not (
+                    related(v.entities, rule.get("subject"), other.get("subject")) or frozenset((rule.get("subject"), other.get("subject"))) in parts):
                 continue
             subject = _subject_words(v, rule) | _subject_words(v, other)
-            if waived - subject and _shares(waived - subject, _words_of(v, rule["require"]) - subject) \
+            left_out, demanded = ({w for w in words if not _shares({w}, subject)} for words in (waived, _words_of(v, rule["require"])))
+            if _shares(left_out, demanded) \
                     and {o.lower() for o in ORDINAL.findall(str(rule.get("text")))} >= {o for o in waived if ORDINAL.fullmatch(o)}:
                 v.add("potential_issue", "waiver_not_excepted",
                       f"{other.get('id')} of the same provision allows doing without what this rule requires, but this rule still fails "
                       f"every such object. Give it an exception for that case (`when`: the condition of {other.get('id')}, effect "
                       "`not_applicable`), citing that sentence.", ("exceptions",), rule=rule.get("id"))
-            elif special and (weaker := _weaker(limits[id(rule)], limits[id(other)], _same_property(rule, other))) \
+            elif special and any(related(v.entities, name.split(".", 1)[0], other.get("subject")) for name in read_facts(rule["require"], v.rs)) \
+                    and (weaker := _weaker(limits[id(rule)], limits[id(other)], _same_property(rule, other))) \
                     and (rule.get("when") in (None, True) or implies(other["when"], rule["when"])) and not implies(rule.get("when", True), other["when"]):
                 v.add("potential_issue", "special_case_not_excepted",
                       f"{other.get('id')} of the same provision sets a weaker limit ({weaker[1]}) for a case that this rule covers as well "
@@ -442,24 +485,31 @@ def _subject_words(v, rule: dict) -> set[str]:
 
 def _excepts(rule: dict, other: dict) -> bool:
     """Whether a rule already sets the case of another one apart: it cites its wording in an exception, or reads one of
-    the facts of its condition."""
+    the facts of its condition. A sentence that the other rule cites for its own exceptions is not the wording of its case."""
     read, facts = ({n["fact"] for n, _ in walk(node) if isinstance(n.get("fact"), str)}
                    for node in ([rule.get("when"), rule.get("exceptions")], other.get("when")))
+    theirs = {s.sentence for s in sources(other.get("src"))} \
+        - {s.sentence for e in as_list(other.get("exceptions")) if isinstance(e, dict) for s in sources(e.get("src"))}
     return bool(read & facts) or any(
-        s.sentence and s.sentence in {o.sentence for o in sources(other.get("src"))} or s.element in set(primary_elements(other)) - set(primary_elements(rule))
+        s.sentence and s.sentence in theirs or s.element in set(primary_elements(other)) - set(primary_elements(rule))
         for e in as_list(rule.get("exceptions")) if isinstance(e, dict) for s in sources(e.get("src")))
 
 
 def _waived(rule: dict, language: str) -> set[str]:
     """The words of what a rule's sentence allows to be missing, without the condition for it. "without X" waives X only
     in a permission ("must work without interference" does not)."""
-    match = WAIVER[language].search(norm(rule.get("text"))) if language in WAIVER and rule.get("type") == "requirement" else None
-    if not match or match["x"] and rule.get("modality") != "may":
+    if language not in WAIVER or rule.get("type") != "requirement":
         return set()
-    named = match.groupdict()
+    text = norm(rule.get("text"))
+    match, listed = WAIVER[language].search(text), WAIVED_LIST[language].search(text)
+    if match and match["x"] and rule.get("modality") != "may":
+        return set()
+    named = match.groupdict() if match else {}
     if named.get("z") and ADVERBIAL.match(named["z"]):
         named["z"] = named.get("after")  # "in diesem Fall sind Matten nicht erforderlich"
     waived = next((named[k] for k in ("x", "y", "z", "v", "w") if named.get(k)), "")
+    if not waived and listed and not ADVERBIAL.match(listed["z"]):
+        waived = listed["z"].split(",")[0]
     return _roots(CONDITIONAL[language].split(waived)[0])
 
 

@@ -182,9 +182,9 @@ def test_an_exception_that_is_the_negated_requirement_is_invalid():
 
 def test_a_sentence_that_denies_sufficiency_is_no_missing_exception():
     quoted = replaced(ROOF, reading={**ROOF["reading"], "exceptions": ["Ein Dach ohne Regenrinne genügt dieser Anforderung nicht"]})
-    assert "exception_not_in_logic" not in {x["code"] for x in validate(ruleset(with_rule(quoted)), GH).findings}
+    assert not {"exception_not_in_logic", "exception_only_quoted"} & {x["code"] for x in validate(ruleset(with_rule(quoted)), GH).findings}
     real = replaced(ROOF, reading={**ROOF["reading"], "exceptions": ["es sei denn, das Dach ist begrünt"]})
-    assert "exception_not_in_logic" in {x["code"] for x in validate(ruleset(with_rule(real)), GH).findings}
+    assert "exception_only_quoted" in {x["code"] for x in validate(ruleset(with_rule(real)), GH).findings}
 
 
 def test_an_exception_that_contradicts_its_rule_never_applies():

@@ -145,7 +145,7 @@ class Validator:
 
     def fact_type(self, name: str, path, node, subject: str | None, env: dict) -> Type:
         resolved, decl = self.resolve_fact(name, path, node, subject, env)
-        if decl is None:
+        if not isinstance(decl, dict):
             return ANY
         kind = decl.get("type")
         if kind == "quantity":
@@ -449,6 +449,9 @@ class Validator:
         return Type("num", out)
 
     def _compare(self, op, args, kinds, x, path) -> None:
+        # a class may be a number (1 to 4): as a value that the enum lists it is no quantity
+        listed = [v for k in kinds if k.kind == "enum" for v in self.facts.get(k.ref, {}).get("values", [])]
+        kinds = [Type("text") if _number(a) and a in listed else k for a, k in zip(args, kinds)]
         nums = [k for k in kinds if k.kind == "num" and k.dim is not None]
         if any(k.dim != nums[0].dim for k in nums):
             self.add("invalid_logic", "dimension_mismatch", f"{op} compares {', '.join(U.describe(k.dim) for k in kinds if k.kind == 'num')}", path, node=x)
@@ -714,7 +717,7 @@ class Validator:
                 self.add("invalid_logic", "unit_on_non_quantity", f"fact {name} has a unit but is a {decl.get('type')}", ("facts", name), rule=None)
             if decl.get("type") == "enum" and len(set(map(str, decl.get("values", [])))) != len(decl.get("values", [])):
                 self.add("invalid_logic", "enum_duplicate", f"fact {name} lists a value twice", ("facts", name), rule=None)
-            labels.setdefault(_norm(decl.get("label", "")), []).append(name)
+            labels.setdefault(_norm(str(decl.get("label") or "")), []).append(name)
         for names in labels.values():
             owners = {n.split(".", 1)[0] for n in names}
             if len(names) > 1 and len({tuple(lineage(self.entities, o))[-1:] for o in owners}) == 1:

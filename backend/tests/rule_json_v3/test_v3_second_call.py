@@ -82,16 +82,16 @@ def test_with_one_request_the_same_finding_stays_for_the_reviewer():
 
 
 def test_a_question_about_the_wording_alone_is_not_worth_a_request():
-    text = "Seile sind vor der Ausgabe zu prüfen."
-    first = rule(text, subject="seil", require=f("seil.geprueft"), reading={"modal": "sind … zu prüfen", "conditions": ["vor der Ausgabe"]})
+    text = "Seile sind zum Schutz gegen Abstürze an Außenwänden zu prüfen."
+    first = rule(text, subject="seil", require=f("seil.geprueft"), reading={"modal": "sind … zu prüfen", "conditions": ["zum Schutz gegen Abstürze an Außenwänden"]})
     _, report, asked, result = run([text], answer(yes_no(("seil.geprueft", "geprüft")), first))
     assert "condition_not_in_logic" in finding_codes(result) and asked == ["initial"] and report["requested"] == 0
 
 
 def test_the_request_names_only_what_is_decisive():
-    text = "Seile sind vor der Ausgabe zu prüfen."
+    text = "Seile sind zum Schutz gegen Abstürze an Außenwänden zu prüfen."
     open_question = {**rule(text, at="doc/par-1/abs-2", subject="seil", require=f("seil.geprueft"),
-                            reading={"modal": "sind … zu prüfen", "conditions": ["vor der Ausgabe"]}), "id": "r-2"}
+                            reading={"modal": "sind … zu prüfen", "conditions": ["zum Schutz gegen Abstürze an Außenwänden"]}), "id": "r-2"}
     fake = Fake({PART: [answer({**OPENED, **yes_no(("seil.geprueft", "geprüft"))}, INVERTED, open_question), answer({}, RIGHT)]})
     extract_document(document(KEY, text), client=fake, max_workers=1, max_model_calls=2)
     sent = fake.requests[1]["user"]

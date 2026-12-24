@@ -240,24 +240,24 @@ def test_a_quoted_condition_is_held_by_the_exception_that_states_it():
                   {"modal": "sind zu veröffentlichen", "conditions": ["soweit der Schutz von Betriebsgeheimnissen dem nicht entgegensteht"]},
                   exceptions=[{"when": {"judgement": "Steht der Schutz von Betriebsgeheimnissen der Veröffentlichung entgegen?", "id": "geheimnis"},
                                "effect": "not_applicable", "text": "soweit der Schutz von Betriebsgeheimnissen dem nicht entgegensteht", "src": para(7)}])
-    assert "condition_not_in_logic" not in codes(publish)
+    assert not {"condition_not_in_logic", "condition_only_quoted"} & codes(publish)
     always = {k: v for k, v in publish.items() if k != "exceptions"}
-    assert "condition_not_in_logic" in codes(always)
+    assert "condition_only_quoted" in codes(always)
 
 
 def test_a_result_clause_and_an_emphasis_are_no_conditions_a_conditional_clause_is():
     quiet = req("r-12", para(8), "badestelle", {"judgement": "Ist der Lärm so weit gemindert, dass Badegäste nicht gestört werden?", "id": "laerm"},
                 P[8], {"modal": "ist … zu mindern", "conditions": ["so weit zu mindern, dass Badegäste nicht gestört werden"]})
-    assert "condition_not_in_logic" not in codes(quiet)
+    assert not {"condition_not_in_logic", "condition_only_quoted"} & codes(quiet)
     stressed = {**quiet, "reading": {"modal": "ist … zu mindern", "conditions": ["insbesondere dass Badegäste nicht gestört werden"]}}
-    assert "condition_not_in_logic" not in codes(stressed)
+    assert not {"condition_not_in_logic", "condition_only_quoted"} & codes(stressed)
 
 
 def test_a_condition_held_as_an_implication_inside_the_requirement_has_its_place():
     higher = {"op": ">", "args": [fact("turm.hoehe"), {"value": 3, "unit": "m"}]}
     tower = req("r-13", para(9), "turm", {"op": "or", "args": [no(higher), fact("turm.gelaender")]}, P[9],
                 {"modal": "müssen … haben", "conditions": ["wenn sie höher als 3 m sind"]})
-    assert "condition_not_in_logic" not in codes(tower)
+    assert not {"condition_not_in_logic", "condition_only_quoted"} & codes(tower)
     every = {**tower, "require": fact("turm.gelaender")}
     assert {"condition_not_in_logic", "source_value_missing"} & codes(every)
 

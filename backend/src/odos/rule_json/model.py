@@ -100,6 +100,21 @@ def parent_map(legal: dict | None) -> ParentOf:
     return lambda element: parents[element] if element in parents else default_parent(element)
 
 
+def opening(node: dict) -> list[dict]:
+    """The children at the start of a Legal JSON element that govern all of it:
+
+    * of an element divided into headed sections (an EU annex: "VORBEMERKUNGEN" or "ALLGEMEINE GRUNDSÄTZE", numbered
+      points such as "Die Pflichten … gelten nur, wenn … die entsprechende Gefahr besteht", then sections 1, 2, …):
+      everything before its first section;
+    * otherwise the unnumbered texts without children before its first numbered or structured child or table (none when
+      all its children are such texts: then there is no list)."""
+    children = [c for c in node.get("children") or [] if isinstance(c, dict)]
+    headed = any(c.get("type") == "heading" for c in children)
+    first = next((k for k, c in enumerate(children) if (c.get("type") == "heading" if headed else
+                                                        c.get("children") or c.get("number") or c.get("rows") or not c.get("text"))), 0)
+    return children[:first]
+
+
 def within(element: str, ancestor: str, parent_of: ParentOf = default_parent) -> bool:
     seen = set()
     current: str | None = element
@@ -495,7 +510,7 @@ def dependencies(ruleset: dict, rule: dict, targets: Targets | None = None, pare
         deps.facts.add(rule["defines"])
     deps.rules = rules_referenced(body) - {rule.get("id")}
     for name in list(deps.facts):
-        decl = facts_decl.get(name) or {}
+        decl = as_dict(facts_decl.get(name))
         deps.entities |= set(lineage(entities, name.split(".", 1)[0]))
         if decl.get("items"):
             deps.entities |= set(lineage(entities, decl["items"]))

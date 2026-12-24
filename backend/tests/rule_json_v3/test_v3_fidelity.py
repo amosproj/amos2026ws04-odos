@@ -243,9 +243,9 @@ def test_a_condition_that_is_only_an_open_question_is_not_logic():
 
 def test_a_condition_and_an_exception_the_reading_quotes_need_a_place_in_the_logic():
     no_exception = changed(HEATED, exceptions=None)
-    assert "exception_not_in_logic" in codes(rules(no_exception))["r-2-4"]
+    assert "exception_only_quoted" in codes(rules(no_exception))["r-2-4"]
     no_condition = changed(HEATED, when=None)
-    assert "condition_not_in_logic" in codes(rules(no_condition))["r-2-4"]
+    assert "condition_only_quoted" in codes(rules(no_condition))["r-2-4"]
     unread = changed(HEATED, reading=None, when=None, exceptions=None)  # without a reading: the conjunction and "es sei denn"
     assert "condition_not_in_logic" in codes(rules(unread))["r-2-4"]
 

@@ -95,6 +95,41 @@ def test_an_absence_the_wording_forbids_may_be_a_negation_in_the_fact(text, labe
     assert ("negation_counted_twice" in found) is reported
 
 
+@pytest.mark.parametrize("text, modality, label, reported, language", [
+    # the fact repeats the whole sentence, "not without" included: forbidding it demands the opposite
+    ("Matten sollten nicht ohne ihre Halterung an der Wand stehen.", "should_not", "steht nicht ohne Halterung an der Wand", True, "de"),
+    ("Matten sollten nicht ohne ihre Halterung an der Wand stehen.", "should_not", "steht ohne Halterung an der Wand", False, "de"),
+    ("A rope shall not be left without its safety pin.", "must_not", "is not left without its safety pin", True, "en"),
+    ("A rope shall not be left without its safety pin.", "must_not", "left without its safety pin", False, "en"),
+    # one of two negations: what is forbidden is the unattended use of an unchecked rope
+    ("Nicht geprüfte Seile dürfen nicht unbeaufsichtigt benutzt werden.", "must_not", "nicht geprüft und unbeaufsichtigt benutzt", False, "de"),
+])
+def test_a_fact_that_holds_every_negation_of_the_sentence_is_what_the_text_demands(text, modality, label, reported, language):
+    subject = "rope" if language == "en" else "seil" if "Seil" in text else "matte"
+    record = rule(text, subject=subject, modality=modality, require=f(f"{subject}.zustand"))
+    assert ("negation_counted_twice" in codes(record, yes_no((f"{subject}.zustand", label)), language=language)) is reported
+
+
+def test_the_negation_of_a_quoted_condition_is_not_the_one_of_the_requirement():
+    text = "Ist keine Aufsicht anwesend, darf die Halle nicht geöffnet werden."
+    facts = yes_no(("halle.aufsicht", "Aufsicht anwesend"), ("halle.offen", "geöffnet"), ("halle.nicht_offen", "nicht geöffnet"))
+    record = rule(text, subject="halle", modality="must_not", when=op("not", f("halle.aufsicht")), require=f("halle.offen"),
+                  reading={"modal": "darf … nicht", "conditions": ["Ist keine Aufsicht anwesend"]})
+    assert "negation_counted_twice" not in codes(record, facts)
+    assert "negation_counted_twice" in codes({**record, "require": f("halle.nicht_offen")}, facts)
+
+
+@pytest.mark.parametrize("text, modal, label, reported", [
+    ("Das Seil darf die Wand nicht berühren.", "darf … nicht berühren", "berührt die Wand nicht", True),
+    ("Das Seil darf die Wand nicht berühren.", "darf … nicht berühren", "berührt die Wand", False),
+    # the sentence demands an absence: its "not" describes what must be absent
+    ("Das Seil muss frei von nicht zugelassenen Knoten sein.", "muss … sein", "enthält nicht zugelassene Knoten", False),
+])
+def test_a_not_in_the_logic_negates_like_a_prohibition(text, modal, label, reported):
+    record = rule(text, subject="seil", modality="must", require=op("not", f("seil.zustand")), reading={"modal": modal})
+    assert ("negation_counted_twice" in codes(record, yes_no(("seil.zustand", label)))) is reported
+
+
 def test_wording_kept_as_it_stands_holds_its_own_negation():
     text = "Wenn das Seil nicht mehr belastet wird, ist es abzunehmen."
     facts = yes_no(("seil.abgenommen", "abgenommen"))
@@ -246,6 +281,9 @@ def test_what_is_demanded_in_addition_is_no_way_to_comply_instead(sentence, repo
     record = rule(f"Die Regeln der Halle sind auszuhängen; {sentence}.", subject="halle", require=f("halle.regeln_ausgehaengt"),
                   exceptions=[excepted(True, sentence, "alternative", require=f("halle.aushang_einfache_sprache"))])
     assert ("addition_as_alternative" in codes(record, facts)) is reported
+    # an exception may have no text of its own: its words are then those the reading quotes at its place
+    record["reading"] = {"modal": "sind auszuhängen", "exceptions": [record["exceptions"][0].pop("text")]}
+    assert ("addition_as_alternative" in codes(record, facts)) is reported
 
 
 # ── two rules of one provision ────────────────────────────────────────────────────────────────────────────────────────
@@ -313,6 +351,107 @@ def test_what_a_waiver_waives_is_not_the_case_it_is_for(text, language):
     waiver = {**rule(text, subject="halle", modality="may", when=f("halle.aufsicht"), require=op("not", f("halle.helme"))), "id": "r-3"}
     provision = " ".join(r["text"] for r in (supervised, helmets, waiver))
     assert [r for r in ("r-1", "r-2", "r-3") if "waiver_not_excepted" in codes([supervised, helmets, waiver], facts, provision, language=language, rule_id=r)] == ["r-2"]
+
+
+HALL = {**MATS, **yes_no(("matte.im_lager", "im Lager"), ("matte.fuer_kinder", "für Kinder"), ("halle.nur_mitglieder", "nur Mitglieder in der Halle"),
+                 ("matte.gereinigt", "gereinigt")), **quantity("matte.dicke", "Dicke", "cm")}
+
+
+@pytest.mark.parametrize("text, reported", [
+    ("Matten sind nicht erforderlich, wenn nur Mitglieder in der Halle sind.", True),
+    ("Matten im Lager, im Keller und im Hof sind nicht erforderlich.", True),       # a list between what is waived and the verb
+    ("Matten, die nur Mitglieder benutzen, sind nicht erforderlich.", True),         # a relative clause
+    ("Helme im Lager, im Keller und im Hof sind nicht erforderlich.", False),        # another duty is waived
+    ("Im Lager, im Keller und im Hof ist eine Reinigung nicht erforderlich.", False),
+    ("Während der Pausen sind Matten nicht erforderlich.", True),                    # what the sentence opens with is not waived
+    ("Neben Matten sind Polster nicht erforderlich.", False),
+    ("Zum Schutz der Matten sind Abdeckungen nicht erforderlich.", False),
+])
+def test_what_is_waived_may_be_what_the_rule_counts(text, reported):
+    """The duty names what it demands only by the collection it counts, and the waiver is a sentence of its own."""
+    duty = rule("Jede Halle muss mindestens zwei Matten haben.", subject="halle", require=at_least(2, "halle.matten"))
+    waiver = {**rule(text, subject="halle", modality="may", when=f("halle.nur_mitglieder"), require=op("not", at_least(1, "halle.matten"))), "id": "r-2"}
+    assert ("waiver_not_excepted" in codes([duty, waiver], HALL, f"{duty['text']} {text}", rule_id="r-1")) is reported
+
+
+def test_a_duty_of_the_whole_and_a_waiver_for_its_parts_are_compared():
+    """The hall must have mats, and mats in the store are not required: two kinds of objects, one of them a part of the other."""
+    duty = rule("Unter jeder Wand muss die Halle Matten haben.", subject="halle", require=at_least(1, "halle.matten"))
+    waiver = {**rule("Matten im Lager sind nicht erforderlich.", subject="matte", modality="may", when=f("matte.im_lager"), require=True), "id": "r-2"}
+    # what the waiver names is the kind of object both speak of: nothing the duty demands of it is waived
+    clean = {**rule("Die Matten der Halle müssen gereinigt sein.", subject="halle",
+                    require={"op": "all", "over": "halle.matten", "as": "$m", "args": [f("$m.gereinigt")]}), "id": "r-3"}
+    text = " ".join(r["text"] for r in (duty, waiver, clean))
+    assert "waiver_not_excepted" not in codes([duty, waiver, clean], HALL, text, rule_id="r-3")
+    general = {**rule("Die Matten der Halle müssen mindestens 30 cm dick sein.", subject="halle",
+                      require={"op": "all", "over": "halle.matten", "as": "$m", "args": [op(">=", f("$m.dicke"), q(30, "cm"))]}), "id": "r-4"}
+    special = {**rule("Matten für Kinder müssen mindestens 20 cm dick sein.", subject="matte", when=f("matte.fuer_kinder"),
+                      require=op(">=", f("matte.dicke"), q(20, "cm"))), "id": "r-5"}
+    assert "special_case_not_excepted" in codes([general, special], HALL, f"{general['text']} {special['text']}", rule_id="r-4")
+
+
+def test_a_sentence_both_rules_except_does_not_set_the_case_of_one_apart_in_the_other():
+    facts = {**HALL, **yes_no(("matte.geliehen", "geliehen"))}
+    texts = ("Matten müssen mindestens 30 cm dick sein.", "Matten für Kinder müssen mindestens 20 cm dick sein.", "Die Sätze 1 und 2 gelten nicht für geliehene Matten.")
+    released = excepted(f("matte.geliehen"), texts[2])
+    general = rule(texts[0], subject="matte", require=op(">=", f("matte.dicke"), q(30, "cm")), exceptions=[released])
+    special = {**rule(texts[1], subject="matte", when=f("matte.fuer_kinder"), require=op(">=", f("matte.dicke"), q(20, "cm")), exceptions=[released]), "id": "r-2"}
+    legal = document(" ".join(texts))
+    at = [sum(map(len, texts[:n])) + n for n in range(4)]
+    legal["sentences"] = [{"id": f"s-{n}", "ranges": [{"elementId": "doc/par-1/abs-1", "start": at[n - 1], "end": at[n] - 1}]} for n in (1, 2, 3)]
+    cite = lambda r, n: {**r, "src": [{"element": "doc/par-1/abs-1", "sentence": f"s-{n}"}],  # noqa: E731
+                         "exceptions": [{**released, "src": {"element": "doc/par-1/abs-1", "sentence": "s-3"}}]}
+    rs = {"schemaVersion": "3.0", "document": {"id": legal["id"], "title": legal["title"], "language": "de"}, "entities": ENTITIES, "facts": facts,
+          "rules": [cite(general, 1), cite(special, 2)]}
+    assert ("special_case_not_excepted", "r-1") in {(x["code"], x["rule"]) for x in validate(rs, legal).findings}
+    apart = {**cite(general, 1), "exceptions": [*cite(general, 1)["exceptions"],
+                                                {**excepted(f("matte.fuer_kinder"), texts[1]), "src": {"element": "doc/par-1/abs-1", "sentence": "s-2"}}]}
+    assert ("special_case_not_excepted", "r-1") not in {(x["code"], x["rule"]) for x in validate({**rs, "rules": [apart, cite(special, 2)]}, legal).findings}
+
+
+@pytest.mark.parametrize("condition, reported", [
+    (op("not", f("matte.fuer_kinder")), True),   # a negation of something else
+    (op("not", f("matte.im_lager")), False),     # the exception, stated as a condition
+])
+def test_an_unrelated_negation_does_not_state_the_exception(condition, reported):
+    text = "Matten, die nicht für Kinder sind, müssen gereinigt werden, ausgenommen Matten im Lager."
+    record = rule(text, subject="matte", when=condition, require=f("matte.gereinigt"),
+                  reading={"modal": "müssen", "conditions": ["die nicht für Kinder sind"]})
+    assert ("exception_left_out" in codes(record, HALL)) is reported
+
+
+# ── quoted, and not in the logic ──────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("text, quote, parts, reported, language", [
+    ("Matten sind vor dem Verleihen zu reinigen.", "vor dem Verleihen", {}, True, "de"),
+    ("Mats shall be cleaned if they were used outdoors.", "if they were used outdoors", {}, True, "en"),
+    # another condition is stated, and not this one
+    ("Matten für Kinder sind zu reinigen, wenn sie verschmutzt sind.", "wenn sie verschmutzt sind", {"when": f("matte.fuer_kinder")}, True, "de"),
+    ("Matten sind zu reinigen, wenn sie im Lager liegen.", "wenn sie im Lager liegen", {"when": f("matte.im_lager")}, False, "de"),
+    ("Matten sind zu reinigen, wenn sie dicker als 40 cm sind.", "wenn sie dicker als 40 cm sind", {"when": op(">", f("matte.dicke"), q(40, "cm"))}, False, "de"),
+    # kept as open wording, or left to a person
+    ("Matten sind vor dem Verleihen zu reinigen.", "vor dem Verleihen", {"when": {"unresolved": "vor dem Verleihen", "reason": "Zeitpunkt"}}, False, "de"),
+    # a phrase that says how, and no condition by its own words
+    ("Matten sind mit einem feuchten Tuch zu reinigen.", "mit einem feuchten Tuch", {}, False, "de"),
+])
+def test_a_condition_that_only_the_reading_quotes_is_missing(text, quote, parts, reported, language):
+    record = rule(text, subject="matte", require=f("matte.gereinigt"), reading={"modal": "sind … zu", "conditions": [quote]}, **parts)
+    if "wenn sie verschmutzt" in text:
+        record["reading"]["conditions"].insert(0, "für Kinder")
+    found = codes(record, HALL, language=language)
+    assert ("condition_only_quoted" in found) is reported and not (reported and "condition_not_in_logic" in found)
+
+
+@pytest.mark.parametrize("exceptions, reported", [
+    ([], True),
+    ([excepted(f("matte.fuer_kinder"), "Matten für Kinder")], True),   # an exception, and not this one
+    ([excepted(f("matte.im_lager"), "ausgenommen bei Lagerung im Keller")], False),
+    ([excepted({"unresolved": "Lagerung im Keller", "reason": "Ort"}, "bei Lagerung im Keller")], False),
+])
+def test_an_exception_that_only_the_reading_quotes_is_missing(exceptions, reported):
+    text = "Matten müssen gereinigt werden, ausgenommen bei Lagerung im Keller; Matten für Kinder dürfen ungereinigt bleiben."
+    record = rule(text, subject="matte", require=f("matte.gereinigt"), exceptions=exceptions,
+                  reading={"modal": "müssen", "exceptions": ["ausgenommen bei Lagerung im Keller", *(["Matten für Kinder"] if exceptions else [])]})
+    assert ("exception_only_quoted" in codes(record, HALL)) is reported
 
 
 # ── limits ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -446,6 +585,8 @@ def test_a_definition_that_names_a_value_states_it_as_a_criterion():
     without = validate({**base, "rules": [defined]}, legal)
     stated = validate({**base, "rules": [{**defined, "means": op(">", f("seil.laenge"), q(60, "m"))}]}, legal)
     assert "criterion_not_stated" in {x["code"] for x in without.findings}
+    left_open = {**defined, "means": {"unresolved": "von mehr als 60 m Länge", "reason": "keine Formel"}}
+    assert "criterion_not_stated" in {x["code"] for x in validate({**base, "rules": [left_open]}, legal).findings}
     assert "criterion_not_stated" not in {x["code"] for x in stated.findings}
     prose = {**defined, "text": "Langes Seil: ein Seil für die Außenwand."}
     assert "criterion_not_stated" not in {x["code"] for x in validate({**base, "rules": [prose]}, document(prose["text"])).findings}
@@ -468,6 +609,7 @@ def test_the_class_of_all_others_needs_no_criterion(last, reported):
     third = {"when": op(">", f("seil.laenge"), q(80, "m")), "then": "C"}
     assert ("rest_not_stated" in codes({**definition, "means": {"cases": [*cases, third]}}, facts)) is reported
     assert "rest_not_stated" not in codes({**definition, "means": {"cases": cases, "else": "C"}}, facts)
+    assert "rest_not_stated" not in codes({**definition, "means": {"cases": [*cases, {"when": True, "then": "C"}]}}, facts)  # `else` in other words
 
 
 # ── quoted conditions that the logic holds elsewhere than in `when` ───────────────────────────────────────────────────
@@ -500,7 +642,7 @@ def test_what_the_subject_the_requirement_or_its_purpose_says_is_no_missing_cond
     ("Bei jeder Ausleihe von Seilen ist die Länge anzugeben.", "Bei jeder Ausleihe von Seilen", yes_no(("seil.laenge_angegeben", "Länge angegeben")), f("seil.laenge_angegeben")),
 ])
 def test_a_condition_that_nothing_of_the_logic_names_is_still_missing(text, quote, facts, require):
-    assert "condition_not_in_logic" in codes(rule(text, subject="seil", require=require, reading={"modal": "sind", "conditions": [quote]}), facts)
+    assert {"condition_not_in_logic", "condition_only_quoted"} & codes(rule(text, subject="seil", require=require, reading={"modal": "sind", "conditions": [quote]}), facts)
 
 
 def test_the_words_that_open_a_list_of_exceptions_are_no_exception_of_their_own():
@@ -524,6 +666,140 @@ def test_a_clause_that_the_fact_of_a_list_member_states_is_no_missing_condition(
     assert "condition_not_in_logic" not in codes(rule(text, subject="halle", require=logic, reading={"modal": "muss … haben"}), facts)
 
 
+# ── exceptions and conditions in another form than the wording ────────────────────────────────────────────────────────
+MISSING = {"condition_only_quoted", "condition_not_in_logic", "exception_only_quoted", "exception_left_out"}
+AREA = {**yes_no(("halle.notausgang", "Notausgang vorhanden")), **quantity("halle.grundflaeche", "Grundfläche", "m²")}
+SMALL = "Hallen müssen einen Notausgang haben, ausgenommen Hallen mit weniger als 100 m² Grundfläche."
+STORED = {**yes_no(("matte.gereinigt", "gereinigt"), ("matte.fuer_kinder", "Kindermatte"), ("matte.verschmutzt", "sichtbar verschmutzt"), ("matte.im_freien", "liegt im Freien"),
+                   ("matte.nach_angaben_gereinigt", "nach den Angaben des Herstellers gereinigt")), **MATS}
+CHECKED = yes_no(("seil.geprueft", "jährlich geprüft"), ("seil.benutzt", "benutzt"), ("seil.leihseil", "Leihseil"), ("seil.uebungsseil", "Übungsseil"), ("seil.zertifikat", "Nachweis liegt vor"),
+                 ("rope.checked", "checked yearly"), ("rope.rental", "rental rope"), ("rope.damaged", "visibly damaged"))
+CLEAN = "Matten müssen täglich gereinigt werden, ausgenommen Kindermatten, es sei denn, sie sind sichtbar verschmutzt."
+CHILDREN, DIRTY = "ausgenommen Kindermatten", "es sei denn, sie sind sichtbar verschmutzt"
+YEARLY, RENTED, DAMAGED = "Ropes shall be checked yearly, except rental ropes, unless they are visibly damaged.", "except rental ropes", "unless they are visibly damaged"
+UNUSED = "Seile sind jährlich zu prüfen, ausgenommen unbenutzte Seile."
+def of_the_exception(fact, text): return [{"when": f(fact), "text": text, "src": "doc/par-1/abs-1"}]
+
+
+@pytest.mark.parametrize("text, reading, facts, parts, reported, language", [
+    # what cancels an exception stands in it
+    (CLEAN, {"exceptions": [CHILDREN, DIRTY]}, STORED, dict(subject="matte", require=f("matte.gereinigt"), exceptions=[
+        excepted(f("matte.fuer_kinder"), CHILDREN, exceptions=of_the_exception("matte.verschmutzt", DIRTY))]), False, "de"),
+    (CLEAN, {"exceptions": [CHILDREN, DIRTY]}, STORED, dict(subject="matte", require=f("matte.gereinigt"), exceptions=[excepted(f("matte.fuer_kinder"), CHILDREN)]), True, "de"),
+    (YEARLY, {"exceptions": [RENTED, DAMAGED]}, CHECKED, dict(subject="rope", require=f("rope.checked"), exceptions=[
+        excepted(f("rope.rental"), RENTED, exceptions=of_the_exception("rope.damaged", DAMAGED))]), False, "en"),
+    (YEARLY, {"exceptions": [RENTED, DAMAGED]}, CHECKED, dict(subject="rope", require=f("rope.checked"), exceptions=[excepted(f("rope.rental"), RENTED)]), True, "en"),
+    # an exception as the condition that is left without it, and the wrong way round
+    (SMALL, {"exceptions": ["ausgenommen Hallen mit weniger als 100 m² Grundfläche"]}, AREA,
+     dict(subject="halle", when=op(">=", f("halle.grundflaeche"), q(100, "m²")), require=f("halle.notausgang")), False, "de"),
+    (SMALL, {"exceptions": ["ausgenommen Hallen mit weniger als 100 m² Grundfläche"]}, AREA,
+     dict(subject="halle", when=op("<", f("halle.grundflaeche"), q(100, "m²")), require=f("halle.notausgang")), True, "de"),
+    (UNUSED, {"exceptions": ["ausgenommen unbenutzte Seile"]}, CHECKED, dict(subject="seil", when=f("seil.benutzt"), require=f("seil.geprueft")), False, "de"),
+    (UNUSED, {"exceptions": ["ausgenommen unbenutzte Seile"]}, CHECKED, dict(subject="seil", require=f("seil.geprueft")), True, "de"),
+    # one entry for two exceptions, and a choice instead of an exception
+    ("Seile sind jährlich zu prüfen. Ausgenommen sind Leihseile und Übungsseile.", {"exceptions": ["Ausgenommen sind Leihseile und Übungsseile"]}, CHECKED,
+     dict(subject="seil", require=f("seil.geprueft"), exceptions=[excepted(op("or", f("seil.leihseil"), f("seil.uebungsseil")), "Ausgenommen sind Leihseile und Übungsseile")]), False, "de"),
+    ("Seile müssen geprüft sein. Statt der Prüfung kann ein Zertifikat vorgelegt werden.", {"exceptions": ["Statt der Prüfung kann ein Zertifikat vorgelegt werden"]}, CHECKED,
+     dict(subject="seil", require=op("or", f("seil.geprueft"), f("seil.zertifikat"))), False, "de"),
+    # a condition of each member of a collection, and one that says how
+    ("Matten der Halle müssen gereinigt werden, wenn sie im Freien liegen.", {"conditions": ["wenn sie im Freien liegen"]}, STORED,
+     dict(subject="halle", require={"op": "all", "over": "halle.matten", "as": "$m", "args": [op("or", op("not", f("$m.im_freien")), f("$m.gereinigt"))]}), False, "de"),
+    ("Matten der Halle müssen gereinigt werden, wenn sie im Freien liegen.", {"conditions": ["wenn sie im Freien liegen"]}, STORED,
+     dict(subject="halle", require={"op": "all", "over": "halle.matten", "as": "$m", "args": [f("$m.gereinigt")]}), True, "de"),
+    ("Matten sind nach den Angaben des Herstellers zu reinigen.", {"conditions": ["nach den Angaben des Herstellers"]}, STORED,
+     dict(subject="matte", require=f("matte.nach_angaben_gereinigt")), False, "de"),
+])
+def test_what_the_logic_states_in_another_form_is_not_missing(text, reading, facts, parts, reported, language):
+    """Each form is right and used to be reported as missing: a second request was paid for, and its answer made a right rule
+    worse. The same rule without it is still reported."""
+    found = codes(rule(text, reading={"modal": "müssen" if language == "de" else "shall", **reading}, **parts), facts, language=language)
+    assert bool(MISSING & found) is reported, found
+
+
+def test_a_condition_the_kind_of_object_states_is_not_missing(monkeypatch):
+    text, facts = "Seile sind jährlich zu prüfen, wenn es sich um Außenseile handelt.", {**CHECKED, **yes_no(("aussenseil.geprueft", "jährlich geprüft"))}
+    monkeypatch.setitem(ENTITIES, "aussenseil", {"label": "Außenseil", "is": "seil"})
+    reading = {"modal": "sind … zu prüfen", "conditions": ["wenn es sich um Außenseile handelt"]}
+    assert not MISSING & codes(rule(text, subject="aussenseil", require=f("aussenseil.geprueft"), reading=reading), facts)
+    assert MISSING & codes(rule(text, subject="seil", require=f("seil.geprueft"), reading=reading), facts)
+
+
+def test_a_clause_about_another_provision_is_stated_by_a_reference_to_its_rule():
+    texts = ("Matten müssen gereinigt werden.", "Matten, für die Absatz 1 gilt, müssen im Freien liegen.")
+    first = rule(texts[0], subject="matte", require=f("matte.gereinigt"), reading={"modal": "müssen"})
+    second = {**rule(texts[1], at="doc/par-1/abs-2", subject="matte", when={"rule": "r-1", "is": "applicable"}, require=f("matte.im_freien"),
+                     reading={"modal": "müssen", "conditions": ["für die Absatz 1 gilt"]}), "id": "r-2"}
+    assert not MISSING & codes([first, second], STORED, *texts, rule_id="r-2")
+    assert MISSING & codes([first, {k: v for k, v in second.items() if k != "when"}], STORED, *texts, rule_id="r-2")
+
+
+def test_an_exception_that_is_left_out_is_reported_beside_a_missing_condition():
+    """Only the condition used to be reported. A correction that added it was then refused, because the exception seemed to be
+    a problem of its making."""
+    text = "Matten, die im Freien liegen, müssen gereinigt werden, ausgenommen Kindermatten."
+    record = rule(text, subject="matte", require=f("matte.gereinigt"), reading={"modal": "müssen", "conditions": ["die im Freien liegen"]})
+    found = codes(record, STORED)
+    assert {"condition_only_quoted", "condition_not_in_logic"} & found and "exception_left_out" in found
+
+
+# ── two rules or definitions that only look alike ─────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("measured, reported", [("halle.hoehe", False), ("tuer.hoehe", True)])
+def test_the_limit_of_a_part_is_no_special_case_of_the_limit_of_the_whole(measured, reported, monkeypatch):
+    """A hall of 5 m and its doors of 2 m: the doors are no kind of hall."""
+    monkeypatch.setitem(ENTITIES, "tuer", {"label": "Tür"})
+    texts = ("Die Halle muss mindestens 5 m hoch sein." if not reported else "Türen müssen mindestens 5 m hoch sein.", "Türen müssen mindestens 2 m hoch sein, wenn sie innen liegen.")
+    facts = {**quantity("halle.hoehe", "Höhe", "m"), **quantity("tuer.hoehe", "Höhe", "m"), **yes_no(("tuer.innen", "liegt innen")),
+             "halle.tueren": {"label": "Türen der Halle", "type": "collection", "items": "tuer"}}
+    general = rule(texts[0], subject=measured.split(".")[0], require=op(">=", f(measured), q(5, "m")), reading={"modal": "muss"})
+    doors = {**rule(texts[1], at="doc/par-1/abs-2", subject="tuer", when=f("tuer.innen"), require=op(">=", f("tuer.hoehe"), q(2, "m")),
+                    reading={"modal": "müssen", "conditions": ["wenn sie innen liegen"]}), "id": "r-2"}
+    assert ("special_case_not_excepted" in codes([general, doors], facts, *texts, rule_id="r-1")) is reported
+
+
+def test_how_a_quantity_is_measured_is_no_criterion_of_it():
+    """A definition of a kind of object needs its limits as a criterion (more than 60 m long); a quantity has none."""
+    text = "Die Raumhöhe ist das Maß vom Boden bis zur Decke, gemessen in einem Abstand von mehr als 1 m von der Wand."
+    definition = {"id": "d-1", "type": "definition", "src": ["doc/par-1/abs-1"], "defines": "halle.raumhoehe", "text": text, "reading": {"modal": "ist"}, "review": {"status": "draft"},
+                  "means": {"unresolved": "das Maß vom Boden bis zur Decke, gemessen in einem Abstand von mehr als 1 m von der Wand", "reason": "Messvorschrift"}}
+    height = quantity("halle.raumhoehe", "Raumhöhe", "m")
+    assert "criterion_not_stated" not in codes(definition, height)
+    assert "criterion_not_stated" not in codes({k: v for k, v in definition.items() if k != "means"}, height)
+
+
+def test_a_rule_that_another_provision_derogates_from_is_not_always_applicable():
+    """"Matten, für die Absatz 1 gilt": with a derogation from Absatz 1 there are mats it does not apply to."""
+    texts = ("Matten müssen gereinigt werden.", "Absatz 1 gilt nicht für Kindermatten.", "Matten, für die Absatz 1 gilt, müssen im Freien liegen.")
+    first = rule(texts[0], subject="matte", require=f("matte.gereinigt"), reading={"modal": "müssen"})
+    second = {**rule(texts[2], at="doc/par-1/abs-3", subject="matte", when={"rule": "r-1", "is": "applicable"}, require=f("matte.im_freien"),
+                     reading={"modal": "müssen", "conditions": ["für die Absatz 1 gilt"]}), "id": "r-3"}
+    derogation = {"id": "r-2", "type": "derogation", "text": texts[1], "src": ["doc/par-1/abs-2"], "target": {"rule": "r-1"}, "effect": "not_applicable", "subject": "matte",
+                  "when": f("matte.fuer_kinder"), "review": {"status": "draft"}}
+    assert "condition_always_met" in codes([first, second], STORED, *texts)
+    assert "condition_always_met" not in codes([first, derogation, second], STORED, *texts)
+
+
+def test_what_defines_a_term_for_another_case_is_asked_for_as_a_case():
+    """"A name of its own" was the only way the message offered: right for another thing, wrong for the other case of one term."""
+    texts = ("Nutzhöhe ist bei Hallen mit Flachdach die Höhe a.", "Bei Hallen mit Spitzdach ist die Nutzhöhe die Höhe b.")
+    facts = {**quantity("halle.nutzhoehe", "Nutzhöhe", "m"), **quantity("halle.a", "Höhe a", "m"), **quantity("halle.b", "Höhe b", "m")}
+    records = [{"id": f"d-{n}", "type": "definition", "src": [f"doc/par-1/abs-{n}"], "defines": "halle.nutzhoehe", "text": text, "means": f(name),
+                "reading": {"modal": "ist"}, "review": {"status": "draft"}} for n, (text, name) in enumerate(zip(texts, ("halle.a", "halle.b")), 1)]
+    legal = document(*texts)
+    rs = {"schemaVersion": "3.0", "document": {"id": legal["id"], "title": legal["title"], "language": "de"}, "entities": ENTITIES, "facts": facts, "rules": records}
+    [message] = [x["message"] for x in validate(rs, legal).findings if x["code"] == "defined_twice"]
+    assert "one of its `cases`" in message and "a name of its own" in message
+
+
+@pytest.mark.parametrize("text, label, language, reported", [
+    ("Das NOT-HALT-Gerät darf nicht verstellt sein.", "NOT-HALT-Gerät verstellt", "de", False),  # an English word in a German text
+    ("The rope shall not be wet.", "rope not wet", "en", True),
+])
+def test_a_negation_is_read_in_the_language_of_the_document(text, label, language, reported):
+    subject = "halle" if language == "de" else "rope"
+    record = rule(text, subject=subject, modality="must_not", require=f(f"{subject}.zustand"), reading={"modal": "darf nicht" if language == "de" else "shall not"})
+    assert ("negation_counted_twice" in codes(record, yes_no((f"{subject}.zustand", label)), language=language)) is reported
+
+
 # ── stored files need not be valid ────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("changed", [
     {"require": {"op": "not", "args": f("seil.nass")}},
@@ -539,3 +815,17 @@ def test_a_malformed_record_is_reported_and_stops_no_check(changed):
     rs = {"schemaVersion": "3.0", "document": {"id": legal["id"], "title": legal["title"], "language": "de"}, "entities": ENTITIES,
           "facts": yes_no(("seil.nass", "nass")), "rules": [record, other]}
     assert "schema" in {x["code"] for x in validate(rs, legal).findings}
+
+
+# ── what demands nothing ──────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("text, modal, reported, language", [
+    ("Zur Lagerung von Seilen siehe Merkblatt 7.", "siehe", True, "de"),
+    ("For the storage of ropes, see also leaflet 7.", "see also", True, "en"),
+    ("Für die Lagerung von Seilen gilt Merkblatt 7.", "gilt", False, "de"),  # makes the leaflet binding
+    ("Der Hallenwart sieht die Seile durch.", "sieht … durch", False, "de"),
+])
+def test_a_sentence_that_only_points_to_another_text_is_no_duty(text, modal, reported, language):
+    subject = "seil" if language == "de" else "rope"
+    kept = {"unresolved": text, "reason": "Merkblatt 7 liegt nicht vor"}
+    record = rule(text, subject=subject, require=kept, reading={"modal": modal})
+    assert ("reference_as_duty" in codes(record, {}, language=language)) is reported

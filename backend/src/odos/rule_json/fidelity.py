@@ -18,6 +18,8 @@ Findings (`potential_issue` unless noted: a person or a correction request decid
   cited wording names (an applicability restriction the text does not state);
 * `necessity_not_in_logic`: the reading quotes "falls erforderlich", "where appropriate" as a condition, and the rule
   demands its object in every case;
+* `condition_only_quoted`, `exception_only_quoted`: the reading quotes a phrase that is a condition or an exception by its own
+  words ("vor dem Verleihen", "ausgenommen …"), and nothing of the logic names anything it says;
 * `condition_not_in_logic`: the reading quotes more conditions than the logic has places for, or the cited wording has
   a conditional clause, a trigger ("auf Verlangen", "where necessary") or an exception that no quote covers and the
   logic does not hold (extends `semantics.condition_not_in_logic`);
@@ -53,7 +55,7 @@ from __future__ import annotations
 
 import re
 
-from odos.rule_json.model import all_sources, is_a, sources, walk
+from odos.rule_json.model import all_sources, as_list, is_a, sources, walk
 from odos.rule_json.source_text import Quantity, stated_values
 
 _CHARS = str.maketrans({"„": '"', "“": '"', "”": '"', "«": '"', "»": '"', "‚": "'", "‘": "'", "’": "'",
@@ -235,6 +237,10 @@ class Wording:
 
     def cited(self, holder: dict, roles: tuple[str, ...] | None = None, introductions: bool = True) -> str:
         """Everything `holder` (a rule or scope) cites, normalised: its own `src` and the `src` of its nodes."""
+        return norm(self.written(holder, roles, introductions))
+
+    def written(self, holder: dict, roles: tuple[str, ...] | None = None, introductions: bool = True) -> str:
+        """`cited` as the document writes it."""
         texts, seen = [], set()
         cited = [source for source, _ in all_sources(holder) if not roles or source.role in roles]
         for text in [text for _, _, text in self.units(cited)] + \
@@ -242,7 +248,7 @@ class Wording:
             if text and text not in seen:
                 seen.add(text)
                 texts.append(text)
-        return norm(" ¶ ".join(texts))
+        return " ¶ ".join(texts)
 
     def sentences_cited(self, holder: dict) -> list[str]:
         """Each text `holder` cites by itself, after the introductions it continues, normalised."""
@@ -404,15 +410,31 @@ def condition_places(rule: dict) -> int:
     return places
 
 
+def exception_entries(rule: dict) -> list[tuple[dict, tuple]]:
+    """The exceptions of a rule and those that cancel one of them ("es sei denn, …" after "ausgenommen …"), with their paths."""
+    return [(x, path) for i, e in enumerate(rule.get("exceptions") or []) if isinstance(e, dict)
+            for x, path in ((e, ("exceptions", i)), *((n, ("exceptions", i, "exceptions", k)) for k, n in enumerate(e.get("exceptions") or [])))
+            if isinstance(x, dict)]
+
+
+def negates(node) -> bool:
+    """Whether an expression itself turns what it reads into its opposite: `not`, "is false", "is 0"."""
+    return isinstance(node, dict) and (node.get("op") in ("not", "!=", "not_in", "none") or node.get("op") in ("==", "<", "<=")
+                                       and isinstance(node.get("args"), list) and 0 in node["args"])
+
+
 def exception_places(rule: dict) -> int:
-    count = 0
-    for e in rule.get("exceptions", []) or []:
-        if isinstance(e, dict):
-            count += 1 + sum(isinstance(n, dict) for n in e.get("exceptions", []) or [])
-    for node, _ in walk({"require": rule.get("require")}):
-        if node.get("op") == "or" and isinstance(node.get("args"), list):
-            count += len(node["args"]) - 1  # a choice: each further alternative
-    return count
+    """How many exceptions the logic of a rule can hold: its exceptions with those that cancel them, each further way to meet
+    the requirement (`or`), and each case a prohibition leaves out ("A, and not B")."""
+    def ways(node, forbidden: bool) -> int:
+        if isinstance(node, list):
+            return sum(ways(n, forbidden) for n in node)
+        if not isinstance(node, dict):
+            return 0
+        op, args = node.get("op"), as_list(node.get("args"))
+        here = 0 if op != ("and" if forbidden else "or") else sum(map(negates, args)) if forbidden else len(args) - 1
+        return here + sum(ways(x, forbidden != (op in ("not", "none"))) for x in node.values() if isinstance(x, (dict, list)))
+    return len(exception_entries(rule)) + ways(rule.get("require"), rule.get("modality") in ("must_not", "should_not"))
 
 
 # ── what a quoted "condition" may be besides a condition ──────────────────────────────────────────────────────────────
@@ -448,6 +470,9 @@ NOT_NAMING = frozenset("""grösser groesser kleiner gleich weniger betragen betr
 ueberschreiten unterschreiten jeweils beide beiden beider zusätzlich zusaetzlich ausserdem ferner ebenfalls insgesamt deren
 dessen ihrer greater equal exceed exceeding respectively additionally furthermore moreover grössen groessen werte
 einzusetzen einsetzen einzuhalten einhalten anzugeben angegeben umzurechnen umgerechnet quantities values expressed""".split())
+# a clause that only says which objects it is about: "wenn es sich um Außenseile handelt", "where outdoor ropes are concerned"
+ABOUT = {"de": re.compile(r"^(?:wenn|falls|sofern|soweit)\s+es\s+sich\s+(?:dabei\s+)?um\s+(?P<what>.+?)\s+handelt$"),
+         "en": re.compile(r"^(?:if|where|when)\s+(?P<what>.+?)\s+(?:is|are)\s+(?:concerned|involved)$")}
 
 
 # words that point to a provision or introduce an exception, and name no object
@@ -461,6 +486,22 @@ def _same_word(a: str, b: str) -> bool:
     `_plain`, a plural with an umlaut is its singular with one more "e" (Aufzuege, Aufzug)."""
     sa, sb = (re.sub(r"([aou])e", r"\1", re.sub(r"(?:en|er|es|n|s|e)$", "", w)) for w in (a, b))
     return sa == sb or (min(len(sa), len(sb)) >= 6 and (sa.startswith(sb) or sb.startswith(sa)) and abs(len(sa) - len(sb)) <= 3)
+
+
+def _names(text: str) -> set[str]:
+    """The words of a text that may name something, also short ones."""
+    return {w for w in re.split(r"[\W_]+", _plain(text)) if len(w) >= 3 and not w.isdigit()} - STOP - SHORT_STOP - NOT_NAMING
+
+
+def _subject_names(rule: dict, entities: dict) -> set[str]:
+    subject = str(rule.get("subject") or "")
+    return _names(f"{subject.replace('_', ' ')} {(entities.get(subject) or {}).get('label') or ''}")
+
+
+def _named_in(word: str, names: set[str]) -> bool:
+    """Whether one of the names is the word, or a compound that has it ("Außenseil" says that it is a Seil)."""
+    stem = re.sub(r"(?:en|er|es|n|s|e)$", "", word) if len(word) > 4 else word
+    return any(_same_word(word, n) or len(stem) >= 4 and stem in n for n in names)
 
 
 def _logic_values(rule: dict) -> set[str]:
@@ -503,7 +544,7 @@ def restricted_requirement(text: str, rule: dict, facts: dict, entities: dict, l
 def _in_exception(text: str, rule: dict, facts: dict, entities: dict) -> bool:
     """Whether a quoted clause is the condition of one of the rule's exceptions ("…, soweit die Aufgaben dem nicht
     entgegenstehen" written as an exception): the logic holds it there."""
-    return any(isinstance(e, dict) and _named_by(e.get("when"), text, facts, entities) for e in rule.get("exceptions", []) or [])
+    return any(_named_by(e.get("when"), text, facts, entities) for e, _ in exception_entries(rule))
 
 
 def held_elsewhere(quote, rule: dict, facts: dict, entities: dict, language: str) -> bool:
@@ -516,6 +557,9 @@ def held_elsewhere(quote, rule: dict, facts: dict, entities: dict, language: str
         return True
     if softened(text, language) and _left_open(rule):
         return True  # "soweit möglich": the extent is left to a person
+    if language in ABOUT and (about := ABOUT[language].search(text)) and (what := _names(about["what"])):
+        own = _subject_names(rule, entities)
+        return all(_named_in(w, own) for w in what)  # "wenn es sich um Außenseile handelt", in the rule for Außenseile
     if any(p.search(text) for kind, p in MARKERS.get(language, []) if kind in ("condition", "exception")):
         return _in_name_of_fact(text, rule, facts, language)
     if rule.get("type") == "derogation" and DEROGATING.get(language) and DEROGATING[language].search(text):
@@ -562,15 +606,15 @@ def held_elsewhere(quote, rule: dict, facts: dict, entities: dict, language: str
     words, _ = condition_words(rule.get("require"), facts, entities)
     words |= _roots(_plain(wording))
     named |= words
-    about = [a for a in rest if any(_same_word(a, b) for b in named)]
-    if len(about) == len(rest):
+    common = [a for a in rest if any(_same_word(a, b) for b in named)]
+    if len(common) == len(rest):
         return True
     if TIME_PREPOSITION.search(text) and not any(k in n for n in nodes for k in ("before", "from", "within", "for")):
         return False
     # a quote that names mostly what is required is a part of the duty ("so gebaut, dass der Druck nicht überschritten
     # wird"), and one that names mostly the kind of object the rule is about has its place in the subject
     required = [a for a in rest if _shares({a}, words)]
-    return any(len(held) >= 2 and len(held) >= 0.6 * len(rest) for held in (required, about))
+    return any(len(held) >= 2 and len(held) >= 0.6 * len(rest) for held in (required, common))
 
 
 def softened(text: str, language: str) -> bool:
@@ -619,11 +663,15 @@ MARKERS = {
 # its applicability (the requirement applies whatever the value is, and a missing value leaves it undecided)
 QUALIFIER = {
     "de": re.compile(r"^\W*(?:entsprechend|in\s+abhängigkeit\s+von|abhängig\s+von|je\s+nach|nach\s+maßgabe|nach\s+(?:der|dem|den)?\s*art\b|"
-                     r"nach\s+dem\s+(?:[\wäöüß]+\s+)?stand|nach\s+den\s+(?:[\wäöüß]+\s+){0,2}regeln|im\s+hinblick\s+auf|hinsichtlich|"
-                     r"nach\s+den\s+vorgaben|unter\s+berücksichtigung|im\s+verhältnis\s+zu|bezogen\s+auf|"
+                     r"nach\s+dem\s+(?:[\wäöüß]+\s+)?stand|im\s+hinblick\s+auf|hinsichtlich|"
+                     r"nach\s+de[mnr]\s+(?:[\wäöüß]+\s+){0,2}[\wäöüß]*(?:angaben?|anweisung(?:en)?|anleitung(?:en)?|vorgaben?|vorschrift(?:en)?|"
+                     r"bestimmung(?:en)?|regeln?|norm(?:en)?|richtlinien?|ordnung(?:en)?|gesetz(?:en)?|grundsätzen?|methoden?|formeln?|muster|"
+                     r"anhang|tabellen?|zeichnung(?:en)?)|unter\s+berücksichtigung|im\s+verhältnis\s+zu|bezogen\s+auf|"
                      r"so(?:\s+[\wäöüß]+){0,4}\s*,?\s+dass|nach\s+möglichkeit|möglichst|insbesondere|vor\s+allem|namentlich|"
                      r"(?:das|dies)\s+gilt\s+(?:auch\s+)?(?:insbesondere|vor\s+allem|namentlich))\b"),
-    "en": re.compile(r"^\W*(?:depending\s+on|according\s+to|in\s+accordance\s+with|commensurate\s+with|appropriate\s+to|"
+    "en": re.compile(r"^\W*(?:depending\s+on|according\s+to|in\s+accordance\s+with|"
+                     r"as\s+(?:specified|instructed|described|prescribed|indicated|recommended|laid\s+down)\s+(?:by|in)|"
+                     r"commensurate\s+with|appropriate\s+to|"
                      r"having\s+regard\s+to|taking\s+(?:into\s+)?account|in\s+proportion\s+to|relative\s+to|"
                      r"so(?:\s+\w+){0,4}\s+that|such\s+that|in\s+such\s+a\s+(?:way|manner)\s+that|"
                      r"as\s+far\s+as\s+(?:is\s+)?(?:reasonably\s+)?(?:possible|practicable)|where(?:ver)?\s+(?:reasonably\s+)?(?:possible|practicable)|"
@@ -657,6 +705,15 @@ INVERSION = {"de": re.compile(r"^\W*(?:ist|sind|wird|werden|wurde|wurden|hat|hab
                               r"wendet|erfolgt|enthält|enthalten|überschreitet|unterschreitet)\b[^.;:]{3,300}?,\s+so\s")}
 
 NEG = {"de": r"\b(?:nicht|kein\w*|nie|niemals|weder)\b", "en": r"\b(?:not|no|never|neither|cannot)\b"}
+# "ungeschützt", "unauthorised"; no "Unfall", "Union", "underground"
+UN_WORD = r"un(?!ter|mittelbar|gefähr|verzüglich|f[aä]ll|der|less\b|i(?:versal|on|que|ted))\w{4,}"
+# an absence the wording names, which a fact may state with a "not" ("nicht ohne Prüfung": "nicht geprüft")
+ABSENT = {"de": rf"\b(?:ohne|fehl(?:en\w*|t)|{UN_WORD})\b", "en": rf"\b(?:without|lack\w*|missing|{UN_WORD})\b"}
+
+
+def in_language(patterns: dict[str, str], language: str) -> re.Pattern:
+    """The words of a language, of all of them where it is not known: "NOT-HALT" in a German text is no "not"."""
+    return re.compile(patterns.get(language) or "|".join(patterns.values()), re.I)
 # the modal words of a language, by what they carry. Each entry: (pattern, modalities it carries, modalities with a negation)
 MODALS = {
     "de": [(r"\b(?:unzulässig|verboten|untersagt)\b", {"must_not"}, {"may"}),
@@ -687,6 +744,8 @@ MODALS = {
            (r"\b(?:is|are)\s+sufficient\b|\bsuffices?\b", {"may"}, {"may"})],
 }
 MODALITIES = ("must", "must_not", "may", "should", "should_not")
+# words that point to another text and demand nothing
+ONLY_REFERS = re.compile(r"(?i)^\W*(?:siehe|s\.|vgl\.?|vergleiche|see|cf\.?|refer\s+to)(?:\s+(?:auch|hierzu|dazu|also))?\W*$")
 # what is disregarded or not counted when a quantity is determined: a convention of measuring, no duty
 CONVENTION = {
     "de": re.compile(r"\bbleib(?:t|en)\b[^.;]{0,200}?\b(?:außer\s+betracht|unberücksichtigt|außer\s+ansatz)\b|"
@@ -786,24 +845,27 @@ def check(v, wording: Wording) -> None:
             _scope(v, scope, index, wording)
 
 
+def holds_value(texts: list[tuple[set[float], list[Quantity], bool]], value: float, unit: str | None) -> bool:
+    """Whether one of the texts (`stated_values`) writes a number of the logic, in one of the forms `_values` names."""
+    from odos.rule_json.validate import _matches
+    forms = {value, value * 100, abs(value - 1) * 100} | ({value - 1, value + 1} if unit is None and value == int(value) else set())
+    return any(any(Quantity(n, "").matches(forms) for n in written) or any(_matches(q, [(value, unit)]) for q in quantities)
+               for written, quantities, _ in texts)
+
+
 def _values(v, rule: dict, wording: Wording) -> None:
     """Every number of the logic must stand in what the rule cites or refers to (`references`): as it is, in another unit,
     as what is added to the whole ("um 10 % überschreiten": 1.1) or as the whole number next to it ("mehr als zwei": at
     least 3). 0, 1 and 2 also stand for "kein", "ein" and "mehrere", and a period ("P14D") may be written in another unit
     ("zwei Wochen"). Nothing is reported when the text writes a number in a form that is not read ("zweihundert")."""
-    from odos.rule_json.validate import _matches, logic_numbers
+    from odos.rule_json.validate import logic_numbers
     numbers = [(abs(n), unit) for n, unit in logic_numbers(rule, durations=False) if abs(n) not in (0, 1, 2)]
     named = [source.element for source, _ in all_sources(rule)] + [r.get("element") for r in rule.get("references") or [] if isinstance(r, dict)]
     cited = {element for element in named if isinstance(element, str)} & wording.nodes.keys()
     if not numbers or not cited:
         return
     texts = [wording.values(element) for element in cited]
-
-    def stated(value: float, unit: str | None) -> bool:
-        forms = {value, value * 100, abs(value - 1) * 100} | ({value - 1, value + 1} if unit is None and value == int(value) else set())
-        return any(any(Quantity(n, "").matches(forms) for n in written) or any(_matches(q, [(value, unit)]) for q in quantities)
-                   for written, quantities, _ in texts)
-    foreign = [f"{value:g}{f' {unit}' if unit else ''}" for value, unit in numbers if not stated(value, unit)]
+    foreign = [f"{value:g}{f' {unit}' if unit else ''}" for value, unit in numbers if not holds_value(texts, value, unit)]
     if foreign and all(read for _, _, read in texts):
         v.add("source_mismatch", "value_not_stated", f"the logic holds {', '.join(dict.fromkeys(foreign))}, which the cited text does "
               "not state: cite the provision the value comes from, or correct the value")
@@ -842,9 +904,7 @@ def _grounding(v, rule: dict, text: str) -> None:
     if not text:
         return
     groups = [(("when",), conjuncts(rule.get("when")))]
-    for i, e in enumerate(rule.get("exceptions", []) or []):
-        if isinstance(e, dict):
-            groups.append((("exceptions", i, "when"), conjuncts(e.get("when"))))
+    groups += [((*path, "when"), conjuncts(e.get("when"))) for e, path in exception_entries(rule)]
     for path, conditions in groups:
         loose = [c for c in conditions if not grounded(c, text, v.facts, v.entities)]
         if loose:
@@ -886,6 +946,51 @@ def _continues_qualifier(quote, text: str, language: str) -> bool:
                                    if kind in ("condition", "exception"))
 
 
+# a quoted phrase that is a condition, or an exception, by its own words and not only because it is quoted as one
+CONDITION_WORDS = {
+    "de": re.compile(r"^\W*(?:(?:auch|nur|insbesondere|es\s+sei\s+denn)[,\s]+)?(?:wenn|falls|sofern|soweit|solange|bevor|nachdem|sobald|"
+                     r"während(?!\s+de[rs]\s+(?:gesamten|ganzen)\b)|(?:vor|nach)\s+de[mrn]|in\s+bezug\s+auf|in\s+(?:den\s+)?fällen|bei\s+jede[rm]?)\b"),
+    "en": re.compile(r"^\W*(?:(?:even|only|in\s+particular)\s+)?(?:if|when|where|before|after|unless|while|as\s+long|in\s+cases?)\b"),
+}
+EXCEPTION_WORDS = {
+    "de": re.compile(r"\b(?:ausgenommen|ausnahmen?|außer|es\s+sei\s+denn|kann|können|darf|dürfen)\b|\bg(?:il|el)t(?:en)?\s+nicht\b"),
+    "en": re.compile(r"\b(?:unless|except(?:ions?)?|may|need\s+not)\b|\bdo(?:es)?\s+not\s+apply\b"),
+}
+
+
+def _named_nowhere(v, rule: dict, quote: str, held: list) -> bool:
+    """Whether none of the expressions `held` names a word or a number of a quoted phrase, beside the words of the
+    rule's own object. A phrase the requirement itself states for the most part is not judged."""
+    text = _plain(PROVISION_REFERENCE.sub(" ", norm(quote)))
+    own = _subject_names(rule, v.entities)
+    words = {w for w in _roots(text) - NOT_NAMING - REFERRING if not _named_in(w, own)}
+    if not words or any(grounded(node, text, v.facts, v.entities) for node in held):
+        return False
+    stated = condition_words(rule.get("require"), v.facts, v.entities)[0]
+    return 2 * sum(_shares({w}, stated) for w in words) < len(words)
+
+
+def _states_the_rest(v, node, quote: str, language: str) -> bool:
+    """Whether a condition of `when` states a quoted exception by what remains: an area of at least 100 m² "except halls of less
+    than 100 m²", used ropes "except unused ropes", one value of a list "except" another one, or simply `not` what is excepted."""
+    if not isinstance(node, dict):
+        return False
+    text = norm(quote)
+    if negates(node):
+        return grounded(node, text, v.facts, v.entities)
+    args = node["args"] if isinstance(node.get("args"), list) else []
+    if node.get("op") in ("<", "<=", ">", ">="):
+        from odos.rule_json.completeness import opposite_bound
+        numbers = {f"{float(n.replace(',', '.')):g}" for n in NUMBER.findall(text)}
+        return bool(numbers & _logic_values({"when": node})) and opposite_bound(node, text)
+    if node.get("op") in ("==", "in") and args and isinstance(args[0], dict):
+        listed = (v.facts.get(str(args[0].get("fact"))) or {}).get("values")
+        chosen = {str(x) for a in args[1:] for x in (a if isinstance(a, list) else [a])}
+        return isinstance(listed, list) and any(grounded({"value": str(x)}, text, v.facts, v.entities) for x in listed if str(x) not in chosen)
+    return "op" not in node and grounded(node, text, v.facts, v.entities) \
+        and any(in_language(words, language).search(text) for words in (NEG, ABSENT))
+
+
 def _places(v, rule: dict, language: str = "", text: str = "") -> None:
     reading = rule.get("reading")
     if not isinstance(reading, dict):
@@ -898,6 +1003,15 @@ def _places(v, rule: dict, language: str = "", text: str = "") -> None:
               f"the wording demands this only where it is called for ({where[0]!r}), the rule in every case: state it as `when`, "
               "{\"judgement\": question}, because a person decides it.", ("when",))
         stated = [q for q in stated if q not in where]
+    entries = [e for e, _ in exception_entries(rule)]
+    if len(stated) > places and language in CONDITION_WORDS:
+        held = [rule.get("when"), *(e.get("when") for e in entries), *(n for n in _requirement_nodes(rule) if "cases" in n)]
+        nowhere = [q for q in stated if CONDITION_WORDS[language].search(norm(q)) and _named_nowhere(v, rule, q, [h for h in held if isinstance(h, dict)])]
+        if nowhere:
+            v.add("potential_issue", "condition_only_quoted",
+                  f"the reading quotes a condition ({nowhere[0][:90]!r}), and nothing of the logic states it: the rule also applies where it does "
+                  "not hold. It is an operand of `when` (`unresolved` when it cannot be expressed).", ("when",))
+            stated = [q for q in stated if q not in nowhere]
     if len(stated) > places:
         v.add("potential_issue", "condition_not_in_logic",
               f"the reading quotes {len(stated)} condition(s) of the wording ({'; '.join(repr(q[:60]) for q in stated[:3])}), "
@@ -905,12 +1019,25 @@ def _places(v, rule: dict, language: str = "", text: str = "") -> None:
               "`unresolved`), never only in the description.", ("when",))
     # "… genügt nicht", "erfüllt diese Anforderung nicht", "is not sufficient": a sentence that denies that something
     # satisfies the requirement confirms the requirement; a reading that lists it as an exception is no missing exception
-    exceptions = [q for q in reading.get("exceptions") or [] if isinstance(q, str) and not CONFIRMING.search(q)]
-    held = exception_places(rule)
-    if len(exceptions) > held:
+    exceptions = [q for q in reading.get("exceptions") or [] if isinstance(q, str) and not CONFIRMING.search(q)
+                  and not any(_states_the_rest(v, c, q, language) for c in conjuncts(rule.get("when")))]
+    places = exception_places(rule)
+    if language in EXCEPTION_WORDS:
+        released = [*entries, *(a for n in _requirement_nodes(rule) if n.get("op") == "or" for a in n.get("args") or [] if isinstance(a, dict)),
+                    *(n for n, _ in walk({"w": rule.get("when")}) if n.get("op") in ("not", "!=", "not_in", "none", "or"))]
+        said = _roots(_plain(" ".join(str(e.get("text") or "") for e in entries)))
+        nowhere = [q for q in exceptions if EXCEPTION_WORDS[language].search(norm(q)) and _named_nowhere(v, rule, q, released)
+                   and not _shares(_roots(_plain(norm(q))) - REFERRING - NOT_NAMING, said)]
+        if nowhere:
+            v.add("potential_issue", "exception_only_quoted",
+                  f"the reading quotes an exception ({nowhere[0][:90]!r}), and nothing of the logic states it: the rule fails what the text releases. "
+                  "It is an entry of `exceptions` (`unresolved` when it cannot be expressed), or of the `exceptions` of the one it cancels.",
+                  ("exceptions",))
+            exceptions = [q for q in exceptions if q not in nowhere]
+    if len(exceptions) > places:
         v.add("potential_issue", "exception_not_in_logic",
               f"the reading quotes {len(exceptions)} exception(s) or alternative(s) ({'; '.join(repr(q[:60]) for q in exceptions[:3])}), "
-              f"the rule holds {held}: each is an entry of `exceptions` (or an alternative of an `or`).", ("exceptions",))
+              f"the rule holds {places}: each is an entry of `exceptions` (or an alternative of an `or`).", ("exceptions",))
 
 
 CONFIRMING = re.compile(
@@ -1041,6 +1168,11 @@ def _modality(v, rule: dict, wording: Wording, language: str) -> None:
                   "yes/no fact, with the stated criteria as `means`), not a requirement.", ("modality",))
         return
     softened = bool(primary and SOFTENED[language].search(primary)) if language in SOFTENED else False
+    if modal and modality in DUTIES and ONLY_REFERS.match(norm(modal)):
+        v.add("potential_issue", "reference_as_duty",
+              f"the words quoted as modal ({modal[:40]!r}) only point to another text: this sentence demands nothing by itself. Keep the rule "
+              "only if the provision makes that text binding.", ("modality",))
+        return
     if modal and quoted_in(modal, wording.cited(rule)):
         carried = modal_readings(norm(modal), language)
         # the quote leaves out words of the sentence that belong to its modal words ("dürfen … aufweisen" of "dürfen
@@ -1088,8 +1220,8 @@ def _uncovered(v, rule: dict, wording: Wording, language: str, primary_units: di
         return
     has_reading = isinstance(rule.get("reading"), dict)
     places = condition_places(rule) + exception_places(rule) + sum("unresolved" in n or "judgement" in n or "cases" in n for n, _ in walk({"r": rule.get("require")}))
-    if any(f["rule"] == rule.get("id") and f["code"] == "condition_not_in_logic" for f in v.report.findings):
-        return  # already reported (a sentence that opens with its condition, a quoted condition without a place)
+    # a condition is reported already (a sentence that opens with it, a quoted one without a place): only an exception is news
+    told = any(f["rule"] == rule.get("id") and f["code"] in ("condition_not_in_logic", "condition_only_quoted") for f in v.report.findings)
     missing = []
     for key, _, unit in wording.units([source for source in sources(rule.get("src")) if source.role == "primary"]):
         text = norm(unit)
@@ -1114,11 +1246,16 @@ def _uncovered(v, rule: dict, wording: Wording, language: str, primary_units: di
     # names one for some of them ("vessels, except those of point b, and piping")
     own_words = _roots(rule.get("text"))
     lost = [clause for kind, clause in dict.fromkeys(missing) if kind == "exception" and _shares(_roots(clause) - REFERRING, own_words)]
-    if lost and not exception_places(rule) and not any(n.get("op") in ("not", "not_in", "!=") for n, _ in walk(rule.get("when"))):
+    # a condition may state it ("nicht freistehend"), when it is one of the same thing
+    if lost and not exception_places(rule) and not any(
+            n.get("op") in ("not", "not_in", "!=") and _shares(_roots(_plain(lost[0])) - REFERRING, condition_words(n, v.facts, v.entities)[0])
+            for n, _ in walk(rule.get("when"))) and not any(_states_the_rest(v, c, lost[0], language) for c in conjuncts(rule.get("when"))):
         v.add("potential_issue", "exception_left_out",
               f"the cited wording names an exception ({lost[0][:90]!r}) that neither the reading nor the logic holds: it is an entry of "
               "`exceptions` (`unresolved` when it cannot be expressed).", ("exceptions",))
         missing = [m for m in missing if m[0] != "exception"]
+    if told:
+        return
     if has_reading:  # a place of the logic that no quote accounts for may hold a clause the reading did not quote
         own = rule["reading"]
         spare = places - len(stated_conditions(rule, v.facts, v.entities, language, wording.cited(rule))) \
@@ -1156,14 +1293,15 @@ def _subject_clause(v, rule: dict, wording: Wording, language: str) -> None:
     the rule then applies to every object of its subject. Held: by a condition of `when` or of an exception, by the
     kind of object the rule is about, by a scope written for that kind, or by wording a person assesses."""
     pattern = RELATIVE.get(language)
-    if not pattern or any(f["rule"] == rule.get("id") and f["code"] in ("condition_not_in_logic", "condition_only_as_question")
+    if not pattern or any(f["rule"] == rule.get("id") and f["code"] in ("condition_not_in_logic", "condition_only_quoted", "condition_only_as_question")
                           for f in v.report.findings):
         return
     subject = rule.get("subject")
     held: set[str] = set()
     for e in [subject] if isinstance(subject, str) else []:
         held |= _roots(_plain(f"{e.replace('_', ' ')} {(v.entities.get(e) or {}).get('label') or ''}"))
-    for part in [rule.get("when"), *[e.get("when") for e in rule.get("exceptions", []) or [] if isinstance(e, dict)]]:
+    parts = [rule.get("when"), *(e.get("when") for e, _ in exception_entries(rule))]
+    for part in parts:
         held |= condition_words(part, v.facts, v.entities)[0]
     for node, _ in walk({k: rule.get(k) for k in ("when", "require", "exceptions")}):
         for key in ("action", "evidence", "judgement", "unresolved"):
@@ -1176,8 +1314,8 @@ def _subject_clause(v, rule: dict, wording: Wording, language: str) -> None:
             continue
         clause = match.group("clause")
         words = _roots(_plain(clause)) - NOT_NAMING
-        if not words or _shares(words, held):
-            continue
+        if not words or _shares(words, held) or PROVISION_REFERENCE.search(clause) and any("rule" in n for n, _ in walk(parts)):
+            continue  # "Matten, für die Absatz 1 gilt, …": held by a reference to the rule of that provision
         if any(restricted_requirement(clause, rule, v.facts, v.entities, language) for _ in [0]):
             continue  # "nur solche Räume, die …": the clause is what is required
         quoted = [q for q in reading.get("conditions") or [] if isinstance(q, str)]

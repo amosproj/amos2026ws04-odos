@@ -37,7 +37,7 @@ import re
 from collections.abc import Iterator
 from typing import NamedTuple
 
-from odos.rule_json.fidelity import norm
+from odos.rule_json.fidelity import NEG, in_language, norm
 from odos.rule_json.list_coverage import LIST_TYPES
 from odos.rule_json.model import (
     OPPOSITE, TURNED, all_sources, as_dict, as_list, derived_facts, lineage, primary_elements, related, scope_exceptions, scope_parts,
@@ -70,7 +70,6 @@ OPENING = {
     "en": re.compile(r"^\W*(?:if|provided\s+that|where|when)\b", re.I),
 }
 CLAUSE_END = re.compile(r"[;:]|[.!?](?:\s|$)|,\s")
-NEGATION = re.compile(r"\b(?:nicht|kein\w*|not|no|never)\b", re.I)
 AGGREGATES = {"all", "any", "none", "count", "sum", "min", "max"}  # each aggregate states "every …" of its collection
 _ENDING = re.compile(r"(?:en|er|es|n|s|e)$")
 
@@ -99,7 +98,7 @@ def _shape(expr, facts: dict, definitions: dict, depth: int = 0):
         name = expr["fact"]
         if name in definitions and depth < 5:
             return _shape(definitions[name], facts, definitions, depth + 1)
-        decl = facts.get(name) or {}
+        decl = as_dict(facts.get(name))
         return {"fact": [decl.get("type"), decl.get("unit")]}
     return {k: _shape(v, facts, definitions, depth) for k, v in expr.items() if k not in ("src", "id", "text")}
 
@@ -136,7 +135,7 @@ def check(v) -> None:
             _cardinality(v, rule)
             _quantifier(v, rule, language)
             _part_without_whole(v, rule, requirements)
-            _negated_prohibition(v, rule)
+            _negated_prohibition(v, rule, language)
     v._rule = None
 
 
@@ -155,21 +154,23 @@ def _requirements_of(rule: dict) -> list[tuple[object, tuple]]:
 
 
 # a fact named by what is absent ("keine_verzerrungen", "nicht_brennbar", "ohne_aufsicht"): its negation states a presence
-NEGATIVE_NAME = re.compile(r"(?:^|[\s_])(?:kein(?:e[nmrs]?)?|nicht|ohne|nie|niemals|weder|no|not|non|without|never)(?:[\s_]|$)", re.I)
+NEGATIVE_NAME = {"de": r"(?:^|[\s_])(?:kein(?:e[nmrs]?)?|nicht|ohne|nie|niemals|weder)(?:[\s_]|$)",
+                 "en": r"(?:^|[\s_])(?:no|not|non|without|never)(?:[\s_]|$)"}
 RESTRICTED = re.compile(r"\b(?:nur|ausschließlich|lediglich|erst|only|solely|exclusively)\b", re.I)
 
 
-def _negates_an_absence(v, body: dict) -> bool:
+def _negates_an_absence(v, body: dict, language: str) -> bool:
     args = body.get("args")
     node = args[0] if isinstance(args, list) and len(args) == 1 else None
     name = node.get("fact") if isinstance(node, dict) else None
     if not isinstance(name, str):
         return False
     decl = v.facts.get(name) if isinstance(v.facts.get(name), dict) else {}
-    return bool(NEGATIVE_NAME.search(name.split(".", 1)[-1]) or NEGATIVE_NAME.search(str(decl.get("label") or "")))
+    pattern = in_language(NEGATIVE_NAME, language)
+    return bool(pattern.search(name.split(".", 1)[-1]) or pattern.search(str(decl.get("label") or "")))
 
 
-def _negated_prohibition(v, rule: dict) -> None:
+def _negated_prohibition(v, rule: dict, language: str) -> None:
     """Not reported: a prohibition of an absence ("nicht ohne …"); restrictive wording ("darf nur betreten werden, wenn
     …" forbids that the condition is not met); the negation of a fact that is itself named by an absence (`not
     keine_verzerrungen` is the distortion the text forbids)."""
@@ -178,7 +179,7 @@ def _negated_prohibition(v, rule: dict) -> None:
     if rule.get("modality") not in PROHIBITIONS or ABSENCE.search(words) or RESTRICTED.search(words):
         return
     for body, path in _requirements_of(rule):
-        if isinstance(body, dict) and body.get("op") == "not" and not _negates_an_absence(v, body):
+        if isinstance(body, dict) and body.get("op") == "not" and not _negates_an_absence(v, body, language):
             v.add("potential_issue", "negated_prohibition",
                   f"the forbidden state of this {rule['modality']} is a negation, so the rule requires what is negated. For "
                   "\"darf nicht …\" the forbidden state is what the text forbids (`require` without `not`); a negation is "
@@ -416,7 +417,7 @@ def alternative_wording(v, rule: dict, text: str, language: str) -> None:
     if any(n.get("op") == "or" or "cases" in n or "table" in n for n, _ in walk({"require": rule.get("require")})):
         return  # the alternatives are in the rule's own requirement ("… oder alternativ …", a value that suffices in one case)
     match = next((m for m in pattern.finditer(text)
-                  if not NEGATION.search(text[max(0, m.start() - 25):m.end() + 15])
+                  if not in_language(NEG, language).search(text[max(0, m.start() - 25):m.end() + 15])
                   and not (m.group(0).casefold().startswith("genüg") and COMPLIES.search(text[:m.start()]))), None)
     if match:
         v.add("potential_issue", "alternative_not_integrated",
@@ -433,8 +434,9 @@ def _defined_twice(v) -> None:
         for rule in rules[1:]:
             v._rule = rule
             v.add("potential_issue", "defined_twice",
-                  f"{name} is also defined by {rules[0].get('id')}: one term defined twice, or another term (a kind of it, "
-                  "a process) that needs a name of its own?", ("defines",))
+                  f"{name} is also defined by {rules[0].get('id')}, and a check reads only that definition. What defines the same thing for "
+                  "another case belongs into it as one of its `cases`; something else (a kind of it, a process, what is left out of it) needs "
+                  "a name of its own.", ("defines",))
     v._rule = None
 
 
