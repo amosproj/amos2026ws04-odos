@@ -58,6 +58,11 @@ markers = [
     "postgres: needs the odos_test PostgreSQL database (set automatically for tests that use the `db` fixture)",
 ]
 
+# Coverage through Python 3.12's sys.monitoring. The default tracer made the CPU-heavy tests take more than twice as long; the
+# measured lines are the same. Branch coverage needs Python 3.14 with this core.
+[tool.coverage.run]
+core = "sysmon"
+
 # Static type checking: run through scripts/typecheck.py, which tolerates the findings recorded in mypy-baseline.txt and
 # fails on new ones (Documentation/ci.md).
 [tool.mypy]
