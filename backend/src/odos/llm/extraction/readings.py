@@ -117,6 +117,7 @@ def _opposed(one: frozenset, other: frozenset) -> bool:
 # adjectives whose noun has another stem: what is 30 cm "hoch" has a Höhe of 30 cm
 NOUN_OF = {"hoch": "hoeh", "hohe": "hoeh", "hoh": "hoeh", "wide": "width", "wid": "width", "long": "length", "high": "height", "deep": "depth",
            "broad": "breadth", "strong": "strength"}
+LINKS = frozenset(("und", "oder", "sowie", "and", "or"))
 AGENT, ACTION = re.compile(r"(?:er|ern|ers|or|ors|oren)$"), re.compile(r"(?:ung|ungen|tion|tions|tionen|ing|ings)$")
 
 
@@ -177,6 +178,14 @@ class Passage:
         self.first, self.last = set(re.findall(r"([^\W\d_]{3,})-(?=[\s,/)]|$)", plain)), set(re.findall(r"(?:^|[\s,/(])-([^\W\d_]{3,})", plain))
         # what it lists side by side: "walls and ceilings", "Breite oder lichte Höhe", but not "between the gate and the fence"
         self.listed = [(m[1], n) for m in re.finditer(r"(?<!zwischen )(?<!between )(?<!between the )\b(\w+)(?=(?:,| und| oder| sowie| and| or)(?: und| oder| and| or)? (\w+)(?: (\w+))?)", plain) for n in m.groups()[1:] if n]
+        # two kinds of one thing that it lists: "in Räumen nach Anlage 2 und in Werkräumen", "fire doors and doors"
+        self.kinds = set()
+        for clause in re.split(r"[.;:]", plain):
+            said = [w for w in re.findall(r"\w+", clause) if w in LINKS or len(w) > 2 and words(w)]
+            for i in range(1, len(said) - 1):
+                if said[i] in LINKS and (after := said[i + 1]) not in LINKS:
+                    near = {said[i - 1], *(w for w in said[max(0, i - 4):i] if w != after)} - LINKS  # one word twice only where they are neighbours
+                    self.kinds |= {(short, long) for short, long in (sorted((w, after), key=len) for w in near) if len(short) >= 4 and long.endswith(short)}
         self._has: dict[str, bool] = {}
 
     def lists(self, word: str, known: frozenset) -> bool:
@@ -579,7 +588,8 @@ def _left_open(record: dict) -> str:
 class Differences:
     """What one record says and another does not, by respect. `form`: they say the same, combined in another way (one of
     two instead of both, a limit under the other condition). `further`: it applies in the cases of the other one ("in a fire") and
-    in others ("in a fire or a power cut"). `untold`: where it says something that the other one says nowhere
+    in others ("in a fire or a power cut"), or to another object, which the passage lists beside that one ("in workrooms and in
+    rooms under Annex 2"). `untold`: where it says something that the other one says nowhere
     in one piece, whether the passage has its words or not. `unstated`: where it has a value of its own that the passage does
     not state."""
     by: dict[str, set] = field(default_factory=dict)
@@ -682,6 +692,8 @@ def differences(a: Reading, b: Reading) -> Differences:
     out.further |= len(cases) == 2 and len(set(_cases(a))) > len(set(_cases(b)))
     if a.subject and a.subject != b.subject:
         out.add(SUBJECT, *(w for w in a.entity_words(a.subject) if has(w) and not named(w, everywhere)))
+        kind = _listed_apart(a.entity_words(a.subject), b.entity_words(b.subject), passages) if b.subject else set()
+        out.further |= bool(kind) and not any(all(any(named(w, (k,)) for w in c.words) for k in kind) for c in b.claims)
     if a.actor and a.actor != b.actor:
         elsewhere = b.entity_words(b.actor) if b.actor else everywhere | b.text
         out.add(SUBJECT, *(w for w in a.entity_words(a.actor) if has(w) and not named(w, elsewhere)))
@@ -697,6 +709,20 @@ def differences(a: Reading, b: Reading) -> Differences:
 def _two_names(one: frozenset, other: frozenset, passages: Sequence[Passage]) -> bool:
     """Whether each of two names (or texts) has a word of the passage that the other does not have."""
     return all(any(not named(w, known) and any(p.has(w) for p in passages) for w in said) for said, known in ((one, other), (other, one)))
+
+
+def _listed_apart(one: frozenset, other: frozenset, passages: Sequence[Passage]) -> set[str]:
+    """The words by which a passage lists `one` side by side with `other`, although the name of the one is a part of the name of the
+    other: "in workrooms and in rooms under Annex 2", "fire doors and doors to the boiler room"."""
+    def calls(name: frozenset, word: str) -> bool:
+        return any(named(w, (word,)) for w in name)
+    for p in passages:
+        for short, long in p.kinds:
+            if short == long and calls(one, short) and calls(other, short) and any(p.has(w) for w in one ^ other):
+                return {w for w in one - other if p.has(w)} or {short}
+            if short != long and any(calls(a, short) and calls(b, long) and not calls(b, short) for a, b in ((one, other), (other, one))):
+                return {short if calls(one, short) else long}
+    return set()
 
 
 def _on_the_act(one: frozenset, other: frozenset, passages: Sequence[Passage]) -> bool:
@@ -956,7 +982,8 @@ def _one_name(kind: str, x, a: Reading, y, b: Reading, called: dict) -> bool:
             and not _two_names(mine, theirs, (a.passage, b.passage))
 
     if kind == "entity":
-        return a.entity_name(x) == b.entity_name(y) or one_thing(a.entity_words(x), b.entity_words(y))
+        mine, theirs = a.entity_words(x), b.entity_words(y)
+        return a.entity_name(x) == b.entity_name(y) or one_thing(mine, theirs) and not _listed_apart(mine, theirs, (a.passage, b.passage))
     if kind == "text":
         said, other = ((words(t), {*_numbers(t)}, _signals(t)) for t in (x, y))
         return said[1:] == other[1:] and (said[0] == other[0] or one_thing(said[0], other[0]))

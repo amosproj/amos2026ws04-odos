@@ -2,7 +2,7 @@
 
 The independent review found requirements that were kept, but only as another reading of a rule: one run had read the first
 half of a sentence, the next one the whole, and both named the same number. A number, a period, a fact, an object or a
-sentence in common does not say that the second half is stated. Kitchens, laboratories, museums, aircraft, drones, clinics
+sentence in common does not say that the second half is stated, nor does an object whose name is a part of another one's. Kitchens, laboratories, museums, aircraft, drones, clinics
 and their rules are invented."""
 
 from __future__ import annotations
@@ -20,12 +20,16 @@ from .records import document, f, op, q, quantity, yes_no
 
 ENTITIES = {name: {"label": name.capitalize()} for name in ("küche", "labor", "museum", "wand", "bauteil", "tor", "aircraft", "drone", "clinic", "controller", "pump", "tank")}
 ENTITIES = {name.replace("ü", "ue"): label for name, label in ENTITIES.items()}
+KINDS = {"werkraum": "Werkraum", "raum": "Raum", "raum_nach_anlage_2": "Raum nach Anlage 2 neben einem Werkraum", "fire_door": "fire door", "door": "door",
+         "tuer": "Tür", "brandschutztuer": "Brandschutztür", "vehicle": "vehicle", "motor_vehicle": "motor vehicle"}
+ENTITIES |= {name: {"label": label} for name, label in KINDS.items()}
 FACTS = {**yes_no(("kueche.gereinigt", "gereinigt"), ("kueche.reinigung_dokumentiert", "Reinigung dokumentiert"), ("kueche.beleuchtet", "beleuchtet"),
                   ("labor.probe_gekuehlt", "Probe gekühlt"), ("museum.brand", "Brand"), ("museum.stromausfall", "Stromausfall"), ("museum.geraeumt", "geräumt"),
                   ("museum.nachts", "nachts"), ("pump.inspected", "inspected"), ("pump.inspection_recorded", "inspection recorded"), ("pump.tested", "tested"),
                   ("pump.test_recorded", "test recorded"), ("drone.registered_within_14_days", "registered within 14 days"),
                   ("drone.registered_and_insured_within_14_days", "registered and insured within 14 days"), ("clinic.night", "at night"),
                   ("clinic.weekend", "at the weekend"), ("clinic.staffed", "staffed by a physician")),
+         **yes_no(*((f"{name}.freigehalten", "kept clear" if "door" in name or "vehicle" in name else "freigehalten") for name in KINDS)),
          "museum.anlass": {"label": "Anlass", "type": "enum", "values": ["Brand", "Stromausfall", "Hochwasser"]},
          **quantity("wand.dicke", "Dicke", "cm"), **quantity("bauteil.dicke_waende_und_decken", "Dicke der Wände und Decken", "cm"),
          **quantity("tor.abstand", "Abstand", "m"), **quantity("tor.abstand_zaun", "Abstand zum Zaun", "m"), **quantity("aircraft.retention", "retention period", "year"),
@@ -98,6 +102,15 @@ FURTHER = {
     "de: a further value": (FIRE, "museum", f("museum.geraeumt"), op("==", f("museum.anlass"), "Brand"), op("in", f("museum.anlass"), ["Brand", "Stromausfall"])),
     "en: a further condition": (DUTY, "clinic", f("clinic.staffed"), f("clinic.night"), op("or", f("clinic.weekend"), f("clinic.night"))),
 }
+# the same requirement for two objects the passage lists side by side, one of which has the name of the other in its own
+ROOMS = "Werkräume und Räume nach Anlage 2 sind freizuhalten."
+IN_ROOMS = "In Räumen nach Anlage 2 und in Werkräumen sind die Wege freizuhalten."
+DOORS = "Fire doors and doors to the boiler room shall be kept clear."
+OBJECTS = {
+    "de: the wider name later": (ROOMS, "werkraum", "raum"), "de: the wider name first": (ROOMS, "raum", "werkraum"),
+    "de: a label that names both": (IN_ROOMS, "werkraum", "raum_nach_anlage_2"), "de: a label that names both first": (IN_ROOMS, "raum_nach_anlage_2", "werkraum"),
+    "en: the wider name later": (DOORS, "fire_door", "door"), "en: the wider name first": (DOORS, "door", "fire_door"),
+}
 STATES = ("draft", "accepted", "edited", "rejected")
 
 
@@ -107,8 +120,13 @@ def rule(text, subject, require, when=None, name="r-1"):
             "review": {"status": "draft", "origin": "llm"}, **({"when": when} if when else {})}
 
 
+def about(text, thing, **more):
+    return {**rule(text, thing, f(f"{thing}.freigehalten"), **more), "subject": thing}
+
+
 PAIRS = {**{name: (text, rule(text, thing, one), rule(text, thing, more, name="r-2")) for name, (text, thing, one, more) in MORE.items()},
-         **{name: (text, rule(text, thing, then, one), rule(text, thing, then, more, name="r-2")) for name, (text, thing, then, one, more) in FURTHER.items()}}
+         **{name: (text, rule(text, thing, then, one), rule(text, thing, then, more, name="r-2")) for name, (text, thing, then, one, more) in FURTHER.items()},
+         **{name: (text, about(text, one), about(text, other, name="r-2")) for name, (text, one, other) in OBJECTS.items()}}
 
 
 def merged(text, previous, found, state="draft", run="a"):
@@ -168,7 +186,7 @@ def test_repeating_either_run_adds_nothing(name, state):
 
 
 @pytest.mark.parametrize("state", STATES)
-@pytest.mark.parametrize("name", [n for n in PAIRS if "act and its record" not in n])
+@pytest.mark.parametrize("name", [n for n in PAIRS if "act and its record" not in n and n not in OBJECTS])
 def test_a_later_run_that_leaves_something_out_adds_and_removes_nothing(name, state):
     text, less, more = PAIRS[name]
     assert merged(text, [more], [{**less, "id": "r-9"}], state)["rules"] == [more]
@@ -178,6 +196,9 @@ def test_a_later_run_that_leaves_something_out_adds_and_removes_nothing(name, st
 NIGHT = "Das Museum ist nachts und bei Brand zu räumen."
 GATE = "Zwischen Zaun und Tor ist ein Abstand von mindestens 2 m einzuhalten."
 OUTER = "The width of tanks, measured on the outer side, shall not exceed 4 m."
+BOTH_DOORS = "Brandschutztüren und Rauchschutztüren sind freizuhalten."
+FIRE_AND_SMOKE = "Fire doors and smoke doors shall be kept clear."
+MOTORS = "Motor vehicles shall be kept clear."
 KEPT = act("retain maintenance records and training certificates", **{"for": "P5Y"})
 ALTERNATIVES = {
     "de: a quantity by a more precise name": (GATE, rule(GATE, "tor", op(">=", f("tor.abstand"), q(2, "m"))), rule(GATE, "tor", op(">=", f("tor.abstand_zaun"), q(2, "m")))),
@@ -185,6 +206,9 @@ ALTERNATIVES = {
     "en: the period once more in words": (KEEP, rule(KEEP, "aircraft", KEPT), rule(KEEP, "aircraft", {**KEPT, "action": "retain maintenance records and training certificates for five years"})),
     "en: two acts in one text or each in its own": (KEEP, rule(KEEP, "aircraft", op("and", *(act(f"retain {x}", **{"for": "P5Y"}) for x in ("maintenance records", "training certificates")))),
                                                     rule(KEEP, "aircraft", KEPT)),
+    "de: an object by the name of its class": (BOTH_DOORS, about(BOTH_DOORS, "tuer"), about(BOTH_DOORS, "brandschutztuer")),
+    "en: an object by the name of its class": (FIRE_AND_SMOKE, about(FIRE_AND_SMOKE, "door"), about(FIRE_AND_SMOKE, "fire_door")),
+    "en: an object by a shorter name": (MOTORS, about(MOTORS, "motor_vehicle"), about(MOTORS, "vehicle")),
     "de: it always applies": (NIGHT, rule(NIGHT, "museum", f("museum.geraeumt"), op("or", f("museum.nachts"), f("museum.brand"))), rule(NIGHT, "museum", f("museum.geraeumt"))),
     "de: it applies when both hold": (NIGHT, rule(NIGHT, "museum", f("museum.geraeumt"), op("or", f("museum.nachts"), f("museum.brand"))),
                                       rule(NIGHT, "museum", f("museum.geraeumt"), op("and", f("museum.nachts"), f("museum.brand")))),
