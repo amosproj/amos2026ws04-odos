@@ -182,6 +182,11 @@ function ClassPicker({ name, entity, all, value, onChange }: {
 }) {
   const [query, setQuery] = useState("");
   const options = [...entity.alternatives, ...(entity.moreAlternatives ?? [])];
+  const selected = options.find(
+    (candidate) => candidate.classes.join(",") === value.join(",")
+  );
+  const directSupport = selected?.features?.directFactSupport;
+  const reachableSupport = selected?.features?.reachableFactSupport;
   const q = query.trim().toLowerCase();
   const matches = q ? all.filter((c) => c.id.toLowerCase().includes(q) || c.label.toLowerCase().includes(q)) : [];
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
@@ -193,7 +198,14 @@ function ClassPicker({ name, entity, all, value, onChange }: {
         {value.length > 0 && !options.some((a) => a.classes.join(",") === value.join(",")) && <option value={value.join(",")}>{value.join(", ")}</option>}
         {options.map((a) => <option key={a.via + a.classes.join(",")} value={a.classes.join(",")}>{a.via}{a.classes.length > 1 ? ` (${a.classes.length} classes)` : ""} – {rank(a.score)}</option>)}
       </select>
-      <details className="tm-class-search">
+        {directSupport !== undefined && reachableSupport !== undefined && (
+          <small className="muted">
+            Direct fact support: {rank(directSupport)}
+            {" · "}
+            Reachable fact support: {rank(reachableSupport)}
+          </small>
+        )}
+        <details className="tm-class-search">
         <summary>Search all {all.length} classes{value.length > 1 ? ` · ${value.length} chosen` : ""}</summary>
         <input type="search" value={query} placeholder="Class name" aria-label={`Search classes for ${name}`} onChange={(e) => setQuery(e.target.value)} />
         {value.length > 0 && <p className="muted">Chosen: {value.map((c) => <button key={c} type="button" className="btn small" onClick={() => toggle(c)}

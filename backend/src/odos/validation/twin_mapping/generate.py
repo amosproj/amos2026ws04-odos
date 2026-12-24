@@ -965,6 +965,7 @@ class Generator:
             # person did say that the term and the class belong together: evidence for the class, as strong as its name
             hinted = {h.get("class"): h for h in (self.anchors.hints.get(name, []) if self.anchors else []) if h.get("class")}
             for c in classes:
+                candidate_classes = self.class_set(c)
                 names, doc = texts[c]
                 lex = Scorer.lexical(left, names, doc, weight)
                 sem = self.scorer.semantic(left, names, doc, pool, words_in_doc=False)
@@ -972,11 +973,51 @@ class Generator:
                 name_ev = lex if sem is None else 0.85 * max(lex, sem) + 0.15 * min(lex, sem)
                 if c in hinted:
                     name_ev = max(name_ev, HINT_EVIDENCE)
-                support = self.support(name, own, incoming, self.class_set(c), assigned) if own or incoming else None
+
+                support = (
+                    self.support(name, own, incoming, candidate_classes, assigned)
+                    if own or incoming
+                    else None
+                )
+
+                # Diagnostic evidence only: preserve the existing support score
+                # and candidate ranking. Use the same class as support().
+                support_class = candidate_classes[0]
+                direct_fact_support = (
+                    sum(self._fits(need, support_class, assigned, max_hops=0) for need in own)
+                    / len(own)
+                    if own else None
+                )
+                reachable_fact_support = (
+                    support
+                    if own and not incoming
+                    else (
+                        sum(
+                            self._fits(need, support_class, assigned, max_hops=1)
+                            for need in own
+                        ) / len(own)
+                        if own else None
+                    )
+                )
+
                 score = name_ev if support is None else 0.5 * name_ev + 0.5 * support
-                feats = {"lexical": lex, **({"semantic": sem} if sem is not None else {}),
-                         **({"support": support} if support is not None else {}), **({"ontologyHint": 1.0} if c in hinted else {})}
-                scored.append({"classes": self.class_set(c), "via": c, "score": score, "features": feats,
+
+                feats = {
+                    "lexical": lex,
+                    **({"semantic": sem} if sem is not None else {}),
+                    **({"support": support} if support is not None else {}),
+                    **(
+                        {"directFactSupport": direct_fact_support}
+                        if direct_fact_support is not None else {}
+                    ),
+                    **(
+                        {"reachableFactSupport": reachable_fact_support}
+                        if reachable_fact_support is not None else {}
+                    ),
+                    **({"ontologyHint": 1.0} if c in hinted else {}),
+                }
+
+                scored.append({"classes": candidate_classes, "via": c, "score": score, "features": feats,
                                **({"hint": hinted[c]} if c in hinted else {})})
             scored.sort(key=lambda s: (-round(s["score"], 6), -len(s["classes"]), s["via"]))  # ties: the wider class set
             out[name] = scored
@@ -1150,7 +1191,7 @@ class Generator:
             listed = [{"classes": s["classes"], "via": s["via"], "score": round(s["score"], 4),
                        "features": {k: round(v, 4) for k, v in s["features"].items()}} for s in ss]
             info[name]["alternatives"] = listed[:5]
-            info[name]["moreAlternatives"] = [{k: a[k] for k in ("classes", "via", "score")} for a in listed[5:40]]
+            info[name]["moreAlternatives"] = listed[5:40]
         return assigned, info
 
 

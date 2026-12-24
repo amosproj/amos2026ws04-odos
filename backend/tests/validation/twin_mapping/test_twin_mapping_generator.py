@@ -1158,3 +1158,321 @@ def test_prefixed_numeric_enum_competing_with_exact_values():
 
     binding = compile_mapping(mapping)
     assert "site.x" not in binding.facts
+
+def test_entity_candidates_explain_direct_and_reachable_support():
+    rules = {
+        "schemaVersion": "3.0",
+        "document": {"id": "t"},
+        "entities": {
+            "device": {"label": "Device"},
+            "guide": {"label": "Guide"},
+        },
+        "facts": {
+            "device.guides": {
+                "label": "Guides",
+                "type": "collection",
+                "items": "guide",
+            },
+        },
+        "rules": [{
+            "id": "r1",
+            "type": "requirement",
+            "modality": "must",
+            "subject": "device",
+            "src": ["t"],
+            "require": {
+                "op": ">=",
+                "args": [{
+                    "op": "count",
+                    "over": "device.guides",
+                    "as": "$item",
+                    "args": [True],
+                }, 1],
+            },
+        }],
+    }
+
+    schema = [
+        {"@type": "@context", "@base": "b/", "@schema": "s#"},
+        {
+            "@type": "Class",
+            "@id": "Unit",
+            "@documentation": {
+                "@comment": "Device used for operation",
+            },
+            "manual": "Guide",
+            "certificate": "Certificate",
+        },
+        {
+            "@type": "Class",
+            "@id": "Certificate",
+            "@documentation": {
+                "@comment": "Device certificate",
+            },
+        },
+        {"@type": "Class", "@id": "Guide"},
+    ]
+
+    twin = [
+        {
+            "@type": "Unit",
+            "@id": "Unit/1",
+            "manual": "Guide/1",
+            "certificate": "Certificate/1",
+        },
+        {
+            "@type": "Certificate",
+            "@id": "Certificate/1",
+        },
+        {
+            "@type": "Guide",
+            "@id": "Guide/1",
+        },
+    ]
+
+    mapping, proposal = generate(
+        rules,
+        twin,
+        schema,
+        entity_classes={"guide": ["Guide"]},
+    )
+
+    entity = proposal["entities"]["device"]
+    candidates = {
+        candidate["via"]: candidate["features"]
+        for candidate in entity["alternatives"]
+    }
+
+    direct = candidates["Unit"]
+    indirect = candidates["Certificate"]
+
+    assert direct["directFactSupport"] > 0
+    assert indirect["directFactSupport"] == 0
+    assert indirect["reachableFactSupport"] > 0
+
+    assert entity["alternatives"][0]["via"] == "Unit"
+    assert entity["status"] == "ambiguous"
+    assert not mapping["reviews"]
+
+def test_entity_fact_support_uses_first_class_of_candidate_set():
+    """Diagnostics use the same first candidate class as support()."""
+    rules = {
+        "schemaVersion": "3.0",
+        "document": {"id": "test"},
+        "entities": {"access": {"label": "Access"}},
+        "facts": {
+            "access.width": {
+                "label": "width",
+                "type": "quantity",
+                "unit": "mm",
+            }
+        },
+        "rules": [{
+            "id": "r1",
+            "type": "requirement",
+            "modality": "must",
+            "subject": "access",
+            "src": ["test"],
+            "require": {
+                "op": ">=",
+                "args": [
+                    {"fact": "access.width"},
+                    {"value": 700, "unit": "mm"},
+                ],
+            },
+        }],
+    }
+
+    schema = [
+        {"@type": "@context", "@base": "b/", "@schema": "s#"},
+        {"@type": "Class", "@id": "Asset"},
+        {
+            "@type": "Class",
+            "@id": "Stair",
+            "@inherits": "Asset",
+            "width_mm": "xsd:decimal",
+        },
+    ]
+
+    twin = [
+        {
+            "@type": "Asset",
+            "@id": "Asset/1",
+        },
+        {
+            "@type": "Stair",
+            "@id": "Stair/1",
+            "width_mm": 800,
+        },
+    ]
+
+    _, proposal = generate(rules, twin, schema)
+
+    candidates = {
+        candidate["via"]: candidate
+        for candidate in proposal["entities"]["access"]["alternatives"]
+    }
+
+    parent = candidates["Asset"]
+    child = candidates["Stair"]
+
+    assert parent["classes"][0] == "Asset"
+    assert "Stair" in parent["classes"]
+
+    # The parent candidate must not borrow direct evidence
+    # exclusively present on its subclass.
+    assert parent["features"]["directFactSupport"] == 0
+
+    # The subclass has the required width property.
+    assert child["features"]["directFactSupport"] > 0
+
+def test_entity_without_own_facts_omits_fact_support_diagnostics():
+    """An entity with no own facts must not show misleading 0%."""
+    rules = {
+        "schemaVersion": "3.0",
+        "document": {"id": "test"},
+        "entities": {
+            "device": {"label": "Device"},
+            "guide": {"label": "Guide"},
+        },
+        "facts": {
+            "device.guides": {
+                "label": "Guides",
+                "type": "collection",
+                "items": "guide",
+            },
+        },
+        "rules": [{
+            "id": "r1",
+            "type": "requirement",
+            "modality": "must",
+            "subject": "device",
+            "src": ["test"],
+            "require": {
+                "op": ">=",
+                "args": [{
+                    "op": "count",
+                    "over": "device.guides",
+                    "as": "$item",
+                    "args": [True],
+                }, 1],
+            },
+        }],
+    }
+
+    schema = [
+        {"@type": "@context", "@base": "b/", "@schema": "s#"},
+        {
+            "@type": "Class",
+            "@id": "Device",
+            "manual": "Guide",
+        },
+        {"@type": "Class", "@id": "Guide"},
+    ]
+
+    twin = [
+        {
+            "@type": "Device",
+            "@id": "Device/1",
+            "manual": "Guide/1",
+        },
+        {"@type": "Guide", "@id": "Guide/1"},
+    ]
+
+    _, proposal = generate(rules, twin, schema)
+
+    guide = proposal["entities"]["guide"]
+
+    assert guide["alternatives"]
+
+    for candidate in guide["alternatives"]:
+        features = candidate["features"]
+        assert "directFactSupport" not in features
+        assert "reachableFactSupport" not in features
+
+def test_additional_entity_candidates_keep_fact_support_diagnostics():
+    """Candidates beyond the top five retain their support diagnostics."""
+    rules = {
+        "schemaVersion": "3.0",
+        "document": {"id": "test"},
+        "entities": {
+            "access": {"label": "Access"},
+        },
+        "facts": {
+            "access.width": {
+                "label": "width",
+                "type": "quantity",
+                "unit": "mm",
+            },
+        },
+        "rules": [{
+            "id": "r1",
+            "type": "requirement",
+            "modality": "must",
+            "subject": "access",
+            "src": ["test"],
+            "require": {
+                "op": ">=",
+                "args": [
+                    {"fact": "access.width"},
+                    {"value": 700, "unit": "mm"},
+                ],
+            },
+        }],
+    }
+
+    # Seven independent candidate classes force moreAlternatives
+    # to contain candidates beyond the first five.
+    schema = [
+        {"@type": "@context", "@base": "b/", "@schema": "s#"},
+        *[
+            {
+                "@type": "Class",
+                "@id": f"AccessType{i}",
+                "width_mm": "xsd:decimal",
+            }
+            for i in range(7)
+        ],
+    ]
+
+    twin = [
+        {
+            "@type": f"AccessType{i}",
+            "@id": f"AccessType{i}/1",
+            "width_mm": 800 + i,
+        }
+        for i in range(7)
+    ]
+
+    mapping, proposal = generate(rules, twin, schema)
+
+    entity = proposal["entities"]["access"]
+    ranked = entity["alternatives"]
+    additional = entity["moreAlternatives"]
+
+    assert len(ranked) == 5
+    assert len(additional) == 2
+
+    # The backend must preserve already calculated diagnostics
+    # for candidates outside the first five.
+    for candidate in additional:
+        features = candidate["features"]
+
+        assert isinstance(features["directFactSupport"], (int, float))
+        assert isinstance(features["reachableFactSupport"], (int, float))
+        assert features["directFactSupport"] > 0
+        assert features["reachableFactSupport"] >= features["directFactSupport"]
+
+    # All available candidates are ordered by ranking score.
+    all_candidates = ranked + additional
+    assert all_candidates == sorted(
+        all_candidates,
+        key=lambda c: (
+            -round(c["score"], 6),
+            -len(c["classes"]),
+            c["via"],
+        ),
+    )
+
+    # Generating proposals must not confirm any mapping.
+    assert not mapping["reviews"]
