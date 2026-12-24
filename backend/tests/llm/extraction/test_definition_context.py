@@ -279,6 +279,7 @@ def test_a_long_definition_is_whole_while_there_is_room_and_never_cut_without_a_
     assert f"{40 - shown} of the" in entry["incomplete"]
     [finding] = [f for f in findings if f.get("context") == "definition"]
     assert finding["status"] == "shortened" and finding["reason"] == entry["incomplete"]
+    assert "`incomplete`" in prompt.CONTEXT_NOTE and "`appliesTo`" in prompt.CONTEXT_NOTE
 
 
 STANDARD = {"schemaVersion": "2.0", "id": "norm", "title": "Erfundene Norm für Rührwerke", "documentType": "technical_standard", "language": "de",

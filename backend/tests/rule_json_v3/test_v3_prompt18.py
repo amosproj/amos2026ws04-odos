@@ -126,7 +126,7 @@ def test_enums_of_one_term_share_their_values_and_other_enums_do_not():
 
 
 def test_prompt_18_names_the_four_structures_with_invented_examples():
-    assert prompt.PROMPT_VERSION == "20"
+    assert prompt.PROMPT_VERSION == "21"
     for phrase in ("`replace` exception of that requirement", "which kind of the demanded object", "every value the document names",
                    "`cases` without `else`", "never a bare `akku.ladezustand`"):
         assert phrase in prompt.INSTRUCTIONS
