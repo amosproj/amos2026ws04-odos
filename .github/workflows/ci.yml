@@ -195,7 +195,7 @@ jobs:
         env:
           TIME_LIMIT: '600'  # seconds
         run: |
-          trap '[ $((SECONDS * 2)) -lt "$TIME_LIMIT" ] || echo "::warning title=Backend tests are getting slow::They took $SECONDS s of the $TIME_LIMIT s they may take. See Documentation/ci.md, Caching and run time."' EXIT
+          trap '[ $((SECONDS * 3)) -lt $((TIME_LIMIT * 2)) ] || echo "::warning title=Backend tests are getting slow::They took $SECONDS s of the $TIME_LIMIT s they may take. See Documentation/ci.md, Caching and run time."' EXIT
           pytest -m "not slow and not postgres" \
             --numprocesses=logical --dist=worksteal \
             --timeout=120 --session-timeout="$TIME_LIMIT" --durations=20 \

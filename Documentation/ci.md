@@ -185,13 +185,13 @@ npm run test:coverage
 
 GitHub's hosted runners differ in speed by a factor of two, so a run that needs most of its time limit fails on the next slow
 runner. On 24 December 2026 `develop` was cancelled at 20 minutes that way, although the same tests had passed in the pull
-request, in 18 minutes. Since then:
+request, in 18 minutes. The remaining tests now take 160 to 200 s, an estimated 290 s on the slowest runners. The limits:
 
 | Limit | Database tests | Remaining tests | What happens |
 |---|---|---|---|
 | One test (`--timeout`) | 60 s | 120 s | the test fails with the stack of every thread, the others go on |
 | The step (`--session-timeout`) | 180 s | 600 s | pytest stops, lists the slowest tests and fails |
-| Half of the step's limit | | 300 s | the run passes with the warning "Backend tests are getting slow" |
+| Two thirds of the step's limit | | 400 s | the run passes with the warning "Backend tests are getting slow" |
 | The job (`timeout-minutes`) | 20 min | | GitHub cancels the job, and the CI gate fails |
 
 On that warning, look at the list of the slowest tests at the end of the step and at the processor that the step "Install
