@@ -92,7 +92,7 @@ export interface EntityProposal {
   note: string | null;
   conflicts?: string[];
   alternatives: { classes: string[]; via: string; score: number; features: Record<string, number> }[];
-  moreAlternatives?: { classes: string[]; via: string; score: number }[];
+  moreAlternatives?: { classes: string[]; via: string; score: number, features?: Record<string, number> }[];
   sharedWith?: string[];
   /** a reviewed ontology mapping preselected these classes; the entity still needs the user's confirmation */
   anchor?: EntityAnchor;

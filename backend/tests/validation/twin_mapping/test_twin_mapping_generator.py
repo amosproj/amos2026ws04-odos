@@ -1389,3 +1389,90 @@ def test_entity_without_own_facts_omits_fact_support_diagnostics():
         features = candidate["features"]
         assert "directFactSupport" not in features
         assert "reachableFactSupport" not in features
+
+def test_additional_entity_candidates_keep_fact_support_diagnostics():
+    """Candidates beyond the top five retain their support diagnostics."""
+    rules = {
+        "schemaVersion": "3.0",
+        "document": {"id": "test"},
+        "entities": {
+            "access": {"label": "Access"},
+        },
+        "facts": {
+            "access.width": {
+                "label": "width",
+                "type": "quantity",
+                "unit": "mm",
+            },
+        },
+        "rules": [{
+            "id": "r1",
+            "type": "requirement",
+            "modality": "must",
+            "subject": "access",
+            "src": ["test"],
+            "require": {
+                "op": ">=",
+                "args": [
+                    {"fact": "access.width"},
+                    {"value": 700, "unit": "mm"},
+                ],
+            },
+        }],
+    }
+
+    # Seven independent candidate classes force moreAlternatives
+    # to contain candidates beyond the first five.
+    schema = [
+        {"@type": "@context", "@base": "b/", "@schema": "s#"},
+        *[
+            {
+                "@type": "Class",
+                "@id": f"AccessType{i}",
+                "width_mm": "xsd:decimal",
+            }
+            for i in range(7)
+        ],
+    ]
+
+    twin = [
+        {
+            "@type": f"AccessType{i}",
+            "@id": f"AccessType{i}/1",
+            "width_mm": 800 + i,
+        }
+        for i in range(7)
+    ]
+
+    mapping, proposal = generate(rules, twin, schema)
+
+    entity = proposal["entities"]["access"]
+    ranked = entity["alternatives"]
+    additional = entity["moreAlternatives"]
+
+    assert len(ranked) == 5
+    assert len(additional) == 2
+
+    # The backend must preserve already calculated diagnostics
+    # for candidates outside the first five.
+    for candidate in additional:
+        features = candidate["features"]
+
+        assert isinstance(features["directFactSupport"], (int, float))
+        assert isinstance(features["reachableFactSupport"], (int, float))
+        assert features["directFactSupport"] > 0
+        assert features["reachableFactSupport"] >= features["directFactSupport"]
+
+    # All available candidates are ordered by ranking score.
+    all_candidates = ranked + additional
+    assert all_candidates == sorted(
+        all_candidates,
+        key=lambda c: (
+            -round(c["score"], 6),
+            -len(c["classes"]),
+            c["via"],
+        ),
+    )
+
+    # Generating proposals must not confirm any mapping.
+    assert not mapping["reviews"]

@@ -79,6 +79,49 @@ async function setup(onUse = vi.fn(), schema: File | null = null) {
 }
 
 describe("mapping proposals", () => {
+  it("shows diagnostics for additional entity candidates without confirming them", async () => {
+    const cable = GENERATED.proposal.entities.cable;
+    const original = cable.moreAlternatives;
+
+    cable.moreAlternatives = [
+      {
+        classes: ["ReserveClass"],
+        via: "ReserveClass",
+        score: 0.2,
+        features: {
+          directFactSupport: 0.25,
+          reachableFactSupport: 0.75,
+        },
+      },
+    ];
+
+    try {
+      await setup();
+
+      const picker = container.querySelector(
+        'select[aria-label="Classes for cable"]'
+      ) as HTMLSelectElement;
+
+      const row = picker.closest("tr")!;
+
+      await act(async () => {
+        picker.value = "ReserveClass";
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      expect(row.textContent).toContain("Direct fact support: 0.25");
+      expect(row.textContent).toContain("Reachable fact support: 0.75");
+
+      const confirm = [...row.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Confirm"
+      );
+
+      expect(confirm?.getAttribute("aria-pressed")).toBe("false");
+    } finally {
+      cable.moreAlternatives = original;
+    }
+  });
+
   it("does not show misleading 0% support when an entity has no own facts", async () => {
     await setup();
 
@@ -110,7 +153,7 @@ describe("mapping proposals", () => {
     expect(confirm?.getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("explains direct and reachable support for the selected entity class", async () => {
+  it("explains weighted fact-support scores without treating them as coverage percentages", async () => {
     await setup();
 
     const picker = container.querySelector(
@@ -119,34 +162,34 @@ describe("mapping proposals", () => {
 
     expect(picker).not.toBeNull();
 
-    // Initial candidate: Leitung
-    expect(container.textContent).toContain(
-      "Direct fact support: 80%"
-    );
-    expect(container.textContent).toContain(
-      "Reachable fact support: 90%"
-    );
+    const row = picker.closest("tr")!;
+    expect(row.textContent).toContain("Direct fact support: 0.80");
+    expect(row.textContent).toContain("Reachable fact support: 0.90");
 
-    // Select another candidate without confirming it.
+    // Weighted support scores must never be shown as coverage percentages.
+    expect(row.textContent).not.toContain("80%");
+    expect(row.textContent).not.toContain("90%");
+
+    // The confirmation message must not be embedded in the score display.
+    expect(row.textContent).not.toContain("Reviewer confirmation required");
+
+    // Switch to the alternative candidate.
     await act(async () => {
       picker.value = "Stromkreis";
       picker.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
-    expect(container.textContent).toContain(
-      "Direct fact support: 0%"
-    );
-    expect(container.textContent).toContain(
-      "Reachable fact support: 60%"
-    );
+    expect(row.textContent).toContain("Direct fact support: 0.00");
+    expect(row.textContent).toContain("Reachable fact support: 0.60");
+    expect(row.textContent).not.toContain("0%");
 
     // Selection alone must not confirm the mapping.
-    const row = picker.closest("tr")!;
     const confirm = [...row.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Confirm"
-    )!;
+      (button) => button.textContent?.trim() === "Confirm"
+    );
 
-    expect(confirm.getAttribute("aria-pressed")).toBe("false");
+    expect(confirm).toBeDefined();
+    expect(confirm?.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("generates proposals and shows status, evidence and missing data", async () => {

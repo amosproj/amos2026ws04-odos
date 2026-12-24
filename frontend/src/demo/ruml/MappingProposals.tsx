@@ -178,7 +178,7 @@ function ClassPicker({ name, entity, all, value, onChange }: {
 }) {
   const [query, setQuery] = useState("");
   const options = [...entity.alternatives, ...(entity.moreAlternatives ?? [])];
-  const selected = entity.alternatives.find(
+  const selected = options.find(
     (candidate) => candidate.classes.join(",") === value.join(",")
   );
   const directSupport = selected?.features?.directFactSupport;
@@ -196,10 +196,9 @@ function ClassPicker({ name, entity, all, value, onChange }: {
       </select>
         {directSupport !== undefined && reachableSupport !== undefined && (
           <small className="muted">
-            Direct fact support: {Math.round(directSupport * 100)}%
+            Direct fact support: {rank(directSupport)}
             {" · "}
-            Reachable fact support: {Math.round(reachableSupport * 100)}%
-            {" · Reviewer confirmation required"}
+            Reachable fact support: {rank(reachableSupport)}
           </small>
         )}
         <details className="tm-class-search">
