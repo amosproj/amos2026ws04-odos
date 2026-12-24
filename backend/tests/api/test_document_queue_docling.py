@@ -33,7 +33,8 @@ REAL_POPEN = subprocess.Popen
 CHILD = """
 import json, os, pathlib, signal, sys, time
 pdf, out, result = (pathlib.Path(a) for a in sys.argv[1:4])
-(out / "child.pid").write_text(str(os.getpid()))
+(out / "child.pid.new").write_text(str(os.getpid()))
+(out / "child.pid.new").replace(out / "child.pid")  # in one step: a test that sees the file can read the pid
 if b"oom" in pdf.read_bytes():
     os.kill(os.getpid(), signal.SIGKILL)
 deadline = time.monotonic() + 20
