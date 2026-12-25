@@ -145,3 +145,130 @@ def test_every_constant_a_fact_is_compared_with_is_part_of_its_demand_also_the_f
                  {"op": ">", "args": [{"fact": "tor.schliesszeit"}, {"value": 0, "unit": "s"}]},
                  {"op": "<=", "args": [{"fact": "tor.schliesszeit"}, {"value": 5, "unit": "s"}]}]}}]}
     assert analyse(rules).facts["tor.schliesszeit"].constants == [("0", "s"), ("5", "s")]
+
+
+def test_other_property_ignores_generic_obligation_modifier():
+    """A generic 'required' adjective must not redirect a documentation fact."""
+    from types import SimpleNamespace
+
+    from odos.validation.twin_mapping.generate import Generator
+
+    sim = SimpleNamespace(
+        aligned_calibration=SimpleNamespace(related=0.7),
+        word_cover=lambda phrase, context: [
+            (
+                "erforderlichen",
+                0.95 if "required documents" in context else 0.0,
+            )
+        ],
+    )
+
+    generator = object.__new__(Generator)
+    generator.scorer = SimpleNamespace(sim=sim)
+    generator._fact_class = {
+        "ped.documentation_created": "PressureVessel"
+    }
+    generator.demand = SimpleNamespace(
+        entities={
+            "ped": SimpleNamespace(label="Pressure Vessel")
+        }
+    )
+    generator.class_texts = lambda cls: (["Pressure Vessel"], [])
+    generator.paths = SimpleNamespace(
+        from_class=lambda cls: [
+            SimpleNamespace(
+                path=[
+                    "manufacturer",
+                    "technicalDocumentationCreatedPerAnnexIII",
+                ]
+            ),
+            SimpleNamespace(
+                path=[
+                    "accompanyingDocuments",
+                    "requiredDocumentsAccompanyEquipment",
+                ]
+            ),
+        ]
+    )
+    generator._step_docs = lambda cls, value: []
+
+    need = FactNeed(
+        name="ped.documentation_created",
+        entity="ped",
+        label=(
+            "Hersteller erstellen die erforderlichen technischen "
+            "Unterlagen gemaess Anhang III"
+        ),
+        type="boolean",
+    )
+
+    best = SimpleNamespace(
+        value={
+            "path": [
+                "manufacturer",
+                "technicalDocumentationCreatedPerAnnexIII",
+            ]
+        }
+    )
+
+    assert generator.other_property(need, best) is None
+
+
+def test_height_reference_frame_is_not_guessed_from_absolute_elevations():
+    """Semantic similarity cannot select one elevation as an unspecified relative height."""
+    from types import SimpleNamespace
+    from odos.validation.twin_mapping.generate import Generator
+
+    generator = object.__new__(Generator)
+    generator.scorer = SimpleNamespace(sim=object())
+    generator.other_property = lambda need, candidate: None
+    generator._classify = lambda need, candidates: (
+        "proposed", "one candidate leads", candidates[0]
+    )
+
+    top = SimpleNamespace(
+        kind="direct", hops=0, evidence=0.901,
+        value={"path": ["top_elevation_mm"], "unit": "mm"},
+    )
+    surface = SimpleNamespace(
+        kind="direct", hops=0, evidence=0.7556,
+        value={"path": ["standing_surface_elevation_mm"], "unit": "mm"},
+    )
+
+    relative = FactNeed(
+        name="rail.height", entity="rail",
+        label="Guard height", type="quantity", unit="mm",
+    )
+
+    status, reason, chosen = generator.classify(relative, [top, surface])
+    assert status == "unresolved" and chosen is None
+    assert "reference-frame difference" in reason
+
+    # An explicitly datum-referenced fact is not silently suppressed.
+    absolute = FactNeed(
+        name="rail.top_elevation", entity="rail",
+        label="Top elevation above datum", type="quantity", unit="mm",
+    )
+    status, _, chosen = generator.classify(absolute, [top, surface])
+    assert status == "proposed" and chosen is top
+
+    # Unrelated measurements are not mistaken for competing elevations.
+    width = SimpleNamespace(
+        kind="direct", hops=0, evidence=0.8,
+        value={"path": ["clear_width_mm"], "unit": "mm"},
+    )
+    status, _, chosen = generator.classify(relative, [top, width])
+    assert status == "proposed" and chosen is top
+
+    # Lexical-only matching retains its previous classification.
+    generator.scorer = SimpleNamespace(sim=None)
+    status, _, chosen = generator.classify(relative, [top, surface])
+    assert status == "proposed" and chosen is top
+
+    # An ambiguous result should not preselect the wrong reference level.
+    generator.scorer = SimpleNamespace(sim=object())
+    generator._classify = lambda need, candidates: (
+        "ambiguous", "close candidates", candidates[0]
+    )
+    status, _, chosen = generator.classify(relative, [top, surface])
+    assert status == "ambiguous" and chosen is None

@@ -301,6 +301,36 @@ model, candidates with evidence and gate results, coverage). The generator never
   `paraphrase-multilingual-MiniLM-L12-v2`, `multilingual-e5-small`), `safetensors` only, never downloaded, no remote code, no new Python dependency. The similarity is a ranking score from 0 to 1, shown as a plain number.
 * **Reproducibility:** generation is a pure function of rule set, twin, schema and configuration (same output under any `PYTHONHASHSEED`, input order and concurrency; inputs not modified).
 
+#### 5.3.1 Mapping-quality improvements and evaluation (Issue #195, 2026-12-25)
+
+The deterministic twin-mapping generator was evaluated against reviewed mappings, synthetic regression cases, and extracted regulatory rules paired with Digital Twins. All generated entries remain proposals requiring human confirmation; no automatic suggestion is used directly to decide compliance.
+
+**Changes evaluated:**
+- Reduced false entity matches caused by weak shared prefixes and incomplete compound-name overlap, without hardcoding domain-specific entity names.
+- Withheld weak relational and derived-boolean suggestions where structural compatibility or partial name overlap did not establish the fact's meaning.
+- Allowed strongly supported direct numeric readings with verified units to lead competing candidates.
+- Prevented a relation or collection fact from being confidently proposed when its target entity has an ambiguous class assignment. Candidates remain available for review.
+
+**Evaluation results (deterministic fallback, without the optional embedding model):**
+
+| Evaluation | Result |
+| --- | --- |
+| Seven reviewed fixture datasets | 16/36 correct entity top-1 mappings; 0 wrong entity suggestions |
+| Fact mappings across those datasets | 30/104 correct top-1 readings, up from 29/104 before the quality changes |
+| Remaining benchmark mismatch | 1, in `fts1-twin03` |
+| Twin-mapping regression suite | 281 passed, 9 skipped, 0 failed |
+| Real MBO extraction with school Digital Twin | Five previously observed incorrect entity matches withheld; `gebaeude` still maps to `Gebaeude` |
+| MBO required fact readings | 105 total: 83 `entity_unresolved`, 22 `unresolved`, 0 proposed |
+| Machinery Regulation with industrial-robot Twin | 20 required facts: 2 ambiguous, 5 `entity_unresolved`, 13 unresolved, 0 proposed |
+
+The Machinery/Robot case exposed a dependent relation incorrectly suggested as `assembly_instructions` because its target entity, `eu_einbauerklarung`, was tentatively assigned to `AssemblyInstructions`. The ambiguity safeguard now withholds the relation. Its correct class candidate, `IncorporationDeclaration`, remains available for review. Greedy entity assignment and low cross-language coverage are not solved by this change.
+
+The remaining `fts1-twin03` mismatch is `passage.double_barrier`: the generator proposes an open-world `exists` reading, while the reviewed mapping uses closed-world `present` under accepted assumption `A-2`. The generator cannot safely infer that omission means false from an optional reference alone. This is a reviewer-dependent semantic decision, not grounds for globally replacing `exists` with `present`.
+
+A separate synthetic MBO validation exercised manually confirmed mappings through the RUML engine: 7 objects produced 2 compliant, 2 non-compliant, 1 needs-review, and 2 not-applicable results. This verifies the controlled validation workflow, not the accuracy of automatic mapping selection.
+
+**Limitations:** Automatic coverage remains low on several real and cross-language datasets. The source extractions are not independently validated legal ground truth. These measurements describe the tested fixtures and must not be interpreted as general production accuracy or legal-compliance certification. The nine skipped tests require a configured local RUML CLI or an optional pinned semantic model.
+
 ### 5.4 The optional assistant and the review step
 
 * **Assistant (`assist.py`).** Off by default. The request field `assistant` is `off` (default), `dry-run` (builds every request, estimates tokens and cost, sends nothing; always allowed) or `on` (needs the operator's

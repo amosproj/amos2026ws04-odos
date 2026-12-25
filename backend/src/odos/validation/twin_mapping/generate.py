@@ -41,6 +41,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
+from difflib import SequenceMatcher
 
 from odos.rule_json import units
 from odos.validation.ruml.mapping import check_mapping, parse_mapping
@@ -967,18 +968,78 @@ class Generator:
             for c in classes:
                 candidate_classes = self.class_set(c)
                 names, doc = texts[c]
-                lex = Scorer.lexical(left, names, doc, weight)
-                sem = self.scorer.semantic(left, names, doc, pool, words_in_doc=False)
-                # the stronger signal counts, agreement of both breaks ties (a model saturates on near-synonyms)
-                name_ev = lex if sem is None else 0.85 * max(lex, sem) + 0.15 * min(lex, sem)
-                if c in hinted:
-                    name_ev = max(name_ev, HINT_EVIDENCE)
-
                 support = (
                     self.support(name, own, incoming, candidate_classes, assigned)
-                    if own or incoming
-                    else None
+                    if own or incoming else None
                 )
+
+                lex = Scorer.lexical(left, names, doc, weight)
+                if support is None or support < 0.20:
+                    query_stems = frozenset().union(
+                        *(stems(t) for t in left)
+                    )
+                    class_stems = frozenset().union(
+                        *(stems(t) for t in [*names, doc])
+                    )
+
+                    exact_identifier = any(
+                        fold(left[0]).replace(" ", "")
+                        == fold(n).replace(" ", "")
+                        for n in names
+                    )
+
+                    if query_stems and not exact_identifier:
+                        shared_stems = query_stems & class_stems
+
+                        total = sum(
+                            weight.get(s, 1.0)
+                            for s in query_stems
+                        )
+                        matched = sum(
+                            weight.get(s, 1.0)
+                            for s in shared_stems
+                        )
+                        lex *= matched / total
+
+                        # A single shared five-character prefix is
+                        # not enough evidence of equal meaning.
+                        if len(shared_stems) == 1:
+                            shared = next(iter(shared_stems))
+
+                            source_words = {
+                                w
+                                for text in left
+                                for w in words(text)
+                                if shared in stems(w)
+                            }
+                            target_words = {
+                                w
+                                for text in [*names, doc]
+                                for w in words(text)
+                                if shared in stems(w)
+                            }
+
+                            word_similarity = max(
+                                (
+                                    SequenceMatcher(
+                                        None, source, target
+                                    ).ratio()
+                                    for source in source_words
+                                    for target in target_words
+                                ),
+                                default=0.0,
+                            )
+                            lex *= word_similarity
+
+                sem = self.scorer.semantic(
+                    left, names, doc, pool, words_in_doc=False
+                )
+                name_ev = (
+                    lex if sem is None
+                    else 0.85 * max(lex, sem) + 0.15 * min(lex, sem)
+                )
+                if c in hinted:
+                    name_ev = max(name_ev, HINT_EVIDENCE)
 
                 # Diagnostic evidence only: preserve the existing support score
                 # and candidate ranking. Use the same class as support().
@@ -1392,6 +1453,19 @@ class Generator:
         mine, theirs = dict(sim.word_cover(text, own)), dict(sim.word_cover(text, subject))
         own_stems = stems(own)
         for word, covered in mine.items():
+            # Generic obligation modifiers do not identify a distinct
+            # property. For example, "erforderlichen" (required) must
+            # not redirect "technical documentation created" to
+            # "required documents accompany equipment".
+            # Keep these words in ordinary matching; ignore them only
+            # when checking whether another property carries a missing
+            # qualifier.
+            if any(
+                token.startswith("erforderlich")
+                or token in {"required", "necessary", "notwendig"}
+                for token in words(word)
+            ):
+                continue
             if theirs.get(word, 0.0) >= owned or stems(word) & own_stems:
                 continue
             other, score = max(((o, dict(sim.word_cover(word, o)).get(word, 0.0)) for o in others),
@@ -1413,8 +1487,69 @@ class Generator:
         path = [s for s in value.get("path", []) if isinstance(s, str)]
         return [pi.prop.doc for pi in self.paths.from_class(cls) if pi.path == path and pi.prop and pi.prop.doc]
 
+    @staticmethod
+    def _height_reference_conflict(need: FactNeed, best: Candidate, cands: list[Candidate]) -> bool:
+        """Do not confuse an unspecified relative height with one of two absolute elevations.
+
+        Two direct elevation readings using the same unit can describe different reference
+        levels. A semantic match to one of them does not establish whether subtraction is
+        needed. Keep the candidates for review rather than selecting a measurement frame.
+        """
+        if need.type != "quantity" or best.kind != "direct" or best.hops or best.value.get("derive"):
+            return False
+
+        unit = best.value.get("unit")
+        if not isinstance(unit, str) or not unit:
+            return False
+
+        requested = set(words(_humane(need.name.split(".", 1)[-1])))
+        requested.update(words(strip_note(need.label)))
+
+        if not requested.intersection({"height", "hohe", "hoehe", "hauteur", "altura"}):
+            return False
+        if requested.intersection({
+            "elevation", "altitude", "datum", "absolute", "reference",
+            "bezugsniveau", "bezugshoehe", "bezugshohe",
+        }):
+            return False
+
+        def absolute_elevation(candidate: Candidate) -> bool:
+            path = candidate.value.get("path")
+            return (
+                candidate.kind == "direct"
+                and candidate.hops == 0
+                and not candidate.value.get("derive")
+                and isinstance(path, list)
+                and bool(path)
+                and isinstance(path[-1], str)
+                and "elevation" in words(_humane(path[-1]))
+            )
+
+        if not absolute_elevation(best):
+            return False
+
+        return any(
+            absolute_elevation(other)
+            and other.value.get("path") != best.value.get("path")
+            and other.value.get("unit") == unit
+            and other.evidence >= 0.7 * best.evidence
+            for other in cands[1:]
+        )
+
     def classify(self, need: FactNeed, cands: list[Candidate]) -> tuple[str, str, Candidate | None]:
         status, reason, best = self._classify(need, cands)
+        if (
+            self.scorer.sim is not None
+            and status in ("proposed", "ambiguous")
+            and best is not None
+            and self._height_reference_conflict(need, best, cands)
+        ):
+            return (
+                "ambiguous" if status == "ambiguous" else "unresolved",
+                "multiple same-unit absolute elevations could define the requested height; "
+                "a reference-frame difference may be required; review the calculation",
+                None,
+            )
         if status == "proposed" and best is not None and (found := self.other_property(need, best)):
             return "unresolved", (f"the fact names '{found[0]}', which the leading candidate does not carry and "
                                   f"'{found[1]}' does: it may be about that property; choose the reading"), None
@@ -1440,19 +1575,108 @@ class Generator:
         if str(best.gates.get("values", "")).startswith("choose"):
             return "unresolved", ("a categorical property may state this, but none of its values is worded like the fact: "
                                   "choose the value that means it, or mark the data as missing"), None
+        # A boolean existence/list check must not ignore most of the
+        # fact's qualifying terms merely because one prefix matches.
+        if (
+            need.type == "boolean"
+            and best.kind == "derived"
+            and best.value.get("derive") in ("exists", "nonEmpty")
+            and best.features.get("lexical", 0.0) >= 0.95
+        ):
+            fact_stems = stems(
+                need.name.split(".", 1)[-1]
+            )
+            path_stems = frozenset().union(
+                *(
+                    stems(part)
+                    for part in best.value.get("path", [])
+                )
+            )
+
+            if (
+                len(fact_stems) >= 2
+                and 2 * len(fact_stems & path_stems)
+                < len(fact_stems)
+            ):
+                return (
+                    "unresolved",
+                    "the existence or non-empty reading matches too "
+                    "few of the fact's qualifying terms; review the "
+                    "missing conditions",
+                    None,
+                )
         # a property of another object needs stronger evidence: its name alone says nothing about the way there
         if best.evidence < self.settings.evidence_floor + self.settings.hop_penalty * best.hops:
             # elimination: the one reference to the item entity's class; or the one property of a compatible unit
             # or value set when the names also point that way (alone it misleads where the data is missing)
-            relation = need.type in ("relation", "collection") and best.features.get("structure", 0.0) >= 0.8
+            relation = (
+                need.type in ("relation", "collection")
+                and best.features.get("structure", 0.0) >= 0.8
+                and best.evidence >= (
+                    self.settings.elimination_floor
+                    + self.settings.hop_penalty * best.hops
+                )
+            )
             # ... and only while no other reading that passes the gates (a derived or related one included) has at
             # least its evidence: a room's only length is not its distance to an exit when a route's segments fit better
             leads = not any(c.evidence >= best.evidence and c.value != best.value for c in cands[1:])
-            if best.filled and (relation or (best.features.get("structure", 0.0) >= 0.6 and leads
-                                             and best.evidence >= self.settings.elimination_floor)):
-                return "proposed", ("the only reference to the item's class" if relation else
+
+            unique_typed_direct_relation = (
+                need.type == "relation"
+                and len(cands) == 1
+                and best.kind == "direct"
+                and best.hops == 0
+                and best.features.get("structure", 0.0) >= 0.8
+                and str(best.gates.get("target", "")).startswith("ok:")
+                and str(best.gates.get("type", "")).startswith(
+                    "ok: single reference"
+                )
+            )
+            if best.filled and (
+                relation
+                or unique_typed_direct_relation
+                or (
+                    need.type not in ("relation", "collection")
+                    and best.features.get("structure", 0.0) >= 0.6
+                    and leads
+                    and best.evidence >= self.settings.elimination_floor
+                )
+            ):
+                return "proposed", ("the only reference to the item's class" if relation or unique_typed_direct_relation else
                                     "the only property of a compatible type and unit, with weak name evidence") + \
                     "; check it", best
+            # A direct numeric read with a verified unit can lead when its
+            # evidence and score clearly exceed every competing reading.
+            # Do not apply this exception to derived or relational paths.
+            direct_unit_leads = (
+                len(cands) > 1
+                and need.type == "quantity"
+                and best.kind == "direct"
+                and best.hops == 0
+                and best.filled > 0
+                and best.features.get("typePrior") == 1.0
+                and best.features.get("plausibility") == 1.0
+                and str(best.gates.get("type", "")).startswith("ok:")
+                and str(best.gates.get("unit", "")).startswith("ok:")
+                and best.evidence >= (
+                    self.settings.elimination_floor
+                    + 2 * self.settings.ambiguity_margin
+                )
+                and all(
+                    best.score - rival.score
+                    >= 2 * self.settings.ambiguity_margin
+                    and best.evidence > rival.evidence
+                    for rival in cands[1:]
+                )
+            )
+            if direct_unit_leads:
+                return (
+                    "proposed",
+                    "a direct numeric property has a verified unit and "
+                    "clearly leads the alternatives; review required",
+                    best,
+                )
+
             return "unresolved", "candidates have a compatible type, but none has enough evidence of meaning the same", None
         rivals = [c for c in cands[1:] if c.evidence >= self.settings.evidence_floor
                   and c.score >= best.score - self.settings.ambiguity_margin and c.value != best.value]
@@ -1479,6 +1703,21 @@ class Generator:
                 continue
             passed, failed = self.fact_candidates(need, own, sub, assigned)
             status, reason, chosen = self.classify(need, passed)
+            # A relation cannot be confidently suggested when its target
+            # entity has competing class mappings. Keep candidates for review.
+            if (
+                status == "proposed"
+                and need.type in ("relation", "collection")
+                and need.items
+                and entity_info.get(need.items, {}).get("status") == "ambiguous"
+            ):
+                status = "ambiguous"
+                chosen = None
+                reason = (
+                    f"the target entity '{need.items}' has an ambiguous twin "
+                    "class mapping; resolve that entity before choosing "
+                    "this relation"
+                )
             if chosen is not None and not chosen.value.get("derive") and status in ("proposed", "ambiguous"):
                 # the wording asks for a value over several items ("highest", "total", "number of") and such a reading
                 # was found as well: the two signals disagree, so nothing is preselected and a person chooses
