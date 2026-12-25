@@ -1453,6 +1453,19 @@ class Generator:
         mine, theirs = dict(sim.word_cover(text, own)), dict(sim.word_cover(text, subject))
         own_stems = stems(own)
         for word, covered in mine.items():
+            # Generic obligation modifiers do not identify a distinct
+            # property. For example, "erforderlichen" (required) must
+            # not redirect "technical documentation created" to
+            # "required documents accompany equipment".
+            # Keep these words in ordinary matching; ignore them only
+            # when checking whether another property carries a missing
+            # qualifier.
+            if any(
+                token.startswith("erforderlich")
+                or token in {"required", "necessary", "notwendig"}
+                for token in words(word)
+            ):
+                continue
             if theirs.get(word, 0.0) >= owned or stems(word) & own_stems:
                 continue
             other, score = max(((o, dict(sim.word_cover(word, o)).get(word, 0.0)) for o in others),
@@ -1474,8 +1487,69 @@ class Generator:
         path = [s for s in value.get("path", []) if isinstance(s, str)]
         return [pi.prop.doc for pi in self.paths.from_class(cls) if pi.path == path and pi.prop and pi.prop.doc]
 
+    @staticmethod
+    def _height_reference_conflict(need: FactNeed, best: Candidate, cands: list[Candidate]) -> bool:
+        """Do not confuse an unspecified relative height with one of two absolute elevations.
+
+        Two direct elevation readings using the same unit can describe different reference
+        levels. A semantic match to one of them does not establish whether subtraction is
+        needed. Keep the candidates for review rather than selecting a measurement frame.
+        """
+        if need.type != "quantity" or best.kind != "direct" or best.hops or best.value.get("derive"):
+            return False
+
+        unit = best.value.get("unit")
+        if not isinstance(unit, str) or not unit:
+            return False
+
+        requested = set(words(_humane(need.name.split(".", 1)[-1])))
+        requested.update(words(strip_note(need.label)))
+
+        if not requested.intersection({"height", "hohe", "hoehe", "hauteur", "altura"}):
+            return False
+        if requested.intersection({
+            "elevation", "altitude", "datum", "absolute", "reference",
+            "bezugsniveau", "bezugshoehe", "bezugshohe",
+        }):
+            return False
+
+        def absolute_elevation(candidate: Candidate) -> bool:
+            path = candidate.value.get("path")
+            return (
+                candidate.kind == "direct"
+                and candidate.hops == 0
+                and not candidate.value.get("derive")
+                and isinstance(path, list)
+                and bool(path)
+                and isinstance(path[-1], str)
+                and "elevation" in words(_humane(path[-1]))
+            )
+
+        if not absolute_elevation(best):
+            return False
+
+        return any(
+            absolute_elevation(other)
+            and other.value.get("path") != best.value.get("path")
+            and other.value.get("unit") == unit
+            and other.evidence >= 0.7 * best.evidence
+            for other in cands[1:]
+        )
+
     def classify(self, need: FactNeed, cands: list[Candidate]) -> tuple[str, str, Candidate | None]:
         status, reason, best = self._classify(need, cands)
+        if (
+            self.scorer.sim is not None
+            and status in ("proposed", "ambiguous")
+            and best is not None
+            and self._height_reference_conflict(need, best, cands)
+        ):
+            return (
+                "ambiguous" if status == "ambiguous" else "unresolved",
+                "multiple same-unit absolute elevations could define the requested height; "
+                "a reference-frame difference may be required; review the calculation",
+                None,
+            )
         if status == "proposed" and best is not None and (found := self.other_property(need, best)):
             return "unresolved", (f"the fact names '{found[0]}', which the leading candidate does not carry and "
                                   f"'{found[1]}' does: it may be about that property; choose the reading"), None
