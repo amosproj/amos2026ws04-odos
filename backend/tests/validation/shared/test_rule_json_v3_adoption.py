@@ -47,6 +47,7 @@ class _FakeV3BedrockClient:
         max_tokens: int | None = None,
         temperature: float | None = None,
         history: list[tuple[str, str]] | None = None,
+        cache_until: int | None = None,
     ) -> _FakeBedrockResponse:
         self.calls += 1
         if "Evaluate the following normative rule" in user:
@@ -209,12 +210,12 @@ odos:StairWidthShape a sh:NodeShape ;
     t_rules = triage_rules(load_rule_json(ruleset))
     bundle = scout_patterns(t_rules[0], twin_idx)
     prompt = build_shacl_user_prompt(bundle)
-    assert '"schemaVersion": "3.0"' in prompt
-    assert '"v3Context"' in prompt
+    assert '"require":{"op":">="' in prompt
+    assert '"v3Context":{"entities":{"stair"' in prompt
 
     client = _FakeV3BedrockClient(shacl_ttl)
     cache = InMemoryShapeCache()
-    gen = BedrockShaclGenerator(client)
+    gen = BedrockShaclGenerator(client, use_examples=False)
     ev = BedrockRuleEvaluator(client)
 
     rep1 = run_validation_pipeline(

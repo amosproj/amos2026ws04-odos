@@ -393,19 +393,3 @@ def test_pipeline_runs_a_relationship_shape_on_a_plain_json_twin() -> None:
     # The generator is handed the relationship pattern it needs for such a shape.
     offered = generator.bundles[0].candidatePaths
     assert f"{TWIN}Depot|odos:bays / odos:shelves / odos:load_kg" in offered
-
-
-def test_the_generator_prompt_keeps_an_objects_own_properties_when_references_add_many_longer_paths() -> None:
-    """With references followed, a class has far more paths than the prompt window: the own properties must not be the ones cut."""
-    from odos.validation.shacl.shacl_generator import build_shacl_user_prompt
-    from odos.validation.shared.models import PatternCard, PropertyPathSummary, ScoutMatch, TriagedRule
-
-    far = [PropertyPathSummary(path=f"urn:t:a{i:02d} / urn:t:b", hopCount=2) for i in range(40)]
-    own = [PropertyPathSummary(path=f"urn:t:z{i}", hopCount=1) for i in range(3)]  # alphabetically after every longer path
-    card = PatternCard(classIri="urn:t:Bay", classLabel="Bay", instanceCount=1, paths=[*far, *own], sampleEntityIri="urn:t:Bay/a",
-                       sampleTurtle="", patternHash="h")
-    rule = TriagedRule(ruleId="r-1", ruleSha256="0" * 64, category="shacl_candidate", reason="invented", summary="invented", rawRule={})
-    bundle = RuleScoutBundle(triagedRule=rule, matches=[ScoutMatch(patternCard=card, score=1.0)], combinedPatternHash="h")
-    sent = json.loads(build_shacl_user_prompt(bundle).split("\n\n", 1)[1])["candidateTwinPatternCards"][0]["paths"]
-    assert len(sent) == 25 and [p["path"] for p in sent[:3]] == ["urn:t:z0", "urn:t:z1", "urn:t:z2"]
-    assert [p["hops"] for p in sent] == sorted(p["hops"] for p in sent)

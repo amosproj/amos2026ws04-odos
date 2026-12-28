@@ -17,6 +17,14 @@ ex:w1 a ex:EscapeWindow ;
     ex:clearWidthM "0.89"^^xsd:decimal .
 """
 
+FLAT_WINDOW_PASS_TTL = """
+@prefix ex: <http://example.org/twin#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:w1 a ex:EscapeWindow ;
+    ex:clearWidthM "0.95"^^xsd:decimal .
+"""
+
 FLAT_WINDOW_PASS_WITH_SOLAR_TTL = """
 @prefix ex: <http://example.org/twin#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
