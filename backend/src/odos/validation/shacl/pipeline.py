@@ -26,7 +26,9 @@ from odos.validation.shacl.llm_evaluator import RuleEvaluator, llm_eval_to_findi
 from odos.validation.shacl.models import CachedShape, CacheLookupResult
 from odos.validation.shacl.shacl_executor import SHAPE_FAILURES, execute_shacl_for_rule
 from odos.validation.shacl.shacl_generator import ShaclGenerator, UnconfiguredShaclGenerator, run_technical_gate
-from odos.validation.shacl.shape_cache import InMemoryShapeCache, ShapeCacheBackend, judge_cache_reuse
+from odos.validation.shacl.shape_cache import InMemoryShapeCache, ShapeCacheBackend, judge_cache_reuse, structure_key
+from odos.validation.shacl.sparql_semantics import with_exact_numbers
+from odos.validation.shacl.twin_catalog import build_twin_catalog
 from odos.validation.shared.models import TwinIndex, ValidationFinding, ValidationReport
 from odos.validation.shared.report import build_validation_report
 from odos.validation.shared.semantic_review import (
@@ -109,12 +111,15 @@ def run_validation_pipeline(
     generator: ShaclGenerator | None = None,
     evaluator: RuleEvaluator | None = None,
     run_unreviewed_shapes: bool = True,
+    regenerate: bool = False,
     top_k: int = 3,
     output_dir: Path | None = None,
     on_progress: Callable[[str], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> ValidationReport:
-    """Execute the full 08C validation pipeline and optionally persist logs, shapes, and report."""
+    """Execute the full 08C validation pipeline and optionally persist logs, shapes, and report.
+
+    `regenerate`: write new shapes instead of using cached unverified ones. An approved shape is still used."""
     active_cache = cache if cache is not None else InMemoryShapeCache()
     active_generator = generator if generator is not None else UnconfiguredShaclGenerator()
 
@@ -125,6 +130,9 @@ def run_validation_pipeline(
     resolved_twin_name = twin_name or (twin_source.name if isinstance(twin_source, Path) else "twin.ttl")
     _emit("Indexing Digital Twin graph…")
     twin_graph, twin_index = index_twin(twin_source, twin_name=resolved_twin_name)
+    twin_graph = with_exact_numbers(twin_graph)
+    twin_fingerprint = build_twin_catalog(twin_graph).fingerprint
+    generator_version = str(getattr(active_generator, "version", ""))
     raw_rules = load_rule_json(rules_source)
     triaged_list = triage_rules(raw_rules)
 
@@ -174,8 +182,10 @@ def run_validation_pipeline(
                 rule_logs.append({"ruleId": triaged.ruleId, "triage": "qualitative_review", "reason": triaged.reason})
             continue
 
-        bundle = scout_patterns(triaged, twin_index, top_k=top_k)
-        lookup = judge_cache_reuse(bundle, twin_index, active_cache, allow_unreviewed=run_unreviewed_shapes)
+        bundle = scout_patterns(triaged, twin_index, top_k=top_k).model_copy(
+            update={"combinedPatternHash": structure_key(twin_fingerprint, triaged, generator_version)})
+        reuse_unreviewed = run_unreviewed_shapes and not regenerate
+        lookup = judge_cache_reuse(bundle, active_cache, allow_unreviewed=reuse_unreviewed)
         discarded: dict[str, str] = {}  # cached shapes of this rule that could not be used, and why
         rule_findings: list[ValidationFinding] = []
         while lookup.status == "exact_hit" and lookup.matchedShape is not None:
@@ -196,7 +206,7 @@ def run_validation_pipeline(
             repeated = shape.shapeId in discarded  # a cache that kept the rejected shape must not keep the run here
             discarded[shape.shapeId] = why
             lookup = (CacheLookupResult(status="miss", reason="The cache still returns a rejected shape.") if repeated
-                      else judge_cache_reuse(bundle, twin_index, active_cache, allow_unreviewed=run_unreviewed_shapes))
+                      else judge_cache_reuse(bundle, active_cache, allow_unreviewed=reuse_unreviewed))
         if discarded:
             rule_logs.append({"ruleId": triaged.ruleId, "triage": "shacl_candidate", "discardedShapes": discarded})
         # said wherever no new shape takes the place of the discarded one
@@ -212,26 +222,6 @@ def run_validation_pipeline(
                     "cacheStatus": "exact_hit",
                     "shapeId": lookup.matchedShape.shapeId,
                     "verdicts": [f.status for f in rule_findings],
-                }
-            )
-            continue
-
-        if lookup.status == "near_match" and lookup.matchedShape is not None:
-            findings.append(
-                build_needs_review_finding(
-                    triaged,
-                    f"{cause}Near-match cached shape ({lookup.overlapRatio * 100:.0f}% path overlap) requires re-verification before execution.",
-                    shape_id=lookup.matchedShape.shapeId,
-                    cache_status="near_match",
-                )
-            )
-            rule_logs.append(
-                {
-                    "ruleId": triaged.ruleId,
-                    "triage": "shacl_candidate",
-                    "cacheStatus": "near_match",
-                    "overlapRatio": lookup.overlapRatio,
-                    "shapeId": lookup.matchedShape.shapeId,
                 }
             )
             continue
