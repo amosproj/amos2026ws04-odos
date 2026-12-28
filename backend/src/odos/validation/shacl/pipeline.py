@@ -5,7 +5,8 @@ Connects:
   2. Stage 1-2 (S2): Rule JSON 2.0 Triage & Hybrid RAG Scout (`triage_scout.py`)
   3. Stage 3 (S5): Cache & Reuse Judge (`shape_cache.py`)
   4. Stage 4 (S3): Bedrock LLM SHACL Generator + 4-Step Technical Gate (`shacl_generator.py`)
-  5. Stage 4b (S6): Optional Semantic Review (`auto_approve_generated=True` by default in dev)
+  5. Stage 4b (S6): Semantic verification. A shape that is not verified (`CachedShape.verified`) may run
+     (`run_unreviewed_shapes`, the default) and report possible violations, but gives no verdict
   6. Stage 5 (S4): Deterministic pySHACL Executor (`shacl_executor.py`)
 """
 
@@ -22,8 +23,8 @@ from typing import Any
 from rdflib import Graph
 
 from odos.validation.shacl.llm_evaluator import RuleEvaluator, llm_eval_to_finding
-from odos.validation.shacl.models import CachedShape
-from odos.validation.shacl.shacl_executor import execute_shacl_for_rule
+from odos.validation.shacl.models import CachedShape, CacheLookupResult
+from odos.validation.shacl.shacl_executor import SHAPE_FAILURES, execute_shacl_for_rule
 from odos.validation.shacl.shacl_generator import ShaclGenerator, UnconfiguredShaclGenerator, run_technical_gate
 from odos.validation.shacl.shape_cache import InMemoryShapeCache, ShapeCacheBackend, judge_cache_reuse
 from odos.validation.shared.models import TwinIndex, ValidationFinding, ValidationReport
@@ -87,6 +88,17 @@ def _write_run_artifacts(
             (shapes_dir / f"{_safe_name(rule_id)}.ttl").write_text(ttl + "\n", encoding="utf-8")
 
 
+def _discard_failed_shape(cache: ShapeCacheBackend, shape: CachedShape, findings: list[ValidationFinding]) -> str | None:
+    """Rejects a shape that could not be used, so that no later run reuses it. Returns why, or None if it is usable.
+    It stays in the cache as rejected, with whoever approved it."""
+    failed = next((f for f in findings if f.provenance and SHAPE_FAILURES & set(f.provenance.undecidedReasons)), None)
+    if failed is None:
+        return None
+    note = f"Discarded automatically: {failed.explanation}" + (f"\nBefore: {shape.notes}" if shape.notes else "")
+    cache.set_review_status(shape.shapeId, "rejected", reviewer=shape.reviewer, notes=note[:2000])
+    return failed.explanation
+
+
 def run_validation_pipeline(
     twin_source: Graph | Path | str | bytes,
     rules_source: Path | str | dict[str, Any] | list[dict[str, Any]],
@@ -96,7 +108,7 @@ def run_validation_pipeline(
     cache: ShapeCacheBackend | None = None,
     generator: ShaclGenerator | None = None,
     evaluator: RuleEvaluator | None = None,
-    auto_approve_generated: bool = True,
+    run_unreviewed_shapes: bool = True,
     top_k: int = 3,
     output_dir: Path | None = None,
     on_progress: Callable[[str], None] | None = None,
@@ -163,18 +175,35 @@ def run_validation_pipeline(
             continue
 
         bundle = scout_patterns(triaged, twin_index, top_k=top_k)
-        lookup = judge_cache_reuse(bundle, twin_index, active_cache)
-
-        if lookup.status == "exact_hit" and lookup.matchedShape is not None:
+        lookup = judge_cache_reuse(bundle, twin_index, active_cache, allow_unreviewed=run_unreviewed_shapes)
+        discarded: dict[str, str] = {}  # cached shapes of this rule that could not be used, and why
+        rule_findings: list[ValidationFinding] = []
+        while lookup.status == "exact_hit" and lookup.matchedShape is not None:
             _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): cache hit → pySHACL")
-            cache_hits += 1
+            shape = lookup.matchedShape
             rule_findings = execute_shacl_for_rule(
                 twin_graph,
-                lookup.matchedShape.shaclTurtle,
+                shape.shaclTurtle,
                 triaged.rawRule,
-                shape_id=lookup.matchedShape.shapeId,
+                shape_id=shape.shapeId,
                 cache_status="exact_hit",
+                shape_verified=shape.verified,
             )
+            why = _discard_failed_shape(active_cache, shape, rule_findings)
+            if why is None:
+                break
+            logger.warning("cached shape %s of rule %s discarded: %s", shape.shapeId, triaged.ruleId, why)
+            repeated = shape.shapeId in discarded  # a cache that kept the rejected shape must not keep the run here
+            discarded[shape.shapeId] = why
+            lookup = (CacheLookupResult(status="miss", reason="The cache still returns a rejected shape.") if repeated
+                      else judge_cache_reuse(bundle, twin_index, active_cache, allow_unreviewed=run_unreviewed_shapes))
+        if discarded:
+            rule_logs.append({"ruleId": triaged.ruleId, "triage": "shacl_candidate", "discardedShapes": discarded})
+        # said wherever no new shape takes the place of the discarded one
+        cause = f"A cached SHACL shape was discarded: {list(discarded.values())[-1]} " if discarded else ""
+
+        if lookup.status == "exact_hit" and lookup.matchedShape is not None:
+            cache_hits += 1
             findings.extend(rule_findings)
             rule_logs.append(
                 {
@@ -191,7 +220,7 @@ def run_validation_pipeline(
             findings.append(
                 build_needs_review_finding(
                     triaged,
-                    f"Near-match cached shape ({lookup.overlapRatio * 100:.0f}% path overlap) requires re-verification before execution.",
+                    f"{cause}Near-match cached shape ({lookup.overlapRatio * 100:.0f}% path overlap) requires re-verification before execution.",
                     shape_id=lookup.matchedShape.shapeId,
                     cache_status="near_match",
                 )
@@ -240,7 +269,7 @@ def run_validation_pipeline(
             findings.append(
                 build_needs_review_finding(
                     triaged,
-                    gen.error or "No approved SHACL shape available and synthesis did not succeed.",
+                    cause + (gen.error or "No usable SHACL shape available and synthesis did not succeed."),
                     cache_status="miss",
                 )
             )
@@ -265,7 +294,7 @@ def run_validation_pipeline(
             findings.append(
                 build_needs_review_finding(
                     triaged,
-                    "Generated SHACL failed Technical Gate: " + "; ".join(gate.errors),
+                    f"{cause}Generated SHACL failed Technical Gate: " + "; ".join(gate.errors),
                     cache_status="miss",
                 )
             )
@@ -291,15 +320,15 @@ def run_validation_pipeline(
                 requiredPaths=gen.requiredPaths or bundle.candidatePaths,
                 patternHash=bundle.combinedPatternHash,
                 shaclTurtle=gen.shaclTurtle,
-                reviewStatus="approved" if auto_approve_generated else "pending_review",
+                reviewStatus="pending_review",
             )
         )
 
-        if not auto_approve_generated:
+        if not run_unreviewed_shapes:
             findings.append(
                 build_needs_review_finding(
                     triaged,
-                    "Generated SHACL passed Technical Gate and is queued for human Semantic Review before reuse.",
+                    "Generated SHACL passed Technical Gate and is not verified yet, so it was not run.",
                     shape_id=stored.shapeId,
                     cache_status="miss",
                 )
@@ -325,7 +354,9 @@ def run_validation_pipeline(
             triaged.rawRule,
             shape_id=stored.shapeId,
             cache_status="miss",
+            shape_verified=stored.verified,
         )
+        rejected = _discard_failed_shape(active_cache, stored, rule_findings) is not None
         findings.extend(rule_findings)
         rule_logs.append(
             {
@@ -333,7 +364,7 @@ def run_validation_pipeline(
                 "triage": "shacl_candidate",
                 "cacheStatus": "miss",
                 "generated": True,
-                "cachedAs": "approved",
+                "cachedAs": "rejected" if rejected else stored.reviewStatus,
                 "shapeId": stored.shapeId,
                 "attempts": gen.attempts,
                 "inputTokens": gen.inputTokens,

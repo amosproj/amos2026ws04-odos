@@ -17,6 +17,8 @@ export interface ResultItem {
   provenanceLabel?: string;
   /** SHACL: every finding of the rule (the row's status is the worst of them) */
   findings?: ValidationFinding[];
+  /** SHACL: undecided, but a shape that is not verified reported a violation */
+  possibleViolation?: boolean;
   /** the engine's finding behind the row */
   finding: ValidationFinding;
 }
@@ -34,6 +36,11 @@ export const STATUS_META: Record<ValidationStatus, { label: string; symbol: stri
   not_applicable: { label: "Not applicable", symbol: "–", hint: "The rule does not apply here" },
 };
 
+/** What an undecided result is called when a shape that is not verified reported a violation: a hint to check, no non-compliance. */
+export const POSSIBLE_VIOLATION = { label: "Possible violation", symbol: "!" };
+export const isPossibleViolation = (f: Pick<ValidationFinding, "status" | "provenance">) => f.status === "needs_data" && !!f.provenance?.unverifiedViolation;
+export const statusLabel = (status: ValidationStatus, possible = false) => (possible ? POSSIBLE_VIOLATION : STATUS_META[status]).label;
+
 export function countStatuses(items: ReadonlyArray<{ status: ValidationStatus }>): StatusCounts {
   const out: StatusCounts = { fail: 0, needs_data: 0, pass: 0, not_applicable: 0 };
   for (const item of items) out[item.status] = (out[item.status] ?? 0) + 1;
@@ -42,8 +49,8 @@ export function countStatuses(items: ReadonlyArray<{ status: ValidationStatus }>
 
 /** Why nothing was decided, when a whole run ended that way: neither met nor violated anywhere, and most open findings give one and the
  *  same reason (such as an engine without its language model). Said once above the results instead of only inside each of them. */
-export function undecidedRun(findings: ReadonlyArray<{ status: ValidationStatus; explanation: string }>): { reason: string; count: number } | null {
-  if (!findings.length || findings.some((f) => f.status === "pass" || f.status === "fail")) return null;
+export function undecidedRun(findings: ReadonlyArray<Pick<ValidationFinding, "status" | "explanation" | "provenance">>): { reason: string; count: number } | null {
+  if (!findings.length || findings.some((f) => f.status === "pass" || f.status === "fail" || isPossibleViolation(f))) return null;
   const reasons = new Map<string, number>();
   for (const f of findings) if (f.status === "needs_data" && f.explanation) reasons.set(f.explanation, (reasons.get(f.explanation) ?? 0) + 1);
   const [reason, count] = [...reasons].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
@@ -78,32 +85,38 @@ export function findingItem(finding: ValidationFinding): ResultItem {
 }
 
 const RANK: Record<ValidationStatus, number> = { fail: 3, needs_data: 2, pass: 1, not_applicable: 0 };
+/** A possible violation goes before the other undecided results. */
+const severity = (status: ValidationStatus, possible = false) => RANK[status] + (possible ? 0.5 : 0);
 
 /** What a SHACL rule row counts. A finding is one violation the shape reported, and one twin object can violate a rule several
  *  times, so the objects are counted by their identifier and never taken from the number of findings. */
 interface TwinCounts {
+  /** reported by a verified shape, or else possible ones (`confirmed` tells which) */
   violations: number;
+  confirmed: boolean;
   /** the different twin objects with a violation; 0 when the findings name none */
   failing: number;
   /** the twin objects the shape was run on; null when no shape was run for the rule */
   checked: number | null;
 }
 export function twinCounts(findings: ValidationFinding[]): TwinCounts {
-  const failed = findings.filter((f) => f.status === "fail");
+  const confirmed = findings.some((f) => f.status === "fail");
+  const failed = findings.filter(confirmed ? (f) => f.status === "fail" : isPossibleViolation);
   return {
     violations: failed.length,
+    confirmed,
     failing: new Set(failed.map((f) => f.provenance?.focusNodeIri).filter(Boolean)).size,
     checked: findings.find((f) => typeof f.provenance?.targetCount === "number")?.provenance?.targetCount ?? null,
   };
 }
 /** "12 of 139 checked objects do not conform"; null when the findings name no object. */
-export function failingText({ failing, checked }: TwinCounts): string | null {
+export function failingText({ failing, checked, confirmed }: TwinCounts): string | null {
   if (!failing) return null;
-  const verb = failing === 1 ? "does not conform" : "do not conform";
+  const verb = confirmed ? (failing === 1 ? "does not conform" : "do not conform") : "may not conform";
   return checked && failing <= checked ? `${fmt(failing)} of ${plural(checked, "checked object")} ${verb}` : `${plural(failing, "twin object")} ${verb}`;
 }
 /** "47 findings on 33 objects": the violations of a rule and where they are. */
-export const violationText = ({ violations, failing }: TwinCounts) => `${plural(violations, "finding")}${failing ? ` on ${plural(failing, "object")}` : ""}`;
+export const violationText = ({ violations, failing, confirmed }: TwinCounts) => `${plural(violations, confirmed ? "finding" : "possible violation")}${failing ? ` on ${plural(failing, "object")}` : ""}`;
 
 /** SHACL: one row per rule; its status is the worst status of its findings (as the SHACL report has always been shown). */
 export function groupFindingsByRule(findings: ValidationFinding[]): ResultItem[] {
@@ -115,7 +128,7 @@ export function groupFindingsByRule(findings: ValidationFinding[]): ResultItem[]
     else grouped.set(key, [f]);
   }
   return Array.from(grouped.entries()).map(([ruleId, list]) => {
-    const sorted = [...list].sort((a, b) => RANK[b.status] - RANK[a.status]);
+    const sorted = [...list].sort((a, b) => severity(b.status, isPossibleViolation(b)) - severity(a.status, isPossibleViolation(a)));
     const primary = sorted[0];
     const counts = twinCounts(list);
     const prov = primary.provenance;
@@ -136,6 +149,7 @@ export function groupFindingsByRule(findings: ValidationFinding[]): ResultItem[]
       sourceLabel: legalParts.join(" · ") || ruleId,
       provenanceLabel: engineParts.join(" · ") || (primary.status === "not_applicable" ? "Triage skip" : "LLM / Evaluator"),
       findings: list,
+      possibleViolation: isPossibleViolation(primary),
       finding: primary,
     };
   });
@@ -228,7 +242,7 @@ export function sortItems(items: ResultItem[], order: SortOrder, infoOf: (id: st
   const rule = (a: ResultItem, b: ResultItem) => a.finding.ruleId.localeCompare(b.finding.ruleId, undefined, { numeric: true });
   const list = [...items];
   // a stable sort: within the same key the engine's own order stays
-  if (order === "severity") return list.sort((a, b) => RANK[b.status] - RANK[a.status]);
+  if (order === "severity") return list.sort((a, b) => severity(b.status, b.possibleViolation) - severity(a.status, a.possibleViolation));
   if (order === "legal") return list.sort((a, b) => legal(a, b) || rule(a, b));
   return list.sort(rule);
 }

@@ -99,7 +99,7 @@ def main() -> None:
         cache=cache,
         generator=generator,
         evaluator=evaluator,
-        auto_approve_generated=True,
+        run_unreviewed_shapes=True,
         output_dir=out_dir,
     )
     print("Pass 1 Summary:", json.dumps(rep1.summary.model_dump(by_alias=True), ensure_ascii=False))
@@ -113,7 +113,7 @@ def main() -> None:
         cache=cache,
         generator=generator,
         evaluator=evaluator,
-        auto_approve_generated=True,
+        run_unreviewed_shapes=True,
     )
     (out_dir / "warm_cache_report.json").write_text(
         json.dumps(rep2.model_dump(by_alias=True), indent=2, ensure_ascii=False),

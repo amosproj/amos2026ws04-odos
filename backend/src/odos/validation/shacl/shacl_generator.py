@@ -2,7 +2,8 @@
 
 On a cache miss, prompts AWS Bedrock (Claude via `odos.llm.bedrock.BedrockClient`)
 with ONE rule + its Top-k Pattern Cards + compact sample Turtle triples (~1.5k tokens).
-Every generated SHACL shape is immediately verified through a 4-step Technical Gate:
+Every generated SHACL shape is immediately verified through a 4-step Technical Gate. Before anything runs, shapes with network
+access or terms that are not evaluated here are refused (`shape_safety`):
   1. RDFLib Turtle syntax parse
   2. W3C meta-SHACL validation (`meta_shacl=True`)
   3. Anti-vacuous-pass target check (`target_count > 0` on the real Twin graph)
@@ -25,7 +26,8 @@ import pyshacl
 from rdflib import Graph, Namespace
 
 from odos.validation.shacl.models import GeneratedShapeResult, TechnicalGateResult
-from odos.validation.shacl.shacl_executor import count_shape_targets
+from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets
+from odos.validation.shacl.shape_safety import refused_constructs
 from odos.validation.shared.models import RuleScoutBundle
 from odos.validation.shared.triage_scout import is_rule_v3
 
@@ -102,10 +104,25 @@ def _check_sparql_body_bindings(data_graph: Graph, shape_graph: Graph) -> list[s
     return issues
 
 
+def _dry_run(data_graph: Graph, shape_graph: Graph) -> list[str]:
+    """Gate 4 + 4b in this process. pySHACL returns some failures (e.g. an invalid sub-select) instead of raising them."""
+    _, report, text = pyshacl.validate(
+        data_graph=data_graph,
+        shacl_graph=shape_graph,
+        inference="none",
+        abort_on_first=False,
+        meta_shacl=False,
+        advanced=True,
+    )
+    if not isinstance(report, Graph):
+        return [f"Gate 4 (pySHACL runtime dry-run failed): {text}"]
+    return _check_sparql_body_bindings(data_graph, shape_graph)
+
+
 _GATE4_SUBPROCESS_SCRIPT = """
-import json, sys, pyshacl
+import json, sys
 from rdflib import Graph
-from odos.validation.shacl.shacl_generator import _check_sparql_body_bindings
+from odos.validation.shacl.shacl_generator import _dry_run
 
 payload = json.loads(sys.stdin.read())
 dg = Graph()
@@ -113,16 +130,7 @@ dg.parse(data=payload["data_nt"], format="nt")
 sg = Graph()
 sg.parse(data=payload["shacl_ttl"], format="turtle")
 
-pyshacl.validate(
-    data_graph=dg,
-    shacl_graph=sg,
-    inference="none",
-    abort_on_first=False,
-    meta_shacl=False,
-    advanced=True,
-)
-issues = _check_sparql_body_bindings(dg, sg)
-print(json.dumps({"issues": issues}))
+print(json.dumps({"issues": _dry_run(dg, sg)}))
 """
 
 
@@ -172,6 +180,18 @@ def run_technical_gate(
             errors=[f"Gate 1 (Turtle syntax error): {exc}"],
         )
 
+    # Untrusted input: nothing of it is executed (not even its target query) before this check.
+    refused = refused_constructs(shape_graph)
+    if refused:
+        return TechnicalGateResult(
+            passed=False,
+            syntaxValid=True,
+            metaShaclValid=False,
+            dryRunValid=False,
+            targetCount=0,
+            errors=[f"Refused construct: {problem}" for problem in refused],
+        )
+
     # Gate 2: W3C Meta-SHACL structural validation
     meta_ok = True
     try:
@@ -187,8 +207,12 @@ def run_technical_gate(
         errors.append(f"Gate 2 (Meta-SHACL invalid): {exc}")
 
     # Gate 3: Anti-vacuous-pass target check
-    target_count = count_shape_targets(data_graph, shape_graph)
-    if target_count == 0:
+    target_count = 0
+    try:
+        target_count = count_shape_targets(data_graph, shape_graph)
+    except TargetQueryError as exc:
+        errors.append(f"Gate 3 (Target query failed): {exc}")
+    if target_count == 0 and not any(e.startswith("Gate 3") for e in errors):
         errors.append(
             "Gate 3 (Anti-vacuous-pass): SHACL shape matched 0 target entities in the Twin graph. "
             "Check sh:targetClass / sh:target SPARQL against the exact IRIs in the sample triples."
@@ -201,15 +225,7 @@ def run_technical_gate(
             if dry_run_timeout_s > 0 and len(data_graph) >= 100:
                 sparql_issues = _run_gate4_isolated(data_graph, shacl_turtle, dry_run_timeout_s)
             else:
-                pyshacl.validate(
-                    data_graph=data_graph,
-                    shacl_graph=shape_graph,
-                    inference="none",
-                    abort_on_first=False,
-                    meta_shacl=False,
-                    advanced=True,
-                )
-                sparql_issues = _check_sparql_body_bindings(data_graph, shape_graph)
+                sparql_issues = _dry_run(data_graph, shape_graph)
             if sparql_issues:
                 errors.extend(sparql_issues)
             else:

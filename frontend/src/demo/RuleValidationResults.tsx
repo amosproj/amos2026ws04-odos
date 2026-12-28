@@ -13,7 +13,7 @@ import {
   availableDims, countStatuses, findingItem, fmt, groupFindingsByRule, groupKey, groupRows, matchesQuery, plural, rowInfo, share, sortItems,
   GROUP_LABEL, SORT_LABEL, STATUS_META, STATUS_ORDER,
   type Comparison, type Filter, type GroupDim, type ResultItem, type RowInfo, type SortOrder,
-  observedOf, twinCounts, undecidedRun, violationText,
+  isPossibleViolation, observedOf, statusLabel, twinCounts, undecidedRun, violationText,
 } from "./compliance/model";
 import { GroupBars, ResultTiles, StatusDonut, type Facet, type Tile } from "./compliance/Overview";
 import { ResultDetail, StatusPill } from "./compliance/ResultDetail";
@@ -36,6 +36,11 @@ export type FindingProvenance = {
   cacheStatus?: string | null;
   targetCount?: number | null;
   shaclTurtle?: string | null;
+  /** SHACL: the shape was verified, so its result is a verdict */
+  shapeVerified?: boolean | null;
+  /** SHACL: a shape that is not verified reported a violation (the status is then `needs_data`) */
+  unverifiedViolation?: boolean;
+  undecidedReasons?: string[];
 };
 
 export type ValidationSummary = {
@@ -47,6 +52,8 @@ export type ValidationSummary = {
   not_applicable: number;
   cacheHits: number;
   llmGenerated: number;
+  /** of `needs_data`: rules for which a shape that is not verified reported a violation */
+  unverifiedViolations?: number;
 };
 
 export type ValidationFinding = {
@@ -70,6 +77,8 @@ export type ValidationReport = {
   twinName: string;
   ruleSourceName: string;
   summary?: ValidationSummary;
+  /** Saved by an earlier version, which gave verdicts without a verified shape: the server shows them as undecided. */
+  verdictsWithheld?: boolean;
   findings: ValidationFinding[];
 };
 
@@ -154,6 +163,7 @@ export function RuleValidationResults({
   const info = useMemo(() => new Map<string, RowInfo>(items.map((item) => [item.id, rowInfo(item, describe, placeOf)])), [items, describe, placeOf]);
   const infoOf = useCallback((id: string) => info.get(id), [info]);
   const counts = useMemo(() => countStatuses(items), [items]);
+  const possible = useMemo(() => items.filter((i) => i.possibleViolation).length, [items]);
   const total = items.length;
   const undecided = useMemo(() => undecidedRun(report.findings), [report]);
   const dims = useMemo(() => availableDims(items, infoOf), [items, infoOf]);
@@ -259,7 +269,7 @@ export function RuleValidationResults({
     { key: "all", label: `All ${unit}`, value: total,
       detail: isShacl ? `from ${plural(report.findings.length, "finding")}` : `${plural(ruleCount, "rule")} · ${plural(objectCount, "object")}` },
     ...STATUS_ORDER.filter((s) => s !== "not_applicable" || counts.not_applicable > 0)
-      .map((s) => ({ key: s, label: STATUS_META[s].label, value: counts[s], detail: total ? `${share(counts[s], total)} of ${unit}` : "—" })),
+      .map((s) => ({ key: s, label: STATUS_META[s].label, value: counts[s], detail: s === "needs_data" && possible ? `${fmt(possible)} with a possible violation` : total ? `${share(counts[s], total)} of ${unit}` : "—" })),
   ];
   const engineName = isRuml ? "RUML" : "SHACL";
   const runLine = !isShacl ? `${plural(total, "result")} reported by the engine`
@@ -382,6 +392,10 @@ export function RuleValidationResults({
         {banner}
         {undecided && <p className="alert warn" role="note"><strong>No rule could be decided in this run.</strong> {undecided.count === report.findings.length ? `Every ${isRuml ? "result" : "finding"} gives` : `${fmt(undecided.count)} of ${plural(report.findings.length, isRuml ? "result" : "finding")} give`} the
           same reason: {undecided.reason}</p>}
+        {report.verdictsWithheld && <p className="alert warn" role="note"><strong>Verdicts of this saved report are withheld.</strong> It was saved before results
+          needed a verified SHACL shape, so its rules are shown as undecided. Run the validation again for a current result.</p>}
+        {possible > 0 && <p className="alert warn" role="note"><strong>{plural(possible, "rule")} with a possible violation, not confirmed.</strong> The generated SHACL {possible === 1 ? "shape is" : "shapes are"} not
+          verified against the rule text, so check the rule before treating this as non-compliance.</p>}
         {explorerError && <p className="alert error" role="alert">{explorerError}</p>}
 
         {explorerOpen && explorerData ? (
@@ -474,7 +488,7 @@ export function RuleValidationResults({
                       return (
                         <li key={item.id} id={`cv-row-${n}`} role="option" aria-selected={on} className={`cv-row cv-${item.status}${on ? " on" : ""}`}
                             onClick={() => setSelectedId(item.id)}>
-                          <StatusPill status={item.status} />
+                          <StatusPill status={item.status} possible={item.possibleViolation} />
                           {decisions[item.id] && <span className={`cv-row-mark ${decisions[item.id]}`} title={`Locally ${decisions[item.id]}`}>{decisions[item.id] === "accepted" ? "✓" : "×"}</span>}
                           <span className="cv-row-title" title={title}>{title}</span>
                           <span className="cv-row-meta">{meta}<code>{item.finding.ruleId}</code></span>
@@ -515,7 +529,7 @@ function ShaclEvidence({ findings }: { findings: ValidationFinding[] }) {
         <thead><tr><th>Status</th><th>Twin object</th><th>Observed</th><th>Expected</th><th>Explanation</th></tr></thead>
         <tbody>{shown.map((f) => (
           <tr key={f.id}>
-            <td><span className={`cv-dot cv-${f.status}`} aria-hidden="true" />{STATUS_META[f.status].label}</td>
+            <td><span className={`cv-dot cv-${f.status}`} aria-hidden="true" />{statusLabel(f.status, isPossibleViolation(f))}</td>
             <td><code title={f.provenance?.focusNodeIri ?? undefined}>{f.provenance?.focusNodeIri ? f.provenance.focusNodeIri.split(/[#/]/).pop() : "—"}</code></td>
             <td>{observedOf(f) ?? "—"}</td>
             <td>{f.expected ?? "—"}</td>

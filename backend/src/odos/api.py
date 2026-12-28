@@ -86,6 +86,7 @@ from odos.validation.ruml.router import create_router as create_ruml_router
 from odos.validation.ruml.service import RumlInputError
 from odos.validation.shacl.llm_evaluator import BedrockRuleEvaluator
 from odos.validation.shacl.pipeline import ValidationCancelled, run_validation_pipeline
+from odos.validation.shacl.saved_reports import withhold_unverified_envelope, withhold_unverified_objects
 from odos.validation.shacl.shacl_generator import BedrockShaclGenerator, ShaclGenerator, UnconfiguredShaclGenerator
 from odos.validation.shacl.shape_cache import InMemoryShapeCache
 from odos.validation.shared.twin_explorer import build_twin_explorer_snapshot
@@ -1001,7 +1002,7 @@ def _run_validation_job(
             cache=_validation_cache,
             generator=generator,
             evaluator=evaluator,
-            auto_approve_generated=True,
+            run_unreviewed_shapes=True,
             on_progress=_on_progress,
             should_cancel=_should_cancel,
         )
@@ -1060,6 +1061,12 @@ def _save_validation_report(run: ValidationRun, report_dict: dict, twin_bytes: b
         log.exception("could not persist validation report %s", run.validationId)
 
 
+def _read_saved_report(validation_id: str) -> dict:
+    """A saved report file; verdicts of shapes that were never verified are withheld (`shacl.saved_reports`)."""
+    path = _validation_reports_dir() / f"{validation_id}.json"
+    return withhold_unverified_envelope(json.loads(path.read_text(encoding="utf-8")))
+
+
 def _list_saved_reports() -> list[dict]:
     out_dir = _validation_reports_dir()
     items: list[dict] = []
@@ -1072,6 +1079,7 @@ def _list_saved_reports() -> list[dict]:
             continue
         if not isinstance(data, dict) or not data.get("validationId") or not isinstance(data.get("report"), dict):
             continue
+        data = withhold_unverified_envelope(data)
         items.append(
             {
                 "validationId": data["validationId"],
@@ -1101,8 +1109,7 @@ def get_latest_validation_report() -> dict:
     if not items:
         raise HTTPException(404, "No saved validation report found yet.")
     latest_id = items[0]["validationId"]
-    path = _validation_reports_dir() / f"{latest_id}.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    return _read_saved_report(latest_id)
 
 
 @app.get("/api/validation/reports/{validation_id}/explorer")
@@ -1113,7 +1120,10 @@ def get_saved_validation_explorer(validation_id: str) -> dict:
     path = _validation_reports_dir() / f"{validation_id}.explorer.json"
     if not path.is_file():
         raise HTTPException(404, "Digital Twin explorer data is not available for this report. Re-run validation to generate it.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    # the saved report, not the snapshot, says which shapes were verified; without it none counts as verified
+    saved = path.with_name(f"{validation_id}.json")
+    report = json.loads(saved.read_text(encoding="utf-8")).get("report") if saved.is_file() else None
+    return withhold_unverified_objects(json.loads(path.read_text(encoding="utf-8")), report)
 
 
 @app.get("/api/validation/reports/{validation_id}")
@@ -1121,10 +1131,9 @@ def get_saved_validation_report(validation_id: str) -> dict:
     """Return a specific persisted Digital Twin validation report by ID."""
     if not validation_id.isalnum():
         raise HTTPException(400, "Invalid validation report ID.")
-    path = _validation_reports_dir() / f"{validation_id}.json"
-    if not path.is_file():
+    if not (_validation_reports_dir() / f"{validation_id}.json").is_file():
         raise HTTPException(404, "Saved validation report not found.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return _read_saved_report(validation_id)
 
 
 @app.post("/api/validation/run", status_code=202)

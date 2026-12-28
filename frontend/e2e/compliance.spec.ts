@@ -9,14 +9,14 @@ import { expect, test } from "./offline";
 
 const SERVER = fileURLToPath(new URL("../../backend/tests/e2e_server.py", import.meta.url));
 
-/** A saved SHACL report of the document `jobId`: 22 fictional rules, one of them not met, one met, the others undecided. */
+/** A saved SHACL report of the document `jobId`: 22 fictional rules, one of them not met, one met (both by verified shapes), one possibly not met, the others undecided. */
 function fictionalReport(jobId: string) {
   const status = (n: number) => (n === 1 ? "fail" : n === 22 ? "pass" : "needs_data");
-  const summary = { totalRules: 22, totalFindings: 22, pass: 1, fail: 1, needs_data: 20, not_applicable: 0, cacheHits: 0, llmGenerated: 22 };
+  const summary = { totalRules: 22, totalFindings: 22, pass: 1, fail: 1, needs_data: 20, not_applicable: 0, cacheHits: 0, llmGenerated: 22, unverifiedViolations: 1 };
   const findings = Array.from({ length: 22 }, (_, i) => i + 1).map((n) => ({
     id: `finding-${n}`, ruleId: `r-${n}`, title: `Fictional requirement ${n}`, citation: `§ ${Math.ceil(n / 4)}`, status: status(n), explanation: `Fictional explanation ${n}`,
     observed: n === 1 ? "12 mm" : null, expected: n === 1 ? "≥ 20 mm" : null,
-    provenance: { elementIds: [], focusNodeIri: `https://example.test/twin/Object${n}`, shapeId: `shape-${n}`, cacheStatus: "generated", targetCount: 1 },
+    provenance: { elementIds: [], focusNodeIri: `https://example.test/twin/Object${n}`, shapeId: `shape-${n}`, cacheStatus: "generated", targetCount: 1, shapeVerified: n === 1 || n === 22, unverifiedViolation: n === 9 },
   }));
   const about = { validationId: "fictional-report", engine: "shacl", jobId, createdAt: "2026-12-01T10:00:00+01:00", twinName: "campus.json", ruleSourceName: "quirlophongesetz.rules.json", rulesUploaded: false, summary };
   return { ...about, report: { schemaVersion: "1.0", source: "evaluator", engine: "shacl", twinName: about.twinName, ruleSourceName: about.ruleSourceName, summary, findings } };
@@ -78,6 +78,13 @@ test("the validation inputs lead to the analysis workspace and back, on a wide a
   await tiles.getByRole("button", { name: /^1 Non-compliant/ }).click();
   await expect(list.getByRole("option")).toHaveCount(1);
   await expect(page.getByRole("article", { name: /^Non-compliant:/ })).toBeVisible();
+  // a violation of a shape that is not verified is among the undecided results, on top of them and by its own name
+  await expect(page.getByText("1 rule with a possible violation, not confirmed.")).toBeVisible();
+  await tiles.getByRole("button", { name: /^20 Needs review\. 1 with a possible violation/ }).click();
+  await list.getByRole("option").first().click();
+  await expect(list.getByRole("option").first()).toContainText("Possible violation");
+  await expect(page.getByRole("article", { name: /^Possible violation: Fictional requirement 9/ })).toBeVisible();
+  await tiles.getByRole("button", { name: /^1 Non-compliant/ }).click();
   // the chart is folded until it is asked for; the donut segment of the compliant results filters, the same segment again shows all
   // (a ring segment: the centre of its box is the hole, so it is operated like a keyboard user does)
   await page.getByRole("button", { name: "Show chart" }).click();

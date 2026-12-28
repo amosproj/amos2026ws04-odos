@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from odos.validation.shared.models import ValidationFinding, ValidationReport, ValidationSummary
@@ -59,6 +60,26 @@ def extract_rule_provenance(rule: dict[str, Any]) -> tuple[str | None, list[int]
     return citation, sorted(pages), element_ids
 
 
+def count_rules_by_status(verdicts: Iterable[tuple[str, str, bool]]) -> dict[str, int]:
+    """Rules per status from `(rule id, status, unverified violation)` of every finding: one rule can have several findings
+    (e.g. 3 failing nodes) and counts once, with its worst status, so that the four statuses add up to the number of rules.
+    `unverifiedViolations` says how many of the undecided rules have such a violation."""
+    priority = {"fail": 3, "needs_data": 2, "pass": 1, "not_applicable": 0}
+    per_rule: dict[str, str] = {}
+    violated: set[str] = set()
+    for rule_id, status, unverified_violation in verdicts:
+        if unverified_violation:
+            violated.add(rule_id)
+        prev = per_rule.get(rule_id)
+        if prev is None or priority[status] > priority[prev]:
+            per_rule[rule_id] = status
+    counts = {"pass": 0, "fail": 0, "needs_data": 0, "not_applicable": 0}
+    for status in per_rule.values():
+        counts[status] += 1
+    counts["unverifiedViolations"] = sum(per_rule[rule_id] == "needs_data" for rule_id in violated)
+    return counts
+
+
 def build_validation_report(
     twin_name: str,
     rule_source_name: str,
@@ -69,22 +90,10 @@ def build_validation_report(
     llm_generated: int = 0,
 ) -> ValidationReport:
     """Aggregate findings into a frontend-compatible `ValidationReport` (rule-level counts)."""
-    # One rule can emit multiple entity-level findings (e.g. 3 failing nodes).
-    # Roll up per-rule worst status (fail > needs_data > pass > not_applicable) so
-    # pass + fail + needs_data + not_applicable == totalRules always holds.
-    priority = {"fail": 3, "needs_data": 2, "pass": 1, "not_applicable": 0}
-    per_rule: dict[str, str] = {}
-    for f in findings:
-        prev = per_rule.get(f.ruleId)
-        if prev is None or priority[f.status] > priority[prev]:
-            per_rule[f.ruleId] = f.status
-
-    counts = {"pass": 0, "fail": 0, "needs_data": 0, "not_applicable": 0}
-    for st in per_rule.values():
-        counts[st] = counts.get(st, 0) + 1
+    counts = count_rules_by_status((f.ruleId, f.status, bool(f.provenance and f.provenance.unverifiedViolation)) for f in findings)
 
     summary = ValidationSummary(
-        totalRules=total_rules if total_rules is not None else len(per_rule),
+        totalRules=total_rules if total_rules is not None else len({f.ruleId for f in findings}),
         totalFindings=len(findings),
         **counts,
         cacheHits=cache_hits,

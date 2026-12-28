@@ -27,6 +27,13 @@ class CachedShape(BaseModel):
     reviewer: str | None = None
     notes: str | None = None
 
+    @property
+    def verified(self) -> bool:
+        """Whether a result of this shape may count as a verdict. The Technical Gate alone never verifies a shape: it cannot
+        see the rule. Temporary baseline: today only the approval of a named person counts. An automatic semantic
+        verification is meant to take over here; nothing else in the pipeline asks for a person."""
+        return self.reviewStatus == "approved" and bool(self.reviewer and self.reviewer.strip())
+
 
 class CacheLookupResult(BaseModel):
     """Routing decision returned by Stage 3 Cache & Reuse Judge."""

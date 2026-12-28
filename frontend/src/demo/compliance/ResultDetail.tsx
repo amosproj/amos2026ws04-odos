@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from "react";
 import { Icon } from "../../components/Icon";
 import { ThresholdBar } from "./Overview";
-import { STATUS_META, agreesWith, fmt, plural, twinCounts, type Comparison, type ResultItem, type RowInfo } from "./model";
+import { POSSIBLE_VIOLATION, STATUS_META, agreesWith, fmt, plural, statusLabel, twinCounts, type Comparison, type ResultItem, type RowInfo } from "./model";
 
 /** Text clamped to a few lines, with a toggle when it is long. */
 export function Clamped({ text, lines = 4 }: { text: string; lines?: number }) {
@@ -18,8 +18,9 @@ export function Clamped({ text, lines = 4 }: { text: string; lines?: number }) {
   );
 }
 
-export function StatusPill({ status }: { status: ResultItem["status"] }) {
-  return <span className={`cv-pill cv-${status}`}><span className="cv-pill-sym" aria-hidden="true">{STATUS_META[status].symbol}</span>{STATUS_META[status].label}</span>;
+/** `possible`: undecided, but a shape that is not verified reported a violation. */
+export function StatusPill({ status, possible = false }: { status: ResultItem["status"]; possible?: boolean }) {
+  return <span className={`cv-pill cv-${status}`}><span className="cv-pill-sym" aria-hidden="true">{(possible ? POSSIBLE_VIOLATION : STATUS_META[status]).symbol}</span>{statusLabel(status, possible)}</span>;
 }
 
 export interface DetailLinks {
@@ -64,9 +65,9 @@ export function ResultDetail({ item, info, position, count, unitSingular, onStep
   const hasLinks = links.provisions.length > 0 || links.rule || links.twin;
   const consistent = !comparison || agreesWith(comparison, item.status);
   return (
-    <article className="cv-detail" aria-label={`${STATUS_META[item.status].label}: ${title}`}>
+    <article className="cv-detail" aria-label={`${statusLabel(item.status, item.possibleViolation)}: ${title}`}>
       <div className="cv-detail-top">
-        <StatusPill status={item.status} />
+        <StatusPill status={item.status} possible={item.possibleViolation} />
         <span className="cv-counter" aria-live="polite">{position > 0 ? <>{unitSingular} {fmt(position)} of {fmt(count)}</> : "Not in this list"}</span>
         <span className="cv-arrows">
           <button type="button" className="om-icon-btn" disabled={position <= 1} onClick={() => onStep(-1)} aria-label="Previous result" title="Previous result (↑)"><Icon name="chevron-left" size={18} /></button>
@@ -82,7 +83,7 @@ export function ResultDetail({ item, info, position, count, unitSingular, onStep
         <div>
           <dt>{shacl ? "Twin objects" : "Evaluated object"}</dt>
           <dd>
-            {counts ? <strong>{counts.checked === null ? "None: no shape was run" : counts.checked ? `${fmt(counts.checked)} checked${counts.failing ? ` · ${fmt(counts.failing)} non-compliant` : ""}` : "None matched the shape"}</strong>
+            {counts ? <strong>{counts.checked === null ? "None: no shape was run" : counts.checked ? `${fmt(counts.checked)} checked${counts.failing ? ` · ${fmt(counts.failing)} ${counts.confirmed ? "non-compliant" : "possibly non-compliant"}` : ""}` : "None matched the shape"}</strong>
               : <strong>{objectName ?? "Not named by the engine"}</strong>}
             {!shacl && info?.objectType && <span className="cv-type">{info.objectType}</span>}
             {!shacl && f.provenance?.focusNodeIri && f.provenance.focusNodeIri !== objectName && <code>{f.provenance.focusNodeIri}</code>}
@@ -110,8 +111,9 @@ export function ResultDetail({ item, info, position, count, unitSingular, onStep
       ) : null}
 
       <div className={`cv-assessment cv-${item.status}`}>
-        <span className="cv-assessment-sym" aria-hidden="true">{STATUS_META[item.status].symbol}</span>
-        <div><strong>{STATUS_META[item.status].label}</strong><p>{info?.explanation || item.explanation}</p></div>
+        <span className="cv-assessment-sym" aria-hidden="true">{(item.possibleViolation ? POSSIBLE_VIOLATION : STATUS_META[item.status]).symbol}</span>
+        <div><strong>{statusLabel(item.status, item.possibleViolation)}</strong><p>{info?.explanation || item.explanation}</p>
+          {item.possibleViolation && <p>Not confirmed: the generated SHACL shape has not been verified against the rule text.</p>}</div>
       </div>
 
       {evidence}

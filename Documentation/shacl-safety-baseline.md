@@ -1,0 +1,60 @@
+# SHACL safety baseline
+
+What a SHACL result may claim, why, and what that was measured to cost. It follows an audit of the SHACL validation on
+`develop` at `111d2c8` (2026-12-28). The engine and its design are described in
+[validation-backend-design.md](validation-backend-design.md).
+
+**This is a temporary baseline.** A generated shape can be valid SHACL and still mean something else than the rule, and
+nothing in the pipeline checks that yet. Until it does, results of such shapes are shown as undecided. The baseline is not
+meant to make a person approve every shape: `CachedShape.verified` is the one place that decides whether a shape counts as
+verified, and an automatic semantic verification is to be added there. Today only an approval with a named reviewer sets
+it, and there is no endpoint or page for that, so **runs of the application give no confirmed SHACL verdict for now**.
+
+## What a result says
+
+| Shape | pySHACL reports | Data complete | Status | Shown as |
+|---|---|---|---|---|
+| verified | violation | any | `fail` | Non-compliant |
+| verified | none | yes | `pass` | Compliant |
+| verified | none | no | `needs_data` | Needs review |
+| not verified | violation | any | `needs_data`, `unverifiedViolation` | Possible violation |
+| not verified | none | any | `needs_data` | Needs review |
+| any | refused, failed, or its target query failed | – | `needs_data` | Needs review |
+
+- A possible violation keeps its object, observed value and message. `summary.unverifiedViolations` counts the rules that
+  have one; they are part of `needs_data`.
+- `provenance.undecidedReasons` names why there is no verdict, among them `target_query_failed`: a failed target query used
+  to look like a rule without objects.
+- **Cached shapes.** A shape that is refused, cannot be executed or has a failing target query is marked `rejected` with the
+  reason, whoever approved it, and a new one is generated in the same run. Missing data never discards a shape.
+- **Saved reports.** Reports from before the baseline do not say whether a shape was verified. The API returns them with
+  their verdicts withheld (`verdictsWithheld`), in the list, the report and the Digital Twin Explorer. The files are not
+  changed. RUML results are not affected.
+- **Network.** `SERVICE`, `FROM` and SHACL terms outside an allow list are refused before anything of a shape runs
+  (`shape_safety.py`); rdflib's `SERVICE` and graph loading are switched off in the process as well.
+
+## Measured effect
+
+The 386 object and rule verdicts of the audit with a hand-verified expectation (220 `pass`, 89 `fail`, 77 undecided or not
+applicable), replayed without model calls. "All verified" treats every shape as verified, including the deliberately wrong ones.
+
+| | Before | Not verified (what the application does) | All verified |
+|---|---|---|---|
+| Wrong `pass` | 58 | 0 | 22 |
+| Correct `pass` | 200 | 0 | 196 |
+| Wrong `fail` | 53 | 0 (53 possible violations) | 53 |
+| Correct `fail` | 68 | 0 (68 possible violations) | 68 |
+| `needs_data` | 7 | 386 | 47 |
+
+- The same shapes are accepted by the gate and run on the same objects. What changes is the claim made from the result.
+- 53 of the 121 violations are wrong. This is why a violation of an unverified shape is no finding of non-compliance.
+- Of the 22 wrong `pass` results that remain with verified shapes, 14 come from a shape that means something else than the
+  rule and 8 from a rule that does not apply to the object. Only a semantic verification can find these.
+- The completeness check takes 0.1 to 0.9 s on top of 9.5 to 20.6 s of pySHACL (SPARQL shapes, 5,000 objects).
+
+## Known limits
+
+- An approved shape with a wrong limit, unit, property or target still gives a wrong verdict.
+- A value guarded with `bound()` in the query is not reported as missing.
+- pySHACL and target queries have no time limit.
+- The shape cache of the application is kept in memory: a restart forgets it, including rejected shapes.

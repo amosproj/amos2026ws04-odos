@@ -61,6 +61,25 @@ describe("SHACL results in the workspace", () => {
     expect(host.querySelector(".cv-donut-center")!.textContent).toBe("4rules");
   });
 
+  it("shows a violation of a shape that is not verified as possible, not as non-compliant", () => {
+    const possible = f("a1", "r-6-1", "needs_data", "§ 6 Abs. 1", { observed: "2.5 m", provenance: { focusNodeIri: "https://twin.example/Room/a1", targetCount: 4, unverifiedViolation: true, shapeVerified: false } });
+    act(() => root.render(<RuleValidationResults report={{ ...SHACL, findings: [f("c1", "r-33-1", "needs_data", "§ 33 Abs. 1"), possible] }} onBack={() => {}} />));
+    expect(tile("Non-compliant")!.querySelector("strong")!.textContent).toBe("0");
+    expect(tile("Needs review")!.textContent).toContain("1 with a possible violation");
+    expect(rows().map((r) => r.querySelector(".cv-pill")!.textContent)).toEqual(["!Possible violation", "?Needs review"]);
+    expect(host.querySelector("[role='note']")!.textContent).toContain("1 rule with a possible violation, not confirmed.");
+    expect(host.querySelector(".cv-detail")!.getAttribute("aria-label")).toBe("Possible violation: Title of r-6-1");
+    expect(detail()).toContain("4 checked · 1 possibly non-compliant");
+    expect(detail()).toContain("has not been verified against the rule text");
+    expect(host.querySelector(".cv-shacl-evidence tbody")!.textContent).toContain("Possible violation");
+    expect(text()).not.toContain("withheld");
+  });
+
+  it("says when the verdicts of an old saved report are withheld", () => {
+    act(() => root.render(<RuleValidationResults report={{ ...SHACL, verdictsWithheld: true }} onBack={() => {}} />));
+    expect(text()).toContain("Verdicts of this saved report are withheld.");
+  });
+
   it("shows the selected rule with its findings as evidence, most severe first", () => {
     act(() => root.render(<RuleValidationResults report={SHACL} onBack={() => {}} />));
     expect(rowTitles()).toEqual(["Title of r-6-1", "Title of r-33-1", "Title of r-6-2", "Title of r-35-2"]);

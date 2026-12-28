@@ -1,0 +1,461 @@
+"""Did a SHACL run without violations really check every target object?
+
+SHACL reports violations only. A missing value, a value that cannot be compared (`"2.3 m"`) and a constraint that was never
+evaluated all look like compliance. `check_completeness` looks for these cases after a run and names them, so that "no
+violation" becomes a `pass` only when every target had the data the shape reads.
+
+The check leans towards "undecided": it may leave an object open that a person would accept, but it does not decide
+anything itself. It knows nothing about the meaning of the rule. A complete run of a wrong shape is still wrong, which is
+why the shape itself has to be verified as well (`CachedShape.verified`).
+
+* Core constraints: the shapes run again with `sh:minCount 1` on every property. An object that only fails there has no
+  value. The alternatives of `sh:or` keep their meaning.
+* SPARQL constraints: every property the query needs is looked up from the target object, and every `FILTER` is asked
+  whether it ended in an error instead of true or false. rdflib drops such rows silently, and compares text with numbers
+  although SPARQL calls that an error.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal
+from types import MethodType
+from typing import Any
+
+import pyshacl
+from pyshacl.helper.sparql_query_helper import SPARQLQueryHelper
+from pyshacl.shapes_graph import ShapesGraph
+from rdflib import BNode, Graph, Literal, RDF, URIRef, Variable
+from rdflib.collection import Collection
+from rdflib.plugins.sparql import prepareQuery
+from rdflib.plugins.sparql.evalutils import _eval
+from rdflib.plugins.sparql.operators import EBV
+from rdflib.plugins.sparql.parserutils import CompValue, Expr
+from rdflib.plugins.sparql.sparql import SPARQLError
+
+from odos.validation.shacl.shape_safety import CONSTRAINT_TERMS, SH
+from odos.validation.shared.models import UndecidedReason
+
+TIME_LIMIT_S = 10.0
+_CONSTRAINTS = {SH[t] for t in CONSTRAINT_TERMS}
+_THIS = Variable("this")
+
+
+@dataclass
+class Completeness:
+    """`undecided`: target object → why it was not decided. `not_evaluated`: why the run as a whole cannot count."""
+
+    undecided: dict[str, tuple[UndecidedReason, str]] = field(default_factory=dict)
+    not_evaluated: list[str] = field(default_factory=list)
+
+    @property
+    def complete(self) -> bool:
+        return not self.undecided and not self.not_evaluated
+
+
+class _OutOfTime(Exception):
+    pass
+
+
+class _Clock:
+    def __init__(self, limit_s: float) -> None:
+        self._end = time.monotonic() + limit_s
+
+    def check(self) -> None:
+        if time.monotonic() > self._end:
+            raise _OutOfTime
+
+
+def check_completeness(data_graph: Graph, shape_graph: Graph, *, time_limit_s: float = TIME_LIMIT_S) -> Completeness:
+    """Call after `pyshacl.validate` ran; the shapes must have passed `refused_constructs`."""
+    result = Completeness()
+    try:
+        _check(data_graph, shape_graph, result, _Clock(time_limit_s))
+    except _OutOfTime:
+        result.not_evaluated.append(f"the check for missing data took longer than {time_limit_s:.0f} s")
+    except Exception as exc:  # whatever cannot be analysed has not been shown to be complete
+        result.not_evaluated.append(f"the check for missing data failed ({type(exc).__name__}: {exc})")
+    return result
+
+
+def _check(data_graph: Graph, shape_graph: Graph, result: Completeness, clock: _Clock) -> None:
+    shapes = ShapesGraph(_copy(shape_graph)).shapes
+    targets: set[Any] = set()
+    applied = False
+    for shape in shapes:
+        shape.set_advanced(True)
+        node = shape.node
+        if shape.deactivated:
+            result.not_evaluated.append("a shape is deactivated")
+        if not any(p in _CONSTRAINTS for p in shape_graph.predicates(node, None)):
+            result.not_evaluated.append("a shape states no constraint")
+        declared = any(list(kind) for kind in shape.target()) or bool(shape.advanced_target())
+        focus = shape.focus_nodes(data_graph) if declared else set()
+        targets |= focus
+        if declared and not focus:
+            result.not_evaluated.append("a shape matched no object of the twin")
+        if not declared and (None, None, node) not in shape_graph:
+            result.not_evaluated.append("a shape has no target and was never used")
+        for constraint in shape_graph.objects(node, SH.sparql):
+            if not declared or shape.is_property_shape:
+                result.not_evaluated.append("a nested SPARQL constraint cannot be checked for missing data")
+                continue
+            for select in shape_graph.objects(constraint, SH.select):
+                helper = SPARQLQueryHelper(shape, constraint, str(select))
+                helper.collect_prefixes()
+                applied |= _Query(helper.apply_prefixes(str(select)), data_graph, clock).check(focus, result)
+    if any(shape_graph.subjects(SH.path, None)):
+        applied = True
+        _check_core(data_graph, shape_graph, targets, result)
+    elif not any(shape_graph.subjects(SH.sparql, None)):
+        applied = True  # constraints on the object itself (sh:class, sh:nodeKind): nothing can be missing
+    if not applied:
+        result.not_evaluated.append("the condition of the query holds for none of the matched objects")
+    result.not_evaluated[:] = sorted(set(result.not_evaluated))
+
+
+# ── SHACL Core ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _copy(graph: Graph) -> Graph:
+    out = Graph()
+    for prefix, uri in graph.namespaces():
+        out.bind(prefix, uri)
+    out += graph
+    return out
+
+
+def _property_shapes_within(graph: Graph, shape: Any) -> Iterator[Any]:
+    """The property shapes that apply to the same object as `shape`, through nested logic."""
+    if (shape, SH.path, None) in graph:
+        yield shape
+        return
+    yield from graph.objects(shape, SH.property)
+    for term in (SH["and"], SH["or"], SH.xone):
+        for members in graph.objects(shape, term):
+            for member in Collection(graph, members):
+                yield from _property_shapes_within(graph, member)
+    for term in (SH["not"], SH.node):
+        for member in graph.objects(shape, term):
+            yield from _property_shapes_within(graph, member)
+
+
+def _check_core(data_graph: Graph, shape_graph: Graph, targets: set[Any], result: Completeness) -> None:
+    strict = _copy(shape_graph)
+    strict.remove((None, SH.sparql, None))
+
+    def require_value(owner: Any, path: Any) -> None:
+        extra = BNode()
+        strict.add((owner, SH.property, extra))
+        strict.add((extra, SH.path, path))
+        strict.add((extra, SH.minCount, Literal(1)))
+
+    # Under a negation a missing value makes the outcome true, so the value is required outside of it.
+    for term in (SH["not"], SH.qualifiedValueShape):
+        for owner, member in shape_graph.subject_objects(term):
+            for prop in _property_shapes_within(shape_graph, member):
+                require_value(owner, shape_graph.value(prop, SH.path))
+    for owner, members in shape_graph.subject_objects(SH.xone):
+        for member in Collection(shape_graph, members):
+            for prop in _property_shapes_within(shape_graph, member):
+                require_value(owner, shape_graph.value(prop, SH.path))
+    # A comparison with another property needs that one as well.
+    for term in (SH.equals, SH.disjoint, SH.lessThan, SH.lessThanOrEquals):
+        for prop, other in shape_graph.subject_objects(term):
+            for owner in shape_graph.subjects(SH.property, prop):
+                require_value(owner, other)
+
+    for prop in set(shape_graph.subjects(SH.path, None)):
+        minimum = shape_graph.value(prop, SH.minCount)
+        maximum = shape_graph.value(prop, SH.maxCount)
+        if maximum is not None and int(str(maximum)) == 0:
+            continue  # "must not be there": absence is what the shape asks for
+        if minimum is None or int(str(minimum)) < 1:
+            strict.remove((prop, SH.minCount, None))
+            strict.add((prop, SH.minCount, Literal(1)))
+
+    def failing(shapes: Graph) -> dict[Any, str]:
+        _, report, text = pyshacl.validate(data_graph, shacl_graph=shapes, inference="none", advanced=True)
+        if not isinstance(report, Graph):
+            raise ValueError(text)
+        found = report.subject_objects(SH.focusNode)
+        return {focus: str(report.value(res, SH.resultPath) or "") for res, focus in found}
+
+    core = _copy(shape_graph)
+    core.remove((None, SH.sparql, None))
+    missing = failing(strict)
+    if not missing:
+        return
+    violated = failing(core)
+    for node, path in missing.items():
+        if node in violated:
+            continue
+        if node in targets:
+            result.undecided[str(node)] = ("missing_value", _short(path) or "a property the shape reads")
+        else:
+            result.not_evaluated.append("an object linked to a target lacks a value the shape reads")
+
+
+# ── SHACL-SPARQL ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _short(iri: Any) -> str:
+    text = str(iri)
+    return text.rsplit("#", 1)[-1].rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+
+
+def _only_excludes(node: CompValue) -> bool:
+    """`NOT EXISTS`: it drops a result only for something that is present, so it never hides a missing value."""
+    return node.name == "Builtin_NOTEXISTS" or (
+        node.name == "UnaryNot" and getattr(node.expr, "name", None) == "Builtin_EXISTS")
+
+
+def _children(node: CompValue) -> Iterator[tuple[str, Any]]:
+    """rdflib keeps the translated pattern of `EXISTS` in an attribute that hides the untranslated dictionary entry."""
+    for key, value in node.items():
+        yield key, vars(node).get(key, value)
+
+
+def _walk(node: Any) -> Iterator[CompValue]:
+    """The algebra nodes of a query, without what stands in a `NOT EXISTS` (pySHACL refuses `MINUS`)."""
+    if isinstance(node, CompValue):
+        if _only_excludes(node):
+            return
+        yield node
+        for _, value in _children(node):
+            yield from _walk(value)
+    elif isinstance(node, (list, tuple)):
+        for value in node:
+            yield from _walk(value)
+
+
+class _Query:
+    """One `sh:select` of a constraint, analysed per target object."""
+
+    def __init__(self, text: str, data_graph: Graph, clock: _Clock) -> None:
+        self._text = text
+        self._graph = data_graph
+        self._clock = clock
+        self._error_seen = False
+        self._namespaces = dict(data_graph.namespaces())
+        self._algebra = self._prepare().algebra
+        names = {n.name for n in _walk(self._algebra)}
+        self._aggregates = "AggregateJoin" in names
+        self._negated = {n.expr for n in _walk(self._algebra) if n.name == "UnaryNot" and isinstance(n.expr, Variable)}
+        self._projected = {str(v) for v in self._algebra.get("PV") or []}
+
+    def _prepare(self) -> Any:
+        return prepareQuery(self._text, initNs=self._namespaces)
+
+    def check(self, focus: set[Any], result: Completeness) -> bool:
+        """Adds what stayed undecided. True when the query applied to at least one target."""
+        if not self._projected & {"this", "value", "path", "failure"}:
+            result.not_evaluated.append("a query returns none of $this, ?value and ?path, so pySHACL reports nothing")
+        applied = False
+        for node in focus:
+            self._clock.check()
+            applies, missing = self._needs(self._algebra, {_THIS: {node}}, optional=False)
+            applied |= applies
+            if applies and missing:
+                result.undecided.setdefault(str(node), ("missing_value", ", ".join(sorted(missing))))
+        for node in self._filter_errors(focus):
+            result.undecided.setdefault(str(node), ("unusable_value", "a comparison of the query ended in an error"))
+        return applied
+
+    # -- values the query needs ----------------------------------------------------------------------------------------
+
+    def _needs(self, node: Any, reach: Mapping[Any, set[Any]], *, optional: bool) -> tuple[bool, set[str]]:
+        """(does the pattern apply to the target, the properties without a value on the way). Each branch of a UNION counts
+        for itself; alternatives of one value should therefore be written as a property path."""
+        required: list[Any] = []
+        lenient: list[Any] = []
+        unions: list[list[Any]] = []
+        self._collect(node, optional, required, lenient, unions)
+        reach = {k: set(v) for k, v in reach.items()}
+        missing: set[str] = set()
+        # constants first: an object of another kind is outside of the pattern, whatever else it lacks
+        required.sort(key=lambda t: isinstance(t[2], Variable))
+        pending, seeded = [(t, False) for t in required] + [(t, True) for t in lenient], False
+        while pending:
+            self._clock.check()
+            left = []
+            for triple, is_optional in pending:
+                outcome = self._follow(triple, reach, missing, is_optional, seeded)
+                if outcome == "outside":
+                    return False, set()
+                if outcome == "open":
+                    left.append((triple, is_optional))
+            if len(left) == len(pending):
+                if seeded:
+                    break
+                seeded = True  # patterns that are not connected with the target start from the whole twin
+            pending = left
+        if not unions:
+            return True, missing
+        for branches in unions:
+            results = [self._needs(branch, reach, optional=False) for branch in branches]
+            if not any(applies for applies, _ in results):
+                return False, set()
+            for _, lacking in results:
+                missing |= lacking
+        return True, missing
+
+    def _collect(self, node: Any, optional: bool, required: list, lenient: list, unions: list) -> None:
+        if isinstance(node, (list, tuple)):
+            for value in node:
+                self._collect(value, optional, required, lenient, unions)
+            return
+        if not isinstance(node, CompValue) or _only_excludes(node):
+            return
+        if node.name == "BGP":
+            (lenient if optional else required).extend(node.triples)
+        elif node.name == "Union":
+            unions.append([node.p1, node.p2])
+        elif node.name == "Extend" and node.var in self._negated:
+            self._collect(node.p, optional, required, lenient, unions)  # BIND(EXISTS {...} AS ?ok) FILTER(!?ok)
+        elif node.name == "LeftJoin":
+            self._collect(node.p1, optional, required, lenient, unions)
+            # An unbound OPTIONAL value shows up as a filter error, except in an aggregate, which leaves it out silently.
+            self._collect(node.p2, optional or not self._aggregates, required, lenient, unions)
+        else:
+            for _, value in _children(node):
+                self._collect(value, optional, required, lenient, unions)
+
+    def _follow(self, triple: Any, reach: dict, missing: set[str], optional: bool, seeded: bool) -> str:
+        subject, predicate, obj = triple
+        any_predicate = isinstance(predicate, Variable)
+        path = None if any_predicate else predicate
+        subjects: set[Any] | None = reach.get(subject) if isinstance(subject, (Variable, BNode)) else {subject}
+        objects: set[Any] | None = reach.get(obj) if isinstance(obj, (Variable, BNode)) else {obj}
+        if subjects is None and objects is None:
+            if not seeded:
+                return "open"
+            subjects = set(self._graph.subjects(path, None))
+            reach[subject] = subjects
+        if subjects is None:
+            found = {s for o in objects or () for s in self._graph.subjects(path, o)}
+            reach[subject] = found
+            if not found and not optional:
+                missing.add("a value for " + (_label(predicate)))
+            return "done"
+        values: set[Any] = set()
+        matching = set()
+        lacking = False
+        for node in subjects:
+            own = set(self._graph.objects(node, path))
+            if not own:
+                lacking = True
+            elif objects is None or own & objects:
+                matching.add(node)
+                values |= own if objects is None else own & objects
+        if lacking and not optional:
+            missing.add(_label(predicate))
+        if objects is None:
+            reach[obj] = values
+        elif not optional and not matching and not lacking and subjects:
+            return "outside"
+        elif not optional and isinstance(subject, (Variable, BNode)) and not lacking:
+            reach[subject] = matching
+        return "done"
+
+    # -- filters that ended in an error --------------------------------------------------------------------------------
+
+    def _filter_errors(self, focus: set[Any]) -> set[Any]:
+        """The targets for which a `FILTER` ended in an error while every other filter let the row through."""
+        found: set[Any] = set()
+        for index in range(len(list(_filters(self._algebra)))):
+            query = self._prepare()
+            filters = list(_filters(query.algebra))
+            chosen, excluding = filters[index]
+            for other, inside in filters:
+                if other is not chosen and all(any(e is x for x in excluding) for e in inside):
+                    other["expr"] = self._outcome(other.expr, is_error=False)
+            chosen["expr"] = self._outcome(chosen.expr, is_error=True)
+            for node in excluding:  # look at the rows that NOT EXISTS would have used
+                _include(node)
+            for n in _walk(query.algebra):  # a LIMIT is meant per object
+                for key, value in list(n.items()):
+                    while isinstance(value, CompValue) and value.name == "Slice":
+                        value = n[key] = value.p
+            suspects = focus
+            if "this" in self._projected and not self._aggregates:
+                rows = {row.get(_THIS) for row in self._graph.query(query).bindings}
+                suspects = focus if None in rows else focus & rows
+            for node in suspects - found:
+                self._clock.check()
+                self._error_seen = False  # an aggregate returns a row (COUNT = 0) even when nothing ended in an error
+                if len(self._graph.query(query, initBindings={"this": node}).bindings) and self._error_seen:
+                    found.add(node)
+        return found
+
+    def _outcome(self, expression: Any, *, is_error: bool) -> Expr:
+        """`is_error`: did the expression end in an error? Otherwise: is it anything but false?"""
+        clock = self._clock
+        for node in _walk(expression):
+            if node.name == "RelationalExpression" and isinstance(node, Expr):
+                _compare_strictly(node)
+
+        def evaluate(_self: Expr, ctx: Any) -> Literal:
+            clock.check()
+            try:
+                holds = EBV(_eval(expression, ctx))
+            except _OutOfTime:
+                raise
+            except Exception:
+                self._error_seen |= is_error
+                return Literal(True)
+            return Literal(holds and not is_error)
+
+        return Expr("Outcome", evaluate)
+
+
+def _filters(node: Any, excluding: tuple[CompValue, ...] = ()) -> Iterator[tuple[CompValue, tuple[CompValue, ...]]]:
+    """Every `FILTER` of a query (that of an `OPTIONAL` stands in its join) with every `NOT EXISTS` around it."""
+    if isinstance(node, (list, tuple)):
+        for value in node:
+            yield from _filters(value, excluding)
+    elif isinstance(node, CompValue):
+        if node.name == "Filter" or (node.name == "LeftJoin" and isinstance(node.expr, Expr)):
+            yield node, excluding
+        inside = (*excluding, node) if _only_excludes(node) else excluding
+        for _, value in _children(node):
+            yield from _filters(value, inside)
+
+
+def _include(node: CompValue) -> None:
+    """Turns `NOT EXISTS` into `EXISTS`."""
+    if node.name == "Builtin_NOTEXISTS":
+        node.name = "Builtin_EXISTS"
+    elif isinstance(node, Expr):  # !EXISTS
+        node._evalfn = MethodType(lambda e, _ctx: e.expr, node)
+
+
+def _kind(literal: Literal) -> str:
+    if literal.value is None or literal.ill_typed:
+        return f"unusable {literal.datatype}"
+    if isinstance(literal.value, bool):
+        return "boolean"
+    return "number" if isinstance(literal.value, (int, float, Decimal)) else type(literal.value).__name__
+
+
+def _compare_strictly(node: Expr) -> None:
+    """SPARQL calls a comparison of text with a number an error; rdflib puts them in some order and answers true or false."""
+    compare = node._evalfn
+    if compare is None or node.op in ("IN", "NOT IN"):
+        return
+
+    def evaluate(expression: Expr, ctx: Any) -> Any:
+        left, right = expression.expr, expression.other
+        if isinstance(left, Literal) and isinstance(right, Literal) and _kind(left) != _kind(right):
+            raise SPARQLError(f"cannot compare {left!r} with {right!r}")
+        return compare(ctx)
+
+    node._evalfn = MethodType(evaluate, node)
+
+
+def _label(predicate: Any) -> str:
+    if predicate == RDF.type:
+        return "a class"
+    if isinstance(predicate, URIRef):
+        return _short(predicate)
+    return "a property" if isinstance(predicate, Variable) else "a property path"

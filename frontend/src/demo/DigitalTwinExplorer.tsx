@@ -42,11 +42,12 @@ export function DigitalTwinExplorer({ snapshot, initialRuleId, placeOf, onBackTo
 
   /** the objects each rule checked: the snapshot's own fail count is one of findings, and an object can have several of one rule */
   const objectsOf = useMemo(() => {
-    const by = new Map(snapshot.checkedRules.map((r) => [r.ruleId, { pass: new Set<string>(), fail: new Set<string>() }]));
+    const by = new Map(snapshot.checkedRules.map((r) => [r.ruleId, { pass: new Set<string>(), fail: new Set<string>(), needs_data: new Set<string>() }]));
     for (const e of snapshot.entities) for (const c of e.ruleChecks) by.get(c.ruleId)?.[c.status].add(e.iri);
     return by;
   }, [snapshot]);
   const statusOf = (e: TwinExplorerEntity) => (ruleFilter === "all" ? e.status : e.ruleChecks.find((c) => c.ruleId === ruleFilter)?.status ?? "unchecked");
+  const possibleOf = (e: TwinExplorerEntity) => statusOf(e) === "needs_data" && e.ruleChecks.some((c) => c.unverifiedViolation && (ruleFilter === "all" || c.ruleId === ruleFilter));
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return snapshot.entities.filter((e) => {
@@ -79,7 +80,7 @@ export function DigitalTwinExplorer({ snapshot, initialRuleId, placeOf, onBackTo
             <input type="search" placeholder="Search objects and properties…" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
           <select aria-label="Filter by rule" value={ruleFilter} onChange={(e) => setRuleFilter(e.target.value)}>
             <option value="all">All {snapshot.checkedRules.length} rules with checks</option>
-            {snapshot.checkedRules.map((r) => <option key={r.ruleId} value={r.ruleId}>{r.ruleId} (✓{objectsOf.get(r.ruleId)?.pass.size} / ×{objectsOf.get(r.ruleId)?.fail.size} objects)</option>)}
+            {snapshot.checkedRules.map((r) => <option key={r.ruleId} value={r.ruleId}>{r.ruleId} (✓{objectsOf.get(r.ruleId)?.pass.size} / ×{objectsOf.get(r.ruleId)?.fail.size} / ?{objectsOf.get(r.ruleId)?.needs_data.size} objects)</option>)}
           </select>
           <select aria-label="Filter by class" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
             <option value="all">All classes ({snapshot.classes.length})</option>
@@ -88,6 +89,7 @@ export function DigitalTwinExplorer({ snapshot, initialRuleId, placeOf, onBackTo
           <select aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}>
             <option value="all">All statuses</option>
             <option value="fail">{STATUS_META.fail.label}</option>
+            <option value="needs_data">{STATUS_META.needs_data.label}</option>
             <option value="pass">{STATUS_META.pass.label}</option>
             <option value="unchecked">{UNCHECKED}</option>
           </select>
@@ -104,7 +106,7 @@ export function DigitalTwinExplorer({ snapshot, initialRuleId, placeOf, onBackTo
             return (
               <button key={e.iri} type="button" className={`tx-row${selected?.iri === e.iri ? " on" : ""}`} aria-pressed={selected?.iri === e.iri} title={e.iri} onClick={() => setSelectedIri(e.iri)}>
                 <span><strong>{nameOf(e)}</strong><small>{className(e.classLabel)}</small></span>
-                {status === "unchecked" ? <span className="tx-unchecked">{UNCHECKED}</span> : <StatusPill status={status} />}
+                {status === "unchecked" ? <span className="tx-unchecked">{UNCHECKED}</span> : <StatusPill status={status} possible={possibleOf(e)} />}
               </button>
             );
           })}
@@ -122,7 +124,7 @@ export function DigitalTwinExplorer({ snapshot, initialRuleId, placeOf, onBackTo
               return (
                 <div key={`${c.ruleId}-${i}`} className={`tx-check cv-${c.status}`}>
                   <div className="tx-check-head">
-                    <StatusPill status={c.status} />
+                    <StatusPill status={c.status} possible={c.unverifiedViolation} />
                     <span className="tx-check-place">{(c.citation && placeOf?.(c.citation)?.label) || c.citation} <code>{c.ruleId}</code></span>
                     {onJumpToRule && <button type="button" className="btn small" onClick={() => onJumpToRule(c.ruleId)}>Show rule result<Icon name="chevron-right" size={14} /></button>}
                   </div>

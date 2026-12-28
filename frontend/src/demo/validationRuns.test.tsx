@@ -8,6 +8,7 @@ import DemoApp from "./DemoApp";
 import type { SavedValidationReportSummary, ValidationRunResponse } from "./live";
 import { legal, model, STORED } from "./ruleTestData";
 import type { ValidationReport } from "./RuleValidationResults";
+import { outcomeText } from "./validationJobs";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("../components/PdfViewer", () => ({ PdfViewer: () => <div className="pdf-stub" /> }));
@@ -358,4 +359,9 @@ describe("addresses", () => {
     expect(document.title).toBe("ODOS");
     expect(text()).toContain("Document library");
   });
+});
+
+it("sums a run up without calling the violation of an unverified shape non-compliant", () => {
+  expect(outcomeText({ pass: 0, fail: 0, needs_data: 4, unverifiedViolations: 1 }, "rule")).toBe("4 rules: 4 needs review (1 with a possible violation)");
+  expect(outcomeText({ pass: 1, fail: 2, needs_data: 1 }, "rule")).toBe("4 rules: 2 non-compliant · 1 needs review · 1 compliant");
 });

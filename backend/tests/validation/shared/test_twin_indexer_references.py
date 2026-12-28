@@ -260,11 +260,11 @@ def test_property_path_shape_across_references_passes_and_fails() -> None:
 
     assert run_technical_gate(compliant, SHELF_LOAD_PATH_SHAPE).passed
 
-    (passed,) = execute_shacl_for_rule(compliant, SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE)
+    (passed,) = execute_shacl_for_rule(compliant, SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
     assert passed.status == "pass"
     assert passed.provenance is not None and passed.provenance.targetCount == 1
 
-    (failed,) = execute_shacl_for_rule(overloaded, SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE)
+    (failed,) = execute_shacl_for_rule(overloaded, SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
     assert failed.status == "fail"
     assert failed.observed == "640.0"
     assert failed.provenance is not None and failed.provenance.focusNodeIri == str(TWIN["Depot_north"])
@@ -275,25 +275,25 @@ def test_property_path_shape_finds_nothing_to_check_when_a_link_of_the_chain_is_
     twin = _depot()
     twin[3]["shelves"] = []  # Bay/b
     twin[2]["shelves"] = ["Shelf/gone"]  # Bay/a: names no object, stays text, so no shelf is reached
-    (finding,) = execute_shacl_for_rule(_lift(twin), SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE)
+    (finding,) = execute_shacl_for_rule(_lift(twin), SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
 
     assert finding.status == "fail"  # sh:minCount 1 on the path: the depot has no reachable shelf load
     assert finding.observed is None
 
 
 def test_node_and_class_constraints_hold_on_the_referenced_object() -> None:
-    (passed,) = execute_shacl_for_rule(_lift(_depot()), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE)
+    (passed,) = execute_shacl_for_rule(_lift(_depot()), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
     assert passed.status == "pass"
 
     wrong_class = _depot()
     wrong_class[0]["keeper"] = "Bay/a"  # an object, but not a Keeper and without a badge
-    findings = execute_shacl_for_rule(_lift(wrong_class), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE)
+    findings = execute_shacl_for_rule(_lift(wrong_class), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
     assert findings and {f.status for f in findings} == {"fail"}
     assert str(TWIN["Bay_a"]) in {f.observed for f in findings}
 
     no_badge = _depot()
     del no_badge[1]["badge"]
-    findings = execute_shacl_for_rule(_lift(no_badge), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE)
+    findings = execute_shacl_for_rule(_lift(no_badge), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
     assert findings and {f.status for f in findings} == {"fail"}
 
 
@@ -385,8 +385,11 @@ def test_pipeline_runs_a_relationship_shape_on_a_plain_json_twin() -> None:
         generator=generator,
     )
 
-    assert [f.status for f in ok.findings] == ["pass"]
-    assert [(f.status, f.observed) for f in bad.findings] == [("fail", "640.0")]
+    assert [f.status for f in ok.findings] == ["needs_data"]  # no violation on every target, but the shape is unreviewed
+    assert ok.findings[0].provenance is not None
+    assert ok.findings[0].provenance.undecidedReasons == ["unverified_shape"]
+    assert [(f.status, f.observed) for f in bad.findings] == [("needs_data", "640.0")]
+    assert bad.summary.unverifiedViolations == 1
     # The generator is handed the relationship pattern it needs for such a shape.
     offered = generator.bundles[0].candidatePaths
     assert f"{TWIN}Depot|odos:bays / odos:shelves / odos:load_kg" in offered
