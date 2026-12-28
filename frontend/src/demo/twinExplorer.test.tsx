@@ -17,3 +17,13 @@ it("counts the objects a rule fails on or leaves open and the rules an object wa
   expect(html).toContain("Needs review");
   expect(html.replace(/<!-- -->/g, "")).toContain("Checked by 1 rule<small> · 3 findings</small>");
 });
+
+it("names a violation of a shape that is not verified a possible one, for the object and the check", () => {
+  const checks = [{ ruleId: "r-1", title: "Height", status: "needs_data", unverifiedViolation: true, explanation: "" }, { ruleId: "r-2", title: "Width", status: "needs_data", explanation: "" }];
+  const entity = (id: string, ruleChecks: typeof checks) => ({ iri: `urn:twin:${id}`, shortId: id, label: id, classLabel: "bot:Element", status: "needs_data", properties: [], ruleChecks });
+  const snapshot = { twinName: "t.json", ruleSourceName: "r.json", totalEntities: 2, classes: [], checkedRules: checks.map((c) => ({ ruleId: c.ruleId, title: c.title, passCount: 0, failCount: 0, openCount: 1 })),
+    entities: [entity("A", checks), entity("B", checks.slice(1))] } as unknown as TwinExplorerSnapshot;
+  const pills = (rule?: string) => [...renderToStaticMarkup(<DigitalTwinExplorer snapshot={snapshot} initialRuleId={rule} onBackToRules={() => {}} />).matchAll(/cv-pill-sym[^>]*>(.)</g)].map((m) => m[1]).join("");
+  expect(pills()).toBe("!?" + "!?"); // the two objects, then the two checks of the first
+  expect(pills("r-2")).toBe("??" + "!?"); // for the other rule the object is only undecided
+});

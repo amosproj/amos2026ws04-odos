@@ -65,7 +65,8 @@ const WORDS: [keyof NonNullable<ValidationReport["summary"]>, string][] = [["fai
 export function outcomeText(summary: Partial<Record<string, number>> | null | undefined, unit: "rule" | "result"): string {
   const parts = WORDS.flatMap(([key, word]) => (summary?.[key] ? [{ n: summary[key]!, word }] : []));
   if (!parts.length) return "No results";
-  return `${plural(parts.reduce((sum, p) => sum + p.n, 0), unit)}: ${parts.map((p) => `${fmt(p.n)} ${p.word}`).join(" · ")}`;
+  const possible = summary?.unverifiedViolations ? ` (${fmt(summary.unverifiedViolations)} with a possible violation)` : ""; // part of "needs review"
+  return `${plural(parts.reduce((sum, p) => sum + p.n, 0), unit)}: ${parts.map((p) => `${fmt(p.n)} ${p.word}${p.word === "needs review" ? possible : ""}`).join(" · ")}`;
 }
 const RUML_WORDS: Record<string, string> = { NON_COMPLIANT: "fail", COMPLIANT: "pass", NOT_APPLICABLE: "not_applicable", NEEDS_REVIEW: "needs_data", REVIEW: "needs_data", UNKNOWN: "needs_data", UNKNOWN_APPLICABILITY: "needs_data" };
 /** The engine's statuses in the four words every result list uses; recommendations and permissions are no compliance results. */

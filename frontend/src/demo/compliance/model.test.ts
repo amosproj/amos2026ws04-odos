@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ValidationFinding } from "../RuleValidationResults";
 import {
   agreesWith, availableDims, citationParagraph, countStatuses, findingItem, groupFindingsByRule, groupRows, matchesQuery, rowInfo, share, sortItems,
-  thresholdOf, thresholdScale, type ResultItem, type RowInfo, observedOf,
+  thresholdOf, thresholdScale, type ResultItem, type RowInfo, failingText, observedOf, twinCounts, undecidedRun, violationText,
 } from "./model";
 
 const finding = (id: string, ruleId: string, status: ValidationFinding["status"], extra: Partial<ValidationFinding> = {}): ValidationFinding => ({
@@ -35,6 +35,31 @@ describe("thresholdOf: only exact ordering comparisons in one unit get a bar", (
     expect(actualPct).toBeCloseTo(100 / 1.2);
     expect(limitPct).toBeCloseTo((15 / 19.2) * 100);
     expect(limitPct).toBeLessThan(actualPct); // the value lies beyond the upper limit, as reported
+  });
+});
+
+describe("violations of a shape that is not verified", () => {
+  const possible = (id: string, ruleId: string, node: string) =>
+    finding(id, ruleId, "needs_data", { observed: "1", provenance: { focusNodeIri: `http://x#${node}`, targetCount: 5, unverifiedViolation: true, shapeVerified: false } });
+  const findings = [finding("o", "open", "needs_data"), possible("a", "r", "A"), possible("b", "r", "A"), possible("c", "r", "B"), finding("f", "bad", "fail", { provenance: { focusNodeIri: "http://x#A", targetCount: 5 } })];
+
+  it("are counted and named as possible, never as non-compliant", () => {
+    const rows = groupFindingsByRule(findings);
+    expect(countStatuses(rows)).toEqual({ fail: 1, needs_data: 2, pass: 0, not_applicable: 0 });
+    expect(rows.map((r) => [r.id, r.possibleViolation])).toEqual([["open", false], ["r", true], ["bad", false]]);
+    const counts = twinCounts(rows[1].findings!);
+    expect(violationText(counts)).toBe("3 possible violations on 2 objects");
+    expect(failingText(counts)).toBe("2 of 5 checked objects may not conform");
+    expect(failingText(twinCounts(rows[2].findings!))).toBe("1 of 5 checked objects does not conform");
+    expect(rows[1].explanation).toMatch(/^3 possible violations on 2 objects\. Example: /);
+  });
+  it("come before the other undecided results, and after the confirmed violations", () => {
+    expect(sortItems(groupFindingsByRule(findings), "severity", () => undefined).map((r) => r.id)).toEqual(["bad", "r", "open"]);
+  });
+  it("are not hidden behind the note that nothing was decided", () => {
+    const open = ["1", "2", "3"].map((n) => finding(n, n, "needs_data", { explanation: "same" }));
+    expect(undecidedRun(open)).toEqual({ reason: "same", count: 3 });
+    expect(undecidedRun([...open, possible("a", "r", "A")])).toBeNull();
   });
 });
 

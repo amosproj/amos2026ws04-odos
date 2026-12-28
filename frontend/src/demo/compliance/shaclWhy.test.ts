@@ -45,4 +45,13 @@ describe("shaclWhy", () => {
     expect(steps[1]).toMatchObject({ tone: "unknown", lines: ["no single object named: no value reported"] });
     expect(shaclWhy(item("pass", []))).toBeNull();
   });
+
+  it("does not call a violation non-compliance when the shape is not verified", () => {
+    const possible = finding("b", "needs_data", { observed: "1", provenance: { focusNodeIri: "http://x#Stair1", targetCount: 2, unverifiedViolation: true } });
+    const steps = shaclWhy({ ...item("needs_data", [finding("a", "needs_data"), possible]), possibleViolation: true })!;
+    expect(steps[0].lines).toEqual(["It reported 1 possible violation on 1 object."]);
+    expect(steps[1].lines[0]).toContain("Stair1"); // the violation, not the other open finding
+    expect(steps[3]).toMatchObject({ tone: "unknown", title: "Possible violation" });
+    expect(steps[3].lines[0]).toBe("1 of 2 checked objects may not conform, but the shape has not been verified, so this is not confirmed.");
+  });
 });

@@ -47,6 +47,7 @@ export function DigitalTwinExplorer({ snapshot, initialRuleId, placeOf, onBackTo
     return by;
   }, [snapshot]);
   const statusOf = (e: TwinExplorerEntity) => (ruleFilter === "all" ? e.status : e.ruleChecks.find((c) => c.ruleId === ruleFilter)?.status ?? "unchecked");
+  const possibleOf = (e: TwinExplorerEntity) => statusOf(e) === "needs_data" && e.ruleChecks.some((c) => c.unverifiedViolation && (ruleFilter === "all" || c.ruleId === ruleFilter));
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return snapshot.entities.filter((e) => {
@@ -105,7 +106,7 @@ export function DigitalTwinExplorer({ snapshot, initialRuleId, placeOf, onBackTo
             return (
               <button key={e.iri} type="button" className={`tx-row${selected?.iri === e.iri ? " on" : ""}`} aria-pressed={selected?.iri === e.iri} title={e.iri} onClick={() => setSelectedIri(e.iri)}>
                 <span><strong>{nameOf(e)}</strong><small>{className(e.classLabel)}</small></span>
-                {status === "unchecked" ? <span className="tx-unchecked">{UNCHECKED}</span> : <StatusPill status={status} />}
+                {status === "unchecked" ? <span className="tx-unchecked">{UNCHECKED}</span> : <StatusPill status={status} possible={possibleOf(e)} />}
               </button>
             );
           })}
@@ -123,7 +124,7 @@ export function DigitalTwinExplorer({ snapshot, initialRuleId, placeOf, onBackTo
               return (
                 <div key={`${c.ruleId}-${i}`} className={`tx-check cv-${c.status}`}>
                   <div className="tx-check-head">
-                    <StatusPill status={c.status} />
+                    <StatusPill status={c.status} possible={c.unverifiedViolation} />
                     <span className="tx-check-place">{(c.citation && placeOf?.(c.citation)?.label) || c.citation} <code>{c.ruleId}</code></span>
                     {onJumpToRule && <button type="button" className="btn small" onClick={() => onJumpToRule(c.ruleId)}>Show rule result<Icon name="chevron-right" size={14} /></button>}
                   </div>

@@ -797,6 +797,8 @@ export interface TwinExplorerRuleCheck {
   title: string;
   citation?: string | null;
   status: "pass" | "fail" | "needs_data";
+  /** undecided, but a shape that is not verified reported a violation */
+  unverifiedViolation?: boolean;
   observed?: string | null;
   expected?: string | null;
   resultPath?: string | null;
@@ -809,6 +811,7 @@ export interface TwinExplorerEntity {
   label: string;
   classLabel: string;
   status: "pass" | "fail" | "needs_data" | "unchecked";
+  unverifiedViolation?: boolean;
   properties: { key: string; value: string }[];
   ruleChecks: TwinExplorerRuleCheck[];
 }
