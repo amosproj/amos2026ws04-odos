@@ -372,3 +372,82 @@ def test_a_target_query_with_declared_prefixes_works() -> None:
     shape = _sparql_target("SELECT ?this WHERE { ?this a room:Room }").replace("a sh:SPARQLTarget ;", "a sh:SPARQLTarget ; sh:prefixes ex:P ;", 1)
     assert [f.status for f in _run(GOOD, f"{shape} {declared}")] == ["pass"]
     assert [f.status for f in _run(GOOD + LOW, _sparql_target(ROOMS))] == ["fail"]
+
+
+# ── cached shapes that cannot be used ────────────────────────────────────────────────────────────────────────────────
+
+UNUSABLE = {
+    "not Turtle": ("this is no Turtle", "refused_shape"),
+    "network access": (_sparql("SERVICE <http://127.0.0.1:9/> { $this ex:height ?value }"), "refused_shape"),
+    "not executable": (FAILING, "execution_failed"),
+    "target query": (_sparql_target(BROKEN_TARGETS["unknown prefix"]), "target_query_failed"),
+}
+
+
+def _cached(turtle: str, **fields: Any) -> InMemoryShapeCache:
+    """A cache with one shape for RULE, as an earlier run stored it."""
+    cache = InMemoryShapeCache()
+    run_validation_pipeline((PREFIXES + GOOD).encode(), [RULE], cache=cache, generator=_Generator({"r-1": _core()}))
+    (stored,) = cache._shapes.values()
+    cache.store(stored.model_copy(update={"shaclTurtle": turtle, **fields}))
+    return cache
+
+
+@pytest.mark.parametrize("review", [{}, {"reviewStatus": "approved", "reviewer": "A. Person", "notes": "Read by hand."}])
+@pytest.mark.parametrize("case", UNUSABLE)
+def test_an_unusable_cached_shape_is_discarded_and_replaced(case: str, review: dict[str, str]) -> None:
+    turtle, _ = UNUSABLE[case]
+    cache, generator = _cached(turtle, **review), _Generator({"r-1": _core()})
+    ((old_id, _),) = cache._shapes.items()
+
+    def run() -> Any:
+        return run_validation_pipeline((PREFIXES + GOOD + LOW).encode(), [RULE], cache=cache, generator=generator)
+
+    first, second = run(), run()
+    for report in (first, second):  # the new shape is used, and used again
+        (finding,) = report.findings
+        assert finding.observed == "2.3" and finding.provenance.shapeId != old_id
+    assert generator.calls == 1
+    assert (first.summary.cacheHits, first.summary.llmGenerated, second.summary.cacheHits) == (0, 1, 1)
+    old = cache._shapes[old_id]
+    assert old.reviewStatus == "rejected" and old.reviewer == review.get("reviewer") and not old.verified
+    assert old.notes is not None and old.notes.startswith("Discarded automatically: ") and ("Read by hand." in old.notes) == bool(review)
+
+
+@pytest.mark.parametrize("case", UNUSABLE)
+def test_an_unusable_cached_shape_without_replacement_is_not_run_again(case: str) -> None:
+    turtle, _ = UNUSABLE[case]
+    cache = _cached(turtle)
+    first, second = (run_validation_pipeline((PREFIXES + GOOD).encode(), [RULE], cache=cache).findings for _ in range(2))
+    assert first[0].status == second[0].status == "needs_data"
+    assert first[0].explanation.startswith("A cached SHACL shape was discarded: ")
+    assert "discarded" not in second[0].explanation  # nothing is left to discard
+
+
+def test_a_new_shape_that_fails_in_the_run_is_not_kept_for_the_next(monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = InMemoryShapeCache()
+
+    class Unchecked(_Generator):
+        def generate(self, bundle: Any, data_graph: Graph, *, max_retries: int = 2) -> GeneratedShapeResult:
+            result = super().generate(bundle, data_graph)  # as if the gate had missed the defect
+            return result.model_copy(update={"success": True, "gateResult": run_technical_gate(data_graph, _core())})
+
+    generator = Unchecked({"r-1": FAILING})
+    for calls in (1, 2):
+        report = run_validation_pipeline((PREFIXES + GOOD).encode(), [RULE], cache=cache, generator=generator)
+        assert _reasons(report.findings[0]) == ["execution_failed"] and generator.calls == calls
+        assert {s.reviewStatus for s in cache._shapes.values()} == {"rejected"}
+
+
+def test_a_cache_that_keeps_returning_a_rejected_shape_does_not_hold_the_run() -> None:
+    cache = _cached(FAILING)
+    cache.set_review_status = lambda shape_id, *_, **__: cache._shapes[shape_id]  # type: ignore[method-assign]
+    report = run_validation_pipeline((PREFIXES + GOOD).encode(), [RULE], cache=cache)
+    assert [f.status for f in report.findings] == ["needs_data"]
+
+
+def test_missing_data_is_no_reason_to_discard_a_shape() -> None:
+    cache = _cached(_core(), reviewStatus="approved", reviewer="A. Person")
+    for twin in (GOOD + NO_VALUE, GOOD + LOW):
+        run_validation_pipeline((PREFIXES + twin).encode(), [RULE], cache=cache)
+    assert [s.reviewStatus for s in cache._shapes.values()] == ["approved"]
