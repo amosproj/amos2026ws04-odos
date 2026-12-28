@@ -1,0 +1,336 @@
+"""Regression tests for the SHACL audit of 2026-12-28 (finding numbers S-xx in the comments).
+
+Two promises: a `pass` is only reported when a reviewed shape was really evaluated on complete data, and a generated shape
+never causes a network request. Each case reproduced the defect on the code before the safety baseline.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Any
+
+import pytest
+from rdflib import Graph
+
+from odos.validation.shacl.completeness import check_completeness
+from odos.validation.shacl.models import CachedShape, GeneratedShapeResult
+from odos.validation.shacl.pipeline import run_validation_pipeline
+from odos.validation.shacl.shacl_executor import execute_shacl_for_rule
+from odos.validation.shacl.shacl_generator import run_technical_gate
+from odos.validation.shacl.shape_cache import InMemoryShapeCache
+from odos.validation.shacl.shape_safety import refused_constructs
+from odos.validation.shared.models import ValidationFinding
+from odos.validation.shared.twin_explorer import build_twin_explorer_snapshot
+from validation_fixtures import SAMPLE_WINDOW_RULE
+
+PREFIXES = """@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <http://ex.org/> .
+"""
+RULE = {**SAMPLE_WINDOW_RULE, "id": "r-1"}
+GOOD, LOW = "ex:a a ex:Room ; ex:height 2.5 .", "ex:b a ex:Room ; ex:height 2.3 ."
+
+
+def _graph(turtle: str) -> Graph:
+    return Graph().parse(data=PREFIXES + turtle, format="turtle")
+
+
+def _core(constraints: str = "sh:minInclusive 2.4", extra: str = "") -> str:
+    return f"{PREFIXES}ex:S a sh:NodeShape ; sh:targetClass ex:Room ; {extra} sh:property [ sh:path ex:height ; {constraints} ] ."
+
+
+def _sparql(where: str, *, select: str = "$this ?value", tail: str = "", target: str = "sh:targetClass ex:Room") -> str:
+    return (f'{PREFIXES}ex:S a sh:NodeShape ; {target} ; sh:sparql [ a sh:SPARQLConstraint ; sh:message "too low" ; '
+            f'sh:select """PREFIX ex: <http://ex.org/> SELECT {select} WHERE {{ {where} }} {tail}""" ] .')
+
+
+def _sparql_target(query: str) -> str:
+    return (f'{PREFIXES}ex:S a sh:NodeShape ; sh:target [ a sh:SPARQLTarget ; sh:select """{query}""" ] ; '
+            "sh:property [ sh:path ex:height ; sh:minInclusive 2.4 ] .")
+
+
+HEIGHT_QUERY = _sparql("$this ex:height ?value . FILTER(?value < 2.4)")
+
+
+def _run(twin: str, shape: str, *, verified: bool = True) -> list[ValidationFinding]:
+    return execute_shacl_for_rule(_graph(twin), shape, RULE, shape_id="s", shape_verified=verified)
+
+
+def _reasons(finding: ValidationFinding) -> list[str]:
+    assert finding.provenance is not None
+    return list(finding.provenance.undecidedReasons)
+
+
+# ── a shape nobody reviewed (S-02) ───────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("shape", [_core(), HEIGHT_QUERY])
+def test_an_unreviewed_shape_never_passes_but_keeps_what_it_evaluated(shape: str) -> None:
+    (finding,) = _run(GOOD, shape, verified=False)
+    assert finding.status == "needs_data" and _reasons(finding) == ["unverified_shape"]
+    assert "no person has reviewed" in finding.explanation
+    provenance = finding.provenance
+    assert provenance is not None
+    assert provenance.targetCount == 1 and provenance.matchedEntityIris == ["http://ex.org/a"]
+    assert provenance.shaclTurtle == shape and provenance.shapeVerified is False
+
+    (approved,) = _run(GOOD, shape)
+    assert approved.status == "pass" and _reasons(approved) == []
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_violations_are_reported_whether_or_not_the_shape_was_reviewed(verified: bool) -> None:
+    (finding,) = _run(GOOD + LOW, HEIGHT_QUERY, verified=verified)
+    assert finding.status == "fail" and finding.observed == "2.3"
+    assert finding.provenance is not None and finding.provenance.focusNodeIri == "http://ex.org/b"
+    assert finding.provenance.shapeVerified is verified
+
+
+def test_only_a_named_reviewer_verifies_a_shape() -> None:
+    def shape(**fields: Any) -> CachedShape:
+        return CachedShape(shapeId="s", ruleId="r", ruleSha256="0", patternHash="h", requiredPaths=[], shaclTurtle="", **fields)
+
+    assert shape(reviewStatus="approved", reviewer="A. Person").verified
+    assert not shape(reviewStatus="approved").verified  # as the automatic approval used to store it
+    assert not shape(reviewStatus="approved", reviewer=" ").verified
+    assert not shape(reviewStatus="pending_review", reviewer="A. Person").verified
+    assert not shape(reviewStatus="rejected", reviewer="A. Person").verified
+
+
+class _Generator:
+    """Answers with one shape per rule id, without a language model."""
+
+    def __init__(self, shapes: dict[str, str]) -> None:
+        self.shapes, self.calls = shapes, 0
+
+    def generate(self, bundle: Any, data_graph: Graph, *, max_retries: int = 2) -> GeneratedShapeResult:
+        self.calls += 1
+        turtle = self.shapes[bundle.triagedRule.ruleId]
+        gate = run_technical_gate(data_graph, turtle)
+        return GeneratedShapeResult(success=gate.passed, shaclTurtle=turtle, requiredPaths=bundle.candidatePaths,
+                                    attempts=1, gateResult=gate)
+
+
+def test_the_pipeline_reuses_an_unreviewed_shape_but_passes_only_after_a_persons_approval() -> None:
+    cache, generator = InMemoryShapeCache(), _Generator({"r-1": _core()})
+
+    def run() -> ValidationFinding:
+        (finding,) = run_validation_pipeline((PREFIXES + GOOD).encode(), [RULE], cache=cache, generator=generator).findings
+        return finding
+
+    first, second = run(), run()
+    assert (first.status, second.status) == ("needs_data", "needs_data")
+    assert generator.calls == 1, "an unreviewed shape is reused without a new model call"
+    assert second.provenance is not None and second.provenance.cacheStatus == "exact_hit"
+
+    shape_id = second.provenance.shapeId
+    assert shape_id is not None
+    cache.set_review_status(shape_id, "approved", reviewer="A. Person")
+    assert run().status == "pass" and generator.calls == 1
+    cache.set_review_status(shape_id, "rejected", reviewer="A. Person")
+    assert run().status != "pass"
+
+
+# ── reviewed shapes on incomplete data (S-01, S-03) ──────────────────────────────────────────────────────────────────
+
+NO_VALUE, TEXT_VALUE = " ex:b a ex:Room .", ' ex:b a ex:Room ; ex:height "2.3 m" .'
+AVERAGE = _sparql("$this ex:window/ex:area ?area", select="$this (SUM(?area) AS ?value)", tail="GROUP BY $this HAVING(SUM(?area) < 1)")
+
+
+@pytest.mark.parametrize(("twin", "shape", "reason"), [
+    (GOOD + NO_VALUE, _core(), "missing_value"),
+    (GOOD + NO_VALUE, HEIGHT_QUERY, "missing_value"),
+    (GOOD + NO_VALUE, _sparql("$this a ex:Room . OPTIONAL { $this ex:height ?value } FILTER(?value < 2.4)"), "unusable_value"),
+    (GOOD + NO_VALUE, _core("sh:not [ sh:maxExclusive 2.4 ]"), "missing_value"),
+    (GOOD + NO_VALUE, _sparql("$this a ex:Room . FILTER EXISTS { $this ex:height ?h . FILTER(?h < 2.4) }", select="$this"),
+     "missing_value"),
+    (GOOD + TEXT_VALUE, HEIGHT_QUERY, "unusable_value"),
+    (GOOD + TEXT_VALUE, _sparql("$this ex:height ?value . FILTER(<http://www.w3.org/2001/XMLSchema#double>(?value) < 2.4)"), "unusable_value"),
+    (GOOD + TEXT_VALUE, _sparql("$this a ex:Room . FILTER NOT EXISTS { $this ex:height ?h . FILTER(?h >= 2.4) }", select="$this"),
+     "unusable_value"),
+    (GOOD[:-1] + "; ex:width 2 ; ex:depth 2 . ex:b a ex:Room ; ex:height 2.6 .", _sparql(
+        "$this ex:height ?value . OPTIONAL { $this ex:width ?w } OPTIONAL { $this ex:depth ?d } FILTER(?w < 1) FILTER(?d < 1)"),
+     "unusable_value"),
+    (GOOD + TEXT_VALUE, _sparql("$this a ex:Room . OPTIONAL { $this ex:height ?value FILTER(?value < 2.4) } FILTER(bound(?value))"),
+     "unusable_value"),
+    ("ex:a a ex:Room ; ex:window ex:w . ex:w ex:area 2.0 . ex:b a ex:Room ; ex:window ex:v .", AVERAGE, "missing_value"),
+])
+def test_an_object_without_a_usable_value_prevents_a_pass(twin: str, shape: str, reason: str) -> None:
+    (finding,) = _run(twin, shape)
+    assert finding.status == "needs_data" and _reasons(finding) == [reason]
+    assert finding.provenance is not None and finding.provenance.undecidedEntityIris == ["http://ex.org/b"]
+    assert "1 of 2 objects" in finding.explanation
+
+
+@pytest.mark.parametrize(("twin", "shape"), [
+    (GOOD, _core("sh:minInclusive 2.4 ; sh:maxInclusive 9.0 ; sh:datatype xsd:decimal")),
+    (GOOD, _core("sh:maxCount 0").replace("ex:height", "ex:defect")),  # absence is the requirement
+    (GOOD, _sparql("$this ex:height ?value . FILTER NOT EXISTS { $this ex:approved true } FILTER(?value < 2.4)")),
+    (GOOD, _sparql("{ $this ex:height ?value . FILTER(?value < 2.4) } UNION { $this ex:height ?value . FILTER(?value > 9) }")),
+    (GOOD + " ex:b a ex:Room ; ex:kind 'attic' .",
+     _sparql("$this ex:kind 'office' ; ex:height ?value . FILTER(?value < 2.4)")),
+    ("ex:a a ex:Room ; ex:window ex:w . ex:w ex:area 2.0 .", AVERAGE),
+    (GOOD, _sparql("$this a ex:Room . BIND(EXISTS { $this ex:height ?h . FILTER(?h >= 2.4) } AS ?ok) "
+                   "BIND(EXISTS { $this ex:waiver true } AS ?free) FILTER(!?ok && !?free)", select="$this")),
+    (GOOD, _core("sh:or ( [ sh:minInclusive 2.4 ] [ sh:hasValue 2.2 ] )")),
+])
+def test_complete_data_still_passes(twin: str, shape: str) -> None:
+    """The check must not turn everything into "undecided": rules with exceptions, alternatives and sums stay decidable."""
+    if "'office'" in shape:
+        twin = twin.replace("ex:height 2.5 .", "ex:height 2.5 ; ex:kind 'office' .", 1)
+    assert [f.status for f in _run(twin, shape)] == ["pass"]
+
+
+@pytest.mark.parametrize("shape", [
+    _core(extra="sh:deactivated true ;"),
+    f"{PREFIXES}ex:S a sh:NodeShape ; sh:targetClass ex:Room .",
+    _core() + " ex:T a sh:NodeShape ; sh:targetClass ex:Hall ; sh:property [ sh:path ex:height ; sh:minInclusive 3.0 ] .",
+    _sparql("$this ex:height ?height . FILTER(?height < 2.4)", select="?height"),
+])
+def test_a_constraint_that_was_not_evaluated_prevents_a_pass(shape: str) -> None:
+    (finding,) = _run(GOOD, shape)
+    assert finding.status == "needs_data" and _reasons(finding) == ["not_evaluated"]
+
+
+def test_a_completeness_check_that_fails_or_runs_out_of_time_is_not_complete(monkeypatch: pytest.MonkeyPatch) -> None:
+    twin, shape = _graph(GOOD), Graph().parse(data=HEIGHT_QUERY, format="turtle")
+    assert check_completeness(twin, shape).complete
+    assert "took longer" in check_completeness(twin, shape, time_limit_s=-1).not_evaluated[0]
+    monkeypatch.setattr("odos.validation.shacl.completeness._check", lambda *_: 1 / 0)
+    assert "ZeroDivisionError" in check_completeness(twin, shape).not_evaluated[0]
+
+
+# ── failures (S-08) ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+# pySHACL returns a ValidationFailure for this query instead of raising it; reading it as a graph ended the whole run
+FAILING = _sparql("{ SELECT ?value WHERE { ?room ex:height ?value } } FILTER(?value < 2.4)")
+
+
+@pytest.mark.parametrize("shape", [
+    FAILING,
+    _sparql("$this a ex:Room . MINUS { $this ex:height ?h . FILTER(?h >= 2.4) }", select="$this"),  # not allowed by SHACL
+])
+def test_a_shape_that_cannot_be_executed_is_undecided_and_rejected_by_the_gate(shape: str) -> None:
+    (finding,) = _run(GOOD, shape)
+    assert finding.status == "needs_data" and _reasons(finding) == ["execution_failed"]
+    gate = run_technical_gate(_graph(GOOD), shape)
+    assert not gate.passed and "Gate 4" in gate.errors[0]
+
+
+def test_an_exception_during_validation_is_undecided(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("engine stopped")
+
+    monkeypatch.setattr("odos.validation.shacl.shacl_executor.pyshacl.validate", broken)
+    (finding,) = _run(GOOD, _core())
+    assert finding.status == "needs_data" and "engine stopped" in finding.explanation
+
+
+def test_one_failing_shape_does_not_end_the_run_of_the_other_rules() -> None:
+    cache = InMemoryShapeCache()
+    rules = [{**RULE, "id": "r-1"}, {**RULE, "id": "r-2"}]
+    generator = _Generator({"r-1": FAILING, "r-2": _core()})
+    report = run_validation_pipeline((PREFIXES + GOOD + LOW).encode(), rules, cache=cache, generator=generator)
+    assert {f.ruleId: f.status for f in report.findings} == {"r-1": "needs_data", "r-2": "fail"}
+
+
+# ── network access (S-10) and terms that are not evaluated (S-22) ────────────────────────────────────────────────────
+
+@pytest.fixture
+def endpoint() -> Iterator[tuple[str, list[str]]]:
+    """A local HTTP server and the requests it received."""
+    received: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            received.append(f"{self.command} {self.path}")
+            body = b'{"head": {"vars": ["this"]}, "results": {"bindings": []}}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/sparql-results+json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_POST = do_GET
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/sparql", received
+    server.shutdown()
+    server.server_close()
+
+
+NETWORK_SHAPES = {
+    "service in a target": lambda url: _sparql_target(f"SELECT ?this WHERE {{ SERVICE <{url}> {{ ?this ?p ?o }} }}"),
+    "silent service in lower case": lambda url: _sparql_target(
+        f"SELECT ?this WHERE {{ ?this a <http://ex.org/Room> . service silent <{url}> {{ ?this ?p ?o }} }}"),
+    "service in a constraint": lambda url: _sparql(f"$this ex:height ?value . SERVICE <{url}> {{ ?s ?p ?o }}"),
+    "service in NOT EXISTS": lambda url: _sparql(
+        f"$this ex:height ?value . FILTER NOT EXISTS {{ SERVICE <{url}> {{ ?s ?p ?o }} }}"),
+    "from": lambda url: _sparql_target(f"SELECT ?this FROM <{url}> WHERE {{ ?this ?p ?o }}"),
+    "from named": lambda url: _sparql_target(f"SELECT ?this FROM NAMED <{url}> WHERE {{ GRAPH ?g {{ ?this ?p ?o }} }}"),
+}
+
+
+@pytest.mark.parametrize("case", NETWORK_SHAPES)
+def test_a_shape_with_network_access_is_refused_without_a_request(case: str, endpoint: tuple[str, list[str]]) -> None:
+    url, received = endpoint
+    shape = NETWORK_SHAPES[case](url)
+    gate = run_technical_gate(_graph(GOOD), shape)
+    assert not gate.passed and gate.errors[0].startswith("Refused construct:")
+    (finding,) = _run(GOOD, shape)  # a shape from the cache does not go through the gate again
+    assert finding.status == "needs_data" and _reasons(finding) == ["refused_shape"]
+    assert received == []
+
+
+def test_a_query_hidden_in_a_namespace_declaration_sends_no_request(endpoint: tuple[str, list[str]]) -> None:
+    """pySHACL writes `sh:namespace` into the query unescaped, so the text the shape shows is not the text that runs."""
+    url, received = endpoint
+    namespace = f"http://x> SELECT ?this WHERE {{ SERVICE <{url}> {{ ?this ?p ?o }} BIND('''"
+    shape = (f'{PREFIXES}ex:S a sh:NodeShape ; sh:property [ sh:path ex:height ; sh:minInclusive 2.4 ] ; '
+             f'sh:target [ a sh:SPARQLTarget ; sh:prefixes [ sh:declare [ sh:prefix "p" ; sh:namespace "{namespace}" ] ] ; '
+             "sh:select \"\"\"SELECT ?this WHERE { ?this a ?c } # ''' AS ?z) }\"\"\" ] .")
+    assert refused_constructs(Graph().parse(data=shape, format="turtle")) == []  # the query alone looks harmless
+    assert not run_technical_gate(_graph(GOOD), shape).passed
+    assert _run(GOOD, shape)[0].status == "needs_data"
+    assert received == []
+
+
+def test_the_word_service_in_a_comment_or_string_is_no_network_access() -> None:
+    shape = _sparql("$this ex:height ?value . # SERVICE <http://ex.org/x> { }\n FILTER(?value < 2.4 && 'FROM' != 'SERVICE')")
+    assert refused_constructs(Graph().parse(data=shape, format="turtle")) == []
+    assert _run(GOOD, shape)[0].status == "pass"
+
+
+@pytest.mark.parametrize(("extra", "term"), [
+    ('sh:js [ sh:jsFunctionName "check" ] ;', "sh:js"),
+    ("sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate ex:height ; sh:object 3.0 ] ;", "sh:rule"),
+    ("sh:minInclusiv 9 ;", "sh:minInclusiv"),
+])
+def test_terms_that_would_be_ignored_or_change_the_data_are_refused(extra: str, term: str) -> None:
+    (finding,) = _run(GOOD, _core(extra=extra))
+    assert finding.status == "needs_data" and term in finding.explanation
+
+
+# ── the Digital Twin Explorer (S-24) ─────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("verified", "twin", "expected"), [
+    (True, GOOD, {"a": "pass"}),
+    (False, GOOD, {"a": "needs_data"}),
+    (True, GOOD + NO_VALUE, {"a": "pass", "b": "needs_data"}),
+    (True, GOOD + LOW + " ex:c a ex:Room .", {"a": "pass", "b": "fail", "c": "needs_data"}),
+    (False, GOOD + LOW, {"a": "needs_data", "b": "fail"}),
+])
+def test_the_explorer_shows_an_object_as_compliant_only_when_the_run_confirmed_it(
+    verified: bool, twin: str, expected: dict[str, str]
+) -> None:
+    findings = [f.model_dump(by_alias=True) for f in _run(twin, _core(), verified=verified)]
+    snapshot = build_twin_explorer_snapshot(_graph(twin), {"findings": findings})
+    assert {e["shortId"]: e["status"] for e in snapshot["entities"] if e["ruleChecks"]} == expected
+    (rule,) = snapshot["checkedRules"]
+    assert (rule["passCount"], rule["failCount"], rule["openCount"]) == tuple(
+        list(expected.values()).count(s) for s in ("pass", "fail", "needs_data"))
