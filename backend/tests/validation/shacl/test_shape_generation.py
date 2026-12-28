@@ -259,6 +259,34 @@ def test_a_missing_link_is_still_a_violation() -> None:
     assert outcome(data, core) == {"fail": ["bare"], "open": []}
 
 
+def test_an_object_with_a_certain_finding_is_not_listed_as_undecided_too() -> None:
+    data = "ex:a a ex:Tank ; ex:valve ex:v . ex:b a ex:Tank . ex:c a ex:Tank ; ex:valve ex:w . ex:v a ex:Valve ; ex:h 1 . ex:w a ex:Valve ; ex:h 9 ."
+    where = "{ FILTER NOT EXISTS { $this ex:valve ?v } } UNION { $this ex:valve ?v . ?v ex:h ?h FILTER(?h > 5) }"
+    assert outcome(data, shape(where)) == {"fail": ["b", "c"], "open": []}
+
+
+PLATED = """ex:s ex:h 1 . ex:p a ex:Pipe ; ex:dn 80 . ex:t a ex:Tank ; ex:plate ex:n . ex:u a ex:Tank ; ex:h 1 . ex:n a ex:Plate ."""
+
+
+@pytest.mark.parametrize("target", ["sh:targetClass ex:Pipe , ex:Tank", """sh:target [ a sh:SPARQLTarget ; sh:select
+    "PREFIX ex: <http://example.org/> SELECT ?this WHERE { { ?this a ex:Pipe } UNION { ?this a ex:Tank } }" ]"""])
+@pytest.mark.parametrize("where", ["$this a ex:Pipe", '$this a ex:Pipe BIND("no plate in the twin" AS ?value)'])
+def test_a_query_that_reads_nothing_about_its_objects_finds_no_violation(target: str, where: str) -> None:
+    """The model wrote such a query for a class without the property: every pipe of a plant was a possible violation."""
+    both = shape("$this a ex:Tank FILTER NOT EXISTS { $this ex:plate ?p }")
+    both = both.replace("sh:targetClass ex:Tank", target).replace("] .", '] ; sh:sparql [ sh:message "p" ; sh:select ' + '"""PREFIX ex: '
+                        f'<http://example.org/> SELECT $this WHERE {{ {where} }}""" ] .')
+    assert outcome(PLATED, both) == {"fail": ["u"], "open": ["p"]}
+
+
+def test_a_query_that_looks_for_other_objects_or_a_target_that_reads_values_still_reports() -> None:
+    assert outcome(PLATED, shape("FILTER NOT EXISTS { ?x a ex:Alarm }", cls="ex:Pipe"))["fail"] == ["p"]
+    assert outcome(PLATED, shape("$this a ex:Pipe . ?x a ex:Tank", cls="ex:Pipe"))["fail"] == ["p"]
+    wide = """sh:target [ a sh:SPARQLTarget ; sh:select
+        "PREFIX ex: <http://example.org/> SELECT ?this WHERE { ?this a ex:Pipe ; ex:dn ?d FILTER(?d > 50) }" ]"""
+    assert outcome(PLATED, shape("$this a ex:Pipe").replace("sh:targetClass ex:Tank", wide))["fail"] == ["p"]
+
+
 def test_a_property_the_twin_uses_nowhere_says_nothing() -> None:
     data = "ex:a a ex:Tank ; ex:h 3.0 ."
     for where in ("FILTER NOT EXISTS { $this ex:valve ?v }", "OPTIONAL { $this ex:hold ?h } FILTER(!BOUND(?h))"):

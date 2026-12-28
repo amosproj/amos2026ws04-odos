@@ -6,6 +6,8 @@ object is evaluated again with "not recorded" as unknown (`completeness`). If no
 
 * SPARQL: `BOUND`, `COALESCE`, `EXISTS` and comparisons end in an error where a value is missing or cannot be compared.
 * Sums and other aggregates leave a missing value out silently. The violation has to remain with a very small and with a very large value in its place.
+* A query that only repeats the class of its objects (`SELECT $this WHERE { $this a :Pipe }`) reports all of them and has read nothing about
+  any. Shapes contain such queries for a class without the property the rule needs, so its objects are undecided.
 * Core: `sh:minCount` and `sh:hasValue` on a value property no longer demand that there is a value.
 
 Only values count. A missing link to another object is an answer, and rules may demand that the object exists. Whatever cannot be analysed
@@ -25,6 +27,7 @@ from pyshacl.shapes_graph import ShapesGraph
 from rdflib import BNode, Graph, Literal, RDF, URIRef
 from rdflib.collection import Collection
 from rdflib.paths import AlternativePath, Path, SequencePath
+from rdflib.plugins.sparql import prepareQuery
 
 from odos.validation.shacl.completeness import (
     _THIS, TIME_LIMIT_S, _Clock, _copy, _everything, _label, _OutOfTime, _property_shapes_within, _Query, lacking_value, link_properties,
@@ -78,11 +81,13 @@ def _recheck(data_graph: Graph, shape_graph: Graph, reported: set[Any], links: f
     for shape in shapes:
         shape.set_advanced(True)
         focus = shape.focus_nodes(data_graph)
+        by_class = _targets_classes_only(shape_graph, shape)
         for constraint in shape_graph.objects(shape.node, SH.sparql):
             for select in shape_graph.objects(constraint, SH.select):
                 helper = SPARQLQueryHelper(shape, constraint, str(select))
                 helper.collect_prefixes()
-                queries.append((focus, _Violations(helper.apply_prefixes(str(select)), data_graph, clock, links)))
+                text = helper.apply_prefixes(str(select))
+                queries.append((focus, _Violations(text, data_graph, clock, links, reads_nothing=by_class and _names_only_classes(text))))
     result.inconclusive = {str(node) for node, certain in core.items() if not certain}
     for node in {n for n in reported if not core.get(n)}:
         missing = set(why.get(node, ()))
@@ -104,8 +109,9 @@ def _recheck(data_graph: Graph, shape_graph: Graph, reported: set[Any], links: f
 class _Violations(_Query):
     """One query of a shape, evaluated with "not recorded" as unknown."""
 
-    def __init__(self, text: str, data_graph: Graph, clock: _Clock, links: frozenset[Any]) -> None:
+    def __init__(self, text: str, data_graph: Graph, clock: _Clock, links: frozenset[Any], *, reads_nothing: bool = False) -> None:
         super().__init__(text, data_graph, clock, links)
+        self._reads_nothing = reads_nothing
         self._query = self._prepare()
         self.strict(self._query.algebra)
         self._filled: Graph | None = None
@@ -122,6 +128,8 @@ class _Violations(_Query):
         self.unclear = False
         if not self._reports(node):
             return self.unknown or self._unusable(node)
+        if self._reads_nothing:
+            return {"every value the rule needs"}
         return self._incomplete_aggregate(node) if self._aggregates else None
 
     def _unusable(self, node: Any) -> set[str]:
@@ -153,6 +161,27 @@ class _Violations(_Query):
     def _is_number(self, prop: Any) -> bool:
         known = next((o for o in self._graph.objects(None, prop) if isinstance(o, Literal)), None)
         return known is None or (isinstance(known.value, (int, float, Decimal)) and not isinstance(known.value, bool))
+
+
+def _names_only_classes(query: str) -> bool:
+    """Does the query ask for nothing but the class of `$this`? With a filter or another variable
+    it may ask whether some other object exists."""
+    nodes = list(_everything(prepareQuery(query.replace("$", "?")).algebra))
+    triples = [t for n in nodes if n.name == "BGP" for t in n.triples]
+    return not any(n.name == "Filter" or "EXISTS" in n.name for n in nodes) and all(s == _THIS and p == RDF.type and isinstance(o, URIRef) for s, p, o in triples)
+
+
+def _targets_classes_only(shapes: Graph, shape: Any) -> bool:
+    """False if the target selects its objects by a value: then the target may be the check itself."""
+    if any((shape.node, SH[term], None) in shapes for term in ("targetNode", "targetSubjectsOf", "targetObjectsOf")):
+        return False
+    for target in shapes.objects(shape.node, SH.target):
+        for select in shapes.objects(target, SH.select):
+            helper = SPARQLQueryHelper(shape, target, str(select))
+            helper.collect_prefixes()
+            if not _names_only_classes(helper.apply_prefixes(str(select))):
+                return False
+    return True
 
 
 def _core_recheck(data_graph: Graph, shape_graph: Graph, reported: set[Any], links: frozenset[Any]) -> tuple[dict[Any, bool], dict[Any, set[str]]]:

@@ -300,9 +300,12 @@ def execute_shacl_for_rule(
         results = [res for res in results if str(results_graph.value(res, SH.focusNode)) not in recheck.undecided]
         conforms = not results
 
-    # With violations and an unverified shape nothing depends on the check: no object is reported as compliant.
-    completeness = check_completeness(data_graph, shape_graph, links=links) if conforms or shape_verified else Completeness()
+    # Also next to a violation: a target without a value was not checked, and nothing else would say so.
+    completeness = check_completeness(data_graph, shape_graph, links=links)
     completeness.undecided |= {iri: ("missing_value", detail) for iri, detail in recheck.undecided.items()}
+    for iri in {str(results_graph.value(res, SH.focusNode)) for res in results}:
+        if recheck.certain(iri):  # what it lacks does not matter: it has a finding of its own
+            completeness.undecided.pop(iri, None)
     reasons, open_points = _open_points(completeness, target_count)
     if results and (not recheck.done or recheck.inconclusive):
         reasons.append("not_evaluated")
@@ -355,7 +358,8 @@ def execute_shacl_for_rule(
             finding(
                 f"{short_focus}-{idx}",
                 "fail" if certain else "needs_data",
-                (str(msg) if msg is not None else "Digital Twin entity violated SHACL constraint.") + only_if,
+                (str(msg) if msg is not None else "Digital Twin entity violated SHACL constraint.") + only_if
+                + (f" {open_points}" if idx == 1 and open_points else ""),
                 observed=str(val) if val is not None else None,
                 focusNodeIri=focus_str,
                 resultPath=str(path) if path is not None else None,
