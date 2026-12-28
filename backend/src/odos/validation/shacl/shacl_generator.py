@@ -8,6 +8,8 @@
    anything (`query_checks`), and a run on the twin in a process of its own. Errors go back to the model.
 4. **Independent examples.** A second call writes small test data from the rule without seeing the shape. Where the shape
    gives another result, the model decides who is right and corrects the shape if need be (`shape_examples`).
+5. **Conditions the twin does not record** stay with the shape as a note. Its violations are possible violations then. If both
+   calls name such a condition independently of each other, a later correction cannot drop it.
 
 None of this verifies the meaning of a shape: `CachedShape.verified` stays false.
 """
@@ -24,23 +26,25 @@ from rdflib import Graph, Namespace
 
 from odos.validation.shacl.completeness import check_completeness
 from odos.validation.shacl.isolated import run_isolated
+from odos.validation.shacl.missing_values import recheck_violations
 from odos.validation.shacl.models import GeneratedShapeResult, TechnicalGateResult
-from odos.validation.shacl.query_checks import query_mistakes
-from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets
+from odos.validation.shacl.query_checks import query_mistakes, unknown_terms
+from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets, with_unrecorded_conditions
 from odos.validation.shacl.shape_examples import (
     DISAGREEMENT_PROMPT,
     EXAMPLES_SYSTEM_PROMPT,
     Example,
+    confirmations,
     disagreement_prompt,
     disagreements,
     log_entry,
-    not_recorded,
+    names_open_condition,
+    only_possible,
     read_examples,
     run_examples,
-    target_classes,
 )
 from odos.validation.shacl.shape_safety import refused_constructs
-from odos.validation.shacl.sparql_semantics import shape_with_exact_numbers, with_exact_numbers
+from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.twin_catalog import TwinCatalog, build_twin_catalog
 from odos.validation.shared.models import RuleScoutBundle
 from odos.validation.shared.triage_scout import is_rule_v3
@@ -56,7 +60,7 @@ Work in this order. Answer with one JSON object and nothing before or after it; 
 {
  "obligation": "what must hold for whom, in one sentence, from the text of the rule",
  "population": "which twin classes are the objects the rule is about, and why no class is missing or too much",
- "conditions": [{"rule": "condition, exception or scope of the rule", "twin": "how the twin records it, or null"}],
+ "conditions": [{"rule": "condition, exception or scope that the text of the rule states", "twin": "how the twin records it, or null"}],
  "facts": [{"rule": "value the rule needs, with unit", "twin": "class and property path that records it, or null", "difference": "how the recorded value differs in meaning from the value the rule needs, or none", "calculation": "how the needed value is calculated from the properties, with unit conversion, or none"}],
  "checkable": true | false,
  "reasoning": "two sentences for the user: what is checked, or which data is missing; name every condition that the twin does not record",
@@ -69,13 +73,14 @@ Deciding `checkable`
 - true when the twin records the objects and the value the rule limits. A legal category (for example a room people stay in) is recorded when the classes or properties allow a sound decision for each object.
 - A value that the twin records in parts is recorded: calculate or compare it (the difference of two levels, a sum over linked objects, one date before another).
 - false when the value or the objects are not recorded. No proxies: if a `difference` remains after the calculation, find the right properties or answer false.
-- A condition the twin does not record is no reason for false, but name it in `reasoning`. A condition the twin does record must be part of the shape.
+- A condition the twin does record must be part of the shape. A condition the twin does not record is no reason for false: list it with "twin": null and leave it out of the query. Every violation is then reported as possible only, so list with null exactly the conditions and exceptions that the text states, that can differ between the objects of the shape and whose truth the twin leaves open. Not conditions: the role of whoever has the duty (importer, operator), a legal category that the classes of the twin already decide, a condition or an exception that the twin states in some form, if only without details (check what it states), and "none stated".
+- A part of the requirement that the twin does not record is not a condition either. Check the recorded parts and name the rest in `reasoning`. Never report an object that meets everything the twin records of the requirement.
 
 Writing the shape
 - Target exactly the objects of the rule: several `sh:targetClass` where several classes are meant, or `sh:target [ a sh:SPARQLTarget ; sh:select "SELECT ?this WHERE {...}" ]`.
 - One value and one limit: `sh:property`. Several values, conditions or exceptions: `sh:sparql` with `sh:select` that returns `$this` (and `?value`) for violating objects only.
 - Respect limits exactly ("at least" allows equality), the unit of the property, the direction of every link, and every time or order the rule demands.
-- Missing data: a separate step reports an object as undecided when a value that the shape compares is missing. Never report an object only because a value is missing (no `sh:minCount` for that). Read a value that every object needs with a plain triple pattern. Read a value that matters only in some cases (an alternative, an exception, a condition) with OPTIONAL and compare it directly, without BOUND or COALESCE: SPARQL keeps "unknown" apart from true and false. `NOT EXISTS { $this :p true }` would take "not recorded" for "no".
+- Missing data: a separate step reports an object as undecided when a value that the shape compares is missing. Never report an object only because a value is missing (no `sh:minCount` for that), also if the rule demands that something is stated. An empty text ("") is recorded and says that nothing is stated: that is a violation of such a rule. Read a value that every object needs with a plain triple pattern. Read a value that matters only in some cases (an alternative, an exception, a condition) with OPTIONAL and compare it directly, without BOUND or COALESCE: SPARQL keeps "unknown" apart from true and false. `NOT EXISTS { $this :p true }` would take "not recorded" for "no".
 - The absence of a thing is a violation only if the rule demands that this thing exists and the twin records such things as linked objects; then use `FILTER NOT EXISTS` for the link.
 - An exception takes an object out only if the twin states it for that object.
 - rdflib runs the SPARQL: a variable used in a FILTER must be bound in the same group (each branch of a UNION is a group); no SERVICE, FROM or MINUS. `GROUP BY` returns no row for an object without any match, so "none" needs `FILTER NOT EXISTS`. Sums and counts per object need a sub-select that returns `$this`. Dates stored as text work with `xsd:date(?text)`; a period is `?date + "P30D"^^xsd:dayTimeDuration` or `"P10Y"^^xsd:yearMonthDuration`. Declare prefixes with `sh:prefixes [ sh:declare [ sh:prefix "p" ; sh:namespace "..."^^xsd:anyURI ] ]`, or write full IRIs.
@@ -96,13 +101,14 @@ _PROMPTS = (SHACL_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT, EXAMPLES_SYSTEM_PROMPT, D
 def _dry_run(payload: dict[str, str]) -> list[str]:
     """The shape on the twin, with the check for missing data, as the executor runs them afterwards. pySHACL returns some
     failures (e.g. an invalid sub-select) instead of raising them."""
-    data_graph = Graph().parse(data=payload["data"], format="nt")
-    shape_graph = Graph().parse(data=payload["shape"], format="turtle")
+    data_graph = with_exact_numbers(Graph().parse(data=payload["data"], format="nt"))
+    shape_graph = with_exact_numbers(Graph().parse(data=payload["shape"], format="turtle"))
     _, report, text = pyshacl.validate(
         data_graph=data_graph, shacl_graph=shape_graph, inference="none", abort_on_first=False, meta_shacl=False, advanced=True)
     if not isinstance(report, Graph):
         return [f"Gate 4 (pySHACL runtime dry-run failed): {text}"]
     check_completeness(data_graph, shape_graph)
+    recheck_violations(data_graph, shape_graph, set(report.objects(None, SH.focusNode)))
     return []
 
 
@@ -141,7 +147,7 @@ def run_technical_gate(
             errors=[f"Refused construct: {problem}" for problem in refused],
         )
 
-    data_graph, shape_graph = with_exact_numbers(data_graph), shape_with_exact_numbers(shape_graph)
+    data_graph, shape_graph = with_exact_numbers(data_graph), with_exact_numbers(shape_graph)
 
     # Gate 2: W3C Meta-SHACL structural validation
     meta_ok = True
@@ -220,6 +226,12 @@ def build_shacl_user_prompt(bundle: RuleScoutBundle) -> str:
     definitions = [{"term": d.term, "citation": d.citation, "text": d.text} for d in bundle.triagedRule.attachedDefinitions]
     payload = {"rule": {k: v for k, v in compact.items() if v not in (None, [], {})}, "definitions": definitions}
     return "The rule:\n\n" + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def unrecorded(answer: dict[str, Any]) -> list[str]:
+    """The conditions of the rule that the twin does not record, as the analysis states them."""
+    rows = [c for c in answer.get("conditions") or [] if isinstance(c, dict)]
+    return [str(c["rule"]) for c in rows if c.get("rule") and str(c.get("twin") or "null").strip().lower().startswith("null")]
 
 
 class ConverseClient(Protocol):
@@ -312,10 +324,11 @@ class BedrockShaclGenerator:
         except Exception as exc:
             return result(success=False, error=f"The classes of the twin could not be selected: {exc}")
 
-        best: tuple[int, dict[str, Any], TechnicalGateResult] | None = None  # open disagreements, answer, gate
+        best: tuple[tuple[int, int], dict[str, Any], str, TechnicalGateResult] | None = None  # rank, answer, shape, gate
         last_gate: TechnicalGateResult | None = None
         error: str | None = None
         examples: list[Example] | None = None
+        agreed: list[str] = []  # conditions the twin does not record, according to both calls
         settled: set[int] = set()
         repairs, rounds, prompt = max_retries, CORRECTION_ROUNDS, rule
         while True:
@@ -345,16 +358,23 @@ class BedrockShaclGenerator:
                 turtle = str(answer.get("shaclTurtle") or "").strip()
                 last_gate = run_technical_gate(data_graph, turtle) if turtle else TechnicalGateResult(
                     passed=False, syntaxValid=False, metaShaclValid=False, errors=["shaclTurtle is empty"])
+                if last_gate.passed and (unknown := unknown_terms(Graph().parse(data=turtle, format="turtle"), catalog)):
+                    last_gate = last_gate.model_copy(update={"passed": False, "errors": unknown})
                 logs.append({"stage": "technical_gate", "passed": last_gate.passed, "targetCount": last_gate.targetCount,
                              "errors": last_gate.errors, "reasoning": answer.get("reasoning")})
                 if last_gate.passed:
                     if examples is None:
-                        examples = self._examples(data_graph, answer, catalog_text, rule, talk, logs)
-                    results = run_examples(turtle, examples, catalog.prefixes) if examples else []
+                        examples, also_open = self._examples(catalog_text, rule, talk, logs)
+                        if also_open and unrecorded(answer):
+                            agreed, examples = unrecorded(answer), only_possible(examples)
+                    turtle = with_unrecorded_conditions(turtle, unrecorded(answer) or agreed)
+                    results = run_examples(turtle, examples, catalog, data_graph) if examples else []
                     open_cases = disagreements(examples, results, settled)
                     logs.append(log_entry(examples, results))
-                    if best is None or len(open_cases) <= best[0]:
-                        best = (len(open_cases), answer, last_gate)
+                    # fewest open disagreements first; a shape that looks at fewer objects has fewer confirmations
+                    rank = (len(open_cases), -confirmations(examples, results))
+                    if best is None or rank <= best[0]:
+                        best = (rank, answer, turtle, last_gate)
                     if not open_cases or rounds == 0:
                         break
                     rounds -= 1
@@ -369,11 +389,11 @@ class BedrockShaclGenerator:
 
         if best is None:
             return result(success=False, gateResult=last_gate, error=error or "SHACL generation failed after maximum retries.")
-        _, answer, gate = best
+        _, answer, turtle, gate = best
         facts = [f for f in answer.get("facts") or [] if isinstance(f, dict)]
         return result(
             success=True,
-            shaclTurtle=str(answer["shaclTurtle"]).strip(),
+            shaclTurtle=turtle,
             requiredPaths=[p for p in answer.get("requiredPaths") or [] if isinstance(p, str)],
             reasoning=str(answer.get("reasoning") or "").strip() or None,
             unitCheck="; ".join(f"{f.get('rule')}: {f.get('calculation')}" for f in facts if f.get("calculation")) or None,
@@ -398,20 +418,17 @@ class BedrockShaclGenerator:
         logs.append({"stage": "class_selection", "classes": sorted(chosen), "of": len(catalog.classes)})
         return catalog.text(chosen)[:MAX_CATALOG_CHARS]
 
-    def _examples(self, data_graph: Graph, answer: dict[str, Any], catalog_text: str, rule: str, talk: _Conversation,
-                  logs: list[dict[str, Any]]) -> list[Example]:
-        """Without examples the shape is used as it is: they only improve it."""
+    def _examples(self, catalog_text: str, rule: str, talk: _Conversation, logs: list[dict[str, Any]]) -> tuple[list[Example], bool]:
+        """The examples, and whether their writer found a condition that the twin does not record. Written from the rule and the catalogue alone. Without examples the shape is used as it is: they only improve it."""
         if not self._use_examples:
-            return []
+            return [], False
         try:
-            missing = "; ".join(not_recorded(answer)) or "nothing known"
-            kinds = ", ".join(target_classes(data_graph, answer["shaclTurtle"])) or "the objects of the rule"
-            return read_examples(_extract_json_object(talk.ask(
-                EXAMPLES_SYSTEM_PROMPT + catalog_text, f"{rule}\n\nThe check looks at objects of: {kinds}\nNot recorded in the twin: {missing}", remember=False)))
+            answer = _extract_json_object(talk.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, rule, remember=False))
+            return read_examples(answer), names_open_condition(answer)
         except Exception as exc:
             logger.warning("no test examples for a generated shape: %s", exc)
             logs.append({"stage": "examples", "error": str(exc)})
-            return []
+            return [], False
 
 
 class UnconfiguredShaclGenerator:

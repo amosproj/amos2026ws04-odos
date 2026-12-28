@@ -13,11 +13,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from rdflib import Graph, Namespace, Variable
+from rdflib import Graph, Literal, Namespace, RDF, RDFS, URIRef, Variable
+from rdflib.paths import Path
 from rdflib.plugins.sparql import prepareQuery
 from rdflib.plugins.sparql.parserutils import CompValue
 
-from odos.validation.shacl.completeness import _children
+from odos.validation.shacl.completeness import _children, _everything
+from odos.validation.shacl.twin_catalog import TwinCatalog
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
 _THIS = Variable("this")
@@ -88,3 +90,38 @@ def query_mistakes(shape_graph: Graph) -> list[str]:
                 "the comparison always fails and no object is ever reported. Values bound outside of the brackets are not visible "
                 "inside: repeat the triple patterns in every branch of a UNION, or use one FILTER with || instead of the UNION.")
     return problems
+
+
+def _properties(path: Any) -> Iterator[URIRef]:
+    if isinstance(path, URIRef):
+        yield path
+    elif isinstance(path, Path):
+        for part in (*getattr(path, "args", ()), getattr(path, "arg", None), getattr(path, "path", None)):
+            yield from _properties(part)
+
+
+def unknown_terms(shape_graph: Graph, catalog: TwinCatalog) -> list[str]:
+    """Classes, properties and names of name/value nodes that a shape asks for although the twin does not have them. Such a
+    question has no answer in the twin, so it cannot be left to the run."""
+    used: set[Any] = {o for term in (SH.targetClass, SH["class"], SH.targetSubjectsOf, SH.targetObjectsOf, SH.path, SH.equals, SH.disjoint,
+                                     SH.lessThan, SH.lessThanOrEquals) for o in shape_graph.objects(None, term) if isinstance(o, URIRef)}
+    names: set[tuple[str, str]] = set()
+    naming = {prop for _, prop in catalog.names}
+    prefixes = {p: ns for p, ns in shape_graph.namespaces() if p}
+    for select in shape_graph.objects(None, SH.select):
+        try:
+            algebra = prepareQuery(str(select), initNs=prefixes).algebra
+        except Exception:  # reported by the gate
+            continue
+        for _, predicate, value in (t for node in _everything(algebra) if node.name == "BGP" for t in node.triples):
+            used |= set(_properties(predicate))
+            if predicate == RDF.type and isinstance(value, URIRef):
+                used.add(value)
+            if str(predicate) in naming and isinstance(value, Literal):
+                names.add((str(predicate), str(value)))
+    own = (str(RDF), str(RDFS))
+    problems = [f"The twin has no class or property <{t}>." for t in sorted(used) if str(t) not in catalog.terms and not str(t).startswith(own)]
+    known = {(prop, name) for (_, prop), found in catalog.names.items() for name in found}
+    problems += [f"No node of the twin has the name \"{name}\" (<{prop}>)." for prop, name in sorted(names - known)]
+    hint = "Use only what the catalogue shows. What the twin does not record belongs into `conditions` with null, or makes the rule not checkable."
+    return [f"{p} {hint}" for p in problems]

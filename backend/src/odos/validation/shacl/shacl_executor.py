@@ -17,10 +17,11 @@ from typing import Any
 
 import pyshacl
 from pyshacl.helper.sparql_query_helper import SPARQLQueryHelper
-from rdflib import Graph, Namespace, RDF, URIRef, Variable
+from rdflib import Graph, Literal, Namespace, RDF, URIRef, Variable
 
-from odos.validation.shacl.sparql_semantics import shape_with_exact_numbers, with_exact_numbers
+from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.completeness import Completeness, check_completeness
+from odos.validation.shacl.missing_values import Recheck, recheck_violations
 from odos.validation.shacl.shape_safety import refused_constructs
 from odos.validation.shared.models import (
     CacheStatus,
@@ -35,6 +36,22 @@ SH = Namespace("http://www.w3.org/ns/shacl#")
 MAX_LISTED_ENTITIES = 500
 SHAPE_FAILURES: frozenset[UndecidedReason] = frozenset({"refused_shape", "execution_failed", "target_query_failed"})
 """Reasons that lie in the shape itself: running it again gives nothing, so it must not be reused."""
+
+
+UNRECORDED_CONDITION = URIRef("urn:odos:shacl:unrecordedCondition")
+"""Stated in the shapes graph for every condition of the rule that the twin does not record, so that it stays with the shape."""
+
+
+def with_unrecorded_conditions(shacl_turtle: str, conditions: list[str]) -> str:
+    """The shape with a note of the conditions its query cannot check."""
+    note = Graph()
+    for condition in conditions:
+        note.add((URIRef("urn:odos:shacl:rule"), UNRECORDED_CONDITION, Literal(condition)))
+    return f"{shacl_turtle.rstrip()}\n\n{note.serialize(format='nt').strip()}\n" if conditions else shacl_turtle
+
+
+def unrecorded_conditions(shape_graph: Graph) -> list[str]:
+    return sorted(str(o) for o in shape_graph.objects(None, UNRECORDED_CONDITION))
 
 
 class TargetQueryError(Exception):
@@ -167,11 +184,15 @@ def execute_shacl_for_rule(
     shape_id: str | None = None,
     cache_status: CacheStatus | None = None,
     shape_verified: bool = False,
+    links: frozenset[Any] | None = None,
 ) -> list[ValidationFinding]:
     """Run `pyshacl.validate` on the full Twin graph for one rule and return dual-provenance findings.
 
     Never raises for a bad shape: one rule must not end the run of the others. `shape_verified`: see
-    `CachedShape.verified`; without it every result is `needs_data`."""
+    `CachedShape.verified`; without it every result is `needs_data`. `links`: see `check_completeness`.
+
+    A violation that rests on a value nobody recorded is no violation (`missing_values`). One of a shape with conditions the
+    twin does not record is a possible violation, however well verified the shape is: nobody knows whether the rule applies."""
     rule_id = str(rule.get("id") or "unknown-rule")
     title = str((rule.get("classification") or {}).get("summary") or rule.get("text") or rule.get("title") or rule_id)
     citation, pdf_pages, element_ids = extract_rule_provenance(rule)
@@ -216,7 +237,7 @@ def execute_shacl_for_rule(
             )
         ]
 
-    data_graph, shape_graph = with_exact_numbers(data_graph), shape_with_exact_numbers(shape_graph)
+    data_graph, shape_graph = with_exact_numbers(data_graph), with_exact_numbers(shape_graph)
     try:
         target_iris = find_shape_targets(data_graph, shape_graph)
     except TargetQueryError as exc:
@@ -272,11 +293,25 @@ def execute_shacl_for_rule(
             )
         ]
 
+    recheck = Recheck()
+    if results:
+        reported = {results_graph.value(res, SH.focusNode) for res in results}
+        recheck = recheck_violations(data_graph, shape_graph, reported, links=links)
+        results = [res for res in results if str(results_graph.value(res, SH.focusNode)) not in recheck.undecided]
+        conforms = not results
+
     # With violations and an unverified shape nothing depends on the check: no object is reported as compliant.
-    completeness = check_completeness(data_graph, shape_graph) if conforms or shape_verified else Completeness()
+    completeness = check_completeness(data_graph, shape_graph, links=links) if conforms or shape_verified else Completeness()
+    completeness.undecided |= {iri: ("missing_value", detail) for iri, detail in recheck.undecided.items()}
     reasons, open_points = _open_points(completeness, target_count)
+    if results and not recheck.done:
+        reasons.append("not_evaluated")
+    conditions = unrecorded_conditions(shape_graph)
+    if results and conditions:
+        reasons.append("condition_not_recorded")
     if not shape_verified:
         reasons.insert(0, "unverified_shape")
+    certain = shape_verified and recheck.done and not conditions
     run_provenance: dict[str, Any] = {
         "targetCount": target_count,
         "matchedEntityIris": target_iris[:MAX_LISTED_ENTITIES],
@@ -303,6 +338,7 @@ def execute_shacl_for_rule(
             explanation = "No violation found, but compliance is not confirmed: the generated SHACL shape has not been verified."
         return [finding("undecided", "needs_data", f"{explanation} {open_points}".strip(), **run_provenance)]
 
+    only_if = f" Only a violation if the rule applies. The twin does not record: {'; '.join(conditions)}." if conditions else ""
     findings: list[ValidationFinding] = []
     for idx, res in enumerate(results, start=1):
         focus = results_graph.value(res, SH.focusNode)
@@ -318,12 +354,12 @@ def execute_shacl_for_rule(
         findings.append(
             finding(
                 f"{short_focus}-{idx}",
-                "fail" if shape_verified else "needs_data",
-                str(msg) if msg is not None else "Digital Twin entity violated SHACL constraint.",
+                "fail" if certain else "needs_data",
+                (str(msg) if msg is not None else "Digital Twin entity violated SHACL constraint.") + only_if,
                 observed=str(val) if val is not None else None,
                 focusNodeIri=focus_str,
                 resultPath=str(path) if path is not None else None,
-                unverifiedViolation=not shape_verified,
+                unverifiedViolation=not certain,
                 **(run_provenance if idx == 1 else {
                     k: run_provenance[k] for k in ("targetCount", "shapeVerified", "undecidedReasons")}),
             )
