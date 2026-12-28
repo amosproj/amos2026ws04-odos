@@ -67,7 +67,8 @@ Development half, one run each. Every row builds on the catalogue.
 4. **Independent examples** (`shape_examples.py`). A second call writes small twins with the expected outcome from the rule and the
    catalogue. It gets nothing the first call concluded. If the shape disagrees, the model sees the example and decides which of the two is
    right, at most twice. The best version is kept. An example counts as confirmed only if the shape evaluated its object: "no
-   violation" for an object that is no target, or that the condition of the query leaves out, is logged as not checked. Examples
+   violation" for an object that is no target, or that the condition of the query leaves out, is logged as not checked. A violation
+   counts only if the recheck of point 7 ended with a clear result for it. Examples
    with classes, properties or names the twin does not have are not used. Agreement does **not** verify a shape.
 5. **Conditions the twin does not record.** They are no longer taken as met. They stay with the shape, and its violations are reported
    as possible ones that name the condition (`condition_not_recorded`), also with a verified shape. If both calls name such a
@@ -75,10 +76,12 @@ Development half, one run each. Every row builds on the catalogue.
 6. **Evaluation** (`sparql_semantics.py`). Three deviations from the SPARQL standard gave wrong results with correct shapes: a
    value exactly at the limit was reported (2.4 as a double is below the decimal 2.4), `xsd:date()` always failed, and
    "unknown and false" was an error instead of false. Numbers are calculated exactly but keep their data type and text, so
-   `sh:datatype` and `datatype()` work as the standard says. A text is a date only if all of it is one.
+   `sh:datatype` and `datatype()` work as the standard says. A text or a typed literal is a date only if all of it is
+   one, including the offset (at most 14:00): rdflib read `"2025-03-01+99:99"^^xsd:date` as 1 March.
 7. **Missing values** (`missing_values.py`). A shape can turn "not recorded" into "no" with `!BOUND`, `COALESCE`, `NOT EXISTS` or
    `sh:minCount`. Every reported object is therefore evaluated again with a missing value as unknown. If the violation is gone, the object
-   is undecided. A missing link to another object still counts, if the twin has such links at all.
+   is undecided. If the recheck runs out of time, or a missing value is counted, compared or read below `sh:not` or a linked object,
+   the violation is shown as a possible one. A missing link to another object still counts, if the twin has such links at all.
 8. **Rule context** (`triage_scout.py`). Scopes and derogations now come from the functions of the Rule JSON model. Before,
    a scope linked by a relation and the replacing requirement of a derogation were lost.
 

@@ -374,6 +374,8 @@ class _Query:
                 return "open"
             subjects = set(self._graph.subjects(path, None))
             reach[subject] = subjects
+        if subjects is None and isinstance(obj, Literal) and not seeded:
+            return "open"  # from the value back, the objects without one would never be seen
         if subjects is None:
             found = {s for o in objects or () for s in self._graph.subjects(path, o)}
             reach[subject] = found

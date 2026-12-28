@@ -24,6 +24,7 @@ from rdflib import Graph, RDF, URIRef
 
 from odos.validation.shacl.completeness import NO_TARGET, NOT_APPLICABLE, check_completeness, link_properties
 from odos.validation.shacl.isolated import run_isolated
+from odos.validation.shacl.missing_values import recheck_violations
 from odos.validation.shacl.shacl_executor import SHAPE_FAILURES, execute_shacl_for_rule, find_shape_targets
 from odos.validation.shacl.shape_safety import SH
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
@@ -37,6 +38,8 @@ _NOT_CHECKED = ("not targeted", "not evaluated")
 """The shape reported nothing, because it did not look at the object."""
 _VALUE_MISSING = "value missing"
 """The shape reports the object, but only because a value is not recorded. The object is undecided then."""
+_NOT_CONFIRMED = "violation not confirmed"
+"""The shape reports the object, but the recheck for missing values ended without a result for it."""
 
 EXAMPLES_SYSTEM_PROMPT = """\
 You write test examples for the automatic check of ONE legal rule on an RDF digital twin. You get the rule as JSON and a catalogue of the twin with its classes, properties, data types and links. You do not see the check; write what the RULE says, so that your examples can find mistakes in it.
@@ -132,9 +135,11 @@ def _result(shacl_turtle: str, case: dict[str, str], terms: set[str], names: lis
     findings = execute_shacl_for_rule(graph, shacl_turtle, {"id": "example"}, shape_verified=True, links=links)
     provenance = [f.provenance for f in findings if f.provenance]
     reasons = {r for p in provenance for r in p.undecidedReasons}
-    if any(p.focusNodeIri == node for p in provenance):
-        return "possible violation" if "condition_not_recorded" in reasons else "violation"
     data_graph, shape_graph = with_exact_numbers(graph), with_exact_numbers(Graph().parse(data=shacl_turtle, format="turtle"))
+    if any(p.focusNodeIri == node for p in provenance):
+        if not recheck_violations(data_graph, shape_graph, {URIRef(node)}, links=links).certain(node):
+            return _NOT_CONFIRMED
+        return "possible violation" if "condition_not_recorded" in reasons else "violation"
     if any(node in p.undecidedEntityIris for p in provenance):
         _, report, _ = pyshacl.validate(data_graph, shacl_graph=shape_graph, inference="none", advanced=True)
         return _VALUE_MISSING if isinstance(report, Graph) and (None, SH.focusNode, URIRef(node)) in report else "undecided"
@@ -154,6 +159,8 @@ def agrees(example: Example, result: str) -> bool | None:
         return None
     if result == _VALUE_MISSING:
         return {"undecided": True, "no violation": False}.get(example.expected)
+    if result == _NOT_CONFIRMED:  # confirms nothing; that the shape reports an object without a violation is still a contradiction
+        return False if example.expected == "no violation" else None
     return result == example.expected
 
 
@@ -168,7 +175,7 @@ def confirmations(examples: list[Example], results: list[str]) -> int:
 
 def disagreement_prompt(cases: list[tuple[Example, str]]) -> str:
     listed = "\n\n".join(
-        f"Example {e.number} ({e.about}): expected for {e.object}: {e.expected}; your shape: {result}\n{e.turtle}" for e, result in cases)
+        f"Example {e.number} ({e.about}): expected for {e.object}: {e.expected}; your shape: {'violation' if result == _NOT_CONFIRMED else result}\n{e.turtle}" for e, result in cases)
     return DISAGREEMENT_PROMPT.replace("<<cases>>", listed)
 
 

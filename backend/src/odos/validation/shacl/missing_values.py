@@ -9,7 +9,8 @@ object is evaluated again with "not recorded" as unknown (`completeness`). If no
 * Core: `sh:minCount` and `sh:hasValue` on a value property no longer demand that there is a value.
 
 Only values count. A missing link to another object is an answer, and rules may demand that the object exists. Whatever cannot be analysed
-stays a violation, and `Recheck.done` is false.
+stays reported, but is not certain: `Recheck.done` is false, or the object is in `Recheck.inconclusive`. That is the case for a missing
+value that is counted, compared with another property, or read below `sh:not`, `sh:xone`, `sh:qualifiedValueShape` or a linked object.
 """
 
 from __future__ import annotations
@@ -21,24 +22,37 @@ from typing import Any
 import pyshacl
 from pyshacl.helper.sparql_query_helper import SPARQLQueryHelper
 from pyshacl.shapes_graph import ShapesGraph
-from rdflib import BNode, Graph, Literal, URIRef
+from rdflib import BNode, Graph, Literal, RDF, URIRef
 from rdflib.collection import Collection
 from rdflib.paths import AlternativePath, Path, SequencePath
 
 from odos.validation.shacl.completeness import (
-    _THIS, TIME_LIMIT_S, _Clock, _copy, _label, _OutOfTime, _property_shapes_within, _Query, lacking_value, link_properties,
+    _THIS, TIME_LIMIT_S, _Clock, _copy, _everything, _label, _OutOfTime, _property_shapes_within, _Query, lacking_value, link_properties,
 )
 from odos.validation.shacl.shape_safety import SH
 
 _EXTREMES = (Decimal(0), Decimal(10) ** 12)
+_MONOTONE = {"Aggregate_Sum", "Aggregate_Avg", "Aggregate_Min", "Aggregate_Max", "Aggregate_Sample"}
+"""Aggregates for which the extremes show what any value would do. rdflib adds `SAMPLE` for the variables of `GROUP BY`."""
+_ABOUT_VALUES = {SH[f"{name}ConstraintComponent"] for name in (
+    "Class", "Datatype", "NodeKind", "In", "Pattern", "MinLength", "MaxLength", "LanguageIn", "UniqueLang", "MinInclusive", "MinExclusive",
+    "MaxInclusive", "MaxExclusive", "MaxCount", "Closed", "Disjoint", "LessThan", "LessThanOrEquals")}
+"""Constraints that only a recorded value can violate."""
+_COMPARED = (SH.equals, SH.disjoint, SH.lessThan, SH.lessThanOrEquals)
 
 
 @dataclass
 class Recheck:
-    """`undecided`: reported object → the missing values its violation rests on. `done`: every object was looked at."""
+    """`undecided`: reported object → the missing values its violation rests on. `inconclusive`: reported objects whose violation may
+    rest on a missing value. `done`: every object was looked at."""
 
     undecided: dict[str, str] = field(default_factory=dict)
+    inconclusive: set[str] = field(default_factory=set)
     done: bool = True
+
+    def certain(self, iri: str) -> bool:
+        """Was the violation of a reported object shown to stand without the missing values?"""
+        return self.done and iri not in self.inconclusive and iri not in self.undecided
 
 
 def recheck_violations(data_graph: Graph, shape_graph: Graph, reported: set[Any], *, links: frozenset[Any] | None = None,
@@ -69,16 +83,21 @@ def _recheck(data_graph: Graph, shape_graph: Graph, reported: set[Any], links: f
                 helper = SPARQLQueryHelper(shape, constraint, str(select))
                 helper.collect_prefixes()
                 queries.append((focus, _Violations(helper.apply_prefixes(str(select)), data_graph, clock, links)))
-    for node in reported - core:
+    result.inconclusive = {str(node) for node, certain in core.items() if not certain}
+    for node in {n for n in reported if not core.get(n)}:
         missing = set(why.get(node, ()))
         for focus, query in queries:
             if node in focus:
                 found = query.unknown_for(node)
                 if found is None:
+                    if query.unclear:
+                        result.inconclusive.add(str(node))
+                        continue  # another query may report the object with certainty
+                    result.inconclusive.discard(str(node))
                     break
                 missing |= found
         else:
-            if missing:
+            if missing and str(node) not in result.inconclusive:
                 result.undecided[str(node)] = ", ".join(sorted(missing))
 
 
@@ -90,6 +109,8 @@ class _Violations(_Query):
         self._query = self._prepare()
         self.strict(self._query.algebra)
         self._filled: Graph | None = None
+        self.unclear = False  # the last violation may rest on a missing value that no test value can stand for
+        self._counts = any(n.name not in _MONOTONE for n in _everything(self._query.algebra) if n.name.startswith("Aggregate_"))
 
     def _reports(self, node: Any) -> bool:
         self._clock.check()
@@ -98,6 +119,7 @@ class _Violations(_Query):
     def unknown_for(self, node: Any) -> set[str] | None:
         """None: the violation is certain. Otherwise the values it rests on; empty if this query never reported the object."""
         self.unknown = set()
+        self.unclear = False
         if not self._reports(node):
             return self.unknown or self._unusable(node)
         return self._incomplete_aggregate(node) if self._aggregates else None
@@ -109,6 +131,7 @@ class _Violations(_Query):
     def _incomplete_aggregate(self, node: Any) -> set[str] | None:
         labels = self.missing_values(self._algebra, {_THIS: {node}})
         gaps = [(subject, prop) for subject, prop in self.lacking if self._is_number(prop)]
+        self.unclear = bool(self.lacking) and (self._counts or len(gaps) < len(self.lacking))
         if not gaps:
             return None
         whole = self._graph
@@ -132,8 +155,8 @@ class _Violations(_Query):
         return known is None or (isinstance(known.value, (int, float, Decimal)) and not isinstance(known.value, bool))
 
 
-def _core_recheck(data_graph: Graph, shape_graph: Graph, reported: set[Any], links: frozenset[Any]) -> tuple[set[Any], dict[Any, set[str]]]:
-    """(objects with a certain violation of a core constraint, missing values of the other ones)."""
+def _core_recheck(data_graph: Graph, shape_graph: Graph, reported: set[Any], links: frozenset[Any]) -> tuple[dict[Any, bool], dict[Any, set[str]]]:
+    """(object with a violation of a core constraint → is one of them certain, missing values of the other objects)."""
     relaxed = _copy(shape_graph)
     relaxed.remove((None, SH.sparql, None))
     optional: list[Any] = []
@@ -154,13 +177,46 @@ def _core_recheck(data_graph: Graph, shape_graph: Graph, reported: set[Any], lin
     _, report, text = pyshacl.validate(data_graph, shacl_graph=relaxed, inference="none", advanced=True)
     if not isinstance(report, Graph):
         raise ValueError(text)
-    certain = set(report.objects(None, SH.focusNode))
+    certain: dict[Any, bool] = {}
+    for found in report.subjects(RDF.type, SH.ValidationResult):
+        node, source = report.value(found, SH.focusNode), report.value(found, SH.sourceShape)
+        about_values = report.value(found, SH.sourceConstraintComponent) in _ABOUT_VALUES
+        certain[node] = certain.get(node, False) or about_values or not _rests_on_gap(data_graph, relaxed, source, {node}, links)
     why = {}
-    for node in reported - certain:
+    for node in reported - set(certain):
         labels = {_label(prop) for path in optional for _, prop in lacking_value(data_graph, node, path, links)}
         if labels:
             why[node] = labels
     return certain, why
+
+
+def _rests_on_gap(data_graph: Graph, shapes: Graph, shape: Any, nodes: set[Any], links: frozenset[Any], *, inside: bool = False,
+                  strict: bool = False) -> bool:
+    """May a violation of the shape rest on a missing value, although the demands for values were left out? `inside`: not the shape
+    that reported it, but one it uses. `strict`: below a negation or a count, where leaving out a demand does not help."""
+    def lacks(path: Any) -> bool:
+        return any(lacking_value(data_graph, n, path, links) for n in nodes)
+
+    path = shapes.value(shape, SH.path)
+    values = nodes
+    if path is not None:
+        steps = _path(shapes, path)
+        if steps is None:
+            return (path, SH.inversePath, None) not in shapes  # an inverse path reads links
+        demanded = strict or any((shape, term, None) in shapes for term in (SH.minCount, SH.hasValue, SH.qualifiedValueShape))
+        if (demanded and lacks(steps)) or any(lacks(other) for term in _COMPARED for other in shapes.objects(shape, term)):
+            return True
+        values = {o for n in nodes for o in data_graph.objects(n, steps) if not isinstance(o, Literal)}
+
+    def members(*terms: Any) -> list[Any]:
+        return [m for term in terms for listed in shapes.objects(shape, term) for m in Collection(shapes, listed)]
+
+    same = [*shapes.objects(shape, SH.node), *members(SH["and"], SH["or"])]
+    if inside:  # a violation of its own `sh:property` is a result of its own
+        same += shapes.objects(shape, SH.property)
+    negated = [*shapes.objects(shape, SH["not"]), *shapes.objects(shape, SH.qualifiedValueShape), *members(SH.xone)]
+    return any(_rests_on_gap(data_graph, shapes, m, values, links, inside=True, strict=strict) for m in same) or any(
+        _rests_on_gap(data_graph, shapes, m, values, links, inside=True, strict=True) for m in negated)
 
 
 def _path(graph: Graph, node: Any) -> URIRef | Path | None:

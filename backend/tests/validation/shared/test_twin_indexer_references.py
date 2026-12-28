@@ -289,13 +289,16 @@ def test_node_and_class_constraints_hold_on_the_referenced_object() -> None:
     wrong_class = _depot()
     wrong_class[0]["keeper"] = "Bay/a"  # an object, but not a Keeper and without a badge
     findings = execute_shacl_for_rule(_lift(wrong_class), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
-    assert findings and {f.status for f in findings} == {"fail"}
+    # the depot is certain; that the bay itself has no badge recorded is only a detail of it
+    assert {f.status for f in findings if f.provenance and f.provenance.focusNodeIri == str(TWIN["Depot_north"])} == {"fail"}
     assert str(TWIN["Bay_a"]) in {f.observed for f in findings}
 
     no_badge = _depot()
     del no_badge[1]["badge"]
     findings = execute_shacl_for_rule(_lift(no_badge), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
-    assert findings and {f.status for f in findings} == {"fail"}
+    # the twin does not record a badge for this keeper: reported, but not as a certain violation
+    assert findings and {f.status for f in findings} == {"needs_data"}
+    assert all(f.provenance is not None and f.provenance.unverifiedViolation for f in findings)
 
 
 def test_twin_index_describes_relationships_within_its_limits() -> None:

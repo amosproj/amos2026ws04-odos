@@ -11,17 +11,18 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from rdflib import Graph
+from rdflib import RDF, Graph
 
 from odos.validation import load_twin_graph, run_validation_pipeline
-from odos.validation.shacl import shacl_generator
+from odos.validation.shacl import missing_values, shacl_generator, shape_examples
+from odos.validation.shacl.completeness import _OutOfTime
 from odos.validation.shacl.isolated import run_isolated
 from odos.validation.shacl.models import CachedShape, GeneratedShapeResult
 from odos.validation.shacl.query_checks import query_mistakes, unknown_terms
 from odos.validation.shacl.shacl_executor import execute_shacl_for_rule, unrecorded_conditions, with_unrecorded_conditions
 from odos.validation.shacl.shacl_generator import BedrockShaclGenerator, run_technical_gate
 from odos.validation.shacl.shape_cache import InMemoryShapeCache
-from odos.validation.shacl.shape_examples import Example, agrees, log_entry, read_examples, run_examples
+from odos.validation.shacl.shape_examples import Example, agrees, confirmations, log_entry, read_examples, run_examples
 from odos.validation.shacl.twin_catalog import build_twin_catalog
 from odos.validation.shared.triage_scout import load_rule_json, scout_patterns, triage_rules
 from odos.validation.shared.twin_indexer import index_twin
@@ -214,6 +215,18 @@ def test_a_missing_value_matters_only_where_it_decides() -> None:
     assert outcome(data, shape(query)) == {"fail": ["a"], "open": ["c"]}
 
 
+@pytest.mark.parametrize(("text", "datatype"), [
+    ("2025-03-01+99:99", "date"), ("2025-03-01+14:01", "date"), ("2025-03-01-05:60", "date"), ("2025-03-01T10:00:00", "date"),
+    ("2025-03-01T10:00:00+15:00", "dateTime"), ("2025-03-01T10:00:00+05:75", "dateTime"), ("2025-03-01", "dateTime"),
+])
+def test_an_invalid_typed_date_has_no_value(text: str, datatype: str) -> None:
+    """rdflib shortened "2025-03-01+99:99"^^xsd:date to a valid date when the twin was loaded."""
+    data = f'ex:a a ex:Tank ; ex:made "{text}"^^xsd:{datatype} .'
+    assert outcome(data, shape("$this ex:made ?m FILTER(xsd:date(?m) < '2030-01-01'^^xsd:date)")) == {"fail": [], "open": ["a"]}
+    typed = PREFIXES + f"ex:S a sh:NodeShape ; sh:targetClass ex:Tank ; sh:property [ sh:path ex:made ; sh:datatype xsd:{datatype} ] ."
+    assert outcome(data, typed)["fail"] == ["a"]
+
+
 # ── "not recorded" is not "no" ───────────────────────────────────────────────────────────────────────────────────────
 
 HOLDS = """ex:none a ex:Tank ; ex:valve ex:v . ex:yes a ex:Tank ; ex:hold true ; ex:valve ex:v . ex:no a ex:Tank ; ex:hold false ; ex:valve ex:v .
@@ -273,6 +286,41 @@ def test_a_shape_with_a_condition_the_twin_does_not_record_reports_possible_viol
     assert low.provenance.undecidedReasons == ["condition_not_recorded"] and 'only "new" tanks' in low.explanation
     (high,) = execute_shacl_for_rule(graph("ex:a a ex:Tank ; ex:h 3.0 ."), shacl, {"id": "r-1"}, shape_verified=True)
     assert high.status == "pass"  # fulfilled whether the rule applies or not
+
+
+ANCHORS = """ex:gap a ex:Tank ; ex:anchor ex:good , ex:open . ex:only a ex:Tank ; ex:anchor ex:open . ex:bad a ex:Tank ; ex:anchor ex:loose .
+    ex:good a ex:Anchor ; ex:tested true . ex:loose a ex:Anchor ; ex:tested false . ex:open a ex:Anchor ."""
+
+
+@pytest.mark.parametrize(("where", "fail", "undecided"), [
+    ("$this ex:anchor ?a . ?a ex:tested false", ["bad"], ["gap", "only"]),
+    ("$this ex:anchor ?x FILTER NOT EXISTS { $this ex:anchor ?a . ?a ex:tested true }", ["bad"], ["only"]),
+])
+def test_a_missing_value_of_a_linked_object_is_noticed_if_the_query_names_the_value(where: str, fail: list[str], undecided: list[str]) -> None:
+    """Followed from the value back, the linked object without one was never seen: `only` was compliant, or a violation."""
+    assert outcome(ANCHORS, shape(where)) == {"fail": fail, "open": undecided}
+
+
+def test_a_count_over_missing_values_is_not_certain() -> None:
+    query = shape("{ SELECT $this (COUNT(?a) AS ?n) WHERE { $this ex:anchor ?a . ?a ex:tested true } GROUP BY $this } FILTER(?n < 2)")
+    found = outcome(ANCHORS, query)
+    assert "gap" not in found["fail"] and "gap" in found["open"]
+
+
+LINKED = "sh:property [ sh:path ex:anchor ; sh:node [ sh:property [ sh:path ex:tested ; sh:hasValue true ] ] ]"
+
+
+@pytest.mark.parametrize("constraint", [
+    LINKED,
+    "sh:property [ sh:path ex:anchor ; sh:qualifiedMinCount 1 ; sh:qualifiedValueShape [ sh:property [ sh:path ex:tested ; sh:hasValue true ] ] ]",
+])
+def test_a_core_violation_that_may_rest_on_a_missing_value_is_not_certain(constraint: str) -> None:
+    node = PREFIXES + f"ex:S a sh:NodeShape ; sh:targetClass ex:Tank ; {constraint} ."
+    fail = outcome(ANCHORS, node)["fail"]
+    assert "bad" in fail and "only" not in fail
+    # another constraint without a missing value decides
+    also = PREFIXES + f"ex:S a sh:NodeShape ; sh:targetClass ex:Tank ; {constraint} ; sh:property [ sh:path ex:h ; sh:minInclusive 2 ] ."
+    assert "only" in outcome(ANCHORS + " ex:only ex:h 1 .", also)["fail"]
 
 
 # ── Technical Gate ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -359,6 +407,36 @@ def test_a_violation_that_rests_on_a_missing_value_is_not_put_to_the_model() -> 
     (result,) = results(shape("OPTIONAL { $this ex:old ?o } FILTER(!BOUND(?o))"), "sample:a a ex:Tank ; ex:h 3 .")
     assert result == "value missing"
     assert [agrees(example(e, ""), result) for e in ("violation", "possible violation", "undecided", "no violation")] == [None, None, True, False]
+
+
+INCONCLUSIVE = {
+    "linked object": PREFIXES + "ex:S a sh:NodeShape ; sh:targetClass ex:Tank ; "
+                     "sh:property [ sh:path ex:valve ; sh:node [ sh:property [ sh:path ex:tested ; sh:hasValue true ] ] ] .",
+    "nested query": PREFIXES + "ex:S a sh:NodeShape ; sh:targetClass ex:Tank ; sh:property [ sh:path ex:valve ; sh:sparql [ "
+                    'sh:message "m" ; sh:select "SELECT $this WHERE { FILTER NOT EXISTS { $this <http://example.org/x> 1 } }" ] ] .',
+}
+
+
+@pytest.mark.parametrize("shacl", INCONCLUSIVE.values(), ids=INCONCLUSIVE)
+def test_an_inconclusive_recheck_confirms_no_example(shacl: str) -> None:
+    (result,) = results(shacl, "sample:a a ex:Tank ; ex:valve sample:v . sample:v a ex:Valve .")
+    assert result == "violation not confirmed"
+    given = [example(e, "") for e in ("violation", "possible violation", "undecided", "no violation")]
+    assert [agrees(e, result) for e in given] == [None, None, None, False]
+    assert confirmations(given, [result] * 4) == 0
+
+
+@pytest.mark.parametrize("stopped", [_OutOfTime(), ValueError("m")])
+def test_an_incomplete_recheck_confirms_no_example(monkeypatch: pytest.MonkeyPatch, stopped: Exception) -> None:
+    def stop(*_: Any) -> None:
+        raise stopped
+
+    case = {"object": "ex:a", "turtle": PREFIXES + "ex:a a ex:Tank ; ex:h 1 ."}
+    terms = {str(RDF.type), "http://example.org/Tank", "http://example.org/h"}
+    query = shape("$this ex:h ?h FILTER(?h < 2)")
+    assert shape_examples._result(query, case, terms, [], frozenset()) == "violation"
+    monkeypatch.setattr(missing_values, "_recheck", stop)
+    assert shape_examples._result(query, case, terms, [], frozenset()) == "violation not confirmed"
 
 
 def test_names_the_twin_does_not_use_are_found_in_examples_and_shapes() -> None:

@@ -304,14 +304,13 @@ def execute_shacl_for_rule(
     completeness = check_completeness(data_graph, shape_graph, links=links) if conforms or shape_verified else Completeness()
     completeness.undecided |= {iri: ("missing_value", detail) for iri, detail in recheck.undecided.items()}
     reasons, open_points = _open_points(completeness, target_count)
-    if results and not recheck.done:
+    if results and (not recheck.done or recheck.inconclusive):
         reasons.append("not_evaluated")
     conditions = unrecorded_conditions(shape_graph)
     if results and conditions:
         reasons.append("condition_not_recorded")
     if not shape_verified:
         reasons.insert(0, "unverified_shape")
-    certain = shape_verified and recheck.done and not conditions
     run_provenance: dict[str, Any] = {
         "targetCount": target_count,
         "matchedEntityIris": target_iris[:MAX_LISTED_ENTITIES],
@@ -351,6 +350,7 @@ def execute_shacl_for_rule(
             if isinstance(focus, URIRef) and focus_str
             else f"entity-{idx}"
         )
+        certain = shape_verified and not conditions and recheck.certain(focus_str or "")
         findings.append(
             finding(
                 f"{short_focus}-{idx}",
