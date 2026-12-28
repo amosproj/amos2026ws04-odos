@@ -75,3 +75,75 @@ def test_a_document_without_rules_needs_a_rule_file(client):
     refused = client.post("/api/validation/run", files={"twin_file": ("twin.json", TWIN)}, data={"job_id": job_id})
     assert refused.status_code == 404
     assert _run(client, job_id, rule_file=RULES)["jobId"] == job_id
+
+
+# ── reports saved before a verdict needed a verified shape ───────────────────────────────────────────────────────────
+
+def _finding(rule_id, status, *, n=1, **provenance) -> dict:
+    return {"id": f"finding-{rule_id}-{n}", "ruleId": rule_id, "title": rule_id, "status": status, "explanation": f"{rule_id} said {status}",
+            "observed": "0.5" if status == "fail" else None, "provenance": {"targetCount": 2, **provenance}}
+
+
+def _check(rule_id, status) -> dict:
+    return {"ruleId": rule_id, "title": rule_id, "status": status, "explanation": f"{rule_id} said {status}"}
+
+
+def _save(report_id, findings, summary, entities=(), rules=(), **envelope) -> None:
+    folder = odos.api._validation_reports_dir()
+    report = {"schemaVersion": "1.0", "source": "evaluator", "twinName": "t.json", "ruleSourceName": "r.json", "summary": summary, "findings": findings}
+    saved = {"validationId": report_id, "createdAt": "2026-12-01T10:00:00+01:00", "summary": summary, "report": report, **envelope}
+    (folder / f"{report_id}.json").write_text(json.dumps(saved), encoding="utf-8")
+    (folder / f"{report_id}.explorer.json").write_text(json.dumps({"twinName": "t.json", "entities": list(entities), "checkedRules": list(rules)}), encoding="utf-8")
+
+
+def _summary(rules, findings, passed, failed, open_) -> dict:
+    return {"totalRules": rules, "totalFindings": findings, "pass": passed, "fail": failed, "needs_data": open_, "not_applicable": 0,
+            "cacheHits": 1, "llmGenerated": 2}
+
+
+def test_an_old_report_shows_no_verdict_of_a_shape_that_was_never_verified(client):
+    _save("old1", [_finding("good", "pass"), _finding("bad", "fail"), _finding("bad", "fail", n=2), _finding("open", "needs_data")], _summary(3, 4, 1, 1, 1),
+          entities=[{"iri": "a", "status": "fail", "ruleChecks": [_check("bad", "fail"), _check("good", "pass")]},
+                    {"iri": "b", "status": "pass", "ruleChecks": [_check("good", "pass")]},
+                    {"iri": "c", "status": "unchecked", "ruleChecks": []}],
+          rules=[{"ruleId": "good", "passCount": 700, "failCount": 0}, {"ruleId": "bad", "passCount": 0, "failCount": 2}])
+    path = odos.api._validation_reports_dir() / "old1.json"
+    before = path.read_bytes()
+
+    listed = client.get("/api/validation/reports").json()[0]
+    latest = client.get("/api/validation/reports/latest").json()
+    saved = client.get("/api/validation/reports/old1").json()
+    assert saved == latest
+    for summary in (listed["summary"], saved["summary"], saved["report"]["summary"]):
+        assert (summary["pass"], summary["fail"], summary["needs_data"], summary["unverifiedViolations"]) == (0, 0, 3, 1)
+        assert (summary["totalRules"], summary["cacheHits"], summary["llmGenerated"]) == (3, 1, 2)
+    assert saved["report"]["verdictsWithheld"] is True
+    good, bad, *_ = saved["report"]["findings"]
+    assert good["status"] == bad["status"] == "needs_data"
+    assert good["explanation"] != "good said pass" and good["provenance"]["unverifiedViolation"] is False
+    assert (bad["observed"], bad["explanation"], bad["provenance"]["unverifiedViolation"]) == ("0.5", "bad said fail", True)  # still visible
+
+    explorer = client.get("/api/validation/reports/old1/explorer").json()
+    assert [(e["iri"], e["status"], e["unverifiedViolation"]) for e in explorer["entities"]] == [
+        ("a", "needs_data", True), ("b", "needs_data", False), ("c", "unchecked", False)]
+    assert {c["status"] for e in explorer["entities"] for c in e["ruleChecks"]} == {"needs_data"}
+    assert [(r["passCount"], r["failCount"], r["openCount"]) for r in explorer["checkedRules"]] == [(0, 0, 700), (0, 0, 2)]
+    assert path.read_bytes() == before  # the file stays as it was saved
+
+
+def test_a_report_of_verified_shapes_and_another_engines_report_stay_as_they_are(client):
+    entities = [{"iri": "a", "status": "pass", "unverifiedViolation": False, "ruleChecks": [_check("good", "pass")]}]
+    rules = [{"ruleId": "good", "passCount": 1, "failCount": 0, "openCount": 0}]
+    _save("new1", [_finding("good", "pass", shapeVerified=True), _finding("bad", "fail", shapeVerified=True)], _summary(2, 2, 1, 1, 0), entities, rules)
+    _save("other1", [_finding("good", "pass"), _finding("bad", "fail")], _summary(2, 2, 1, 1, 0), engine="ruml")
+    for report_id in ("new1", "other1"):
+        saved = json.loads((odos.api._validation_reports_dir() / f"{report_id}.json").read_text(encoding="utf-8"))
+        assert client.get(f"/api/validation/reports/{report_id}").json() == saved
+    assert client.get("/api/validation/reports/new1/explorer").json()["entities"] == entities
+    assert client.get("/api/validation/reports/new1/explorer").json()["checkedRules"] == rules
+
+
+def test_without_its_report_an_explorer_snapshot_confirms_nothing(client):
+    _save("lone1", [], {}, [{"iri": "a", "status": "pass", "ruleChecks": [_check("good", "pass")]}])
+    (odos.api._validation_reports_dir() / "lone1.json").unlink()
+    assert [e["status"] for e in client.get("/api/validation/reports/lone1/explorer").json()["entities"]] == ["needs_data"]
