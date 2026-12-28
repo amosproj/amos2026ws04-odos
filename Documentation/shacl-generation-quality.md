@@ -135,32 +135,47 @@ record, 3 with units stated in the twin, and 2 where a missing object is the vio
   was complete: 16 / 19. All three rules it got wrong were right in a later run.
 - "Violations" counts certain and possible ones. A possible violation counts as right if the requirement is not met.
 
-## Final end-to-end run (incomplete)
+## Final end-to-end run
 
-Before the merge, rules that were already extracted from the real directives and the Musterbauordnung were to be checked on two larger twins, a
-biogas plant and a school. 79 rules were chosen, and the expected results were written down before the first run. **The daily token limit of the
-Bedrock account ended the run after 16 rules, all from the Pressure Equipment Directive 2014/68/EU on the biogas plant.** Machinery, EMC and
-Musterbauordnung, and running the same rules twice, were not evaluated in this run.
+Rules that were already extracted from the real directives and the Musterbauordnung were checked on two larger twins, a biogas plant and a
+school (invented). 79 rules were chosen, and the expected results were written down before the first run. The daily token limit of the Bedrock
+account split the run into parts. Errors found on the way were fixed, so the rules did not all run with the same prompts. **42 rules ran with the final
+prompts, 30 more only with earlier ones, 7 not at all** (3 of EMC Art. 17 and Annex I, 3 of Machinery, 1 of the MBO).
 
-| 16 rules of 2014/68/EU, biogas plant (64 objects) | Result |
-|---|---|
-| Rules as expected | 14 / 16 |
-| Checkable rules with the right result | 3 / 4; the fourth was refused as not checkable, its one possible violation is not shown |
-| Rules open to debate, shape or refusal | 1 / 1 |
-| Rules the twin cannot answer, refused | 10 / 11; one got a shape that reports nothing on this twin |
-| Violations found / wrong / missed by a shape | 3 / 0 / 0 |
-| Cost, time per rule | $0.74, 16 s |
+| Rules as expected | Final prompts | Latest result of each rule |
+|---|---|---|
+| PED 2014/68/EU, biogas plant | 2 / 2 | 16 / 16 |
+| Machinery 2006/42/EC, biogas plant | 0 / 1 | 16 / 17 |
+| EMC 2014/30/EU, biogas plant | 13 / 13 | 13 / 13 |
+| Musterbauordnung, school | 22 / 24 | 22 / 24 |
+| Musterbauordnung, a real tower without the needed data | 2 / 2 | 2 / 2 |
+| **All** | **39 / 42** | **69 / 72** |
 
-- Limits met exactly (17.6 bar at 1.1 × 16, 15.73 bar at 1.43 × 11) are not reported. On 8 changed twins the shapes of the two calculated rules
-  agree with a separate calculation in 16 of 16 cases, missing values included.
-- API, cache and browser were tested in Docker with the recorded answers instead of Bedrock: a changed value reuses the shape and
-  gives a new result, a new property or another range of values writes it anew. When the limit is reached, the affected rules need a review.
-- Two defects were found and fixed. Neither changes the numbers above or those of the earlier runs:
-  - A query that names only the class of its objects reported all of them (both pipes "have no nameplate", a property the twin does not have for
-    pipes). They are undecided now. A rule that forbids a class as such is therefore shown as undecided as well.
-  - Next to a violation, the report did not say which objects lack a value, unless the shape was verified. They looked checked.
-- **Not fixed**: the rule with the needless shape lists the requirement itself (meets Annex I) as an open condition. On another twin it reports a vessel as
-  a possible violation only because it is in the scope of the rule. A change of the prompt could not be measured without Bedrock.
+- Final prompts: 29 violations found, 4 wrong (one rule), 2 missed (two rules refused as not checkable). $0.10 per rule. All are shown as possible violations,
+  because generated shapes stay unverified.
+- The three errors:
+  - Machinery Annex I 1.2.4.3 (an emergency stop must not replace other measures): the twin only says that the emergency stop reduces the risk. The model
+    took this for the forbidden state in three of five measurements with different versions of the prompts, and refused the rule in the other two.
+  - MBO § 33(1): refused, because the twin has no usage units. The school as a whole would be one.
+  - MBO § 35(3): refused, or checked without noticing that the exit through an unprotected space is not a direct one.
+- **Repeatability with the same prompts was not measured**, because the budget was used up. 18 rules ran twice or more with different versions of the prompts: 15
+  reported the same objects each time. The other 3 are the rules that the changes below are about.
+- **The held-out rules above were not repeated with the final prompts.**
+
+What the run showed and what was changed:
+
+- **Requirement and condition were mixed up**, in three places. The analysis now says for each fact whether it is the requirement or a condition, and
+  whether the twin records it, proves a breach of it, only suggests it, or does not have it. The model is asked once more if a shape is written although the
+  requirement is not recorded, if a rule is refused although it is, and if a breach only follows from what the twin records. If no example of the independent call
+  complies with the rule, because an open condition was taken for a violation, the examples are corrected once.
+- **Rules that forbid a class.** A query that reads nothing about its objects is undecided, unless the shape states that the rule does not allow such
+  objects at all. The model is asked for this once. Tested offline only: none of the 79 rules is of this kind.
+- **A query that starts with an optional value** counted objects without the value as checked. A verified shape would have passed them.
+- **A rule the twin cannot answer** is remembered like a shape, with the same key. It is asked again after a change of the structure of the twin, of the rule, its
+  definitions, or the prompts, and with "regenerate". Failed requests are not remembered.
+
+Docker, API and browser were tested with the recorded answers of the run: the same violations, 72 requests for 24 MBO rules in the first validation and none in the second.
+A new property leads to new requests, a changed value does not. On 8 changed twins the shapes of the two calculated PED rules agree with a separate calculation in 16 of 16 cases.
 
 ## What is still wrong
 
@@ -177,8 +192,7 @@ Musterbauordnung, and running the same rules twice, were not evaluated in this r
   A changed short text (a status, a note) makes a shape stale as well, because it cannot be told apart from a unit.
 - Only literals count as missing values, see [shacl-safety-baseline.md](shacl-safety-baseline.md#known-limits).
 - **Cost and time**: about 1.5 to 1.9 times the cost of develop and twice the time per rule, on the short new rules four times.
-  Rules are still generated one after the other.
-- A rule that cannot be checked is not cached and asks the model in every run, as before.
+  Rules are still generated one after the other. The questions about contradictions add requests, mostly for rules that rest on a missing part.
 - The time limit covers the gate and the examples, not the final run of a shape on the twin.
 - The selection of classes for very large twins is tested only with a stand-in for the model. No existing twin is that large.
 - The application keeps shapes in memory: a restart forgets them.
