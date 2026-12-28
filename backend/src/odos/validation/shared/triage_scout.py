@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
+from odos.rule_json.model import governing_scopes, resolve_targets
 from odos.validation.shared.models import (
     AttachedDefinition,
     PatternCard,
@@ -85,129 +86,45 @@ def _v3_entity_lineage(subject: str | None, entities: dict[str, Any]) -> set[str
     return lineage
 
 
-def _v3_element_under(element: str, target: str) -> bool:
-    return element == target or element.startswith(target.rstrip("/") + "/")
-
-
-def _v3_scope_governs_rule(
-    scope: dict[str, Any],
-    rule: dict[str, Any],
-    entities: dict[str, Any],
-) -> bool:
-    governs = scope.get("governs")
-    src_elems = _v3_rule_src_elements(rule)
-    primary = src_elems[0] if src_elems else None
-
-    if governs == "document":
-        in_range = True
-    elif isinstance(governs, str):
-        in_range = primary is not None and _v3_element_under(primary, governs)
-    elif isinstance(governs, list):
-        in_range = primary is not None and any(
-            isinstance(g, str) and _v3_element_under(primary, g) for g in governs
-        )
-    else:
-        in_range = False
-
-    if not in_range:
-        return False
-
-    excluded = scope.get("except")
-    if primary is not None and isinstance(excluded, list):
-        if any(isinstance(ex, str) and _v3_element_under(primary, ex) for ex in excluded):
-            return False
-
-    scope_subject = scope.get("subject")
-    rule_subject = rule.get("subject")
-    if isinstance(scope_subject, str) and isinstance(rule_subject, str):
-        rule_lineage = _v3_entity_lineage(rule_subject, entities)
-        scope_lineage = _v3_entity_lineage(scope_subject, entities)
-        if scope_subject not in rule_lineage and rule_subject not in scope_lineage:
-            return False
-
-    return True
-
-
 def _v3_enrich_rules(data: dict[str, Any], rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Attach per-rule `_v3Context` (subject entity, referenced facts, governing scopes, derogations)."""
-    raw_doc = data.get("document")
-    document: dict[str, Any] | None = raw_doc if isinstance(raw_doc, dict) else None
-    raw_entities = data.get("entities")
-    entities: dict[str, Any] = raw_entities if isinstance(raw_entities, dict) else {}
-    raw_facts = data.get("facts")
-    facts: dict[str, Any] = raw_facts if isinstance(raw_facts, dict) else {}
-    scopes = [s for s in (data.get("scopes") or []) if isinstance(s, dict)]
-    derogations = [r for r in rules if r.get("type") == "derogation"]
+    """Attach per-rule `_v3Context`: what the rule depends on outside of itself (entities, facts, governing scopes, derogations).
+    Which scopes and derogations reach a rule is decided by `odos.rule_json.model`, as for every other use of the rules."""
+    def named(field: str) -> dict[str, Any]:
+        raw = data.get(field)
+        return {k: v for k, v in raw.items() if isinstance(v, dict)} if isinstance(raw, dict) else {}
+
+    entities, facts = named("entities"), named("facts")
+    document = data.get("document") if isinstance(data.get("document"), dict) else None
+    ruleset = {"entities": entities, "facts": facts, "rules": rules,
+               "scopes": [s for s in (data.get("scopes") or []) if isinstance(s, dict)]}
+    derogations = {r.get("id"): r for r in rules if r.get("type") == "derogation"}
+    targets = resolve_targets(ruleset)
 
     enriched: list[dict[str, Any]] = []
     for raw in rules:
-        rule_copy = dict(raw)
-        rule_copy.setdefault("schemaVersion", "3.0")
+        rule = {"schemaVersion": "3.0", **raw}
+        scopes = governing_scopes(ruleset, rule)
+        incoming = dict.fromkeys(r.derogation for r in targets.incoming(str(rule.get("id"))))
+        changes = [{k: derogations[d].get(k) for k in ("id", "subject", "text", "when", "effect", "require", "exceptions", "target")
+                    if derogations[d].get(k) is not None} for d in incoming if d in derogations]
 
-        subject = rule_copy.get("subject") or rule_copy.get("defines")
-        subject_entities: dict[str, Any] = {}
-        if isinstance(subject, str):
-            for ent_key in _v3_entity_lineage(subject, entities):
-                if isinstance(entities.get(ent_key), dict):
-                    subject_entities[ent_key] = entities[ent_key]
+        used: set[str] = set()
+        for part in [rule, *changes]:
+            for key in ("require", "when", "means", "exceptions"):
+                _v3_collect_fact_names(part.get(key), used)
+        for scope in scopes:
+            for key in ("for", "when", "unless"):
+                _v3_collect_fact_names(scope.get(key), used)
+        referenced = {name: fact for name, fact in facts.items() if name in used or name.split(".", 1)[-1] in used}
 
-        gov_scopes = [s for s in scopes if _v3_scope_governs_rule(s, rule_copy, entities)]
-
-        fact_names: set[str] = set()
-        for field in ("require", "when", "means", "exceptions"):
-            _v3_collect_fact_names(rule_copy.get(field), fact_names)
-        for s in gov_scopes:
-            for field in ("for", "when", "unless"):
-                _v3_collect_fact_names(s.get(field), fact_names)
-
-        referenced_facts: dict[str, Any] = {}
-        for fname, fmeta in facts.items():
-            if not isinstance(fmeta, dict):
-                continue
-            suffix = fname.split(".", 1)[1] if "." in fname else fname
-            if fname in fact_names or suffix in fact_names:
-                referenced_facts[fname] = fmeta
-
-        src_elems = _v3_rule_src_elements(rule_copy)
-        primary_elem = src_elems[0] if src_elems else None
-        applicable_derogations: list[dict[str, Any]] = []
-        if rule_copy.get("type") != "derogation":
-            rid = rule_copy.get("id")
-            for d in derogations:
-                target = d.get("target")
-                if not isinstance(target, dict):
-                    continue
-                if target.get("rule") == rid or (
-                    primary_elem is not None
-                    and isinstance(target.get("element"), str)
-                    and _v3_element_under(primary_elem, target["element"])
-                ):
-                    applicable_derogations.append(
-                        {
-                            "id": d.get("id"),
-                            "subject": d.get("subject"),
-                            "text": d.get("text"),
-                            "when": d.get("when"),
-                            "effect": d.get("effect"),
-                            "target": target,
-                        }
-                    )
-
-        v3_ctx: dict[str, Any] = {}
-        if document is not None:
-            v3_ctx["document"] = document
-        if subject_entities:
-            v3_ctx["entities"] = subject_entities
-        if referenced_facts:
-            v3_ctx["facts"] = referenced_facts
-        if gov_scopes:
-            v3_ctx["scopes"] = gov_scopes
-        if applicable_derogations:
-            v3_ctx["derogations"] = applicable_derogations
-
-        if v3_ctx:
-            rule_copy["_v3Context"] = v3_ctx
-        enriched.append(rule_copy)
+        owners = [rule.get("subject") or rule.get("defines"), *(s.get("subject") for s in scopes), *(c.get("subject") for c in changes)]
+        kinds = set().union(*(_v3_entity_lineage(o, entities) for o in owners if isinstance(o, str)))
+        context = {"document": document, "entities": {k: v for k, v in entities.items() if k in kinds}, "facts": referenced,
+                   "scopes": scopes, "derogations": changes}
+        context = {k: v for k, v in context.items() if v}
+        if context:
+            rule["_v3Context"] = context
+        enriched.append(rule)
 
     return enriched
 
