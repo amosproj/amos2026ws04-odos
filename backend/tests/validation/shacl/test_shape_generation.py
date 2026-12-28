@@ -17,11 +17,11 @@ from odos.validation import load_twin_graph, run_validation_pipeline
 from odos.validation.shacl import shacl_generator
 from odos.validation.shacl.isolated import run_isolated
 from odos.validation.shacl.models import CachedShape, GeneratedShapeResult
-from odos.validation.shacl.query_checks import query_mistakes
-from odos.validation.shacl.shacl_executor import execute_shacl_for_rule
+from odos.validation.shacl.query_checks import query_mistakes, unknown_terms
+from odos.validation.shacl.shacl_executor import execute_shacl_for_rule, unrecorded_conditions, with_unrecorded_conditions
 from odos.validation.shacl.shacl_generator import BedrockShaclGenerator, run_technical_gate
 from odos.validation.shacl.shape_cache import InMemoryShapeCache
-from odos.validation.shacl.shape_examples import Example, read_examples, run_examples
+from odos.validation.shacl.shape_examples import Example, agrees, log_entry, read_examples, run_examples
 from odos.validation.shacl.twin_catalog import build_twin_catalog
 from odos.validation.shared.triage_scout import load_rule_json, scout_patterns, triage_rules
 from odos.validation.shared.twin_indexer import index_twin
@@ -102,6 +102,41 @@ def test_the_fingerprint_does_not_change_with_single_values_or_the_order() -> No
     assert catalog(TANKS).fingerprint == catalog(corrected).fingerprint == catalog(TANKS[::-1]).fingerprint
 
 
+def _pairs(weight: str) -> str:
+    rows = (("Weight", weight), ("Form", '"M12"'), ("Colour", '"blue"'), ("Marked", '"yes"'))
+    return "ex:p a ex:Part ; ex:has " + ", ".join(f'[ a ex:Pair ; ex:name "{n}" ; ex:value {v} ]' for n, v in rows) + " ."
+
+
+def _quantities(unit: str) -> str:
+    """The other unit stays in use for another kind of quantity."""
+    return f"""ex:a a ex:Tank ; ex:h ex:q1 ; ex:w ex:q2 . ex:b a ex:Tank ; ex:w ex:q3 .
+        ex:q1 a ex:Q ; ex:v 2.4 ; ex:u "{unit}" . ex:q2 a ex:Q ; ex:v 5 ; ex:u "mm" . ex:q3 a ex:Q ; ex:v 6 ; ex:u "m" ."""
+
+
+UNITS = {
+    "one text": ('ex:a a ex:Tank ; ex:h 2.4 ; ex:unit "m" .', 'ex:a a ex:Tank ; ex:h 2.4 ; ex:unit "mm" .'),
+    "IRI outside of the twin": ("ex:a a ex:Tank ; ex:h [ ex:v 2.4 ; ex:u <urn:unit:M> ] .", "ex:a a ex:Tank ; ex:h [ ex:v 2.4 ; ex:u <urn:unit:MM> ] ."),
+    "number with unit": ('ex:a a ex:Tank ; ex:h "2.4 m" .', 'ex:a a ex:Tank ; ex:h "2.4 mm" .'),
+    "text datatype": ('ex:a a ex:Tank ; ex:h "2.4 m"^^<urn:ucum> .', 'ex:a a ex:Tank ; ex:h "2.4 mm"^^<urn:ucum> .'),
+    "quantity node": (_quantities("m"), _quantities("mm")),
+    "name and value": (_pairs('"35 g"'), _pairs('"35 kg"')),
+    "name, value and unit": (_pairs('35 ; ex:unit "g"'), _pairs('35 ; ex:unit "kg"')),
+    "stated about the property": ('ex:a a ex:Tank ; ex:h 2.4 . ex:h ex:unit "m" .', 'ex:a a ex:Tank ; ex:h 2.4 . ex:h ex:unit "mm" .'),
+}
+
+
+@pytest.mark.parametrize("where", UNITS)
+def test_the_fingerprint_changes_with_a_unit_that_is_stated_once(where: str) -> None:
+    before, after = (build_twin_catalog(graph(t)).fingerprint for t in UNITS[where])
+    assert before != after
+
+
+def test_the_fingerprint_does_not_change_with_the_number_before_a_unit() -> None:
+    for before, after in (('ex:a a ex:Tank ; ex:h "2.4 m" .', 'ex:a a ex:Tank ; ex:h "2.35 m" .'), (_pairs('"35 g"'), _pairs('"38 g"')),
+                          ('ex:a a ex:Tank ; ex:made "2025-03-01" .', 'ex:a a ex:Tank ; ex:made "2024-11-30" .')):
+        assert build_twin_catalog(graph(before)).fingerprint == build_twin_catalog(graph(after)).fingerprint
+
+
 V3: dict[str, Any] = {
     "schemaVersion": "3.0", "entities": {"site": {"label": "site"}, "tank": {"label": "tank"}, "pump": {"label": "pump"}},
     "facts": {"tank.site": {"type": "relation", "items": "site"}, "tank.height": {"type": "quantity", "unit": "m"},
@@ -145,6 +180,31 @@ def test_dates_stored_as_text_can_be_compared() -> None:
     assert outcome(data, shape("$this ex:made ?m ; ex:sold ?s FILTER(xsd:date(?m) > ?s)")) == {"fail": ["a"], "open": ["c"]}
 
 
+@pytest.mark.parametrize("text", ["2025-03-01garbage", "2025-03-0199", "2025-03-01T99:00:00", "2025-02-30", "2025-3-1", "2025-03-01 or later", "20250301"])
+def test_a_malformed_date_is_not_shortened_to_a_valid_one(text: str) -> None:
+    query = shape('$this ex:made ?m FILTER(xsd:date(?m) > "2025-01-01"^^xsd:date)')
+    assert outcome(f'ex:a a ex:Tank ; ex:made "{text}" .', query) == {"fail": [], "open": ["a"]}
+
+
+@pytest.mark.parametrize("value", ['"2025-03-01"', '"2025-03-01T10:00:00"', '"2025-03-01T10:00:00.5+02:00"', '"2025-03-01T10:00:00Z"^^xsd:dateTime'])
+def test_a_complete_date_or_date_time_can_be_read(value: str) -> None:
+    query = shape('$this ex:made ?m FILTER(xsd:date(?m) = "2025-03-01"^^xsd:date)')
+    assert outcome(f"ex:a a ex:Tank ; ex:made {value} .", query) == {"fail": ["a"], "open": []}
+
+
+def test_exact_numbers_keep_their_datatype() -> None:
+    data = 'ex:a a ex:Tank ; ex:h 2.4e0 . ex:b a ex:Tank ; ex:h 2.4 . ex:c a ex:Tank ; ex:h "2.4"^^xsd:float .'
+    core = PREFIXES + "ex:S a sh:NodeShape ; sh:targetClass ex:Tank ; sh:property [ sh:path ex:h ; sh:datatype TYPE ] ."
+    for datatype, others in (("xsd:double", ["b", "c"]), ("xsd:decimal", ["a", "c"]), ("xsd:float", ["a", "b"])):
+        assert outcome(data, core.replace("TYPE", datatype))["fail"] == others
+        assert outcome(data, shape(f"$this ex:h ?h FILTER(datatype(?h) != {datatype})"))["fail"] == others
+
+
+def test_the_text_of_a_query_is_not_changed() -> None:
+    data = 'ex:a a ex:Tank ; ex:h 2.4e0 ; ex:kind "xsd:double" .'
+    assert outcome(data, shape('$this ex:kind ?k FILTER(?k = "xsd:double")'))["fail"] == ["a"]
+
+
 def test_a_missing_value_matters_only_where_it_decides() -> None:
     """S-17: "unknown and false" is false. rdflib made it an error, and the violation of `a` was lost."""
     data = """ex:a a ex:Tank ; ex:marked false ; ex:exempt false . ex:b a ex:Tank ; ex:marked true .
@@ -152,6 +212,67 @@ def test_a_missing_value_matters_only_where_it_decides() -> None:
     query = """OPTIONAL { $this ex:marked ?m } OPTIONAL { $this ex:exempt ?e } OPTIONAL { $this ex:note ?n }
                FILTER(?m = false && ?e = false && !(?n = "x" && ?e = true))"""
     assert outcome(data, shape(query)) == {"fail": ["a"], "open": ["c"]}
+
+
+# ── "not recorded" is not "no" ───────────────────────────────────────────────────────────────────────────────────────
+
+HOLDS = """ex:none a ex:Tank ; ex:valve ex:v . ex:yes a ex:Tank ; ex:hold true ; ex:valve ex:v . ex:no a ex:Tank ; ex:hold false ; ex:valve ex:v .
+    ex:v a ex:Valve ; ex:tested true ."""
+
+
+@pytest.mark.parametrize("where", [
+    "OPTIONAL { $this ex:hold ?h } FILTER(!BOUND(?h) || ?h = false)",
+    "OPTIONAL { $this ex:hold ?h } FILTER(COALESCE(?h, false) = false)",
+    "FILTER NOT EXISTS { $this ex:hold true }",
+    "FILTER NOT EXISTS { $this ex:hold ?h FILTER(?h = true) }",
+    "OPTIONAL { $this ex:hold ?h } BIND(IF(BOUND(?h), ?h, false) AS ?x) FILTER(?x = false)"])
+def test_a_missing_value_is_never_reported_as_a_violation(where: str) -> None:
+    """However the query turns "not recorded" into "no", the object is undecided; one that says "no" is still reported."""
+    assert outcome(HOLDS, shape(where)) == {"fail": ["no"], "open": ["none"]}
+
+
+def test_a_missing_value_is_never_reported_by_a_core_constraint() -> None:
+    core = PREFIXES + "ex:S a sh:NodeShape ; sh:targetClass ex:Tank ; sh:property [ sh:path ex:hold ; CONSTRAINT ] ."
+    for constraint in ("sh:hasValue true", "sh:minCount 1 ; sh:in ( true )"):
+        assert outcome(HOLDS, core.replace("CONSTRAINT", constraint)) == {"fail": ["no"], "open": ["none"]}
+
+
+def test_a_missing_link_is_still_a_violation() -> None:
+    """The twin records such things as objects: a tank without one has none."""
+    data = HOLDS + " ex:bare a ex:Tank ; ex:hold true ."
+    assert outcome(data, shape("FILTER NOT EXISTS { $this ex:valve ?v }")) == {"fail": ["bare"], "open": []}
+    assert outcome(data, shape("OPTIONAL { $this ex:valve ?v } FILTER(!BOUND(?v))")) == {"fail": ["bare"], "open": []}
+    core = PREFIXES + "ex:S a sh:NodeShape ; sh:targetClass ex:Tank ; sh:property [ sh:path ex:valve ; sh:minCount 1 ] ."
+    assert outcome(data, core) == {"fail": ["bare"], "open": []}
+
+
+def test_a_property_the_twin_uses_nowhere_says_nothing() -> None:
+    data = "ex:a a ex:Tank ; ex:h 3.0 ."
+    for where in ("FILTER NOT EXISTS { $this ex:valve ?v }", "OPTIONAL { $this ex:hold ?h } FILTER(!BOUND(?h))"):
+        assert outcome(data, shape(where)) == {"fail": [], "open": ["a"]}
+
+
+def test_another_reason_keeps_the_violation() -> None:
+    query = "OPTIONAL { $this ex:hold ?h } OPTIONAL { $this ex:h ?x } FILTER(!BOUND(?h) || ?x < 2.4)"
+    data = "ex:a a ex:Tank ; ex:h 2.0 . ex:b a ex:Tank ; ex:h 3.0 . ex:c a ex:Tank ; ex:h 3.0 ; ex:hold true ."
+    assert outcome(data, shape(query)) == {"fail": ["a"], "open": ["b"]}
+
+
+def test_a_sum_without_one_of_its_values_is_only_reported_if_that_value_changes_nothing() -> None:
+    data = """ex:a a ex:Tank ; ex:win ex:w1 , ex:w2 . ex:b a ex:Tank ; ex:win ex:w1 , ex:w3 . ex:w1 a ex:Win ; ex:w 1.0 .
+              ex:w2 a ex:Win . ex:w3 a ex:Win ; ex:w 0.5 ."""
+    total = "{{ SELECT $this (SUM(?w) AS ?sum) WHERE {{ $this ex:win ?x . OPTIONAL {{ ?x ex:w ?w }} }} GROUP BY $this }} FILTER(?sum {0})"
+    assert outcome(data, shape(total.format("< 2"))) == {"fail": ["b"], "open": ["a"]}
+    assert outcome(data, shape(total.format("> 0.8")))["fail"] == ["a", "b"]
+
+
+def test_a_shape_with_a_condition_the_twin_does_not_record_reports_possible_violations_only() -> None:
+    shacl = with_unrecorded_conditions(shape("$this ex:h ?h FILTER(?h < 2.4)"), ['only "new" tanks'])
+    (low,) = execute_shacl_for_rule(graph("ex:a a ex:Tank ; ex:h 2.0 ."), shacl, {"id": "r-1"}, shape_verified=True)
+    assert low.status == "needs_data" and low.provenance and low.provenance.unverifiedViolation
+    assert low.provenance.undecidedReasons == ["condition_not_recorded"] and 'only "new" tanks' in low.explanation
+    (high,) = execute_shacl_for_rule(graph("ex:a a ex:Tank ; ex:h 3.0 ."), shacl, {"id": "r-1"}, shape_verified=True)
+    assert high.status == "pass"  # fulfilled whether the rule applies or not
 
 
 # ── Technical Gate ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -212,12 +333,59 @@ def example(expected: str, turtle: str, number: int = 1) -> Example:
     return Example(number, "case", "sample:a", expected, turtle)
 
 
-def test_the_examples_tell_the_three_results_apart() -> None:
+EXAMPLE_TWIN = """ex:t a ex:Tank ; ex:h 2.4 ; ex:old true ; ex:valve ex:v . ex:v a ex:Valve ; ex:tested true ."""
+
+
+def results(shacl: str, *turtles: str) -> list[str]:
+    twin = graph(EXAMPLE_TWIN)
+    return run_examples(shacl, [example("", t) for t in turtles], build_twin_catalog(twin), twin)
+
+
+def test_the_examples_tell_the_results_apart() -> None:
     shacl = shape("$this ex:h ?h FILTER(?h < 2.4)")
-    cases = [example("", t) for t in ("sample:a a ex:Tank ; ex:h 2.3 .", "sample:a a ex:Tank ; ex:h 2.4e0 .", "sample:a a ex:Tank .",
-                                      "sample:a a ex:Tank ; ex:h", "sample:b a ex:Tank ; ex:h 1 .")]
-    assert run_examples(shacl, cases, {"ex": "http://example.org/"}) == [
-        "violation", "no violation", "undecided", "unusable", "unusable"]
+    low, limit, without = "sample:a a ex:Tank ; ex:h 2.3 .", "sample:a a ex:Tank ; ex:h 2.4e0 .", "sample:a a ex:Tank ."
+    assert results(shacl, low, limit, without) == ["violation", "no violation", "undecided"]
+    assert results(with_unrecorded_conditions(shacl, ["new buildings"]), low, limit) == ["possible violation", "no violation"]
+
+
+@pytest.mark.parametrize("turtle", [
+    "sample:a a ex:Tank ; ex:h", "sample:b a ex:Tank ; ex:h 1 .",
+    "sample:a a ex:Tank ; ex:h 1 ; ex:invented true .", "sample:a a ex:Tank ; ex:h 1 . sample:b a ex:Invented ."])
+def test_an_example_that_does_not_fit_the_twin_is_unusable(turtle: str) -> None:
+    assert results(shape("$this ex:h ?h FILTER(?h < 2.4)"), turtle) == ["unusable"]
+
+
+def test_a_violation_that_rests_on_a_missing_value_is_not_put_to_the_model() -> None:
+    (result,) = results(shape("OPTIONAL { $this ex:old ?o } FILTER(!BOUND(?o))"), "sample:a a ex:Tank ; ex:h 3 .")
+    assert result == "value missing"
+    assert [agrees(example(e, ""), result) for e in ("violation", "possible violation", "undecided", "no violation")] == [None, None, True, False]
+
+
+def test_names_the_twin_does_not_use_are_found_in_examples_and_shapes() -> None:
+    twin = graph(_pairs('"35 g"'))
+    known = build_twin_catalog(twin)
+    part = "sample:a a ex:Part ; ex:has [ a ex:Pair ; ex:name NAME ; ex:value 'yes' ] ."
+    query = shape("$this ex:has ?p . ?p ex:name 'Marked' ; ex:value 'yes'", cls="ex:Part")
+    given = [example("", part.replace("NAME", n)) for n in ("'Marked'", "'sold'")]
+    assert run_examples(query, given, known, twin) == ["violation", "unusable"]
+    asks = lambda text: unknown_terms(Graph().parse(data=text, format="turtle"), known)  # noqa: E731
+    assert asks(query) == []
+    assert '"sold"' in asks(query.replace("Marked", "sold"))[0]
+    (property_, class_) = asks(shape("$this ex:has ?p FILTER NOT EXISTS { ?p ex:checked true }", cls="ex:Pump"))
+    assert "ex" in property_ and "Pump" in property_ and "checked" in class_
+
+
+def test_an_object_the_shape_did_not_look_at_confirms_nothing() -> None:
+    shacl = shape("$this ex:old true ; ex:h ?h FILTER(?h < 2.4)")
+    applicable = "sample:b a ex:Tank ; ex:old true ; ex:h 3 ."  # another object that the query applies to changes nothing
+    found = results(shacl, "sample:a a ex:Tank ; ex:old false ; ex:h 3 .", "sample:a a ex:Tank ; ex:old false ; ex:h 3 . " + applicable,
+                    "sample:a a ex:Valve . " + applicable)
+    assert found == ["not evaluated", "not evaluated", "not targeted"]
+    for result in found:
+        assert agrees(example("no violation", ""), result) is None
+        assert agrees(example("violation", ""), result) is False and agrees(example("undecided", ""), result) is False
+    counted = log_entry([example("no violation", "")] * 3, ["no violation", "not targeted", "violation"])
+    assert (counted["confirmed"], counted["contradicted"], counted["notChecked"]) == (1, 1, 1)
 
 
 def test_unusable_examples_of_an_answer_are_left_out() -> None:
@@ -267,9 +435,38 @@ def test_a_shape_that_contradicts_an_example_is_corrected() -> None:
     first, examples, correction = client.requests
     assert "ex:unrelatedName" in first.system and first.cache_until == len(first.system)  # the whole twin, in the cached part
     assert "FILTER(?h <=" not in examples.user + examples.system and not examples.history  # written without seeing the shape
-    assert "ex:Tank" in examples.user and "Not recorded in the twin: pressure" in examples.user
+    assert examples.user == first.user  # and without what the first answer concluded about classes and missing data
     assert "expected for sample:a: no violation; your shape: violation" in correction.user and correction.history
     assert (result.attempts, result.inputTokens, result.outputTokens) == (2, 30, 3)
+
+
+def test_a_condition_the_twin_does_not_record_stays_with_the_shape() -> None:
+    low = {**AT_LIMIT, "about": "low", "expected": "possible violation", "turtle": "sample:a a ex:Tank ; ex:h 2.0 ."}
+    condition = {"conditions": [{"rule": "only new tanks", "twin": None}, {"rule": "tanks", "twin": "ex:Tank"}]}
+    client = Client(answered(RIGHT), {"examples": [low]}, answered(RIGHT, decisions=decision("example"), **condition))
+    result = generate(client)
+    assert "your shape: violation" in client.requests[2].user  # the first answer took the condition as met without a word
+    assert unrecorded_conditions(Graph().parse(data=result.shaclTurtle, format="turtle")) == ["only new tanks"]
+
+
+def test_a_condition_that_both_calls_name_cannot_be_dropped() -> None:
+    low = {**AT_LIMIT, "about": "low", "expected": "violation", "turtle": "sample:a a ex:Tank ; ex:h 2.0 ."}
+    condition = {"conditions": [{"rule": "only new tanks", "twin": None}]}
+    open_in = lambda result: unrecorded_conditions(Graph().parse(data=result.shaclTurtle, format="turtle"))  # noqa: E731
+    client = Client(answered(RIGHT, **condition), {"notRecorded": ["new"], "examples": [low]})
+    assert open_in(generate(client)) == ["only new tanks"] and not client.answers  # "violation" is not held against the shape
+    client = Client(answered(WRONG, **condition), {"notRecorded": ["new"], "examples": [low, AT_LIMIT]}, answered(RIGHT, decisions=decision("example")))
+    assert open_in(generate(client)) == ["only new tanks"]
+    client = Client(answered(RIGHT, **condition), {"notRecorded": [], "examples": [low]}, answered(RIGHT, decisions=decision("example")))
+    assert open_in(generate(client)) == []  # named by one call only: the model decides
+
+
+def test_a_correction_that_looks_at_fewer_objects_is_not_kept() -> None:
+    low = {**AT_LIMIT, "about": "low", "expected": "violation", "turtle": "sample:a a ex:Tank ; ex:h 2.0 ."}
+    wrong = {**AT_LIMIT, "expected": "undecided"}
+    blind = answered("$this ex:h 2.0 ; ex:h ?h FILTER(?h < 2.4)", decisions=decision("example"))
+    client = Client(answered(RIGHT), {"examples": [wrong, low, {**AT_LIMIT, "about": "limit"}]}, blind, blind)
+    assert generate(client).shaclTurtle == shape(RIGHT).strip()
 
 
 def test_a_wrong_example_does_not_change_the_shape_and_is_not_asked_twice() -> None:
@@ -305,6 +502,12 @@ def test_a_gate_error_and_broken_json_go_back_to_the_model() -> None:
     result = generate(client, use_examples=False)
     assert result.success and result.attempts == 3
     assert "not valid JSON" in client.requests[1].user and "?dorp" in client.requests[2].user
+
+
+def test_a_shape_that_asks_for_what_the_twin_does_not_have_goes_back_to_the_model() -> None:
+    client = Client(answered(RIGHT + " FILTER NOT EXISTS { $this ex:exempt true }"), answered(RIGHT))
+    assert generate(client, use_examples=False).shaclTurtle == shape(RIGHT).strip()
+    assert "no class or property <http://example.org/exempt>" in client.requests[1].user
 
 
 def test_repairs_are_limited() -> None:

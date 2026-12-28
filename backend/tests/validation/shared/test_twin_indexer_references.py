@@ -277,8 +277,9 @@ def test_property_path_shape_finds_nothing_to_check_when_a_link_of_the_chain_is_
     twin[2]["shelves"] = ["Shelf/gone"]  # Bay/a: names no object, stays text, so no shelf is reached
     (finding,) = execute_shacl_for_rule(_lift(twin), SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
 
-    assert finding.status == "fail"  # sh:minCount 1 on the path: the depot has no reachable shelf load
-    assert finding.observed is None
+    # sh:minCount 1 on the path: the only shelf of the depot is not in the twin, so its load is unknown and not a violation
+    assert finding.status == "needs_data"
+    assert finding.provenance is not None and finding.provenance.undecidedReasons == ["missing_value"]
 
 
 def test_node_and_class_constraints_hold_on_the_referenced_object() -> None:

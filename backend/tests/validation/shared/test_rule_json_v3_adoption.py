@@ -189,8 +189,8 @@ def test_v3_end_to_end_pipeline_cold_and_warm_cache() -> None:
         [{"@id": "Stair/s1", "@type": "Stair", "clearWidth_mm": 1000.0, "slip_note": "Anti-slip strips"}]
     )
     twin_fail = json.dumps(
-        [{"@id": "Stair/s1", "@type": "Stair", "clearWidth_mm": 750.0, "slip_note": "Worn smooth steps"}]
-    )
+        [{"@id": "Stair/s1", "@type": "Stair", "clearWidth_mm": 750.0, "slip_note": "Anti-slip strips"}]
+    )  # only the number differs: a changed short text could be a unit and makes the cached shape stale
 
     shacl_ttl = """\
 @prefix sh: <http://www.w3.org/ns/shacl#> .
