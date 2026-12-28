@@ -260,7 +260,7 @@ def test_property_path_shape_across_references_passes_and_fails() -> None:
 
     assert run_technical_gate(compliant, SHELF_LOAD_PATH_SHAPE).passed
 
-    (passed,) = execute_shacl_for_rule(compliant, SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE)
+    (passed,) = execute_shacl_for_rule(compliant, SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
     assert passed.status == "pass"
     assert passed.provenance is not None and passed.provenance.targetCount == 1
 
@@ -282,7 +282,7 @@ def test_property_path_shape_finds_nothing_to_check_when_a_link_of_the_chain_is_
 
 
 def test_node_and_class_constraints_hold_on_the_referenced_object() -> None:
-    (passed,) = execute_shacl_for_rule(_lift(_depot()), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE)
+    (passed,) = execute_shacl_for_rule(_lift(_depot()), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
     assert passed.status == "pass"
 
     wrong_class = _depot()
@@ -385,7 +385,9 @@ def test_pipeline_runs_a_relationship_shape_on_a_plain_json_twin() -> None:
         generator=generator,
     )
 
-    assert [f.status for f in ok.findings] == ["pass"]
+    assert [f.status for f in ok.findings] == ["needs_data"]  # no violation on every target, but the shape is unreviewed
+    assert ok.findings[0].provenance is not None
+    assert ok.findings[0].provenance.undecidedReasons == ["unverified_shape"]
     assert [(f.status, f.observed) for f in bad.findings] == [("fail", "640.0")]
     # The generator is handed the relationship pattern it needs for such a shape.
     offered = generator.bundles[0].candidatePaths

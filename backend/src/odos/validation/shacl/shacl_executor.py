@@ -1,9 +1,12 @@
 """Stage 5 (S4): Deterministic pySHACL executor & dual PDF/RDF provenance report builder.
 
-Executes verified SHACL / SHACL-SPARQL shapes against 100% of the unmodified
-Digital Twin `rdflib.Graph` (never cached entity values), guards against silent
-zero-target vacuous passes, and emits `ValidationReport` JSON aligned with
-`frontend/src/demo/RuleValidationResults.tsx`.
+Executes SHACL / SHACL-SPARQL shapes against 100% of the unmodified Digital Twin
+`rdflib.Graph` (never cached entity values) and emits `ValidationReport` JSON
+aligned with `frontend/src/demo/RuleValidationResults.tsx`.
+
+A run without violations is a `pass` only when a person approved the shape, pySHACL
+completed, and every target had the data the shape reads (`completeness`). Everything
+else is `needs_data` with the reasons in the provenance. Violations are always reported.
 """
 
 from __future__ import annotations
@@ -14,14 +17,19 @@ import pyshacl
 from rdflib import Graph, Namespace, RDF, URIRef
 from rdflib.query import ResultRow
 
+from odos.validation.shacl.completeness import Completeness, check_completeness
+from odos.validation.shacl.shape_safety import refused_constructs
 from odos.validation.shared.models import (
     CacheStatus,
     FindingProvenance,
+    UndecidedReason,
     ValidationFinding,
+    ValidationStatus,
 )
 from odos.validation.shared.report import extract_rule_provenance
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
+MAX_LISTED_ENTITIES = 500
 
 
 def _format_v3_arg(arg: Any) -> str:
@@ -114,6 +122,22 @@ def count_shape_targets(data_graph: Graph, shape_graph: Graph) -> int:
     return len(find_shape_targets(data_graph, shape_graph))
 
 
+def _open_points(completeness: Completeness, target_count: int) -> tuple[list[UndecidedReason], str]:
+    """The reasons and one sentence per point that a run without violations leaves open."""
+    reasons: list[UndecidedReason] = []
+    sentences: list[str] = []
+    for reason, what in (("missing_value", "lack a value the shape reads"), ("unusable_value", "have a value that cannot be compared")):
+        found = {iri: detail for iri, (r, detail) in completeness.undecided.items() if r == reason}
+        if found:
+            reasons.append(reason)  # type: ignore[arg-type]
+            details = f" ({', '.join(sorted(set(found.values()))[:3])})" if reason == "missing_value" else ""
+            sentences.append(f"{len(found)} of {target_count} objects {what}{details}.")
+    if completeness.not_evaluated:
+        reasons.append("not_evaluated")
+        sentences.append("Not everything was evaluated: " + "; ".join(completeness.not_evaluated) + ".")
+    return reasons, " ".join(sentences)
+
+
 def execute_shacl_for_rule(
     data_graph: Graph,
     shacl_turtle: str,
@@ -121,33 +145,52 @@ def execute_shacl_for_rule(
     *,
     shape_id: str | None = None,
     cache_status: CacheStatus | None = None,
+    shape_verified: bool = False,
 ) -> list[ValidationFinding]:
-    """Run `pyshacl.validate` on the full Twin graph for one rule and return dual-provenance findings."""
+    """Run `pyshacl.validate` on the full Twin graph for one rule and return dual-provenance findings.
+
+    Never raises for a bad shape: one rule must not end the run of the others. `shape_verified`: a person approved the
+    shape (`CachedShape.verified`); without it the best result is `needs_data`."""
     rule_id = str(rule.get("id") or "unknown-rule")
     title = str((rule.get("classification") or {}).get("summary") or rule.get("text") or rule.get("title") or rule_id)
     citation, pdf_pages, element_ids = extract_rule_provenance(rule)
     expected = _expected_summary(rule)
 
+    def finding(suffix: str, status: ValidationStatus, explanation: str, *, observed: str | None = None,
+                **provenance: Any) -> ValidationFinding:
+        return ValidationFinding(
+            id=f"finding-{rule_id}-{suffix}",
+            ruleId=rule_id,
+            title=title,
+            citation=citation,
+            status=status,
+            explanation=explanation,
+            observed=observed,
+            expected=expected,
+            provenance=FindingProvenance(
+                pdfPages=pdf_pages,
+                elementIds=element_ids,
+                shapeId=shape_id,
+                cacheStatus=cache_status,
+                **provenance,
+            ),
+        )
+
     shape_graph = Graph()
     try:
         shape_graph.parse(data=shacl_turtle, format="turtle")
     except Exception as exc:
+        return [finding("parse-error", "needs_data", f"SHACL shape could not be parsed: {exc}", targetCount=0)]
+
+    refused = refused_constructs(shape_graph)
+    if refused:
         return [
-            ValidationFinding(
-                id=f"finding-{rule_id}-parse-error",
-                ruleId=rule_id,
-                title=title,
-                citation=citation,
-                status="needs_data",
-                explanation=f"SHACL shape could not be parsed: {exc}",
-                expected=expected,
-                provenance=FindingProvenance(
-                    pdfPages=pdf_pages,
-                    elementIds=element_ids,
-                    shapeId=shape_id,
-                    cacheStatus=cache_status,
-                    targetCount=0,
-                ),
+            finding(
+                "refused",
+                "needs_data",
+                f"The SHACL shape was not run: {'; '.join(refused)}.",
+                shaclTurtle=shacl_turtle,
+                undecidedReasons=["refused_shape"],
             )
         ]
 
@@ -155,94 +198,97 @@ def execute_shacl_for_rule(
     target_count = len(target_iris)
     if target_count == 0:
         return [
-            ValidationFinding(
-                id=f"finding-{rule_id}-no-targets",
-                ruleId=rule_id,
-                title=title,
-                citation=citation,
-                status="needs_data",
-                explanation="Anti-vacuous-pass guard: SHACL shape matched 0 target entities in this Digital Twin.",
-                expected=expected,
-                provenance=FindingProvenance(
-                    pdfPages=pdf_pages,
-                    elementIds=element_ids,
-                    shapeId=shape_id,
-                    cacheStatus=cache_status,
-                    targetCount=0,
-                ),
+            finding(
+                "no-targets",
+                "needs_data",
+                "Anti-vacuous-pass guard: SHACL shape matched 0 target entities in this Digital Twin.",
+                targetCount=0,
             )
         ]
 
-    conforms, results_graph, _ = pyshacl.validate(
-        data_graph=data_graph,
-        shacl_graph=shape_graph,
-        inference="none",
-        abort_on_first=False,
-        meta_shacl=False,
-        advanced=True,
-    )
-
-    if conforms:
+    failure: str | None = None
+    conforms, results = False, []
+    try:
+        conforms, results_graph, results_text = pyshacl.validate(
+            data_graph=data_graph,
+            shacl_graph=shape_graph,
+            inference="none",
+            abort_on_first=False,
+            meta_shacl=False,
+            advanced=True,
+        )
+        if isinstance(results_graph, Graph):
+            results = list(results_graph.subjects(RDF.type, SH.ValidationResult))
+            if not conforms and not results:
+                failure = "pySHACL reported non-conformance without naming a violation"
+        else:  # pySHACL returns some failures instead of raising them
+            failure = str(results_text)
+    except Exception as exc:
+        failure = f"{type(exc).__name__}: {exc}"
+    if failure is not None:
         return [
-            ValidationFinding(
-                id=f"finding-{rule_id}-pass",
-                ruleId=rule_id,
-                title=title,
-                citation=citation,
-                status="pass",
-                explanation=f"All {target_count} matched Digital Twin entit{'y' if target_count == 1 else 'ies'} satisfied the SHACL constraint.",
-                expected=expected,
-                provenance=FindingProvenance(
-                    pdfPages=pdf_pages,
-                    elementIds=element_ids,
-                    shapeId=shape_id,
-                    cacheStatus=cache_status,
-                    targetCount=target_count,
-                    matchedEntityIris=target_iris[:500],
-                    shaclTurtle=shacl_turtle,
-                ),
+            finding(
+                "execution-failed",
+                "needs_data",
+                f"The SHACL shape could not be executed, so the rule was not checked: {failure}",
+                shaclTurtle=shacl_turtle,
+                shapeVerified=shape_verified,
+                undecidedReasons=["execution_failed"],
             )
         ]
+
+    # With violations and an unreviewed shape nothing depends on the check: no object is reported as compliant.
+    completeness = check_completeness(data_graph, shape_graph) if conforms or shape_verified else Completeness()
+    reasons, open_points = _open_points(completeness, target_count)
+    if not shape_verified:
+        reasons.insert(0, "unverified_shape")
+    run_provenance: dict[str, Any] = {
+        "targetCount": target_count,
+        "matchedEntityIris": target_iris[:MAX_LISTED_ENTITIES],
+        "shaclTurtle": shacl_turtle,
+        "shapeVerified": shape_verified,
+        "undecidedReasons": reasons,
+        # in the order of the targets, so that every listed target that stayed undecided is listed here too
+        "undecidedEntityIris": [iri for iri in target_iris if iri in completeness.undecided][:MAX_LISTED_ENTITIES],
+    }
+
+    if conforms and not reasons:
+        entities = "entity" if target_count == 1 else "entities"
+        return [
+            finding(
+                "pass",
+                "pass",
+                f"All {target_count} matched Digital Twin {entities} satisfied the SHACL constraint.",
+                **run_provenance,
+            )
+        ]
+    if conforms:
+        explanation = "No violation found, but compliance is not confirmed."
+        if not shape_verified:
+            explanation = "No violation found, but compliance is not confirmed: no person has reviewed the generated SHACL shape."
+        return [finding("undecided", "needs_data", f"{explanation} {open_points}".strip(), **run_provenance)]
 
     findings: list[ValidationFinding] = []
-    for idx, res in enumerate(results_graph.subjects(RDF.type, SH.ValidationResult), start=1):
+    for idx, res in enumerate(results, start=1):
         focus = results_graph.value(res, SH.focusNode)
         path = results_graph.value(res, SH.resultPath)
         val = results_graph.value(res, SH.value)
         msg = results_graph.value(res, SH.resultMessage)
-
         focus_str = str(focus) if focus is not None else None
-        path_str = str(path) if path is not None else None
-        val_str = str(val) if val is not None else None
-        msg_str = str(msg) if msg is not None else "Digital Twin entity violated SHACL constraint."
-
         short_focus = (
             focus_str.rsplit("#", 1)[-1].rsplit("/", 1)[-1]
             if isinstance(focus, URIRef) and focus_str
             else f"entity-{idx}"
         )
         findings.append(
-            ValidationFinding(
-                id=f"finding-{rule_id}-{short_focus}-{idx}",
-                ruleId=rule_id,
-                title=title,
-                citation=citation,
-                status="fail",
-                explanation=msg_str,
-                observed=val_str,
-                expected=expected,
-                provenance=FindingProvenance(
-                    pdfPages=pdf_pages,
-                    elementIds=element_ids,
-                    focusNodeIri=focus_str,
-                    resultPath=path_str,
-                    shapeId=shape_id,
-                    cacheStatus=cache_status,
-                    targetCount=target_count,
-                    matchedEntityIris=target_iris[:500] if idx == 1 else [],
-                    shaclTurtle=shacl_turtle if idx == 1 else None,
-                ),
+            finding(
+                f"{short_focus}-{idx}",
+                "fail",
+                str(msg) if msg is not None else "Digital Twin entity violated SHACL constraint.",
+                observed=str(val) if val is not None else None,
+                focusNodeIri=focus_str,
+                resultPath=str(path) if path is not None else None,
+                **(run_provenance if idx == 1 else {"targetCount": target_count}),
             )
         )
-
     return findings

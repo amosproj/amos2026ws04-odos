@@ -14,6 +14,9 @@ from pydantic import BaseModel, Field
 TriageCategory = Literal["shacl_candidate", "qualitative_review", "skip"]
 CacheStatus = Literal["exact_hit", "near_match", "miss"]
 ValidationStatus = Literal["pass", "fail", "needs_data", "not_applicable"]
+UndecidedReason = Literal[
+    "unverified_shape", "missing_value", "unusable_value", "not_evaluated", "refused_shape", "execution_failed"]
+"""Why a SHACL run without violations is no `pass` (see `shacl.shacl_executor`)."""
 
 
 class PropertyPathSummary(BaseModel):
@@ -99,6 +102,9 @@ class FindingProvenance(BaseModel):
     targetCount: int | None = None
     matchedEntityIris: list[str] = Field(default_factory=list)
     shaclTurtle: str | None = None
+    shapeVerified: bool | None = None  # a person approved the shape; None: no shape was run
+    undecidedReasons: list[UndecidedReason] = Field(default_factory=list)
+    undecidedEntityIris: list[str] = Field(default_factory=list)  # targets whose data did not allow a decision
 
 
 class ValidationFinding(BaseModel):

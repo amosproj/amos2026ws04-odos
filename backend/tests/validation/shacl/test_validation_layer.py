@@ -84,7 +84,7 @@ def test_s4_pyshacl_fail_pass_and_anti_vacuous_pass() -> None:
     assert fail_findings[0].provenance.focusNodeIri == "http://example.org/twin#w1"
 
     g_pass, _ = index_twin(FLAT_WINDOW_PASS_WITH_SOLAR_TTL, twin_name="pass.ttl")
-    pass_findings = execute_shacl_for_rule(g_pass, WINDOW_SHACL_TTL, SAMPLE_WINDOW_RULE, cache_status="exact_hit")
+    pass_findings = execute_shacl_for_rule(g_pass, WINDOW_SHACL_TTL, SAMPLE_WINDOW_RULE, cache_status="exact_hit", shape_verified=True)
     assert len(pass_findings) == 1
     assert pass_findings[0].status == "pass"
     assert pass_findings[0].provenance is not None
@@ -107,7 +107,7 @@ def test_end_to_end_pipeline_semantic_review_and_subgraph_cache_hit() -> None:
         twin_name="building_v1.ttl",
         cache=cache,
         generator=gen,
-        auto_approve_generated=False,
+        run_unreviewed_shapes=False,
     )
     assert gen.calls == 1
     assert rep1.summary.llmGenerated == 1
@@ -181,7 +181,7 @@ class _SequenceConverseClient:
         return _FakeResponse(text=self._responses.pop(0))
 
 
-def test_bedrock_shacl_generator_self_repairs_and_auto_caches_artifacts(tmp_path: Path) -> None:
+def test_bedrock_shacl_generator_self_repairs_and_caches_artifacts(tmp_path: Path) -> None:
     bad_json = json.dumps(
         {
             "checkable": True,
@@ -205,7 +205,7 @@ def test_bedrock_shacl_generator_self_repairs_and_auto_caches_artifacts(tmp_path
     cache = InMemoryShapeCache()
     out_dir = tmp_path / "run_01"
 
-    # Run 1 (default auto_approve_generated=True): self-repairs on attempt 2, caches as approved, executes immediately!
+    # Run 1 (default run_unreviewed_shapes=True): self-repairs on attempt 2, caches as pending review, executes immediately!
     rep1 = run_validation_pipeline(
         FLAT_WINDOW_FAIL_TTL,
         [SAMPLE_WINDOW_RULE],
@@ -224,7 +224,7 @@ def test_bedrock_shacl_generator_self_repairs_and_auto_caches_artifacts(tmp_path
     assert (out_dir / "twin_index.json").is_file()
     assert (out_dir / "generated_shapes" / "mbo-par-37-abs-5.ttl").is_file()
 
-    # Run 2 on fixed building v2: hits approved cache directly with 0 LLM calls!
+    # Run 2 on fixed building v2: hits the cache directly with 0 LLM calls, but nobody has approved the shape: no pass.
     rep2 = run_validation_pipeline(
         FLAT_WINDOW_PASS_WITH_SOLAR_TTL,
         [SAMPLE_WINDOW_RULE],
@@ -234,7 +234,8 @@ def test_bedrock_shacl_generator_self_repairs_and_auto_caches_artifacts(tmp_path
     )
     assert len(fake_client.calls) == 2  # Zero extra LLM calls!
     assert rep2.summary.cacheHits == 1
-    assert rep2.summary.passed == 1
+    assert (rep2.summary.passed, rep2.summary.needsData) == (0, 1)
+    assert rep2.findings[0].provenance is not None and rep2.findings[0].provenance.undecidedReasons == ["unverified_shape"]
 
 
 def test_bedrock_shacl_generator_respects_not_checkable_without_caching() -> None:
@@ -319,7 +320,8 @@ def test_per_rule_cache_reuses_rule_a_while_generating_rule_b_independently() ->
     assert len(fake_client.calls) == 2
     assert rep2.summary.cacheHits == 1
     assert rep2.summary.llmGenerated == 1
-    assert rep2.summary.passed == 2
+    assert (rep2.summary.passed, rep2.summary.needsData) == (0, 2)  # both ran without a violation, neither shape is approved
+    assert [f.provenance.targetCount for f in rep2.findings if f.provenance] == [1, 1]
 
 
 def test_triage_qualitative_and_shacl_fallback_route_to_llm_evaluator() -> None:

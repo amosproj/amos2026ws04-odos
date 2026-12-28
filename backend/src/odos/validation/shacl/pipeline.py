@@ -5,7 +5,8 @@ Connects:
   2. Stage 1-2 (S2): Rule JSON 2.0 Triage & Hybrid RAG Scout (`triage_scout.py`)
   3. Stage 3 (S5): Cache & Reuse Judge (`shape_cache.py`)
   4. Stage 4 (S3): Bedrock LLM SHACL Generator + 4-Step Technical Gate (`shacl_generator.py`)
-  5. Stage 4b (S6): Optional Semantic Review (`auto_approve_generated=True` by default in dev)
+  5. Stage 4b (S6): Semantic Review. A generated shape waits for a person's approval; until then it may run
+     (`run_unreviewed_shapes`, the default) and report violations, but never a `pass`
   6. Stage 5 (S4): Deterministic pySHACL Executor (`shacl_executor.py`)
 """
 
@@ -96,7 +97,7 @@ def run_validation_pipeline(
     cache: ShapeCacheBackend | None = None,
     generator: ShaclGenerator | None = None,
     evaluator: RuleEvaluator | None = None,
-    auto_approve_generated: bool = True,
+    run_unreviewed_shapes: bool = True,
     top_k: int = 3,
     output_dir: Path | None = None,
     on_progress: Callable[[str], None] | None = None,
@@ -163,7 +164,7 @@ def run_validation_pipeline(
             continue
 
         bundle = scout_patterns(triaged, twin_index, top_k=top_k)
-        lookup = judge_cache_reuse(bundle, twin_index, active_cache)
+        lookup = judge_cache_reuse(bundle, twin_index, active_cache, allow_unreviewed=run_unreviewed_shapes)
 
         if lookup.status == "exact_hit" and lookup.matchedShape is not None:
             _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): cache hit → pySHACL")
@@ -174,6 +175,7 @@ def run_validation_pipeline(
                 triaged.rawRule,
                 shape_id=lookup.matchedShape.shapeId,
                 cache_status="exact_hit",
+                shape_verified=lookup.matchedShape.verified,
             )
             findings.extend(rule_findings)
             rule_logs.append(
@@ -291,11 +293,11 @@ def run_validation_pipeline(
                 requiredPaths=gen.requiredPaths or bundle.candidatePaths,
                 patternHash=bundle.combinedPatternHash,
                 shaclTurtle=gen.shaclTurtle,
-                reviewStatus="approved" if auto_approve_generated else "pending_review",
+                reviewStatus="pending_review",
             )
         )
 
-        if not auto_approve_generated:
+        if not run_unreviewed_shapes:
             findings.append(
                 build_needs_review_finding(
                     triaged,
@@ -325,6 +327,7 @@ def run_validation_pipeline(
             triaged.rawRule,
             shape_id=stored.shapeId,
             cache_status="miss",
+            shape_verified=stored.verified,
         )
         findings.extend(rule_findings)
         rule_logs.append(
@@ -333,7 +336,7 @@ def run_validation_pipeline(
                 "triage": "shacl_candidate",
                 "cacheStatus": "miss",
                 "generated": True,
-                "cachedAs": "approved",
+                "cachedAs": stored.reviewStatus,
                 "shapeId": stored.shapeId,
                 "attempts": gen.attempts,
                 "inputTokens": gen.inputTokens,

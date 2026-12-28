@@ -27,6 +27,11 @@ class CachedShape(BaseModel):
     reviewer: str | None = None
     notes: str | None = None
 
+    @property
+    def verified(self) -> bool:
+        """A named person approved the shape. The Technical Gate alone never verifies one: it cannot see the rule."""
+        return self.reviewStatus == "approved" and bool(self.reviewer and self.reviewer.strip())
+
 
 class CacheLookupResult(BaseModel):
     """Routing decision returned by Stage 3 Cache & Reuse Judge."""

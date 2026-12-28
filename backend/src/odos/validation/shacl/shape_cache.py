@@ -223,8 +223,12 @@ def judge_cache_reuse(
     cache: ShapeCacheBackend,
     *,
     near_match_threshold: float = 0.5,
+    allow_unreviewed: bool = False,
 ) -> CacheLookupResult:
-    """Evaluate per-rule `EXACT HIT` (`S_required ⊆ S_incoming`), `NEAR MATCH`, or `MISS`."""
+    """Evaluate per-rule `EXACT HIT` (`S_required ⊆ S_incoming`), `NEAR MATCH`, or `MISS`.
+
+    `allow_unreviewed`: a shape waiting for review is an exact hit too, so that a repeated run needs no new model call. It
+    stays unverified (`CachedShape.verified`), and an approved shape always comes first."""
     incoming_paths = twin_index.allPaths
     incoming_hashes = sorted({*(c.patternHash for c in twin_index.patternCards), bundle.combinedPatternHash})
 
@@ -245,6 +249,19 @@ def judge_cache_reuse(
     incoming_set = set(incoming_paths)
     hash_set = set(incoming_hashes)
     best_near: tuple[float, CachedShape] | None = None
+
+    if allow_unreviewed:
+        for shape in candidates:
+            required = set(shape.requiredPaths)
+            if shape.reviewStatus == "pending_review" and (
+                (required and required <= incoming_set) or shape.patternHash in hash_set
+            ):
+                return CacheLookupResult(
+                    status="exact_hit",
+                    matchedShape=shape,
+                    overlapRatio=1.0,
+                    reason="Unreviewed per-rule SHACL shape satisfies S_required ⊆ S_incoming (0 generation LLM tokens).",
+                )
 
     for shape in candidates:
         if shape.reviewStatus == "rejected":

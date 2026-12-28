@@ -1001,7 +1001,7 @@ def _run_validation_job(
             cache=_validation_cache,
             generator=generator,
             evaluator=evaluator,
-            auto_approve_generated=True,
+            run_unreviewed_shapes=True,
             on_progress=_on_progress,
             should_cancel=_should_cancel,
         )

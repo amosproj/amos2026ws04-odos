@@ -219,11 +219,11 @@ odos:StairWidthShape a sh:NodeShape ;
 
     rep1 = run_validation_pipeline(
         twin_pass, ruleset, twin_name="stair_pass.json", rule_source_name="v3.rules.json",
-        cache=cache, generator=gen, evaluator=ev, auto_approve_generated=True,
+        cache=cache, generator=gen, evaluator=ev, run_unreviewed_shapes=True,
     )
     assert rep1.summary.totalRules == 2
-    assert rep1.summary.passed == 1
-    assert rep1.summary.needsData == 1
+    assert rep1.summary.passed == 0  # no violation, but nobody has approved the generated shape
+    assert rep1.summary.needsData == 2
     assert rep1.summary.llmGenerated == 1
     assert rep1.summary.cacheHits == 0
 
@@ -233,7 +233,7 @@ odos:StairWidthShape a sh:NodeShape ;
 
     rep2 = run_validation_pipeline(
         twin_fail, ruleset, twin_name="stair_fail.json", rule_source_name="v3.rules.json",
-        cache=cache, generator=gen, evaluator=ev, auto_approve_generated=True,
+        cache=cache, generator=gen, evaluator=ev, run_unreviewed_shapes=True,
     )
     assert rep2.summary.failed == 1
     assert rep2.summary.needsData == 1
