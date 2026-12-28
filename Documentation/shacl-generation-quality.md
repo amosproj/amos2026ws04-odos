@@ -135,6 +135,33 @@ record, 3 with units stated in the twin, and 2 where a missing object is the vio
   was complete: 16 / 19. All three rules it got wrong were right in a later run.
 - "Violations" counts certain and possible ones. A possible violation counts as right if the requirement is not met.
 
+## Final end-to-end run (incomplete)
+
+Before the merge, rules that were already extracted from the real directives and the Musterbauordnung were to be checked on two larger twins, a
+biogas plant and a school. 79 rules were chosen, and the expected results were written down before the first run. **The daily token limit of the
+Bedrock account ended the run after 16 rules, all from the Pressure Equipment Directive 2014/68/EU on the biogas plant.** Machinery, EMC and
+Musterbauordnung, and running the same rules twice, were not evaluated in this run.
+
+| 16 rules of 2014/68/EU, biogas plant (64 objects) | Result |
+|---|---|
+| Rules as expected | 14 / 16 |
+| Checkable rules with the right result | 3 / 4; the fourth was refused as not checkable, its one possible violation is not shown |
+| Rules open to debate, shape or refusal | 1 / 1 |
+| Rules the twin cannot answer, refused | 10 / 11; one got a shape that reports nothing on this twin |
+| Violations found / wrong / missed by a shape | 3 / 0 / 0 |
+| Cost, time per rule | $0.74, 16 s |
+
+- Limits met exactly (17.6 bar at 1.1 × 16, 15.73 bar at 1.43 × 11) are not reported. On 8 changed twins the shapes of the two calculated rules
+  agree with a separate calculation in 16 of 16 cases, missing values included.
+- API, cache and browser were tested in Docker with the recorded answers instead of Bedrock: a changed value reuses the shape and
+  gives a new result, a new property or another range of values writes it anew. When the limit is reached, the affected rules need a review.
+- Two defects were found and fixed. Neither changes the numbers above or those of the earlier runs:
+  - A query that names only the class of its objects reported all of them (both pipes "have no nameplate", a property the twin does not have for
+    pipes). They are undecided now. A rule that forbids a class as such is therefore shown as undecided as well.
+  - Next to a violation, the report did not say which objects lack a value, unless the shape was verified. They looked checked.
+- **Not fixed**: the rule with the needless shape lists the requirement itself (meets Annex I) as an open condition. On another twin it reports a vessel as
+  a possible violation only because it is in the scope of the rule. A change of the prompt could not be measured without Bedrock.
+
 ## What is still wrong
 
 | Rule | Error |
