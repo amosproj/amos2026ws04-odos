@@ -56,6 +56,9 @@ Then write 5 to 8 small examples. Each is a complete, self-contained piece of tw
 
 Answer with one JSON object: {"notRecorded": ["condition"], "examples": [{"about": "a few words", "object": "sample:a", "expected": "violation" | "possible violation" | "no violation" | "undecided", "turtle": "sample:a a ... ."}]}. The prefixes of the catalogue, xsd: and sample: are declared already. Keep the examples short."""
 
+COMPLIANT_PROMPT = """\
+None of your examples complies with the rule, although some of them have a "possible violation". An open condition alone is no violation, not even a possible one. Decide each example again in this order: take the rule as applicable and look only at what the twin records of the requirement. Met: "no violation". Not met: "possible violation" if a condition from "notRecorded" is open for the object, else "violation". The value is missing: "undecided". Correct the results, and add an example that is clearly fulfilled if there is none. Answer with the complete JSON object."""
+
 DISAGREEMENT_PROMPT = """\
 Somebody who did not see your shape wrote small examples from the text of the rule. For these, your shape gives another result:
 
@@ -84,6 +87,12 @@ def names_open_condition(answer: dict[str, Any]) -> bool:
 def only_possible(examples: list[Example]) -> list[Example]:
     """The examples of a rule with a condition that is open for every object: no violation is certain."""
     return [replace(e, expected="possible violation") if e.expected == "violation" else e for e in examples]
+
+
+def nothing_complies(examples: list[Example]) -> bool:
+    """Did the writer take an open condition for a violation? Then a shape that reports only what breaks the rule seems wrong."""
+    expected = {e.expected for e in examples}
+    return "possible violation" in expected and "no violation" not in expected
 
 
 def read_examples(answer: dict[str, Any]) -> list[Example]:

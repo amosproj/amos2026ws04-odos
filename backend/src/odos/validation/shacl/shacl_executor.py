@@ -21,7 +21,7 @@ from rdflib import Graph, Literal, Namespace, RDF, URIRef, Variable
 
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.completeness import Completeness, check_completeness
-from odos.validation.shacl.missing_values import Recheck, recheck_violations
+from odos.validation.shacl.missing_values import FORBIDDEN_CLASS, Recheck, recheck_violations
 from odos.validation.shacl.shape_safety import refused_constructs
 from odos.validation.shared.models import (
     CacheStatus,
@@ -48,6 +48,14 @@ def with_unrecorded_conditions(shacl_turtle: str, conditions: list[str]) -> str:
     for condition in conditions:
         note.add((URIRef("urn:odos:shacl:rule"), UNRECORDED_CONDITION, Literal(condition)))
     return f"{shacl_turtle.rstrip()}\n\n{note.serialize(format='nt').strip()}\n" if conditions else shacl_turtle
+
+
+def with_forbidden_classes(shacl_turtle: str, classes: list[str]) -> str:
+    """The shape with a note of the classes whose objects the rule does not allow at all (`missing_values`)."""
+    note = Graph()
+    for iri in classes:
+        note.add((URIRef("urn:odos:shacl:rule"), FORBIDDEN_CLASS, URIRef(iri)))
+    return f"{shacl_turtle.rstrip()}\n\n{note.serialize(format='nt').strip()}\n" if classes else shacl_turtle
 
 
 def unrecorded_conditions(shape_graph: Graph) -> list[str]:

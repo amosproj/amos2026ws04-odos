@@ -7,7 +7,8 @@ object is evaluated again with "not recorded" as unknown (`completeness`). If no
 * SPARQL: `BOUND`, `COALESCE`, `EXISTS` and comparisons end in an error where a value is missing or cannot be compared.
 * Sums and other aggregates leave a missing value out silently. The violation has to remain with a very small and with a very large value in its place.
 * A query that only repeats the class of its objects (`SELECT $this WHERE { $this a :Pipe }`) reports all of them and has read nothing about
-  any. Shapes contain such queries for a class without the property the rule needs, so its objects are undecided.
+  any. Shapes contain such queries for a class without the property the rule needs, so its objects are undecided. It is a violation if the
+  rule forbids such objects as such, which the shape then has to state (`FORBIDDEN_CLASS`).
 * Core: `sh:minCount` and `sh:hasValue` on a value property no longer demand that there is a value.
 
 Only values count. A missing link to another object is an answer, and rules may demand that the object exists. Whatever cannot be analysed
@@ -41,6 +42,8 @@ _ABOUT_VALUES = {SH[f"{name}ConstraintComponent"] for name in (
     "Class", "Datatype", "NodeKind", "In", "Pattern", "MinLength", "MaxLength", "LanguageIn", "UniqueLang", "MinInclusive", "MinExclusive",
     "MaxInclusive", "MaxExclusive", "MaxCount", "Closed", "Disjoint", "LessThan", "LessThanOrEquals")}
 """Constraints that only a recorded value can violate."""
+FORBIDDEN_CLASS = URIRef("urn:odos:shacl:forbiddenClass")
+"""Stated in the shapes graph for every class whose objects must not exist at all according to the rule."""
 _COMPARED = (SH.equals, SH.disjoint, SH.lessThan, SH.lessThanOrEquals)
 
 
@@ -87,7 +90,7 @@ def _recheck(data_graph: Graph, shape_graph: Graph, reported: set[Any], links: f
                 helper = SPARQLQueryHelper(shape, constraint, str(select))
                 helper.collect_prefixes()
                 text = helper.apply_prefixes(str(select))
-                queries.append((focus, _Violations(text, data_graph, clock, links, reads_nothing=by_class and _names_only_classes(text))))
+                queries.append((focus, _Violations(text, data_graph, clock, links, reads_nothing=by_class and _nothing_read(text, shape_graph))))
     result.inconclusive = {str(node) for node, certain in core.items() if not certain}
     for node in {n for n in reported if not core.get(n)}:
         missing = set(why.get(node, ()))
@@ -163,12 +166,35 @@ class _Violations(_Query):
         return known is None or (isinstance(known.value, (int, float, Decimal)) and not isinstance(known.value, bool))
 
 
-def _names_only_classes(query: str) -> bool:
-    """Does the query ask for nothing but the class of `$this`? With a filter or another variable
+def _classes_only(query: str) -> set[Any] | None:
+    """The classes of `$this` that the query names, if it asks for nothing else. With a filter or another variable
     it may ask whether some other object exists."""
     nodes = list(_everything(prepareQuery(query.replace("$", "?")).algebra))
     triples = [t for n in nodes if n.name == "BGP" for t in n.triples]
-    return not any(n.name == "Filter" or "EXISTS" in n.name for n in nodes) and all(s == _THIS and p == RDF.type and isinstance(o, URIRef) for s, p, o in triples)
+    if any(n.name == "Filter" or "EXISTS" in n.name for n in nodes):
+        return None
+    return {o for _, _, o in triples} if all(s == _THIS and p == RDF.type and isinstance(o, URIRef) for s, p, o in triples) else None
+
+
+def _nothing_read(query: str, shapes: Graph) -> bool:
+    """Does the query report objects only because they exist, although the shape does not state that the rule forbids them?"""
+    classes = _classes_only(query)
+    return classes is not None and (not classes or not classes <= set(shapes.objects(None, FORBIDDEN_CLASS)))
+
+
+def classes_without_a_check(shape_graph: Graph) -> set[str]:
+    """The classes whose objects a shape reports without reading anything about them."""
+    found: set[str] = set()
+    for shape in ShapesGraph(_copy(shape_graph)).shapes:
+        if (shape.node, SH.sparql, None) not in shape_graph or not _targets_classes_only(shape_graph, shape):
+            continue
+        for constraint in shape_graph.objects(shape.node, SH.sparql):
+            for select in shape_graph.objects(constraint, SH.select):
+                helper = SPARQLQueryHelper(shape, constraint, str(select))
+                helper.collect_prefixes()
+                if _nothing_read(text := helper.apply_prefixes(str(select)), shape_graph):
+                    found |= {str(c) for c in _classes_only(text) or shape_graph.objects(shape.node, SH.targetClass)}
+    return found
 
 
 def _targets_classes_only(shapes: Graph, shape: Any) -> bool:
@@ -179,7 +205,7 @@ def _targets_classes_only(shapes: Graph, shape: Any) -> bool:
         for select in shapes.objects(target, SH.select):
             helper = SPARQLQueryHelper(shape, target, str(select))
             helper.collect_prefixes()
-            if not _names_only_classes(helper.apply_prefixes(str(select))):
+            if _classes_only(helper.apply_prefixes(str(select))) is None:
                 return False
     return True
 

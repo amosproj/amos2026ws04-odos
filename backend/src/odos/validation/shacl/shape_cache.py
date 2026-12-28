@@ -8,7 +8,10 @@ numbers, not single values: a corrected value uses the shape again, a new class 
 An earlier version compared only the names of the paths a shape requires. It used shapes again after a change of unit or data
 type and with classes the shape had never seen, and a half-matching old shape kept a new one from being written.
 
-The cache holds shapes, never entity values.
+"The twin cannot answer this rule" depends on the same three things and is kept as well (`find_refusal`). Without that, every run would
+ask the model again for each such rule. A failed call, an exhausted quota or an unusable answer is no such decision and is not kept.
+
+The cache holds shapes and refusals, never entity values.
 """
 
 from __future__ import annotations
@@ -32,6 +35,12 @@ class ShapeCacheBackend(Protocol):
 
     def store(self, shape: CachedShape) -> CachedShape: ...
 
+    def find_refusal(self, rule_sha256: str, pattern_hash: str) -> str | None:
+        """Why a twin of this structure cannot answer the rule, if the model decided that before."""
+        ...
+
+    def store_refusal(self, rule_id: str, rule_sha256: str, pattern_hash: str, reason: str) -> None: ...
+
     def set_review_status(
         self,
         shape_id: str,
@@ -47,6 +56,13 @@ class InMemoryShapeCache:
 
     def __init__(self) -> None:
         self._shapes: dict[str, CachedShape] = {}
+        self._refusals: dict[tuple[str, str], str] = {}
+
+    def find_refusal(self, rule_sha256: str, pattern_hash: str) -> str | None:
+        return self._refusals.get((rule_sha256, pattern_hash))
+
+    def store_refusal(self, rule_id: str, rule_sha256: str, pattern_hash: str, reason: str) -> None:
+        self._refusals[rule_sha256, pattern_hash] = reason
 
     def find_by_rule(self, rule_sha256: str) -> list[CachedShape]:
         return [s for s in self._shapes.values() if s.ruleSha256 == rule_sha256]
@@ -79,7 +95,7 @@ class InMemoryShapeCache:
 
 
 class PostgresShapeCache:
-    """PostgreSQL `shape_cache` backend (table of `db/004_shape_cache.sql`)."""
+    """PostgreSQL `shape_cache` backend (table of `db/004_shape_cache.sql`). A refusal is a row without a shape, its reason in `notes`."""
 
     def __init__(self, connect_fn: Callable[[], Any] | None = None) -> None:
         self._connect_fn = connect_fn
@@ -110,7 +126,7 @@ class PostgresShapeCache:
             SELECT shape_id, rule_id, rule_sha256, required_paths, pattern_hash,
                    shacl_ttl, review_status, reviewer, notes
             FROM shape_cache
-            WHERE rule_sha256 = %s
+            WHERE rule_sha256 = %s AND shacl_ttl <> ''
             ORDER BY updated_at DESC
         """
         with self._connect() as conn, conn.cursor() as cur:
@@ -122,12 +138,27 @@ class PostgresShapeCache:
             SELECT shape_id, rule_id, rule_sha256, required_paths, pattern_hash,
                    shacl_ttl, review_status, reviewer, notes
             FROM shape_cache
-            WHERE rule_sha256 = %s AND pattern_hash = %s AND review_status <> 'rejected'
+            WHERE rule_sha256 = %s AND pattern_hash = %s AND review_status <> 'rejected' AND shacl_ttl <> ''
             ORDER BY created_at DESC
         """
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(sql, (rule_sha256, pattern_hash))
             return [self._row_to_shape(r) for r in cur.fetchall()]
+
+    def find_refusal(self, rule_sha256: str, pattern_hash: str) -> str | None:
+        sql = """
+            SELECT notes FROM shape_cache
+            WHERE rule_sha256 = %s AND pattern_hash = %s AND shacl_ttl = ''
+            ORDER BY updated_at DESC LIMIT 1
+        """
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(sql, (rule_sha256, pattern_hash))
+            row = cur.fetchone()
+            return str(row[0]) if row else None
+
+    def store_refusal(self, rule_id: str, rule_sha256: str, pattern_hash: str, reason: str) -> None:
+        self.store(CachedShape(shapeId=f"refusal-{pattern_hash[:24]}-{rule_sha256[:24]}", ruleId=rule_id, ruleSha256=rule_sha256, requiredPaths=[],
+                               patternHash=pattern_hash, shaclTurtle="", reviewStatus="pending_review", notes=reason[:2000]))
 
     def store(self, shape: CachedShape) -> CachedShape:
         if not shape.shapeId:

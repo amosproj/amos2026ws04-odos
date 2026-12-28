@@ -300,8 +300,12 @@ class _Query:
                 applied.add(node)
             if applies and missing:
                 result.undecided.setdefault(str(node), ("missing_value", ", ".join(sorted(missing))))
+        optional = [t for join in _everything(self._algebra) if join.name == "LeftJoin" for n in _everything(join.p2) if n.name == "BGP"
+                    for t in n.triples if t[0] == _THIS and not isinstance(t[1], Variable)]
         for node in self._filter_errors(focus):
-            result.undecided.setdefault(str(node), ("unusable_value", "a comparison of the query ended in an error"))
+            labels = sorted({_label(prop) for t in optional for _, prop in lacking_value(self._graph, node, t[1], self._links)})
+            result.undecided.setdefault(str(node), ("missing_value", ", ".join(labels)) if labels else (
+                "unusable_value", "a comparison of the query ended in an error"))
         return applied
 
     # -- values the query needs ----------------------------------------------------------------------------------------
@@ -467,7 +471,7 @@ class _Query:
                     while isinstance(value, CompValue) and value.name == "Slice":
                         value = n[key] = value.p
             suspects = focus
-            if "this" in self._projected and not self._aggregates:
+            if "this" in self._projected and not self._aggregates and _binds_first(query.algebra, _THIS):
                 rows = {row.get(_THIS) for row in self._graph.query(query).bindings}
                 suspects = focus if None in rows else focus & rows
             for node in suspects - found:
@@ -507,6 +511,21 @@ def _everything(node: Any) -> Iterator[CompValue]:
     elif isinstance(node, (list, tuple)):
         for value in node:
             yield from _everything(value)
+
+
+def _binds_first(algebra: Any, variable: Any) -> bool:
+    """Is the variable bound before every `OPTIONAL` that uses it? If not, `OPTIONAL { $this :p ?v }` returns only the objects with a
+    value when the query runs for the whole twin, and an object without one has to be asked for by itself."""
+    def always(node: Any) -> bool:
+        if not isinstance(node, CompValue):
+            return False
+        if node.name == "BGP":
+            return any(variable in triple for triple in node.triples)
+        if node.name == "Union":
+            return always(node.p1) and always(node.p2)
+        return always(node.get("p")) or always(node.get("p1")) or (node.name == "Join" and always(node.get("p2")))
+
+    return all(always(n.p1) for n in _everything(algebra) if n.name == "LeftJoin" and variable in _variables(n.p2))
 
 
 def _variables(node: Any) -> set[Any]:

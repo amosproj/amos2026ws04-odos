@@ -19,7 +19,7 @@ from odos.validation.shacl.completeness import _OutOfTime
 from odos.validation.shacl.isolated import run_isolated
 from odos.validation.shacl.models import CachedShape, GeneratedShapeResult
 from odos.validation.shacl.query_checks import query_mistakes, unknown_terms
-from odos.validation.shacl.shacl_executor import execute_shacl_for_rule, unrecorded_conditions, with_unrecorded_conditions
+from odos.validation.shacl.shacl_executor import execute_shacl_for_rule, with_forbidden_classes, unrecorded_conditions, with_unrecorded_conditions
 from odos.validation.shacl.shacl_generator import BedrockShaclGenerator, run_technical_gate
 from odos.validation.shacl.shape_cache import InMemoryShapeCache
 from odos.validation.shacl.shape_examples import Example, agrees, confirmations, log_entry, read_examples, run_examples
@@ -265,6 +265,18 @@ def test_an_object_with_a_certain_finding_is_not_listed_as_undecided_too() -> No
     assert outcome(data, shape(where)) == {"fail": ["b", "c"], "open": []}
 
 
+@pytest.mark.parametrize("where", [
+    "{ OPTIONAL { $this ex:x ?x } FILTER(?x = false) } UNION { OPTIONAL { $this ex:y ?y } FILTER(?y = false) }",
+    "{ $this ex:x ?x FILTER(?x = false) } UNION { $this ex:y ?y FILTER(?y = false) }",
+    "OPTIONAL { $this ex:y ?y } OPTIONAL { $this ex:x ?x } FILTER(?y = false || ?x = false)"])
+def test_a_missing_value_is_noticed_in_a_query_that_starts_with_optional(where: str) -> None:
+    """Run for the whole twin, such a group returns only the objects with a value: the one without passed the check."""
+    data = "ex:a a ex:Tank ; ex:x true ; ex:y true . ex:b a ex:Tank ; ex:x true . ex:c a ex:Tank ; ex:x false ; ex:y true ."
+    assert outcome(data, shape(where)) == {"fail": ["c"], "open": ["b"]}
+    found = execute_shacl_for_rule(graph(data), shape(where), {"id": "r-1"}, shape_verified=True)
+    assert "1 of 3 objects lack a value the shape reads (y)" in found[0].explanation
+
+
 PLATED = """ex:s ex:h 1 . ex:p a ex:Pipe ; ex:dn 80 . ex:t a ex:Tank ; ex:plate ex:n . ex:u a ex:Tank ; ex:h 1 . ex:n a ex:Plate ."""
 
 
@@ -277,6 +289,14 @@ def test_a_query_that_reads_nothing_about_its_objects_finds_no_violation(target:
     both = both.replace("sh:targetClass ex:Tank", target).replace("] .", '] ; sh:sparql [ sh:message "p" ; sh:select ' + '"""PREFIX ex: '
                         f'<http://example.org/> SELECT $this WHERE {{ {where} }}""" ] .')
     assert outcome(PLATED, both) == {"fail": ["u"], "open": ["p"]}
+
+
+def test_objects_that_the_rule_forbids_as_such_are_violations() -> None:
+    """The class is the whole requirement then. The shape has to say so, and only for the classes it names."""
+    banned = shape("$this a ex:Pipe", cls="ex:Pipe")
+    assert outcome(PLATED, banned) == {"fail": [], "open": ["p"]}
+    assert outcome(PLATED, with_forbidden_classes(banned, ["http://example.org/Pipe"])) == {"fail": ["p"], "open": []}
+    assert outcome(PLATED, with_forbidden_classes(banned, ["http://example.org/Tank"])) == {"fail": [], "open": ["p"]}
 
 
 def test_a_query_that_looks_for_other_objects_or_a_target_that_reads_values_still_reports() -> None:
@@ -549,7 +569,7 @@ def test_a_shape_that_contradicts_an_example_is_corrected() -> None:
 def test_a_condition_the_twin_does_not_record_stays_with_the_shape() -> None:
     low = {**AT_LIMIT, "about": "low", "expected": "possible violation", "turtle": "sample:a a ex:Tank ; ex:h 2.0 ."}
     condition = {"conditions": [{"rule": "only new tanks", "twin": None}, {"rule": "tanks", "twin": "ex:Tank"}]}
-    client = Client(answered(RIGHT), {"examples": [low]}, answered(RIGHT, decisions=decision("example"), **condition))
+    client = Client(answered(RIGHT), {"examples": [low, AT_LIMIT]}, answered(RIGHT, decisions=decision("example"), **condition))
     result = generate(client)
     assert "your shape: violation" in client.requests[2].user  # the first answer took the condition as met without a word
     assert unrecorded_conditions(Graph().parse(data=result.shaclTurtle, format="turtle")) == ["only new tanks"]
@@ -588,6 +608,82 @@ def test_a_correction_that_makes_it_worse_is_not_kept() -> None:
     worse = answered("$this ex:h ?h FILTER(?h = 2.4)", decisions=decision("example"))
     client = Client(answered(WRONG), {"examples": [AT_LIMIT, low]}, worse, worse)
     assert generate(client).shaclTurtle == shape(WRONG).strip()
+
+
+def fact(role: str, recorded: str, rule: str = "the vessel meets Annex I") -> dict[str, Any]:
+    return {"rule": rule, "role": role, "twin": None if recorded == "no" else "ex:h", "recorded": recorded}
+
+
+APPLIES = fact("condition", "yes", "height above 2 m")
+
+
+@pytest.mark.parametrize("recorded", ["no", "related"])
+def test_a_rule_whose_requirement_the_twin_does_not_record_is_not_checkable(recorded: str) -> None:
+    """The model wrote "meets Annex I: not recorded" and reported every vessel in the scope of the rule, or took something related for it."""
+    confused = answered(RIGHT, facts=[APPLIES, fact("requirement", recorded)], conditions=[{"rule": "the vessel meets Annex I", "twin": None}])
+    refusal = {"checkable": False, "reasoning": "Annex I is not recorded.", "facts": [], "shaclTurtle": ""}
+    client = Client(confused, refusal)
+    result = generate(client)
+    assert (result.success, result.checkable, result.error) == (False, False, "Annex I is not recorded.")
+    assert "the vessel meets Annex I" in client.requests[1].user and "height above" not in client.requests[1].user
+    stubborn = generate(Client(confused, confused))  # its own analysis counts, not the claim
+    assert not stubborn.success and not stubborn.checkable and "the vessel meets Annex I" in str(stubborn.error)
+
+
+def test_a_requirement_that_is_recorded_after_all_or_in_part_is_checked() -> None:
+    corrected = answered(RIGHT, facts=[APPLIES, fact("requirement", "yes")])
+    assert generate(Client(answered(RIGHT, facts=[fact("requirement", "related")]), corrected), use_examples=False).success
+    for facts in ([fact("requirement", "breach"), fact("requirement", "yes")], [APPLIES], [], [fact("requirement", "yes (after conversion)")]):
+        client = Client(answered(RIGHT, facts=facts))
+        assert generate(client, use_examples=False).success and not client.answers
+
+
+def test_an_open_condition_is_no_violation_of_an_object_that_meets_the_requirement() -> None:
+    """A stairwell with working lights was expected to be a possible violation, and the correction made a right shape report it."""
+    condition = {"conditions": [{"rule": "only new tanks", "twin": None}]}
+    low = {**AT_LIMIT, "about": "low", "expected": "possible violation", "turtle": "sample:a a ex:Tank ; ex:h 2.0 ."}
+    confused = {"notRecorded": ["only new tanks"], "examples": [low, {**AT_LIMIT, "expected": "possible violation"}]}
+    for second in ({"notRecorded": [], "examples": [low, AT_LIMIT]}, confused):  # corrected, or not used if the mistake stays
+        client = Client(answered(RIGHT, **condition), confused, second)
+        result = generate(client)
+        assert not client.answers and "FILTER(?h < 2.4)" in str(result.shaclTurtle)
+        assert client.requests[2].history[0] == ("user", client.requests[1].user) and result.inputTokens == 30
+        assert unrecorded_conditions(Graph().parse(data=result.shaclTurtle, format="turtle")) == ["only new tanks"]
+
+
+def test_a_breach_that_only_follows_from_the_twin_is_tested_once() -> None:
+    """ "The emergency stop reduces the risk" was read as "it replaces other protective measures"."""
+    first = answered(RIGHT, facts=[APPLIES, fact("requirement", "breach")])
+    client = Client(first, first)
+    assert generate(client, use_examples=False).success and not client.answers
+    assert "the vessel meets Annex I" in client.requests[1].user and client.requests[1].history
+    refuted = answered("", checkable=False, shaclTurtle="", reasoning="It may comply.", facts=[fact("requirement", "related")])
+    result = generate(Client(first, refuted))
+    assert (result.checkable, result.error) == (False, "It may comply.")
+
+
+def test_a_condition_that_is_not_recorded_is_no_reason_to_refuse_a_rule() -> None:
+    """A stairwell was not checked at all because the twin does not say whether it is a "necessary" one."""
+    refusal = answered("", checkable=False, shaclTurtle="", facts=[fact("requirement", "yes")])
+    client = Client(refusal, answered(RIGHT, facts=[fact("requirement", "yes")], conditions=[{"rule": "necessary stairwell", "twin": None}]))
+    result = generate(client, use_examples=False)
+    assert result.success and "necessary stairwell" in str(result.shaclTurtle) and "the vessel meets Annex I" in client.requests[1].user
+    client = Client(refusal, refusal)  # asked once, then the model decides
+    assert generate(client).checkable is False and not client.answers
+
+
+def test_a_shape_that_reads_nothing_about_a_class_is_questioned_once() -> None:
+    ban, twin = "$this a ex:Tank", TWIN
+    forbidden = answered(ban, forbidden=["ex:Tank", "ex:NotInTheTwin"])
+    for answers, reported in (((answered(ban), forbidden), 2), ((forbidden,), 2), ((answered(ban), answered(ban)), 0)):
+        client = Client(*answers)
+        result = generate(client, twin, use_examples=False)
+        assert result.success and not client.answers and "NotInTheTwin" not in str(result.shaclTurtle)
+        found = execute_shacl_for_rule(graph(twin), str(result.shaclTurtle), {"id": "r-1"}, shape_verified=True)
+        assert sum(f.status == "fail" for f in found) == reported
+    client = Client(answered(ban), answered(RIGHT))
+    assert generate(client, twin, use_examples=False).shaclTurtle == shape(RIGHT).strip()
+    assert "http://example.org/Tank" in client.requests[1].user
 
 
 @pytest.mark.parametrize("answer", [RuntimeError("no connection"), "no JSON", {"examples": []}])
@@ -717,6 +813,44 @@ def test_an_approved_shape_comes_first_also_when_regenerating() -> None:
     assert generator.calls == 1
 
 
+class Refusing(Counting):
+    """Finds no rule checkable, or fails."""
+
+    def __init__(self, *, checkable: bool = False) -> None:
+        super().__init__()
+        self.checkable = checkable
+
+    def generate(self, bundle: Any, data_graph: Graph, *, max_retries: int = 2) -> GeneratedShapeResult:
+        self.calls += 1
+        return GeneratedShapeResult(success=False, checkable=self.checkable, error=f"reason {self.calls}")
+
+
+def test_a_rule_the_twin_cannot_answer_is_not_asked_again() -> None:
+    cache, generator = InMemoryShapeCache(), Refusing()
+    first, again = validate(cache, generator).findings[0], validate(cache, generator, [{**TANKS[0], "height_m": 2.3}, *TANKS[1:]]).findings[0]
+    assert generator.calls == 1 and (first.status, first.explanation) == (again.status, again.explanation) == ("needs_data", "reason 1")
+    assert again.provenance is not None and again.provenance.cacheStatus == "exact_hit"
+    assert validate(cache, generator, regenerate=True).findings[0].explanation == "reason 2"
+    assert validate(cache, generator).findings[0].explanation == "reason 2" and generator.calls == 2
+
+
+@pytest.mark.parametrize("change", CHANGES)
+def test_a_changed_twin_or_a_new_generator_is_asked_again(change: str) -> None:
+    cache, generator, newer = InMemoryShapeCache(), Refusing(), Counting("2")
+    validate(cache, generator)
+    validate(cache, generator, CHANGES[change](TANKS))
+    assert generator.calls == 2
+    assert validate(cache, newer).summary.llmGenerated == 1
+
+
+def test_a_failed_generation_is_tried_again() -> None:
+    """An exhausted quota says nothing about the twin."""
+    cache, generator = InMemoryShapeCache(), Refusing(checkable=True)
+    validate(cache, generator)
+    validate(cache, generator)
+    assert generator.calls == 2
+
+
 def test_the_database_finds_the_same_shapes_as_the_memory(db: Any) -> None:
     from odos.database import connect
     from odos.validation.shacl.shape_cache import PostgresShapeCache
@@ -731,3 +865,9 @@ def test_the_database_finds_the_same_shapes_as_the_memory(db: Any) -> None:
                                     reviewStatus=status))  # type: ignore[arg-type]
     for key, expected in (("k", ["s1", "s0"]), ("other", ["s2"]), ("unknown", [])):
         assert [s.shapeId for s in stored.find("h", key)] == [s.shapeId for s in memory.find("h", key)] == expected
+    for cache in (memory, stored):
+        assert cache.find_refusal("h", "k") is None
+        cache.store_refusal("r-1", "h", "k", "old")
+        cache.store_refusal("r-1", "h", "k", "no pressure")
+        assert cache.find_refusal("h", "k") == "no pressure" and cache.find_refusal("h", "other") is cache.find_refusal("x", "k") is None
+        assert [s.shapeId for s in cache.find("h", "k")] == ["s1", "s0"] and len(cache.find_by_rule("h")) == 4

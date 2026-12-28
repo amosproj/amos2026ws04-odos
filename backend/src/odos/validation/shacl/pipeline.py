@@ -226,6 +226,14 @@ def run_validation_pipeline(
             )
             continue
 
+        refusal = None if regenerate else active_cache.find_refusal(triaged.ruleSha256, bundle.combinedPatternHash)
+        if refusal is not None:
+            _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): known not to be checkable on this twin")
+            findings.append(build_needs_review_finding(triaged, cause + refusal, cache_status="exact_hit"))
+            rule_logs.append({"ruleId": triaged.ruleId, "triage": "shacl_candidate", "cacheStatus": "exact_hit",
+                              "checkable": False, "generated": False, "error": refusal})
+            continue
+
         # Cache miss → Stage 4 LLM SHACL synthesis + 4-step Technical Gate.
         _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): generating SHACL + 4-Gate check…")
         gen = active_generator.generate(bundle, twin_graph)
@@ -256,6 +264,8 @@ def run_validation_pipeline(
                 )
                 continue
 
+            if not gen.checkable and gen.error:
+                active_cache.store_refusal(triaged.ruleId, triaged.ruleSha256, bundle.combinedPatternHash, gen.error)
             findings.append(
                 build_needs_review_finding(
                     triaged,

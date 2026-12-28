@@ -10,6 +10,10 @@
    gives another result, the model decides who is right and corrects the shape if need be (`shape_examples`).
 5. **Conditions the twin does not record** stay with the shape as a note. Its violations are possible violations then. If both
    calls name such a condition independently of each other, a later correction cannot drop it.
+6. **Contradictions in the analysis.** A shape whose requirement the twin does not record, by the model's own analysis, would report
+   objects only because the rule applies to them. The same goes for a query that reads nothing about its objects, unless the rule forbids
+   that they exist. The other way round, a rule is no less checkable because the twin leaves a condition open. The model is asked once.
+   It also has to test a violation that only follows from what the twin records: could an object in this state comply after all? If the requirement stays unrecorded, the rule is not checkable.
 
 None of this verifies the meaning of a shape: `CachedShape.verified` stays false.
 """
@@ -26,11 +30,12 @@ from rdflib import Graph, Namespace
 
 from odos.validation.shacl.completeness import check_completeness
 from odos.validation.shacl.isolated import run_isolated
-from odos.validation.shacl.missing_values import recheck_violations
+from odos.validation.shacl.missing_values import classes_without_a_check, recheck_violations
 from odos.validation.shacl.models import GeneratedShapeResult, TechnicalGateResult
 from odos.validation.shacl.query_checks import query_mistakes, unknown_terms
-from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets, with_unrecorded_conditions
+from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets, with_forbidden_classes, with_unrecorded_conditions
 from odos.validation.shacl.shape_examples import (
+    COMPLIANT_PROMPT,
     DISAGREEMENT_PROMPT,
     EXAMPLES_SYSTEM_PROMPT,
     Example,
@@ -39,6 +44,7 @@ from odos.validation.shacl.shape_examples import (
     disagreements,
     log_entry,
     names_open_condition,
+    nothing_complies,
     only_possible,
     read_examples,
     run_examples,
@@ -61,7 +67,7 @@ Work in this order. Answer with one JSON object and nothing before or after it; 
  "obligation": "what must hold for whom, in one sentence, from the text of the rule",
  "population": "which twin classes are the objects the rule is about, and why no class is missing or too much",
  "conditions": [{"rule": "condition, exception or scope that the text of the rule states", "twin": "how the twin records it, or null"}],
- "facts": [{"rule": "value the rule needs, with unit", "twin": "class and property path that records it, or null", "difference": "how the recorded value differs in meaning from the value the rule needs, or none", "calculation": "how the needed value is calculated from the properties, with unit conversion, or none"}],
+ "facts": [{"rule": "value the rule needs, with unit", "role": "requirement" (it says whether the duty is met) | "condition" (it says whether the rule applies), "twin": "class and property path that records it, or null", "recorded": "yes" (the properties say exactly this, if need be after the calculation) | "breach" (they do not prove that the duty is met completely, but a recorded state proves that an object breaks it, for example a required part that the object does not have) | "related" (they only suggest it) | "no", "difference": "how the recorded value differs in meaning from the value the rule needs, or none", "calculation": "how the needed value is calculated from the properties, with unit conversion, or none"}],
  "checkable": true | false,
  "reasoning": "two sentences for the user: what is checked, or which data is missing; name every condition that the twin does not record",
  "requiredPaths": ["prefix:Class|prefix:property/prefix:property"],
@@ -72,6 +78,7 @@ Deciding `checkable`
 - Compare meanings, not words; the twin may use another language or other terms than the rule. A property that only sounds similar (a type instead of a serial number, a planned instead of an actual value, a neighbouring duty) does not record the fact.
 - true when the twin records the objects and the value the rule limits. A legal category (for example a room people stay in) is recorded when the classes or properties allow a sound decision for each object.
 - A value that the twin records in parts is recorded: calculate or compare it (the difference of two levels, a sum over linked objects, one date before another).
+- The requirement decides. If no fact with the role "requirement" is recorded with "yes" or "breach", answer false, however well the twin records whom the rule applies to: an object to which it applies is not a violation because the twin is silent about the duty. A requirement that is not recorded never moves to `conditions`.
 - false when the value or the objects are not recorded. No proxies: if a `difference` remains after the calculation, find the right properties or answer false.
 - A condition the twin does record must be part of the shape. A condition the twin does not record is no reason for false: list it with "twin": null and leave it out of the query. Every violation is then reported as possible only, so list with null exactly the conditions and exceptions that the text states, that can differ between the objects of the shape and whose truth the twin leaves open. Not conditions: the role of whoever has the duty (importer, operator), a legal category that the classes of the twin already decide, a condition or an exception that the twin states in some form, if only without details (check what it states), and "none stated".
 - A part of the requirement that the twin does not record is not a condition either. Check the recorded parts and name the rest in `reasoning`. Never report an object that meets everything the twin records of the requirement.
@@ -91,11 +98,31 @@ SELECT_SYSTEM_PROMPT = """\
 You prepare the check of ONE legal rule on an RDF digital twin that is too large to be shown completely. You get the rule and the numbered classes of the twin with their property names. Name every class that may be needed: the objects the rule is about (all kinds of them), objects that carry a value, a condition or an exception of the rule, and the classes on the way between them. When in doubt, name it. The twin may use another language than the rule.
 Answer with one JSON object: {"classes": [numbers]}"""
 
+REQUIREMENT_PROMPT = """\
+Your analysis contradicts itself. It says that the rule is checkable, but by your own `facts` the twin does not record what the rule requires:
+<<facts>>
+A shape would then report objects only because the rule applies to them, or because of something that is merely related. If properties of the catalogue do say whether the requirement is met ("yes"), or if a recorded state proves that an object breaks it ("breach"), name them and correct the analysis and the shape: it reports exactly the objects whose breach is proven. A state from which a breach only seems likely is no proof. Otherwise answer with "checkable": false, an empty shaclTurtle, and a `reasoning` that tells the user which data is missing. Do not list the requirement as a condition. Answer with the complete JSON object with all keys."""
+
+BREACH_PROMPT = """\
+By your own `facts` the twin does not say whether the requirement is met, but a recorded state proves that an object breaks it:
+<<facts>>
+Test this before the shape is used. Assume that the rule applies to the object and that no exception does: open conditions are handled elsewhere (`conditions`) and are no reason here. Take the twin as complete and correct: a link or part that it does not have does not exist. Read every property literally, by its name, its values and its place in the twin, and add no meaning that is not written there. Then try to describe an object in exactly this recorded state that nevertheless complies with the rule.
+If such an object is possible, the state proves nothing: set "recorded" to "related" and answer with "checkable": false, an empty shaclTurtle, and a `reasoning` that tells the user which data is missing. If it is impossible, repeat your answer with "recorded": "breach". Answer with the complete JSON object with all keys and with "test" as its first key: what the properties literally state, and the object that complies or why there is none."""
+
+CONDITION_PROMPT = """\
+Your analysis contradicts itself. It says that the rule is not checkable, but by your own `facts` the twin records what the rule requires:
+<<facts>>
+A condition or an exception that the twin does not record is no reason for false: list it in `conditions` with "twin": null, and the violations are reported as possible only. If that was the reason, answer with "checkable": true and the shape. If the requirement itself is not recorded after all, correct `facts` and answer with "checkable": false. Answer with the complete JSON object with all keys."""
+
+PRESENCE_PROMPT = """\
+Your shape reports every object of <<classes>> and reads nothing about it but its class. That is right only if the text of the rule forbids that such objects exist at all. In that case repeat the complete JSON object and add the key "forbidden": ["prefix:Class"] with these classes. Otherwise the twin does not record for them what the rule needs, which is no violation: take this part out of the shape and say in `reasoning` that these objects cannot be checked ("checkable": false if nothing is left). Answer with the complete JSON object with all keys."""
+
 MAX_CATALOG_CHARS = 100_000
 """About 35,000 tokens. The catalogue of a larger twin is reduced to the classes the model selects for the rule."""
 GATE_TIME_LIMIT_S = 30.0
 CORRECTION_ROUNDS = 2
-_PROMPTS = (SHACL_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT, EXAMPLES_SYSTEM_PROMPT, DISAGREEMENT_PROMPT)
+_PROMPTS = (SHACL_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT, EXAMPLES_SYSTEM_PROMPT, COMPLIANT_PROMPT, DISAGREEMENT_PROMPT,
+            REQUIREMENT_PROMPT, BREACH_PROMPT, CONDITION_PROMPT, PRESENCE_PROMPT)
 
 
 def _dry_run(payload: dict[str, str]) -> list[str]:
@@ -234,6 +261,25 @@ def unrecorded(answer: dict[str, Any]) -> list[str]:
     return [str(c["rule"]) for c in rows if c.get("rule") and str(c.get("twin") or "null").strip().lower().startswith("null")]
 
 
+def requirement(answer: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """What the rule requires, according to the analysis: the parts that can show a violation in this twin, and the others."""
+    rows = [f for f in answer.get("facts") or [] if isinstance(f, dict) and str(f.get("role") or "").strip().lower().startswith("requirement")]
+    recorded: list[str] = []
+    missing: list[str] = []
+    for fact in rows:
+        state = next((s for s in ("breach", "related", "no") if str(fact.get("recorded")).strip().lower().startswith(s)), "yes")
+        (recorded if state in ("yes", "breach") else missing).append(f"{fact.get('rule')} ({fact.get('twin') or 'null'}: {state})")
+    return recorded, missing
+
+
+def forbidden_classes(answer: dict[str, Any], catalog: TwinCatalog) -> set[str]:
+    """The classes whose objects the rule does not allow at all, according to the model."""
+    listed = answer.get("forbidden")
+    names = [n.strip().strip("<>") for n in listed if isinstance(n, str)] if isinstance(listed, list) else []
+    iris = {n if n in catalog.terms else catalog.prefixes.get(n.partition(":")[0], "") + n.partition(":")[2] for n in names}
+    return {iri for iri in iris if iri in catalog.terms}
+
+
 class ConverseClient(Protocol):
     """Minimal protocol satisfied by `odos.llm.bedrock.BedrockClient` and offline test fakes."""
 
@@ -269,7 +315,7 @@ class _Conversation:
         self.history: list[tuple[str, str]] = []
         self.input_tokens = self.output_tokens = 0
 
-    def ask(self, system: str, user: str, *, remember: bool) -> str:
+    def ask(self, system: str, user: str, *, remember: bool = True) -> str:
         """One request. `remember`: part of the running conversation about the shape, not a question on its own."""
         response = self._client.converse(
             system, user, max_tokens=self._max_tokens, temperature=self._temperature,
@@ -330,10 +376,12 @@ class BedrockShaclGenerator:
         examples: list[Example] | None = None
         agreed: list[str] = []  # conditions the twin does not record, according to both calls
         settled: set[int] = set()
+        forbidden: set[str] = set()
+        asked: set[str] = set()  # each contradiction is put to the model once
         repairs, rounds, prompt = max_retries, CORRECTION_ROUNDS, rule
         while True:
             try:
-                answer = _extract_json_object(talk.ask(SHACL_SYSTEM_PROMPT + catalog_text, prompt, remember=True))
+                answer = _extract_json_object(talk.ask(SHACL_SYSTEM_PROMPT + catalog_text, prompt))
             except ValueError as exc:  # json.JSONDecodeError is one
                 error = f"JSON parse error: {exc}"
                 logs.append({"stage": "json_parse", "error": error})
@@ -350,11 +398,30 @@ class BedrockShaclGenerator:
                     if best is not None and not answer.get("shaclTurtle") and answer.get("checkable") is not False:
                         break  # every example was wrong, or the shape cannot be improved
                     settled |= decided
+                recorded, missing = requirement(answer)
+                if answer.get("checkable") is False and recorded and not asked:
+                    logs.append({"stage": "refused_although_recorded", "requirement": recorded})
+                    asked.add("condition")
+                    prompt = CONDITION_PROMPT.replace("<<facts>>", "\n".join(f"- {r}" for r in recorded))
+                    continue
                 if answer.get("checkable") is False:
                     reason = str(answer.get("reasoning") or "").strip()
                     logs.append({"stage": "not_checkable", "reasoning": reason})
                     return result(success=False, checkable=False, reasoning=reason or None,
                                   error=reason or "The Digital Twin lacks the data this rule needs.")
+                if missing and not recorded:
+                    logs.append({"stage": "requirement_not_recorded", "requirement": missing})
+                    if "requirement" in asked:
+                        return result(success=False, checkable=False,
+                                      error="The Digital Twin does not record what the rule requires: " + "; ".join(missing))
+                    asked.add("requirement")
+                    prompt = REQUIREMENT_PROMPT.replace("<<facts>>", "\n".join(f"- {r}" for r in missing))
+                    continue
+                if recorded and all(r.endswith(": breach)") for r in recorded) and "breach" not in asked:
+                    logs.append({"stage": "breach_tested", "requirement": recorded})
+                    asked.add("breach")
+                    prompt = BREACH_PROMPT.replace("<<facts>>", "\n".join(f"- {r}" for r in recorded))
+                    continue
                 turtle = str(answer.get("shaclTurtle") or "").strip()
                 last_gate = run_technical_gate(data_graph, turtle) if turtle else TechnicalGateResult(
                     passed=False, syntaxValid=False, metaShaclValid=False, errors=["shaclTurtle is empty"])
@@ -363,6 +430,14 @@ class BedrockShaclGenerator:
                 logs.append({"stage": "technical_gate", "passed": last_gate.passed, "targetCount": last_gate.targetCount,
                              "errors": last_gate.errors, "reasoning": answer.get("reasoning")})
                 if last_gate.passed:
+                    forbidden |= forbidden_classes(answer, catalog)
+                    turtle = with_forbidden_classes(turtle, sorted(forbidden))
+                    unread = classes_without_a_check(Graph().parse(data=turtle, format="turtle"))
+                    if unread and "presence" not in asked:
+                        asked.add("presence")
+                        logs.append({"stage": "nothing_read", "classes": sorted(unread)})
+                        prompt = PRESENCE_PROMPT.replace("<<classes>>", ", ".join(f"<{c}>" for c in sorted(unread)))
+                        continue
                     if examples is None:
                         examples, also_open = self._examples(catalog_text, rule, talk, logs)
                         if also_open and unrecorded(answer):
@@ -422,13 +497,23 @@ class BedrockShaclGenerator:
         """The examples, and whether their writer found a condition that the twin does not record. Written from the rule and the catalogue alone. Without examples the shape is used as it is: they only improve it."""
         if not self._use_examples:
             return [], False
+        own = _Conversation(self._client, self._max_tokens, self._temperature)
         try:
-            answer = _extract_json_object(talk.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, rule, remember=False))
-            return read_examples(answer), names_open_condition(answer)
+            answer = _extract_json_object(own.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, rule))
+            examples, also_open = read_examples(answer), names_open_condition(answer)
+            if nothing_complies(examples):
+                logs.append({"stage": "examples", "error": "no example complies with the rule"})
+                examples = read_examples(_extract_json_object(own.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, COMPLIANT_PROMPT)))
+                if nothing_complies(examples):
+                    examples = [e for e in examples if e.expected != "possible violation"]
+            return examples, also_open
         except Exception as exc:
             logger.warning("no test examples for a generated shape: %s", exc)
             logs.append({"stage": "examples", "error": str(exc)})
             return [], False
+        finally:
+            talk.input_tokens += own.input_tokens
+            talk.output_tokens += own.output_tokens
 
 
 class UnconfiguredShaclGenerator:
