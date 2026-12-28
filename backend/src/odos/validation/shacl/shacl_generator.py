@@ -1,169 +1,118 @@
-"""Stage 4 (S3): Bedrock LLM SHACL / SHACL-SPARQL Generator & 4-Step Technical Gate.
+"""Stage 4 (S3): a language model writes the SHACL shape of one rule; what can be checked about it is checked.
 
-On a cache miss, prompts AWS Bedrock (Claude via `odos.llm.bedrock.BedrockClient`)
-with ONE rule + its Top-k Pattern Cards + compact sample Turtle triples (~1.5k tokens).
-Every generated SHACL shape is immediately verified through a 4-step Technical Gate. Before anything runs, shapes with network
-access or terms that are not evaluated here are refused (`shape_safety`):
-  1. RDFLib Turtle syntax parse
-  2. W3C meta-SHACL validation (`meta_shacl=True`)
-  3. Anti-vacuous-pass target check (`target_count > 0` on the real Twin graph)
-  4. Live `pyshacl.validate` dry-run on the Twin graph (catches SHACL-SPARQL runtime errors)
+1. **Retrieval.** The model sees the whole twin as one compact catalogue (`twin_catalog`), not a few classes picked by word
+   overlap. The catalogue stands in the cached part of the prompt, so the rules of one run share its cost.
+2. **Analysis before the shape.** The answer states the objects, conditions, facts and units first and decides then whether
+   the twin can answer the rule.
+3. **Technical Gate.** Syntax, refused constructs (`shape_safety`), meta-SHACL, targets, SPARQL that can never report
+   anything (`query_checks`), and a run on the twin in a process of its own. Errors go back to the model.
+4. **Independent examples.** A second call writes small test data from the rule without seeing the shape. Where the shape
+   gives another result, the model decides who is right and corrects the shape if need be (`shape_examples`).
 
-If any gate fails, exact diagnostics are fed back via multi-turn `history` for up to
-`max_retries` (default 2) self-repair attempts. Only shapes passing all 4 gates are
-eligible to enter the reusable Shape Cache.
+None of this verifies the meaning of a shape: `CachedShape.verified` stays false.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
-import re
-import subprocess
-import sys
+import logging
 from typing import Any, Protocol
 
 import pyshacl
 from rdflib import Graph, Namespace
 
+from odos.validation.shacl.completeness import check_completeness
+from odos.validation.shacl.isolated import run_isolated
 from odos.validation.shacl.models import GeneratedShapeResult, TechnicalGateResult
+from odos.validation.shacl.query_checks import query_mistakes
 from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets
+from odos.validation.shacl.shape_examples import (
+    DISAGREEMENT_PROMPT,
+    EXAMPLES_SYSTEM_PROMPT,
+    Example,
+    disagreement_prompt,
+    disagreements,
+    log_entry,
+    not_recorded,
+    read_examples,
+    run_examples,
+    target_classes,
+)
 from odos.validation.shacl.shape_safety import refused_constructs
+from odos.validation.shacl.sparql_semantics import shape_with_exact_numbers, with_exact_numbers
+from odos.validation.shacl.twin_catalog import TwinCatalog, build_twin_catalog
 from odos.validation.shared.models import RuleScoutBundle
 from odos.validation.shared.triage_scout import is_rule_v3
 
+logger = logging.getLogger(__name__)
+
 SH = Namespace("http://www.w3.org/ns/shacl#")
-_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL | re.IGNORECASE)
-_SPARQL_FILTER_RE = re.compile(r"FILTER\s*\((?:[^()]*|\([^()]*\))*\)\s*\.?", re.IGNORECASE)
 
 SHACL_SYSTEM_PROMPT = """\
-You are an expert W3C SHACL and SHACL-SPARQL compliance engineer for BIM / Digital Twin RDF graphs.
+You write ONE SHACL shape that checks ONE legal rule against an RDF digital twin. You get the rule as JSON and a catalogue of the whole twin: every class with all its properties, data types, value ranges and links. Only classes and properties of the catalogue exist.
 
-Given ONE legal rule (ODOS Rule JSON 2.0 or 3.0) and the Top-k structural Pattern Cards + real sample triples
-extracted from a customer's Digital Twin, synthesize ONE executable W3C SHACL (or SHACL-SPARQL) shape
-in Turtle syntax that checks the rule against the exact classes, predicates, and datatypes present in the Twin.
+Work in this order. Answer with one JSON object and nothing before or after it; its keys, in this order:
+{
+ "obligation": "what must hold for whom, in one sentence, from the text of the rule",
+ "population": "which twin classes are the objects the rule is about, and why no class is missing or too much",
+ "conditions": [{"rule": "condition, exception or scope of the rule", "twin": "how the twin records it, or null"}],
+ "facts": [{"rule": "value the rule needs, with unit", "twin": "class and property path that records it, or null", "difference": "how the recorded value differs in meaning from the value the rule needs, or none", "calculation": "how the needed value is calculated from the properties, with unit conversion, or none"}],
+ "checkable": true | false,
+ "reasoning": "two sentences for the user: what is checked, or which data is missing; name every condition that the twin does not record",
+ "requiredPaths": ["prefix:Class|prefix:property/prefix:property"],
+ "shaclTurtle": "the shape in Turtle, or an empty string"
+}
 
-STRICT RULES:
-1. Return ONLY a single JSON object (no surrounding prose) with these keys:
-   {
-     "checkable": true | false,
-     "reasoning": "Concise explanation of the class/predicate mapping or why data is missing.",
-     "requiredPaths": ["<classIri>|<predicate path>", ...],
-     "unitCheck": "Verify unit/datatype alignment (e.g. meters xsd:double vs rule unit m).",
-     "shaclTurtle": "@prefix sh: <http://www.w3.org/ns/shacl#> . ..."
-   }
-2. NEVER invent classes, predicates, or namespaces that do not appear in the provided Pattern Cards / sample triples.
-   If the Twin genuinely lacks the properties needed to evaluate the rule, set "checkable": false and "shaclTurtle": "".
-3. Use `sh:targetClass` matching an EXACT class IRI from the Twin (or `sh:target [ a sh:SPARQLTarget ; sh:select "..." ]`
-   when nodes share a generic class like `bot:Element` and must be filtered by `owl:sameAs` / IFC local name).
-4. For simple 1-hop numeric/boolean checks, use standard `sh:property` (`sh:minInclusive`, `sh:maxInclusive`, `sh:hasValue`, etc.).
-5. For multi-hop derived geometry (e.g. bounding-box `y-max - y-min` or area per student `area / count`), use `sh:sparql`
-   with `sh:select` returning `$this` and `?value` ONLY for violating nodes, and include `sh:prefixes` or full IRIs inside SPARQL.
-6. Every shape MUST include a clear human-readable `sh:message` citing the rule ID/citation.
-7. Ensure all numeric literal datatypes match the Twin's XSD datatype (e.g. `xsd:double` vs `xsd:decimal`) or cast cleanly with `xsd:double(...)` in SPARQL.
-8. For Rule JSON 3.0 inputs: `require` is an expression AST (using shared `v3Context.entities` and `v3Context.facts` with units). If `modality` is `"must_not"`, `require` describes the FORBIDDEN state (so flag nodes matching it as violations). Respect `when`, `v3Context.scopes`, `exceptions`, and `v3Context.derogations` when relevant predicates exist in the Twin.
-9. PRAGMATIC BIM MAPPING (CRITICAL): Real-world BIM/LBD models rarely encode statutory legal boolean flags (such as `ist_aufenthaltsraum`, `ist_notwendige_treppe`, `ist_wohnungseingangstuer`, or building-class exceptions like `gebaeudeklasse_1_2`). When the Twin DOES contain the core physical class AND the core physical measurement/attribute (e.g., `bot:Space` with `props:height` / `props:unboundedHeight` / `props:area`, `Door` with `props:width` / `overallWidth`, `Window` with `overallWidth` / `overallHeight`, `Wall` with `fireRating` / `isExternal`), DO set `"checkable": true` and synthesize the executable SHACL check across the physical class instances (note any unchecked legal-scope or exception assumption briefly in `reasoning` and `sh:message`). Set `"checkable": false` ONLY when the core physical measurement/property or target class itself is genuinely absent from the Twin.
+Deciding `checkable`
+- Compare meanings, not words; the twin may use another language or other terms than the rule. A property that only sounds similar (a type instead of a serial number, a planned instead of an actual value, a neighbouring duty) does not record the fact.
+- true when the twin records the objects and the value the rule limits. A legal category (for example a room people stay in) is recorded when the classes or properties allow a sound decision for each object.
+- A value that the twin records in parts is recorded: calculate or compare it (the difference of two levels, a sum over linked objects, one date before another).
+- false when the value or the objects are not recorded. No proxies: if a `difference` remains after the calculation, find the right properties or answer false.
+- A condition the twin does not record is no reason for false, but name it in `reasoning`. A condition the twin does record must be part of the shape.
+
+Writing the shape
+- Target exactly the objects of the rule: several `sh:targetClass` where several classes are meant, or `sh:target [ a sh:SPARQLTarget ; sh:select "SELECT ?this WHERE {...}" ]`.
+- One value and one limit: `sh:property`. Several values, conditions or exceptions: `sh:sparql` with `sh:select` that returns `$this` (and `?value`) for violating objects only.
+- Respect limits exactly ("at least" allows equality), the unit of the property, the direction of every link, and every time or order the rule demands.
+- Missing data: a separate step reports an object as undecided when a value that the shape compares is missing. Never report an object only because a value is missing (no `sh:minCount` for that). Read a value that every object needs with a plain triple pattern. Read a value that matters only in some cases (an alternative, an exception, a condition) with OPTIONAL and compare it directly, without BOUND or COALESCE: SPARQL keeps "unknown" apart from true and false. `NOT EXISTS { $this :p true }` would take "not recorded" for "no".
+- The absence of a thing is a violation only if the rule demands that this thing exists and the twin records such things as linked objects; then use `FILTER NOT EXISTS` for the link.
+- An exception takes an object out only if the twin states it for that object.
+- rdflib runs the SPARQL: a variable used in a FILTER must be bound in the same group (each branch of a UNION is a group); no SERVICE, FROM or MINUS. `GROUP BY` returns no row for an object without any match, so "none" needs `FILTER NOT EXISTS`. Sums and counts per object need a sub-select that returns `$this`. Dates stored as text work with `xsd:date(?text)`; a period is `?date + "P30D"^^xsd:dayTimeDuration` or `"P10Y"^^xsd:yearMonthDuration`. Declare prefixes with `sh:prefixes [ sh:declare [ sh:prefix "p" ; sh:namespace "..."^^xsd:anyURI ] ]`, or write full IRIs.
+- Give the shape an `sh:message` that names the rule and the limit.
 """
 
+SELECT_SYSTEM_PROMPT = """\
+You prepare the check of ONE legal rule on an RDF digital twin that is too large to be shown completely. You get the rule and the numbered classes of the twin with their property names. Name every class that may be needed: the objects the rule is about (all kinds of them), objects that carry a value, a condition or an exception of the rule, and the classes on the way between them. When in doubt, name it. The twin may use another language than the rule.
+Answer with one JSON object: {"classes": [numbers]}"""
 
-def _check_sparql_body_bindings(data_graph: Graph, shape_graph: Graph) -> list[str]:
-    """Gate 4b: verify every `sh:sparql` constraint body binds > 0 rows on the Twin with FILTER removed."""
-    issues: list[str] = []
-    for _, _, sparql_node in shape_graph.triples((None, SH.sparql, None)):
-        select_lit = shape_graph.value(sparql_node, SH.select)
-        if select_lit is None:
-            continue
-        prefixes: list[str] = []
-        for pref_root in shape_graph.objects(sparql_node, SH.prefixes):
-            for decl in shape_graph.objects(pref_root, SH.declare):
-                pfx = shape_graph.value(decl, SH.prefix)
-                ns = shape_graph.value(decl, SH.namespace)
-                if pfx is not None and ns is not None:
-                    prefixes.append(f"PREFIX {pfx}: <{ns}>")
-
-        # Also inherit Turtle-level prefixes if not declared via sh:prefixes.
-        declared_names = {p.split()[1].rstrip(":") for p in prefixes}
-        for ns_pfx, ns_uri in shape_graph.namespaces():
-            if ns_pfx and ns_pfx not in declared_names:
-                prefixes.append(f"PREFIX {ns_pfx}: <{ns_uri}>")
-
-        probe_body = str(select_lit).replace("$this", "?this")
-        probe_body = _SPARQL_FILTER_RE.sub("", probe_body)
-        if not re.search(r"\bLIMIT\s+\d+\b", probe_body, re.IGNORECASE):
-            probe_body = probe_body.rstrip() + "\nLIMIT 1"
-        probe_query = "\n".join(prefixes) + "\n" + probe_body
-        try:
-            has_row = next(iter(data_graph.query(probe_query)), None) is not None
-        except Exception:
-            # Let Gate 4's real pySHACL execution report any syntax errors.
-            continue
-        if not has_row:
-            issues.append(
-                "Gate 4b (Anti-empty-SPARQL-body): sh:sparql WHERE clause bound 0 rows on the Twin graph "
-                "even after removing FILTER. Check the exact multi-hop predicate path in sampleTurtle."
-            )
-    return issues
+MAX_CATALOG_CHARS = 100_000
+"""About 35,000 tokens. The catalogue of a larger twin is reduced to the classes the model selects for the rule."""
+GATE_TIME_LIMIT_S = 30.0
+CORRECTION_ROUNDS = 2
+_PROMPTS = (SHACL_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT, EXAMPLES_SYSTEM_PROMPT, DISAGREEMENT_PROMPT)
 
 
-def _dry_run(data_graph: Graph, shape_graph: Graph) -> list[str]:
-    """Gate 4 + 4b in this process. pySHACL returns some failures (e.g. an invalid sub-select) instead of raising them."""
+def _dry_run(payload: dict[str, str]) -> list[str]:
+    """The shape on the twin, with the check for missing data, as the executor runs them afterwards. pySHACL returns some
+    failures (e.g. an invalid sub-select) instead of raising them."""
+    data_graph = Graph().parse(data=payload["data"], format="nt")
+    shape_graph = Graph().parse(data=payload["shape"], format="turtle")
     _, report, text = pyshacl.validate(
-        data_graph=data_graph,
-        shacl_graph=shape_graph,
-        inference="none",
-        abort_on_first=False,
-        meta_shacl=False,
-        advanced=True,
-    )
+        data_graph=data_graph, shacl_graph=shape_graph, inference="none", abort_on_first=False, meta_shacl=False, advanced=True)
     if not isinstance(report, Graph):
         return [f"Gate 4 (pySHACL runtime dry-run failed): {text}"]
-    return _check_sparql_body_bindings(data_graph, shape_graph)
-
-
-_GATE4_SUBPROCESS_SCRIPT = """
-import json, sys
-from rdflib import Graph
-from odos.validation.shacl.shacl_generator import _dry_run
-
-payload = json.loads(sys.stdin.read())
-dg = Graph()
-dg.parse(data=payload["data_nt"], format="nt")
-sg = Graph()
-sg.parse(data=payload["shacl_ttl"], format="turtle")
-
-print(json.dumps({"issues": _dry_run(dg, sg)}))
-"""
-
-
-def _run_gate4_isolated(data_graph: Graph, shacl_turtle: str, timeout_s: float) -> list[str]:
-    """Run Gate 4 + 4b in an isolated subprocess with a hard kill timeout to prevent SPARQL hangs/OOM."""
-    payload = json.dumps(
-        {
-            "data_nt": data_graph.serialize(format="nt"),
-            "shacl_ttl": shacl_turtle,
-        }
-    )
-    proc = subprocess.run(
-        [sys.executable, "-c", _GATE4_SUBPROCESS_SCRIPT],
-        input=payload,
-        text=True,
-        capture_output=True,
-        timeout=timeout_s,
-        check=False,
-    )
-    if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or "Unknown pySHACL subprocess error").strip()
-        raise RuntimeError(err.splitlines()[-1] if err else "Unknown pySHACL subprocess error")
-    out = json.loads(proc.stdout.strip().splitlines()[-1])
-    return [str(x) for x in out.get("issues", [])]
+    check_completeness(data_graph, shape_graph)
+    return []
 
 
 def run_technical_gate(
     data_graph: Graph,
     shacl_turtle: str,
     *,
-    dry_run_timeout_s: float = 15.0,
+    dry_run_timeout_s: float = GATE_TIME_LIMIT_S,
 ) -> TechnicalGateResult:
-    """4-step automated verification before any shape may enter the Shape Cache."""
+    """The technical checks before a shape may enter the cache. They say nothing about its meaning."""
     errors: list[str] = []
     shape_graph = Graph()
 
@@ -192,6 +141,8 @@ def run_technical_gate(
             errors=[f"Refused construct: {problem}" for problem in refused],
         )
 
+    data_graph, shape_graph = with_exact_numbers(data_graph), shape_with_exact_numbers(shape_graph)
+
     # Gate 2: W3C Meta-SHACL structural validation
     meta_ok = True
     try:
@@ -218,24 +169,21 @@ def run_technical_gate(
             "Check sh:targetClass / sh:target SPARQL against the exact IRIs in the sample triples."
         )
 
-    # Gate 4: Live pySHACL dry-run execution + Gate 4b anti-empty-SPARQL-body probe
+    errors.extend(query_mistakes(shape_graph))
+
+    # Gate 4: a run on the twin in a process of its own
     dry_run_ok = False
-    if meta_ok and target_count > 0:
+    if meta_ok and target_count > 0 and not errors:
+        payload = {"data": data_graph.serialize(format="nt"), "shape": shape_graph.serialize(format="turtle")}
         try:
-            if dry_run_timeout_s > 0 and len(data_graph) >= 100:
-                sparql_issues = _run_gate4_isolated(data_graph, shacl_turtle, dry_run_timeout_s)
-            else:
-                sparql_issues = _dry_run(data_graph, shape_graph)
-            if sparql_issues:
-                errors.extend(sparql_issues)
-            else:
-                dry_run_ok = True
-        except subprocess.TimeoutExpired:
+            errors.extend(run_isolated(_dry_run, payload, dry_run_timeout_s))
+            dry_run_ok = not errors
+        except TimeoutError:
             errors.append(
                 f"Gate 4 (Timeout): pySHACL / SPARQL dry-run exceeded {dry_run_timeout_s:.0f}s "
                 "(likely unbounded SPARQL Cartesian product). Simplify the SPARQL query or use sh:property."
             )
-        except Exception as exc:
+        except RuntimeError as exc:
             errors.append(f"Gate 4 (pySHACL runtime dry-run failed): {exc}")
 
     return TechnicalGateResult(
@@ -248,100 +196,30 @@ def run_technical_gate(
     )
 
 
-def _filter_used_required_paths(shacl_turtle: str, candidate_paths: list[str]) -> list[str]:
-    """Keep only `classIri|predicatePath` entries whose predicate local names actually appear in `shacl_turtle`."""
-    used: list[str] = []
-    for cp in candidate_paths:
-        if "|" not in cp:
-            continue
-        _, pred_path = cp.split("|", 1)
-        leaf_pred = pred_path.split("/")[-1].strip()
-        leaf_local = leaf_pred.split(":", 1)[-1]
-        if leaf_local and leaf_local in shacl_turtle:
-            used.append(cp)
-    return used or candidate_paths
-
-
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
-    text = raw_text.strip()
-    m = _FENCE_RE.search(text)
-    if m:
-        text = m.group(1).strip()
-    else:
-        start = text.find("{")
-        end = text.rfind("}")
-        if start != -1 and end > start:
-            text = text[start : end + 1]
-    parsed = json.loads(text)
-    if not isinstance(parsed, dict):
-        raise ValueError("Model response JSON root must be an object.")
+    """The first JSON object of an answer; text and code fences around it are ignored."""
+    start = raw_text.find("{")
+    if start < 0:
+        raise ValueError("the answer contains no JSON object")
+    parsed, _ = json.JSONDecoder(strict=False).raw_decode(raw_text, start)
     return parsed
 
 
 def build_shacl_user_prompt(bundle: RuleScoutBundle) -> str:
-    """Build a compact ~1.5k-token prompt containing 1 rule (2.0 or 3.0) + defs + Top-k Pattern Cards."""
+    """The rule (Rule JSON 2.0 or 3.0) with its context and definitions."""
     rule = bundle.triagedRule.rawRule
     if is_rule_v3(rule):
-        compact_rule: dict[str, Any] = {
-            "id": rule.get("id"),
-            "schemaVersion": "3.0",
-            "title": rule.get("title"),
-            "text": rule.get("text"),
-            "type": rule.get("type"),
-            "modality": rule.get("modality"),
-            "subject": rule.get("subject"),
-            "when": rule.get("when"),
-            "require": rule.get("require"),
-            "exceptions": rule.get("exceptions"),
-            "src": rule.get("src"),
-            "v3Context": rule.get("_v3Context"),
-        }
+        compact: dict[str, Any] = {k: rule.get(k) for k in (
+            "id", "title", "text", "type", "modality", "subject", "when", "require", "exceptions", "src")}
+        compact["v3Context"] = rule.get("_v3Context")
     else:
-        compact_rule = {
-            "id": rule.get("id"),
-            "citation": (rule.get("source") or {}).get("citation"),
-            "classification": rule.get("classification"),
-            "applicability": rule.get("applicability"),
-            "requirements": rule.get("requirements"),
-            "requirementExpression": rule.get("requirementExpression"),
-            "exceptions": rule.get("exceptions"),
-        }
-
-    defs_block = [
-        {"term": d.term, "citation": d.citation, "text": d.text}
-        for d in bundle.triagedRule.attachedDefinitions
-    ]
-
-    cards_block = []
-    for m in bundle.matches:
-        c = m.patternCard
-        one_hop = sorted((p for p in c.paths if p.hopCount == 1), key=lambda p: p.path)[:60]
-        multi_hop = sorted((p for p in c.paths if p.hopCount > 1), key=lambda p: (p.hopCount, p.path))
-        selected_paths = one_hop + multi_hop[: max(0, 25 - len(one_hop))]
-        cards_block.append(
-            {
-                "classIri": c.classIri,
-                "classLabel": c.classLabel,
-                "instanceCount": c.instanceCount,
-                "paths": [
-                    {"path": p.path, "hops": p.hopCount, "datatypes": p.datatypes, "samples": p.sampleValues}
-                    for p in selected_paths
-                ],
-                "sampleEntityIri": c.sampleEntityIri,
-                "sampleTurtle": c.sampleTurtle,
-            }
-        )
-
-    payload = {
-        "rule": compact_rule,
-        "attachedDefinitions": defs_block,
-        "candidateTwinPatternCards": cards_block,
-    }
-    return (
-        "Synthesize ONE W3C SHACL / SHACL-SPARQL shape (in JSON format as specified in the system prompt) "
-        "for the following rule and Digital Twin Pattern Cards:\n\n"
-        + json.dumps(payload, indent=2, ensure_ascii=False)
-    )
+        compact = {"id": rule.get("id"), "citation": (rule.get("source") or {}).get("citation")}
+        compact |= {k: rule.get(k) for k in (
+            "classification", "applicability", "requirements", "requirementExpression", "exceptions")}
+        compact["ambiguities"] = (rule.get("review") or {}).get("ambiguities")
+    definitions = [{"term": d.term, "citation": d.citation, "text": d.text} for d in bundle.triagedRule.attachedDefinitions]
+    payload = {"rule": {k: v for k, v in compact.items() if v not in (None, [], {})}, "definitions": definitions}
+    return "The rule:\n\n" + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 class ConverseClient(Protocol):
@@ -355,11 +233,12 @@ class ConverseClient(Protocol):
         max_tokens: int | None = None,
         temperature: float | None = None,
         history: list[tuple[str, str]] | None = None,
+        cache_until: int | None = None,
     ) -> Any: ...
 
 
 class ShaclGenerator(Protocol):
-    """Stage 4 generator interface."""
+    """Stage 4 generator interface. A generator may have a `version` (str): shapes of another version are not reused."""
 
     def generate(
         self,
@@ -370,19 +249,45 @@ class ShaclGenerator(Protocol):
     ) -> GeneratedShapeResult: ...
 
 
+class _Conversation:
+    """The requests for one rule, with their token counts."""
+
+    def __init__(self, client: ConverseClient, max_tokens: int, temperature: float) -> None:
+        self._client, self._max_tokens, self._temperature = client, max_tokens, temperature
+        self.history: list[tuple[str, str]] = []
+        self.input_tokens = self.output_tokens = 0
+
+    def ask(self, system: str, user: str, *, remember: bool) -> str:
+        """One request. `remember`: part of the running conversation about the shape, not a question on its own."""
+        response = self._client.converse(
+            system, user, max_tokens=self._max_tokens, temperature=self._temperature,
+            history=(self.history or None) if remember else None, cache_until=len(system))
+        self.input_tokens += int(getattr(response, "input_tokens", 0) or 0)
+        self.output_tokens += int(getattr(response, "output_tokens", 0) or 0)
+        text = str(getattr(response, "text", ""))
+        if remember:
+            self.history += [("user", user), ("assistant", text)]
+        return text
+
+
 class BedrockShaclGenerator:
-    """AWS Bedrock SHACL generator with 4-step Technical Gate & bounded self-repair loop."""
+    """Writes the shape of a rule with a language model (see the module text). `use_examples=False` leaves out step 4."""
 
     def __init__(
         self,
         client: ConverseClient,
         *,
-        max_tokens: int = 2048,
+        max_tokens: int = 5000,
         temperature: float = 0.0,
+        use_examples: bool = True,
     ) -> None:
         self._client = client
         self._max_tokens = max_tokens
         self._temperature = temperature
+        self._use_examples = use_examples
+        self._catalog: tuple[Graph, TwinCatalog] | None = None
+        model = getattr(getattr(client, "config", None), "model_id", "")
+        self.version = hashlib.sha256("\n".join((*_PROMPTS, str(model), str(use_examples))).encode("utf-8")).hexdigest()[:16]
 
     def generate(
         self,
@@ -391,137 +296,122 @@ class BedrockShaclGenerator:
         *,
         max_retries: int = 2,
     ) -> GeneratedShapeResult:
-        if not bundle.matches:
-            return GeneratedShapeResult(
-                success=False,
-                checkable=False,
-                attempts=0,
-                error="Hybrid RAG Scout found 0 candidate Pattern Cards in this Twin for the rule.",
-            )
+        """`max_retries`: how often an unusable answer (no JSON, a shape that fails the gate) may be repaired."""
+        talk = _Conversation(self._client, self._max_tokens, self._temperature)
+        rule = build_shacl_user_prompt(bundle)
+        logs: list[dict[str, Any]] = []
 
-        initial_prompt = build_shacl_user_prompt(bundle)
-        history: list[tuple[str, str]] = []
-        current_prompt = initial_prompt
-        total_in = 0
-        total_out = 0
-        attempt_logs: list[dict[str, Any]] = []
+        def result(**fields: Any) -> GeneratedShapeResult:
+            return GeneratedShapeResult(attempts=len(talk.history) // 2, inputTokens=talk.input_tokens,
+                                        outputTokens=talk.output_tokens, attemptLogs=logs, **fields)
+
+        try:
+            data_graph = with_exact_numbers(data_graph)
+            catalog = self._catalog_of(data_graph)
+            catalog_text = "\n\nCATALOGUE OF THE TWIN\n\n" + self._shown(catalog, rule, talk, logs)
+        except Exception as exc:
+            return result(success=False, error=f"The classes of the twin could not be selected: {exc}")
+
+        best: tuple[int, dict[str, Any], TechnicalGateResult] | None = None  # open disagreements, answer, gate
         last_gate: TechnicalGateResult | None = None
-        last_error: str | None = None
-
-        for attempt in range(1, max_retries + 2):
+        error: str | None = None
+        examples: list[Example] | None = None
+        settled: set[int] = set()
+        repairs, rounds, prompt = max_retries, CORRECTION_ROUNDS, rule
+        while True:
             try:
-                resp = self._client.converse(
-                    SHACL_SYSTEM_PROMPT,
-                    current_prompt,
-                    max_tokens=self._max_tokens,
-                    temperature=self._temperature,
-                    history=history or None,
-                )
+                answer = _extract_json_object(talk.ask(SHACL_SYSTEM_PROMPT + catalog_text, prompt, remember=True))
+            except ValueError as exc:  # json.JSONDecodeError is one
+                error = f"JSON parse error: {exc}"
+                logs.append({"stage": "json_parse", "error": error})
+                prompt = f"Your answer was not valid JSON ({exc}). Answer with the JSON object only."
             except Exception as exc:
-                last_error = f"LLM call failed on attempt {attempt}: {exc}"
-                attempt_logs.append({"attempt": attempt, "stage": "llm_call", "error": last_error})
+                error = f"LLM call failed: {exc}"
+                logs.append({"stage": "llm_call", "error": error})
                 break
+            else:
+                if "decisions" in answer:
+                    decisions = [d for d in answer["decisions"] or [] if isinstance(d, dict)]
+                    logs.append({"stage": "decisions", "decisions": decisions})
+                    decided = {int(d["example"]) for d in decisions if d.get("right") == "shape" and str(d.get("example")).isdigit()}
+                    if best is not None and not answer.get("shaclTurtle") and answer.get("checkable") is not False:
+                        break  # every example was wrong, or the shape cannot be improved
+                    settled |= decided
+                if answer.get("checkable") is False:
+                    reason = str(answer.get("reasoning") or "").strip()
+                    logs.append({"stage": "not_checkable", "reasoning": reason})
+                    return result(success=False, checkable=False, reasoning=reason or None,
+                                  error=reason or "The Digital Twin lacks the data this rule needs.")
+                turtle = str(answer.get("shaclTurtle") or "").strip()
+                last_gate = run_technical_gate(data_graph, turtle) if turtle else TechnicalGateResult(
+                    passed=False, syntaxValid=False, metaShaclValid=False, errors=["shaclTurtle is empty"])
+                logs.append({"stage": "technical_gate", "passed": last_gate.passed, "targetCount": last_gate.targetCount,
+                             "errors": last_gate.errors, "reasoning": answer.get("reasoning")})
+                if last_gate.passed:
+                    if examples is None:
+                        examples = self._examples(data_graph, answer, catalog_text, rule, talk, logs)
+                    results = run_examples(turtle, examples, catalog.prefixes) if examples else []
+                    open_cases = disagreements(examples, results, settled)
+                    logs.append(log_entry(examples, results))
+                    if best is None or len(open_cases) <= best[0]:
+                        best = (len(open_cases), answer, last_gate)
+                    if not open_cases or rounds == 0:
+                        break
+                    rounds -= 1
+                    prompt = disagreement_prompt(open_cases)
+                    continue
+                error = "; ".join(last_gate.errors)
+                prompt = ("The shape failed the technical check:\n- " + "\n- ".join(last_gate.errors)
+                          + "\nAnswer with the complete corrected JSON object with all keys of the first answer.")
+            if repairs == 0:
+                break
+            repairs -= 1
 
-            raw_text = str(getattr(resp, "text", ""))
-            total_in += int(getattr(resp, "input_tokens", 0) or 0)
-            total_out += int(getattr(resp, "output_tokens", 0) or 0)
-
-            try:
-                parsed = _extract_json_object(raw_text)
-            except Exception as exc:
-                last_error = f"JSON parse error: {exc}"
-                attempt_logs.append({"attempt": attempt, "stage": "json_parse", "error": last_error})
-                history.append(("user", current_prompt))
-                history.append(("assistant", raw_text))
-                current_prompt = (
-                    f"Your previous answer was not valid JSON ({exc}). "
-                    "Return ONLY the raw JSON object with keys checkable, reasoning, requiredPaths, unitCheck, shaclTurtle."
-                )
-                continue
-
-            checkable = bool(parsed.get("checkable", True))
-            reasoning = str(parsed.get("reasoning") or "").strip() or None
-            unit_check = str(parsed.get("unitCheck") or "").strip() or None
-            req_paths = [str(p) for p in (parsed.get("requiredPaths") or []) if isinstance(p, str)]
-            shacl_ttl = str(parsed.get("shaclTurtle") or "").strip()
-
-            if not checkable:
-                attempt_logs.append({"attempt": attempt, "stage": "not_checkable", "reasoning": reasoning})
-                return GeneratedShapeResult(
-                    success=False,
-                    checkable=False,
-                    reasoning=reasoning,
-                    unitCheck=unit_check,
-                    attempts=attempt,
-                    inputTokens=total_in,
-                    outputTokens=total_out,
-                    attemptLogs=attempt_logs,
-                    error=reasoning or "LLM determined the Digital Twin lacks required properties for this rule.",
-                )
-
-            if not shacl_ttl:
-                last_error = "Model returned checkable=true but an empty shaclTurtle."
-                attempt_logs.append({"attempt": attempt, "stage": "empty_shacl", "error": last_error})
-                history.append(("user", current_prompt))
-                history.append(("assistant", raw_text))
-                current_prompt = (
-                    "You returned checkable=true with an empty shaclTurtle. "
-                    "Either provide a complete valid Turtle SHACL shape or set checkable=false."
-                )
-                continue
-
-            gate = run_technical_gate(data_graph, shacl_ttl)
-            last_gate = gate
-            attempt_logs.append(
-                {
-                    "attempt": attempt,
-                    "stage": "technical_gate",
-                    "passed": gate.passed,
-                    "targetCount": gate.targetCount,
-                    "errors": gate.errors,
-                    "reasoning": reasoning,
-                }
-            )
-
-            if gate.passed:
-                filtered_paths = _filter_used_required_paths(shacl_ttl, bundle.candidatePaths)
-                # Also filter LLM-provided requiredPaths to entries that exist in Twin's candidatePaths when possible.
-                valid_set = set(bundle.candidatePaths)
-                normalized_req = [p for p in req_paths if p in valid_set]
-                return GeneratedShapeResult(
-                    success=True,
-                    checkable=True,
-                    shaclTurtle=shacl_ttl,
-                    requiredPaths=normalized_req or filtered_paths,
-                    reasoning=reasoning,
-                    unitCheck=unit_check,
-                    attempts=attempt,
-                    inputTokens=total_in,
-                    outputTokens=total_out,
-                    gateResult=gate,
-                    attemptLogs=attempt_logs,
-                )
-
-            last_error = "; ".join(gate.errors)
-            history.append(("user", current_prompt))
-            history.append(("assistant", raw_text))
-            current_prompt = (
-                "The generated SHACL shape failed automated verification:\n"
-                + "\n".join(f"- {e}" for e in gate.errors)
-                + "\n\nFix the SHACL shape using ONLY exact IRIs/predicates from the provided sample triples, "
-                "or set checkable=false if the Twin does not contain the needed properties. Return ONLY the JSON object."
-            )
-
-        return GeneratedShapeResult(
-            success=False,
-            checkable=True,
-            attempts=len(attempt_logs),
-            inputTokens=total_in,
-            outputTokens=total_out,
-            gateResult=last_gate,
-            attemptLogs=attempt_logs,
-            error=last_error or "SHACL generation failed after maximum retries.",
+        if best is None:
+            return result(success=False, gateResult=last_gate, error=error or "SHACL generation failed after maximum retries.")
+        _, answer, gate = best
+        facts = [f for f in answer.get("facts") or [] if isinstance(f, dict)]
+        return result(
+            success=True,
+            shaclTurtle=str(answer["shaclTurtle"]).strip(),
+            requiredPaths=[p for p in answer.get("requiredPaths") or [] if isinstance(p, str)],
+            reasoning=str(answer.get("reasoning") or "").strip() or None,
+            unitCheck="; ".join(f"{f.get('rule')}: {f.get('calculation')}" for f in facts if f.get("calculation")) or None,
+            gateResult=gate,
         )
+
+    def _catalog_of(self, data_graph: Graph) -> TwinCatalog:
+        """The rules of one run ask for the same twin."""
+        if self._catalog is None or self._catalog[0] is not data_graph:
+            self._catalog = (data_graph, build_twin_catalog(data_graph))
+        return self._catalog[1]
+
+    def _shown(self, catalog: TwinCatalog, rule: str, talk: _Conversation, logs: list[dict[str, Any]]) -> str:
+        """The catalogue, or the part of a very large one that the model selects for the rule."""
+        whole = catalog.text()
+        if len(whole) <= MAX_CATALOG_CHARS:
+            return whole
+        listed = catalog.overview()
+        answer = _extract_json_object(talk.ask(SELECT_SYSTEM_PROMPT + "\n\n" + listed, rule, remember=False))
+        chosen = {catalog.classes[n - 1].key for n in answer.get("classes") or []
+                  if isinstance(n, int) and 0 < n <= len(catalog.classes)}
+        logs.append({"stage": "class_selection", "classes": sorted(chosen), "of": len(catalog.classes)})
+        return catalog.text(chosen)[:MAX_CATALOG_CHARS]
+
+    def _examples(self, data_graph: Graph, answer: dict[str, Any], catalog_text: str, rule: str, talk: _Conversation,
+                  logs: list[dict[str, Any]]) -> list[Example]:
+        """Without examples the shape is used as it is: they only improve it."""
+        if not self._use_examples:
+            return []
+        try:
+            missing = "; ".join(not_recorded(answer)) or "nothing known"
+            kinds = ", ".join(target_classes(data_graph, answer["shaclTurtle"])) or "the objects of the rule"
+            return read_examples(_extract_json_object(talk.ask(
+                EXAMPLES_SYSTEM_PROMPT + catalog_text, f"{rule}\n\nThe check looks at objects of: {kinds}\nNot recorded in the twin: {missing}", remember=False)))
+        except Exception as exc:
+            logger.warning("no test examples for a generated shape: %s", exc)
+            logs.append({"stage": "examples", "error": str(exc)})
+            return []
 
 
 class UnconfiguredShaclGenerator:
