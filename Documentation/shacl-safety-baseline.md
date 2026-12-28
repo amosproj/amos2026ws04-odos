@@ -14,7 +14,9 @@ it, and there is no endpoint or page for that, so **runs of the application give
 
 | Shape | pySHACL reports | Data complete | Status | Shown as |
 |---|---|---|---|---|
-| verified | violation | any | `fail` | Non-compliant |
+| verified | violation shown by recorded values | any | `fail` | Non-compliant |
+| verified, with a condition the twin does not record | violation | any | `needs_data`, `unverifiedViolation` | Possible violation |
+| any | violation that rests only on a value that is not recorded | no | `needs_data` | Needs review |
 | verified | none | yes | `pass` | Compliant |
 | verified | none | no | `needs_data` | Needs review |
 | not verified | violation | any | `needs_data`, `unverifiedViolation` | Possible violation |
@@ -34,6 +36,8 @@ it, and there is no endpoint or page for that, so **runs of the application give
   (`shape_safety.py`); rdflib's `SERVICE` and graph loading are switched off in the process as well.
 
 ## Measured effect
+
+Measured before missing values and unrecorded conditions were told apart from violations (the two rows added above).
 
 The 386 object and rule verdicts of the audit with a hand-verified expectation (220 `pass`, 89 `fail`, 77 undecided or not
 applicable), replayed without model calls. "All verified" treats every shape as verified, including the deliberately wrong ones.
@@ -55,6 +59,7 @@ applicable), replayed without model calls. "All verified" treats every shape as 
 ## Known limits
 
 - An approved shape with a wrong limit, unit, property or target still gives a wrong verdict.
-- A value guarded with `bound()` in the query is not reported as missing.
+- Only literals count as values. A missing status that the twin records as an IRI is treated like a missing link, so a shape can report it as a violation.
+- A property that leads to no object anywhere in the twin counts as not recorded. If a twin has no emergency stop at all, the result is "undecided", not a violation.
 - pySHACL and target queries have a time limit in the gate, not in the final run on the twin.
 - The shape cache of the application is kept in memory: a restart forgets it, including rejected shapes.
