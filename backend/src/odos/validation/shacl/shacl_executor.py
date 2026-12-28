@@ -19,6 +19,7 @@ import pyshacl
 from pyshacl.helper.sparql_query_helper import SPARQLQueryHelper
 from rdflib import Graph, Namespace, RDF, URIRef, Variable
 
+from odos.validation.shacl.sparql_semantics import shape_with_exact_numbers, with_exact_numbers
 from odos.validation.shacl.completeness import Completeness, check_completeness
 from odos.validation.shacl.shape_safety import refused_constructs
 from odos.validation.shared.models import (
@@ -215,6 +216,7 @@ def execute_shacl_for_rule(
             )
         ]
 
+    data_graph, shape_graph = with_exact_numbers(data_graph), shape_with_exact_numbers(shape_graph)
     try:
         target_iris = find_shape_targets(data_graph, shape_graph)
     except TargetQueryError as exc:
