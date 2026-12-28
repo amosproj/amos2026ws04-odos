@@ -200,7 +200,7 @@ flowchart TD
    - Emit `ValidationFinding` records linking:
      - **Legal provenance:** `rule.id`, `rule.source.citation`, `pdfPages`, `elementIds`,
      - **BIM/Twin provenance:** `focusNodeIri`, `observed` literal value, `expected` threshold.
-   - If `conforms == True` AND `target_count > 0` → emit `"pass"` finding with verified target count; if `conforms == False` → emit `"fail"` findings per violating entity; if `target_count == 0` → emit `"needs_data"` explaining no matching Twin entities were found.
+   - If `conforms == True` AND `target_count > 0` → emit `"pass"` only when a named person approved the shape (`CachedShape.verified`) and `completeness.py` found nothing left open: every target had the values the shape reads, no comparison ended in an error, and every constraint was evaluated. Otherwise emit `"needs_data"` with the reasons in `provenance.undecidedReasons`, the undecided objects and the number of evaluated targets. A failed execution is `"needs_data"` for that rule only; if `conforms == False` → emit `"fail"` findings per violating entity; if `target_count == 0` → emit `"needs_data"` explaining no matching Twin entities were found.
 
 ---
 
@@ -285,3 +285,5 @@ flowchart TD
 | **Prompt bloat from 3D BIM WKT polygon strings** | `_extract_sample_turtle` truncates giant literals (`> 120` chars) and prioritizes structural/numeric predicates first. | Slashed `Duplex_LBD.ttl` prompt input tokens by **69%** (`38,417 → 11,982` tokens). |
 | **Non-SHACL qualitative clauses & SHACL retry failures** | Automatic two-route `BedrockRuleEvaluator` (`qualitative_review` + `shacl_fallback`) grounded in extracted entity evidence tables + 0-token short-circuit when Twin has no matching properties. | `MBO § 3` short-circuited cleanly at `0` tokens (`insufficient_evidence`); `MBO § 6` honestly returned `checkable=false`. |
 | **Caching stale building values** | Strict separation: `shape_cache` stores only SHACL logic + path signatures; `pySHACL` always executes against 100% of the live uploaded Twin graph. | Same cached shape flips verdict from `fail` (`0.89 m`) to `pass` (`0.95 m`) on Twin v2. |
+| **Unreviewed shape reads as compliance** | The Technical Gate cannot see whether a shape means what the rule means. Generated shapes are stored as `pending_review`; they run, are reused and report violations, but never a `pass`. There is no HTTP endpoint for the approval yet, so runs of the API report `needs_data` instead. | `test_safety_baseline.py` |
+| **Generated shape sends network requests** | `shape_safety.py` refuses `SERVICE`, `FROM` and every SHACL term outside an allow list before anything of the shape runs (gate and executor); rdflib's `SERVICE` and graph loading are also switched off in the process. | A local HTTP server receives no request. |
