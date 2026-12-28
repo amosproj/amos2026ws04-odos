@@ -75,7 +75,7 @@ class _StubShaclGenerator:
 
 def test_s4_pyshacl_fail_pass_and_anti_vacuous_pass() -> None:
     g_fail, _ = index_twin(FLAT_WINDOW_FAIL_TTL, twin_name="fail.ttl")
-    fail_findings = execute_shacl_for_rule(g_fail, WINDOW_SHACL_TTL, SAMPLE_WINDOW_RULE, cache_status="miss")
+    fail_findings = execute_shacl_for_rule(g_fail, WINDOW_SHACL_TTL, SAMPLE_WINDOW_RULE, cache_status="miss", shape_verified=True)
     assert len(fail_findings) == 1
     assert fail_findings[0].status == "fail"
     assert fail_findings[0].observed == "0.89"
@@ -217,14 +217,14 @@ def test_bedrock_shacl_generator_self_repairs_and_caches_artifacts(tmp_path: Pat
     assert len(fake_client.calls) == 2
     assert fake_client.calls[1]["history_len"] == 2
     assert rep1.summary.llmGenerated == 1
-    assert rep1.summary.failed == 1
-    assert rep1.findings[0].status == "fail"
+    assert (rep1.summary.failed, rep1.summary.unverifiedViolations) == (0, 1)  # reported, but the shape is not verified
+    assert rep1.findings[0].status == "needs_data" and rep1.findings[0].observed == "0.89"
     assert (out_dir / "validation_report.json").is_file()
     assert (out_dir / "run_log.json").is_file()
     assert (out_dir / "twin_index.json").is_file()
     assert (out_dir / "generated_shapes" / "mbo-par-37-abs-5.ttl").is_file()
 
-    # Run 2 on fixed building v2: hits the cache directly with 0 LLM calls, but nobody has approved the shape: no pass.
+    # Run 2 on fixed building v2: hits the cache directly with 0 LLM calls, but the shape is not verified: no pass.
     rep2 = run_validation_pipeline(
         FLAT_WINDOW_PASS_WITH_SOLAR_TTL,
         [SAMPLE_WINDOW_RULE],

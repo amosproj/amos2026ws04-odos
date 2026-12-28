@@ -26,7 +26,7 @@ import pyshacl
 from rdflib import Graph, Namespace
 
 from odos.validation.shacl.models import GeneratedShapeResult, TechnicalGateResult
-from odos.validation.shacl.shacl_executor import count_shape_targets
+from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets
 from odos.validation.shacl.shape_safety import refused_constructs
 from odos.validation.shared.models import RuleScoutBundle
 from odos.validation.shared.triage_scout import is_rule_v3
@@ -207,8 +207,12 @@ def run_technical_gate(
         errors.append(f"Gate 2 (Meta-SHACL invalid): {exc}")
 
     # Gate 3: Anti-vacuous-pass target check
-    target_count = count_shape_targets(data_graph, shape_graph)
-    if target_count == 0:
+    target_count = 0
+    try:
+        target_count = count_shape_targets(data_graph, shape_graph)
+    except TargetQueryError as exc:
+        errors.append(f"Gate 3 (Target query failed): {exc}")
+    if target_count == 0 and not any(e.startswith("Gate 3") for e in errors):
         errors.append(
             "Gate 3 (Anti-vacuous-pass): SHACL shape matched 0 target entities in the Twin graph. "
             "Check sh:targetClass / sh:target SPARQL against the exact IRIs in the sample triples."

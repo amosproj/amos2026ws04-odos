@@ -6,7 +6,7 @@ violation" becomes a `pass` only when every target had the data the shape reads.
 
 The check leans towards "undecided": it may leave an object open that a person would accept, but it does not decide
 anything itself. It knows nothing about the meaning of the rule. A complete run of a wrong shape is still wrong, which is
-why the shape also needs a person's approval (`CachedShape.verified`).
+why the shape itself has to be verified as well (`CachedShape.verified`).
 
 * Core constraints: the shapes run again with `sh:minCount 1` on every property. An object that only fails there has no
   value. The alternatives of `sh:or` keep their meaning.

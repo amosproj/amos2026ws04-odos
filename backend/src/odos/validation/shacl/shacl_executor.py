@@ -4,18 +4,20 @@ Executes SHACL / SHACL-SPARQL shapes against 100% of the unmodified Digital Twin
 `rdflib.Graph` (never cached entity values) and emits `ValidationReport` JSON
 aligned with `frontend/src/demo/RuleValidationResults.tsx`.
 
-A run without violations is a `pass` only when a person approved the shape, pySHACL
-completed, and every target had the data the shape reads (`completeness`). Everything
-else is `needs_data` with the reasons in the provenance. Violations are always reported.
+Only a verified shape (`CachedShape.verified`) gives a verdict: `fail` for a violation, and
+`pass` when pySHACL completed without one and every target had the data the shape reads
+(`completeness`). Everything else is `needs_data` with the reasons in the provenance. The
+violations an unverified shape reports are kept as such (`unverifiedViolation`).
 """
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pyshacl
-from rdflib import Graph, Namespace, RDF, URIRef
-from rdflib.query import ResultRow
+from pyshacl.helper.sparql_query_helper import SPARQLQueryHelper
+from rdflib import Graph, Namespace, RDF, URIRef, Variable
 
 from odos.validation.shacl.completeness import Completeness, check_completeness
 from odos.validation.shacl.shape_safety import refused_constructs
@@ -30,6 +32,12 @@ from odos.validation.shared.report import extract_rule_provenance
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
 MAX_LISTED_ENTITIES = 500
+SHAPE_FAILURES: frozenset[UndecidedReason] = frozenset({"refused_shape", "execution_failed", "target_query_failed"})
+"""Reasons that lie in the shape itself: running it again gives nothing, so it must not be reused."""
+
+
+class TargetQueryError(Exception):
+    """The target query of a shape failed, so it is unknown which objects the shape is about."""
 
 
 def _format_v3_arg(arg: Any) -> str:
@@ -85,7 +93,7 @@ def _expected_summary(rule: dict[str, Any]) -> str | None:
 
 
 def find_shape_targets(data_graph: Graph, shape_graph: Graph) -> list[str]:
-    """Return sorted distinct focus-node IRIs matched by a SHACL shape graph."""
+    """Return sorted distinct focus-node IRIs matched by a SHACL shape graph. Raises `TargetQueryError`."""
     matched: set[str] = set()
 
     for _, _, target_cls in shape_graph.triples((None, SH.targetClass, None)):
@@ -107,14 +115,26 @@ def find_shape_targets(data_graph: Graph, shape_graph: Graph) -> list[str]:
     # Support SHACL-AF SPARQLTarget (`sh:target [ a sh:SPARQLTarget ; sh:select "..." ]`).
     for _, _, target_bnode in shape_graph.triples((None, SH.target, None)):
         for _, _, select_q in shape_graph.triples((target_bnode, SH.select, None)):
-            try:
-                for row in data_graph.query(str(select_q)):
-                    if isinstance(row, (tuple, ResultRow)) and len(row) > 0:
-                        matched.add(str(row[0]))
-            except Exception:
-                continue
+            matched |= _query_targets(data_graph, shape_graph, target_bnode, str(select_q))
 
     return sorted(matched)
+
+
+def _query_targets(data_graph: Graph, shape_graph: Graph, target: Any, select: str) -> set[str]:
+    """The objects of one `sh:SPARQLTarget`, with the prefixes it declares, as pySHACL runs it."""
+    try:
+        helper = SPARQLQueryHelper(SimpleNamespace(sg=SimpleNamespace(graph=shape_graph)), target, select)
+        helper.collect_prefixes()
+        result = data_graph.query(helper.apply_prefixes(select))
+        this = Variable("this")
+        if this not in (result.vars or []):
+            raise ValueError("the query does not return ?this")
+        found = [row.get(this) for row in result.bindings]
+    except Exception as exc:
+        raise TargetQueryError(f"{type(exc).__name__}: {exc}") from exc
+    if None in found:
+        raise TargetQueryError("the query returns rows without ?this")
+    return {str(node) for node in found}
 
 
 def count_shape_targets(data_graph: Graph, shape_graph: Graph) -> int:
@@ -149,8 +169,8 @@ def execute_shacl_for_rule(
 ) -> list[ValidationFinding]:
     """Run `pyshacl.validate` on the full Twin graph for one rule and return dual-provenance findings.
 
-    Never raises for a bad shape: one rule must not end the run of the others. `shape_verified`: a person approved the
-    shape (`CachedShape.verified`); without it the best result is `needs_data`."""
+    Never raises for a bad shape: one rule must not end the run of the others. `shape_verified`: see
+    `CachedShape.verified`; without it every result is `needs_data`."""
     rule_id = str(rule.get("id") or "unknown-rule")
     title = str((rule.get("classification") or {}).get("summary") or rule.get("text") or rule.get("title") or rule_id)
     citation, pdf_pages, element_ids = extract_rule_provenance(rule)
@@ -180,7 +200,8 @@ def execute_shacl_for_rule(
     try:
         shape_graph.parse(data=shacl_turtle, format="turtle")
     except Exception as exc:
-        return [finding("parse-error", "needs_data", f"SHACL shape could not be parsed: {exc}", targetCount=0)]
+        return [finding("parse-error", "needs_data", f"SHACL shape could not be parsed: {exc}",
+                        shaclTurtle=shacl_turtle, undecidedReasons=["refused_shape"])]
 
     refused = refused_constructs(shape_graph)
     if refused:
@@ -194,7 +215,19 @@ def execute_shacl_for_rule(
             )
         ]
 
-    target_iris = find_shape_targets(data_graph, shape_graph)
+    try:
+        target_iris = find_shape_targets(data_graph, shape_graph)
+    except TargetQueryError as exc:
+        return [
+            finding(
+                "target-query-failed",
+                "needs_data",
+                f"The target query of the SHACL shape failed, so the rule was not checked: {exc}",
+                shaclTurtle=shacl_turtle,
+                shapeVerified=shape_verified,
+                undecidedReasons=["target_query_failed"],
+            )
+        ]
     target_count = len(target_iris)
     if target_count == 0:
         return [
@@ -237,7 +270,7 @@ def execute_shacl_for_rule(
             )
         ]
 
-    # With violations and an unreviewed shape nothing depends on the check: no object is reported as compliant.
+    # With violations and an unverified shape nothing depends on the check: no object is reported as compliant.
     completeness = check_completeness(data_graph, shape_graph) if conforms or shape_verified else Completeness()
     reasons, open_points = _open_points(completeness, target_count)
     if not shape_verified:
@@ -265,7 +298,7 @@ def execute_shacl_for_rule(
     if conforms:
         explanation = "No violation found, but compliance is not confirmed."
         if not shape_verified:
-            explanation = "No violation found, but compliance is not confirmed: no person has reviewed the generated SHACL shape."
+            explanation = "No violation found, but compliance is not confirmed: the generated SHACL shape has not been verified."
         return [finding("undecided", "needs_data", f"{explanation} {open_points}".strip(), **run_provenance)]
 
     findings: list[ValidationFinding] = []
@@ -283,12 +316,14 @@ def execute_shacl_for_rule(
         findings.append(
             finding(
                 f"{short_focus}-{idx}",
-                "fail",
+                "fail" if shape_verified else "needs_data",
                 str(msg) if msg is not None else "Digital Twin entity violated SHACL constraint.",
                 observed=str(val) if val is not None else None,
                 focusNodeIri=focus_str,
                 resultPath=str(path) if path is not None else None,
-                **(run_provenance if idx == 1 else {"targetCount": target_count}),
+                unverifiedViolation=not shape_verified,
+                **(run_provenance if idx == 1 else {
+                    k: run_provenance[k] for k in ("targetCount", "shapeVerified", "undecidedReasons")}),
             )
         )
     return findings

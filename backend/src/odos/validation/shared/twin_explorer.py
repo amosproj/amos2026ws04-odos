@@ -36,6 +36,15 @@ def _format_obj(graph: Graph, obj: Any) -> str:
     return _short_iri(str(obj))
 
 
+def object_status(checks: list[dict[str, Any]]) -> dict[str, Any]:
+    """The status of a twin object: the most severe of its checks, and whether an unverified shape reported a violation."""
+    found = {c["status"] for c in checks}
+    return {
+        "status": next((s for s in ("fail", "needs_data", "pass") if s in found), "unchecked"),
+        "unverifiedViolation": any(c.get("unverifiedViolation") for c in checks),
+    }
+
+
 def build_twin_explorer_snapshot(
     twin_graph: Graph,
     report_dict: dict[str, Any],
@@ -78,12 +87,13 @@ def build_twin_explorer_snapshot(
                 (status == "needs_data" and not prov.get("undecidedEntityIris"))
                 or bool(reasons & {"unverified_shape", "not_evaluated", "execution_failed", "refused_shape"}),
                 {str(x) for x in prov.get("undecidedEntityIris") or []},
-                "The generated SHACL shape reported no violation here, but no person has reviewed it."
+                "The generated SHACL shape reported no violation here, but it has not been verified."
                 if "unverified_shape" in reasons else "The data of this object did not allow a decision.",
             )
 
         focus_iri = prov.get("focusNodeIri")
-        if status == "fail" and focus_iri:
+        unverified = status == "needs_data" and bool(prov.get("unverifiedViolation"))
+        if (status == "fail" or unverified) and focus_iri:
             iri = str(focus_iri)
             rule_failed_iris.setdefault(rid, set()).add(iri)
             checks_by_entity.setdefault(iri, []).append(
@@ -91,14 +101,15 @@ def build_twin_explorer_snapshot(
                     "ruleId": rid,
                     "title": str(f.get("title") or ""),
                     "citation": f.get("citation"),
-                    "status": "fail",
+                    "status": status,
+                    "unverifiedViolation": unverified,
                     "observed": f.get("observed"),
                     "expected": f.get("expected"),
                     "resultPath": _short_iri(str(prov.get("resultPath"))) if prov.get("resultPath") else None,
                     "explanation": str(f.get("explanation") or ""),
                 }
             )
-            rule_meta[rid]["failCount"] += 1
+            rule_meta[rid]["openCount" if unverified else "failCount"] += 1
 
     # Every matched target entity that did not fail: "pass" only where the run confirmed it, else "needs_data"
     for rid, target_iris in rule_targets.items():
@@ -171,9 +182,6 @@ def build_twin_explorer_snapshot(
 
         props_list.sort(key=lambda x: x["key"])
         checks = checks_by_entity.get(iri, [])
-        has_fail = any(c["status"] == "fail" for c in checks)
-        has_open = any(c["status"] == "needs_data" for c in checks)
-        overall_status = "fail" if has_fail else "needs_data" if has_open else "pass" if checks else "unchecked"
 
         entities.append(
             {
@@ -181,15 +189,15 @@ def build_twin_explorer_snapshot(
                 "shortId": _short_iri(iri),
                 "label": label or _short_iri(iri),
                 "classLabel": primary_class,
-                "status": overall_status,
+                **object_status(checks),
                 "properties": props_list[:80],
                 "ruleChecks": checks,
             }
         )
 
-    # Sort: failed entities first, then undecided, passed, unchecked
+    # Sort: failed entities first, then undecided (possible violations before the others), passed, unchecked
     status_order = {"fail": 0, "needs_data": 1, "pass": 2, "unchecked": 3}
-    entities.sort(key=lambda e: (status_order.get(e["status"], 9), e["classLabel"], e["label"]))
+    entities.sort(key=lambda e: (status_order.get(e["status"], 9), not e["unverifiedViolation"], e["classLabel"], e["label"]))
 
     checked_rules = [
         m for m in rule_meta.values() if m["passCount"] or m["failCount"] or m["openCount"]

@@ -1,7 +1,7 @@
 """Regression tests for the SHACL audit of 2026-12-28 (finding numbers S-xx in the comments).
 
-Two promises: a `pass` is only reported when a reviewed shape was really evaluated on complete data, and a generated shape
-never causes a network request. Each case reproduced the defect on the code before the safety baseline.
+Three promises: a verdict (`pass`, `fail`) needs a verified shape, and a `pass` complete data as well; a generated shape
+never causes a network request; and a shape that cannot be used is never used again. Each case reproduced the defect on the code before the safety baseline.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ def _reasons(finding: ValidationFinding) -> list[str]:
 def test_an_unreviewed_shape_never_passes_but_keeps_what_it_evaluated(shape: str) -> None:
     (finding,) = _run(GOOD, shape, verified=False)
     assert finding.status == "needs_data" and _reasons(finding) == ["unverified_shape"]
-    assert "no person has reviewed" in finding.explanation
+    assert "has not been verified" in finding.explanation
     provenance = finding.provenance
     assert provenance is not None
     assert provenance.targetCount == 1 and provenance.matchedEntityIris == ["http://ex.org/a"]
@@ -80,9 +80,10 @@ def test_an_unreviewed_shape_never_passes_but_keeps_what_it_evaluated(shape: str
 
 
 @pytest.mark.parametrize("verified", [True, False])
-def test_violations_are_reported_whether_or_not_the_shape_was_reviewed(verified: bool) -> None:
+def test_a_violation_is_non_compliance_only_when_the_shape_is_verified(verified: bool) -> None:
     (finding,) = _run(GOOD + LOW, HEIGHT_QUERY, verified=verified)
-    assert finding.status == "fail" and finding.observed == "2.3"
+    assert finding.status == ("fail" if verified else "needs_data") and finding.observed == "2.3"
+    assert finding.provenance is not None and finding.provenance.unverifiedViolation is not verified
     assert finding.provenance is not None and finding.provenance.focusNodeIri == "http://ex.org/b"
     assert finding.provenance.shapeVerified is verified
 
@@ -232,7 +233,7 @@ def test_one_failing_shape_does_not_end_the_run_of_the_other_rules() -> None:
     rules = [{**RULE, "id": "r-1"}, {**RULE, "id": "r-2"}]
     generator = _Generator({"r-1": FAILING, "r-2": _core()})
     report = run_validation_pipeline((PREFIXES + GOOD + LOW).encode(), rules, cache=cache, generator=generator)
-    assert {f.ruleId: f.status for f in report.findings} == {"r-1": "needs_data", "r-2": "fail"}
+    assert {f.ruleId: f.observed for f in report.findings} == {"r-1": None, "r-2": "2.3"}
 
 
 # ── network access (S-10) and terms that are not evaluated (S-22) ────────────────────────────────────────────────────
@@ -323,7 +324,7 @@ def test_terms_that_would_be_ignored_or_change_the_data_are_refused(extra: str, 
     (False, GOOD, {"a": "needs_data"}),
     (True, GOOD + NO_VALUE, {"a": "pass", "b": "needs_data"}),
     (True, GOOD + LOW + " ex:c a ex:Room .", {"a": "pass", "b": "fail", "c": "needs_data"}),
-    (False, GOOD + LOW, {"a": "needs_data", "b": "fail"}),
+    (False, GOOD + LOW, {"a": "needs_data", "b": "needs_data"}),
 ])
 def test_the_explorer_shows_an_object_as_compliant_only_when_the_run_confirmed_it(
     verified: bool, twin: str, expected: dict[str, str]
@@ -331,6 +332,43 @@ def test_the_explorer_shows_an_object_as_compliant_only_when_the_run_confirmed_i
     findings = [f.model_dump(by_alias=True) for f in _run(twin, _core(), verified=verified)]
     snapshot = build_twin_explorer_snapshot(_graph(twin), {"findings": findings})
     assert {e["shortId"]: e["status"] for e in snapshot["entities"] if e["ruleChecks"]} == expected
+    assert {e["shortId"] for e in snapshot["entities"] if e["unverifiedViolation"]} == ({"b"} if LOW in twin and not verified else set())
     (rule,) = snapshot["checkedRules"]
     assert (rule["passCount"], rule["failCount"], rule["openCount"]) == tuple(
         list(expected.values()).count(s) for s in ("pass", "fail", "needs_data"))
+
+
+# ── target queries that fail ─────────────────────────────────────────────────────────────────────────────────────────
+
+ROOMS = "SELECT ?this WHERE { ?this a <http://ex.org/Room> }"
+BROKEN_TARGETS = {
+    "unknown prefix": "SELECT ?this WHERE { ?this a nowhere:Room }",
+    "without this": "SELECT ?room WHERE { ?room a <http://ex.org/Room> }",
+}
+
+
+@pytest.mark.parametrize("verified", [True, False])
+@pytest.mark.parametrize("case", BROKEN_TARGETS)
+def test_a_failed_target_query_is_named_and_not_taken_for_no_targets(case: str, verified: bool) -> None:
+    shape = _sparql_target(BROKEN_TARGETS[case])
+    (finding,) = _run(GOOD, shape, verified=verified)
+    assert finding.status == "needs_data" and _reasons(finding) == ["target_query_failed"]
+    assert "target query" in finding.explanation and "matched 0" not in finding.explanation
+    gate = run_technical_gate(_graph(GOOD), shape)
+    (error,) = [e for e in gate.errors if e.startswith("Gate 3")]
+    assert not gate.passed and "Target query failed" in error
+
+
+def test_one_failed_target_query_leaves_the_whole_rule_open() -> None:
+    """The class target alone would have found a conforming object, and the rule would have passed on part of its objects."""
+    shape = _sparql_target(BROKEN_TARGETS["unknown prefix"]).replace("a sh:NodeShape ;", "a sh:NodeShape ; sh:targetClass ex:Room ;", 1)
+    (finding,) = _run(GOOD, shape)
+    assert finding.status == "needs_data" and _reasons(finding) == ["target_query_failed"]
+
+
+def test_a_target_query_with_declared_prefixes_works() -> None:
+    declared = ('ex:P a <http://www.w3.org/2002/07/owl#Ontology> ; '
+                'sh:declare [ sh:prefix "room" ; sh:namespace "http://ex.org/"^^xsd:anyURI ] .')
+    shape = _sparql_target("SELECT ?this WHERE { ?this a room:Room }").replace("a sh:SPARQLTarget ;", "a sh:SPARQLTarget ; sh:prefixes ex:P ;", 1)
+    assert [f.status for f in _run(GOOD, f"{shape} {declared}")] == ["pass"]
+    assert [f.status for f in _run(GOOD + LOW, _sparql_target(ROOMS))] == ["fail"]

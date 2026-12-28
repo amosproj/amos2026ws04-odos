@@ -222,7 +222,7 @@ odos:StairWidthShape a sh:NodeShape ;
         cache=cache, generator=gen, evaluator=ev, run_unreviewed_shapes=True,
     )
     assert rep1.summary.totalRules == 2
-    assert rep1.summary.passed == 0  # no violation, but nobody has approved the generated shape
+    assert rep1.summary.passed == 0  # no violation, but the generated shape is not verified
     assert rep1.summary.needsData == 2
     assert rep1.summary.llmGenerated == 1
     assert rep1.summary.cacheHits == 0
@@ -235,10 +235,9 @@ odos:StairWidthShape a sh:NodeShape ;
         twin_fail, ruleset, twin_name="stair_fail.json", rule_source_name="v3.rules.json",
         cache=cache, generator=gen, evaluator=ev, run_unreviewed_shapes=True,
     )
-    assert rep2.summary.failed == 1
-    assert rep2.summary.needsData == 1
+    assert (rep2.summary.failed, rep2.summary.needsData, rep2.summary.unverifiedViolations) == (0, 2, 1)
     assert rep2.summary.cacheHits == 1
     assert rep2.summary.llmGenerated == 0
     w2 = next(f for f in rep2.findings if f.ruleId == "r-v3-width")
-    assert w2.status == "fail"
-    assert w2.provenance is not None and w2.provenance.cacheStatus == "exact_hit"
+    assert w2.status == "needs_data"
+    assert w2.provenance is not None and w2.provenance.unverifiedViolation and w2.provenance.cacheStatus == "exact_hit"

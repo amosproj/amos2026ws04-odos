@@ -29,7 +29,9 @@ class CachedShape(BaseModel):
 
     @property
     def verified(self) -> bool:
-        """A named person approved the shape. The Technical Gate alone never verifies one: it cannot see the rule."""
+        """Whether a result of this shape may count as a verdict. The Technical Gate alone never verifies a shape: it cannot
+        see the rule. Temporary baseline: today only the approval of a named person counts. An automatic semantic
+        verification is meant to take over here; nothing else in the pipeline asks for a person."""
         return self.reviewStatus == "approved" and bool(self.reviewer and self.reviewer.strip())
 
 

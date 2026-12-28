@@ -15,8 +15,9 @@ TriageCategory = Literal["shacl_candidate", "qualitative_review", "skip"]
 CacheStatus = Literal["exact_hit", "near_match", "miss"]
 ValidationStatus = Literal["pass", "fail", "needs_data", "not_applicable"]
 UndecidedReason = Literal[
-    "unverified_shape", "missing_value", "unusable_value", "not_evaluated", "refused_shape", "execution_failed"]
-"""Why a SHACL run without violations is no `pass` (see `shacl.shacl_executor`)."""
+    "unverified_shape", "missing_value", "unusable_value", "not_evaluated",
+    "refused_shape", "execution_failed", "target_query_failed"]
+"""Why a SHACL run gave no verdict (see `shacl.shacl_executor`)."""
 
 
 class PropertyPathSummary(BaseModel):
@@ -102,7 +103,8 @@ class FindingProvenance(BaseModel):
     targetCount: int | None = None
     matchedEntityIris: list[str] = Field(default_factory=list)
     shaclTurtle: str | None = None
-    shapeVerified: bool | None = None  # a person approved the shape; None: no shape was run
+    shapeVerified: bool | None = None  # `CachedShape.verified` when the shape ran; None: no shape was run
+    unverifiedViolation: bool = False  # an unverified shape reported a violation: a hint to check, not non-compliance
     undecidedReasons: list[UndecidedReason] = Field(default_factory=list)
     undecidedEntityIris: list[str] = Field(default_factory=list)  # targets whose data did not allow a decision
 
@@ -132,6 +134,7 @@ class ValidationSummary(BaseModel):
     notApplicable: int = Field(default=0, alias="not_applicable")
     cacheHits: int = 0
     llmGenerated: int = 0
+    unverifiedViolations: int = 0  # of `needs_data`: rules for which an unverified shape reported a violation
 
     model_config = {"populate_by_name": True}
 
