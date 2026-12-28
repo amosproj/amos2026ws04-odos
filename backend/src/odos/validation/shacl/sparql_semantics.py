@@ -8,7 +8,8 @@ the decimal number that a double or float is written as. The literals keep their
 
 **The cast `xsd:date(...)`.** rdflib does not have it and treats the call as an error, which drops the row: a query that
 compared two dates that way never reported anything. It is registered here for dates, date-times and texts that are
-completely one of the two. Anything else is an error, as the standard says, and leaves the object undecided.
+completely one of the two. Anything else is an error, as the standard says, and leaves the object undecided. rdflib also shortens
+typed literals when it loads them (`"2025-03-01+99:99"^^xsd:date` becomes 2025-03-01), so these are read strictly here as well.
 
 **`&&` with an unknown side.** The standard says "unknown and false" is false. rdflib answers with an error if the unknown
 side comes first, and the object disappears from the result. With the standard logic a query may compare an `OPTIONAL` value
@@ -25,13 +26,14 @@ from types import SimpleNamespace
 from typing import Any
 
 from pyshacl.constraints.core.value_constraints import DatatypeConstraintComponent
-from rdflib import Graph, Literal, XSD
+from rdflib import Graph, Literal, XSD, term
 from rdflib.plugins.sparql import operators, parser as sparql_parser
 from rdflib.plugins.sparql.operators import EBV, register_custom_function
 from rdflib.plugins.sparql.sparql import SPARQLError
 
 _BINARY = {XSD.double, XSD.float}
-_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})(T\d{2}:\d{2}:\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?")
+_ZONE = r"(Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))"
+_DATE = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}})(T\d{{2}}:\d{{2}}:\d{{2}}(?:\.\d+)?)?{_ZONE}?", re.ASCII)
 
 
 def _is_inexact(node: Any) -> bool:
@@ -94,11 +96,27 @@ def _cast_number(expr: Any, ctx: Any) -> Any:
     return _exact(operators.default_cast(expr, ctx))
 
 
+def _read_date(text: str) -> date:
+    """The value of an `xsd:date` literal; `ValueError` unless all of the text is a date."""
+    match = _DATE.fullmatch(text.strip())
+    if match is None or match[2]:
+        raise ValueError(f"{text} is not an xsd:date")
+    return date.fromisoformat(match[1])
+
+
+def _read_date_time(text: str) -> datetime:
+    """The value of an `xsd:dateTime` literal; `ValueError` unless all of the text is a date with a time."""
+    match = _DATE.fullmatch(text.strip())
+    if match is None or not match[2]:
+        raise ValueError(f"{text} is not an xsd:dateTime")
+    return datetime.fromisoformat(text.strip())
+
+
 def _to_date(value: Any) -> Literal:
     if not isinstance(value, Literal) or value.language or value.datatype not in (None, XSD.string, XSD.date, XSD.dateTime):
         raise SPARQLError(f"{value!r} cannot be a date")
     match = _DATE.fullmatch(str(value).strip())
-    if match is None:
+    if match is None or value.ill_typed:
         raise SPARQLError(f"{value} is not a date")
     day, time, zone = match.groups()
     try:  # the pattern allows a 13th month and a 25th hour
@@ -131,6 +149,8 @@ def _actual_datatype(component: Any, literal: Any, datatype: Any) -> bool:
 # Process-wide and on purpose: all of it is what the standard says, or an addition to it.
 for _datatype in (XSD.double, XSD.float, XSD.decimal):
     register_custom_function(_datatype, _cast_number, override=True, raw=True)
+term._toPythonMapping[XSD.date] = _read_date  # rdflib's `bind` would also change how Python dates are written
+term._toPythonMapping[XSD.dateTime] = _read_date_time
 register_custom_function(XSD.date, _to_date, override=True)  # type: ignore[arg-type]  # not raw: gets the value
 sparql_parser.ConditionalAndExpression.setEvalFn(_and)
 operators.ConditionalAndExpression = _and  # type: ignore[assignment]  # joins several FILTERs of one group
