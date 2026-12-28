@@ -56,5 +56,5 @@ applicable), replayed without model calls. "All verified" treats every shape as 
 
 - An approved shape with a wrong limit, unit, property or target still gives a wrong verdict.
 - A value guarded with `bound()` in the query is not reported as missing.
-- pySHACL and target queries have no time limit.
+- pySHACL and target queries have a time limit in the gate, not in the final run on the twin.
 - The shape cache of the application is kept in memory: a restart forgets it, including rejected shapes.
