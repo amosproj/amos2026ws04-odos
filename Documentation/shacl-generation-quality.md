@@ -158,13 +158,28 @@ prompts, 30 more only with earlier ones, 7 not at all** (3 of EMC Art. 17 and An
     took this for the forbidden state in three of five measurements with different versions of the prompts, and refused the rule in the other two.
   - MBO § 33(1): refused, because the twin has no usage units. The school as a whole would be one.
   - MBO § 35(3): refused, or checked without noticing that the exit through an unprotected space is not a direct one.
-- **Repeatability with the same prompts was not measured**, because the budget was used up. 18 rules ran twice or more with different versions of the prompts: 15
-  reported the same objects each time. The other 3 are the rules that the changes below are about.
+- **Repeatability**: 21 of the 42 rules ran a second time with the same prompts and temperature 0 ($2.01). See the table below.
 - **The held-out rules above were not repeated with the final prompts.**
+
+| 21 rules, two runs with the same prompts | Result |
+|---|---|
+| As expected | 18 and 17 |
+| The same objects reported | 16 / 21 |
+| The same decision, shape or refusal | 20 / 21 |
+| Every expected violation found in one run found in the other | 27 / 27 |
+| Wrong violations | 4 and 2 |
+
+- Every wrong violation is in one of the 5 rules whose reported objects changed, but the change was not always an error:
+  - Machinery 1.2.4.3 turned around: four machines with "reduces the risk" in the first run, the only one without it in the second. The property does not say what the rule asks for.
+  - EMC Art. 9(4) was right in the first run. In the second its shape reports `true`, `false` and a missing value alike, so that no device can comply. **This is
+    the confusion described below, and it is not fixed completely**: the examples are only corrected if none complies, and here one did, because the rule does not apply to it.
+  - PED 2.10 and EMC Art. 7(3) also reported further objects (pipes, a generating set) whose scope the expected results leave open. MBO § 35(3) got a shape instead of a refusal; the violation is missed either way.
+- One further rule (MBO § 35(2)) named an open condition in the second run only: the same violations, once with and once without the note.
+- So a single run is no reliable statement about a single rule. This is one reason why generated shapes stay unverified.
 
 What the run showed and what was changed:
 
-- **Requirement and condition were mixed up**, in three places. The analysis now says for each fact whether it is the requirement or a condition, and
+- **Requirement and condition were mixed up**, in three places. It still happens, see EMC Art. 9(4) above. The analysis now says for each fact whether it is the requirement or a condition, and
   whether the twin records it, proves a breach of it, only suggests it, or does not have it. The model is asked once more if a shape is written although the
   requirement is not recorded, if a rule is refused although it is, and if a breach only follows from what the twin records. If no example of the independent call
   complies with the rule, because an open condition was taken for a violation, the examples are corrected once.
