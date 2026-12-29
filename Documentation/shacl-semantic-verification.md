@@ -14,7 +14,7 @@ therefore compared with something that is not a model: the logic of the Rule JSO
    catalogue of the twin, not the shape or the examples. It returns paths, and for each whether the twin records the same thing,
    something similar or nothing. Only "the same" is used. Limits, operators, conditions and exceptions come from the Rule JSON, units from the twin.
 2. **Evaluation without a model** (`rule_reading.py`). For each object the rule is fulfilled, violated, possibly violated, not
-   applicable or unknown. Numbers are exact, units are converted, and a missing value stays unknown.
+   applicable or unknown. Numbers are exact, units are converted, and whatever is not recorded stays unknown.
 3. **Comparison** (`shape_verification.py`). Shape and rule must not contradict each other
    - on any object of the twin,
    - on systematically changed twins: values at a limit and just beside it, true and false, linked and not linked, stated and
@@ -24,6 +24,17 @@ therefore compared with something that is not a model: the logic of the Rule JSO
 
 A verified shape is not trusted blindly: in **every** run, also from the cache, each object is compared with the rule again. A
 contradiction makes the shape unverified for that run and is remembered. RUML and its twin mapping are not involved.
+
+### What is not taken for granted
+
+- **A missing relation is not an empty one.** "No emergency stop" is known only if the twin says so. In JSON that is an empty list
+  (`"emergency_stop_devices": []`), which the loader keeps. A machine without the entry stays open, also if other machines have one.
+  A twin in RDF can say it with an empty list `()`; a relation that points to the object can never be recorded as empty. Recorded links count as complete.
+- **A forgotten class.** The reading names the classes the rule is about and those it is unsure about. If another class records what the
+  requirement asks for, its objects are tried as well. One that does not fulfil the rule leaves the rule open: a violation of another object
+  is still reported, but the rule is not Compliant. Objects of a subclass belong to the class.
+- **A malformed or incomplete reading** is refused as a whole, never repaired or skipped. Every condition has to depend on data of the twin, and classes, properties
+  and the texts it filters by have to exist there. A fact without a usable entry is unknown. This is checked in every run, and an error leaves only that rule undecided.
 
 ## What a result says
 
@@ -55,22 +66,25 @@ Non-compliant or Not applicable that contradicts them, for any object.
 
 | Recorded shapes, no new generation | Shapes | Correct | Verified | Verified but not as expected | Wrong verdicts | Rules with a verified shape |
 |---|---|---|---|---|---|---|
-| Used during development | 143 | 115 | 36 | 1 | 0 | 13 of 49 |
+| Used during development | 143 | 115 | 34 | 1 | 0 | 12 of 49 |
 | Held out | 105 | 89 | 36 | 0 | 0 | 13 of 32 |
 
 - The shape that is not as expected (MBO § 38(3)) also reports two windows that have an additional guardrail. The twin does not
   say whether the guardrail is sufficient, so the shape gives possible violations only.
+- Measured again after missing relations, forgotten classes and malformed readings were handled more strictly (offline, with the recorded answers). Before that, 36 shapes of 13 rules were
+  verified in the first row. The two others (Machinery Annex I 1.2.4.3) leave out power tools, which was not noticed before. In two rules, a few objects of classes that the reading
+  does not name are now open.
 - The first run on the held-out rules, before any later change, verified 31 shapes of 11 rules, also without a wrong verdict. The
   numbers above were measured after further changes and are no longer strictly held out.
-- **Deliberate mistakes** in 26 correct shapes (limits, operators, units, properties, targets): 255 of 303 changed shapes were
-  refused. The 48 others were inspected: they change only displayed columns or texts, or cases that the rule leaves open.
+- **Deliberate mistakes** in 25 correct shapes (limits, operators, units, properties, targets): 244 of 293 changed shapes were
+  refused. The 49 others were inspected: they change only displayed columns or texts, or cases that the rule leaves open.
 
 **New generation, whole pipeline** (42 rules of PED, Machinery, EMC, MBO and a real tower, about $0.13 per rule):
 
 - 0 wrong verdicts.
 - Of the 25 rules that this data can decide, 4 got a verdict: 3 Non-compliant (Machinery Annex I) and 1 Compliant (MBO § 39(5)). The other 21 stay Needs review.
 - None of the 17 other rules got a verdict.
-- One gate was narrowed after the first of these runs, and the order of two steps corrected after the second. The later runs repeat the recorded answers.
+- One gate was narrowed after the first of these runs, and the order of two steps corrected after the second. The later runs, the last one with the stricter handling, repeat the recorded answers.
 
 **Docker, API and browser** with real requests: all four results were produced and shown, among them Compliant → Non-compliant after
 one changed value, with the shape from the cache in 1 to 2 s. Two later generations for the same rule stayed Needs review
@@ -82,6 +96,8 @@ because of an example that contradicts the rule.
 - **Not repeatable for a single rule.** Shape, reading and examples come from a model. The same rule can be verified in one run and not in the next.
   A wrong example is enough: 1 of 28 recorded examples of the date rule has its dates the wrong way round.
 - **Rule JSON 2.0** has no formal logic. Such rules always stay Needs review, and no request is spent on them.
+- **A class that records nothing of the requirement** cannot be recognised as forgotten.
+- **Shapes approved by a reviewer** are not compared with the rule. For them a missing link still counts as "none", see [shacl-safety-baseline.md](shacl-safety-baseline.md#known-limits).
 - **Not evaluated:** durations and differences of dates ("10 years after").
 - **Not found:** a property that shape and reading misunderstand in the same way, or an error of the Rule JSON that the examples share.
 - The application keeps shapes and evidence in memory: a restart forgets them.
