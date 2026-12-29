@@ -86,17 +86,20 @@ Non-compliant or Not applicable that contradicts them, for any object.
 
 **New generation, whole pipeline**: 42 rules of PED, Machinery, EMC, MBO and a real tower, 25 of which this data can decide.
 
-| | Before | Now |
-|---|---|---|
-| Decided | 4 of 25 | 10 of 25 |
-| Wrong verdicts | 0 | 0 |
-| Verdicts on the 17 other rules | 0 | 0 |
-| Cost per rule | $0.13 | $0.15 |
-| Median time of the model per rule | 35 s | 40 s |
+| | Before | First run | Final version |
+|---|---|---|---|
+| Decided | 4 of 25 | 10 of 25 | 9 of 25 |
+| Wrong verdicts | 0 | 0 | 0 |
+| Verdicts on the 17 other rules | 0 | 0 | 0 |
+| Cost per rule | $0.13 | $0.15 | $0.17 |
+| Median time of the model per rule | 35 s | 40 s | 45 s |
 
-- Decided now: 8 Non-compliant (PED Annex I 7.4, four rules of Machinery Annex I, MBO § 38(1) no. 6 and § 47(1) and (2)) and 2 Compliant (MBO § 39(4) and (5)). The 4 rules decided before are among them.
-- This is **one run**, and it was made before the last changes: claimed differences judged by a request of their own, conditions that are tested in one direction, and one sentence in the
-  instructions for shapes. The final version was started on the same rules, but the daily token limit of the account stopped it after 3 rules. So the repeatability of whole runs is not measured.
+- Final version: 7 Non-compliant (PED Annex I 7.3, five rules of Machinery Annex I, MBO § 47(1)) and 2 Compliant (MBO § 35(7) and § 39(5)). The 4 rules decided before are among them.
+- **Repeatability**: 18 of the 25 rules had the same outcome in both runs: 6 were decided with the same verdict, 12 stayed open. 7 were decided in only one of them
+  (4 in the first, 3 in the final one), so 13 were decided at least once. No rule was Compliant in one run and Non-compliant in the other.
+- The first run was made before the last changes (claimed differences judged by a request of their own, conditions that are tested in one direction, one sentence in the
+  instructions for shapes). So the 7 differences come from the model and from these changes together, and two runs of the same version were not compared.
+- The final run was spread over several hours because of the daily token limit. The later correction for malformed dates was checked by replaying its recorded answers: every verdict stayed the same.
 
 **Recorded shapes, no new generation**, with the final version:
 
@@ -116,9 +119,9 @@ in about 1 s in the second run. When the token limit was reached in the middle o
 
 ## Known limits
 
-- **More than half of the checkable rules stay open.** For about half of these the reason is right: the extracted rule is defective (a tautology, an inverted prohibition, a missing condition),
-  has no formal logic, or the twin does not record what decides. For the others, a shape, a reading or an example was not good enough in this run.
-- **Not repeatable for a single rule.** Shape, reading and examples come from a model. The same rule can be verified in one run and not in the next.
+- **More than half of the checkable rules stay open.** For about half of those open in the first run the reason is right: the extracted rule is defective (a tautology, an inverted prohibition, a missing condition),
+  has no formal logic, or the twin does not record what decides. For the others, a shape, a reading or an example was not good enough.
+- **Not repeatable for a single rule.** Shape, reading and examples come from a model. The same rule can be verified in one run and stay open in the next, see the two runs above.
 - **More requests.** An open reading is looked at up to three times, and examples, differences and notes can need one more request each.
 - **Rule JSON 2.0** has no formal logic. Such rules always stay Needs review, and no request is spent on them.
 - **A class that records nothing of the requirement** cannot be recognised as forgotten.
