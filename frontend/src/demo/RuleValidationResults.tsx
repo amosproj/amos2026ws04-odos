@@ -38,9 +38,16 @@ export type FindingProvenance = {
   shaclTurtle?: string | null;
   /** SHACL: the shape was verified, so its result is a verdict */
   shapeVerified?: boolean | null;
-  /** SHACL: a shape that is not verified reported a violation (the status is then `needs_data`) */
+  /** SHACL: the shape reported a violation that is not confirmed (the status is then `needs_data`) */
   unverifiedViolation?: boolean;
   undecidedReasons?: string[];
+  /** SHACL: objects the rule certainly does not apply to */
+  notApplicableEntityIris?: string[];
+  /** SHACL: how the generated shape was compared with the logic of its rule; missing when a person approved it or nothing was compared */
+  verification?: {
+    verified: boolean; tests: number; violations: number; reasons: string[];
+    facts: { fact: string; records: string; recorded: boolean; difference: string }[];
+  } | null;
 };
 
 export type ValidationSummary = {
@@ -394,8 +401,8 @@ export function RuleValidationResults({
           same reason: {undecided.reason}</p>}
         {report.verdictsWithheld && <p className="alert warn" role="note"><strong>Verdicts of this saved report are withheld.</strong> It was saved before results
           needed a verified SHACL shape, so its rules are shown as undecided. Run the validation again for a current result.</p>}
-        {possible > 0 && <p className="alert warn" role="note"><strong>{plural(possible, "rule")} with a possible violation, not confirmed.</strong> The generated SHACL {possible === 1 ? "shape is" : "shapes are"} not
-          verified against the rule text, so check the rule before treating this as non-compliance.</p>}
+        {possible > 0 && <p className="alert warn" role="note"><strong>{plural(possible, "rule")} with a possible violation, not confirmed.</strong> "Why this result?" says
+          for each rule what is missing. Check it before treating this as non-compliance.</p>}
         {explorerError && <p className="alert error" role="alert">{explorerError}</p>}
 
         {explorerOpen && explorerData ? (

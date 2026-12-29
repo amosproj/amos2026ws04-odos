@@ -70,7 +70,7 @@ describe("SHACL results in the workspace", () => {
     expect(host.querySelector("[role='note']")!.textContent).toContain("1 rule with a possible violation, not confirmed.");
     expect(host.querySelector(".cv-detail")!.getAttribute("aria-label")).toBe("Possible violation: Title of r-6-1");
     expect(detail()).toContain("4 checked · 1 possibly non-compliant");
-    expect(detail()).toContain("has not been verified against the rule text");
+    expect(detail()).toContain("has not been verified against the rule");
     expect(host.querySelector(".cv-shacl-evidence tbody")!.textContent).toContain("Possible violation");
     expect(text()).not.toContain("withheld");
   });

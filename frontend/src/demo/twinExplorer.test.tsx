@@ -27,3 +27,13 @@ it("names a violation of a shape that is not verified a possible one, for the ob
   expect(pills()).toBe("!?" + "!?"); // the two objects, then the two checks of the first
   expect(pills("r-2")).toBe("??" + "!?"); // for the other rule the object is only undecided
 });
+
+it("shows the objects a rule does not apply to, apart from those that meet it", () => {
+  const check = (status: string) => ({ ruleId: "r-1", title: "Width", status, explanation: "" });
+  const entity = (id: string, status: string) => ({ iri: `urn:twin:${id}`, shortId: id, label: id, classLabel: "bot:Door", status, properties: [], ruleChecks: [check(status)] });
+  const snapshot = { twinName: "t.json", ruleSourceName: "r.json", totalEntities: 2, classes: [], entities: [entity("A", "pass"), entity("B", "not_applicable")],
+    checkedRules: [{ ruleId: "r-1", title: "Width", passCount: 1, failCount: 0, openCount: 0, notApplicableCount: 1 }] } as unknown as TwinExplorerSnapshot;
+  const html = renderToStaticMarkup(<DigitalTwinExplorer snapshot={snapshot} onBackToRules={() => {}} />).replace(/<!-- -->/g, "");
+  expect(html).toContain("r-1 (✓1 / ×0 / ?0 / –1 objects)");
+  expect(html).toContain("Not applicable");
+});

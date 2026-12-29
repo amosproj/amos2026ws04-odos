@@ -218,7 +218,7 @@ export function walkTwin(objects: ReadonlyMap<string, TwinObject>, start: string
 // ── "Why this result?" ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export type StepTone = "ok" | "bad" | "unknown" | "neutral" | "skip";
-export interface WhyStep { key: "applies" | "data" | "check" | "outcome"; tone: StepTone; title: string; lines: string[] }
+export interface WhyStep { key: "applies" | "data" | "check" | "shape" | "outcome"; tone: StepTone; title: string; lines: string[] }
 
 const MAX_LINES = 3;
 const capitalize = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
