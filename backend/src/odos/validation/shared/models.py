@@ -16,7 +16,7 @@ CacheStatus = Literal["exact_hit", "near_match", "miss"]
 ValidationStatus = Literal["pass", "fail", "needs_data", "not_applicable"]
 UndecidedReason = Literal[
     "unverified_shape", "missing_value", "unusable_value", "not_evaluated", "condition_not_recorded",
-    "refused_shape", "execution_failed", "target_query_failed"]
+    "refused_shape", "execution_failed", "target_query_failed", "rule_open", "recommendation", "shape_contradicts_rule"]
 """Why a SHACL run gave no verdict (see `shacl.shacl_executor`)."""
 
 
@@ -91,6 +91,25 @@ class RuleScoutBundle(BaseModel):
     combinedPatternHash: str
 
 
+class FactReading(BaseModel):
+    """Where the twin records a fact of the rule, as the check of the shape took it."""
+
+    fact: str
+    records: str = ""  # what the properties literally say
+    recorded: bool = False  # exactly this fact, not only something similar
+    difference: str = ""  # a case in which the recorded values and the fact differ
+
+
+class ShapeVerification(BaseModel):
+    """How a generated shape was compared with the logic of its rule (`shacl.shape_verification`)."""
+
+    verified: bool
+    tests: int = 0
+    violations: int = 0
+    reasons: list[str] = Field(default_factory=list)  # why it is not verified
+    facts: list[FactReading] = Field(default_factory=list)
+
+
 class FindingProvenance(BaseModel):
     """Dual provenance linking a validation finding back to PDF + BIM entity IRI."""
 
@@ -107,6 +126,8 @@ class FindingProvenance(BaseModel):
     unverifiedViolation: bool = False  # an unverified shape reported a violation: a hint to check, not non-compliance
     undecidedReasons: list[UndecidedReason] = Field(default_factory=list)
     undecidedEntityIris: list[str] = Field(default_factory=list)  # targets whose data did not allow a decision
+    notApplicableEntityIris: list[str] = Field(default_factory=list)  # objects the rule certainly does not apply to
+    verification: ShapeVerification | None = None
 
 
 class ValidationFinding(BaseModel):

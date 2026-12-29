@@ -26,6 +26,20 @@ _IFC_PREFIX_RE = re.compile(r"^(Ifc[A-Za-z0-9]+?)(?:_[A-Za-z0-9\-]+)?$")
 _SAFE_KEY_RE = re.compile(r"[^A-Za-z0-9_.\-]")
 
 
+class TwinGraph(Graph):
+    """A twin with what triples cannot say: `recorded_empty` holds (object, property) of every relation that the source states and leaves
+    empty (`"windows": []`). Without it, an object that has none looks like one for which nobody recorded any."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.recorded_empty: set[tuple[Any, Any]] = set()
+
+
+def recorded_empty(graph: Graph) -> set[tuple[Any, Any]]:
+    """The relations that a twin records as empty. None for a twin in RDF, which has no way to state that."""
+    return {(s, p) for s, p in getattr(graph, "recorded_empty", ()) if (s, p, None) not in graph}
+
+
 def _local_name(iri: str) -> str:
     if "#" in iri:
         return iri.rsplit("#", 1)[-1]
@@ -120,6 +134,8 @@ def _lift_plain_json_node(
                 continue
             pred = ODOS_TWIN_NS[_sanitize_key(k)]
             if isinstance(v, list):
+                if not v and isinstance(graph, TwinGraph):
+                    graph.recorded_empty.add((node, pred))
                 for item in v:
                     if isinstance(item, dict):
                         child_id = item.get("@id") or item.get("id")
@@ -193,7 +209,7 @@ def load_twin_graph(
 
     ext = Path(name).suffix.lower()
     text = raw_bytes.decode("utf-8")
-    graph = Graph()
+    graph: Graph = TwinGraph()
     graph.bind("odos", ODOS_TWIN_NS)
 
     if ext in (".ttl", ".turtle", ".n3") or (ext == "" and not text.lstrip().startswith(("{", "["))):
@@ -212,7 +228,7 @@ def load_twin_graph(
                 return graph, "json-ld"
         except Exception:
             # Fall back to deterministic JSON lifting if JSON-LD context is non-standard (e.g. TerminusDB).
-            graph = Graph()
+            graph = TwinGraph()
             graph.bind("odos", ODOS_TWIN_NS)
 
     if isinstance(payload, dict):

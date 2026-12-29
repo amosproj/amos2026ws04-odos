@@ -18,6 +18,10 @@ Documentation for the simplified live PDF-processing prototype. Start with the a
 | [definition-extraction-benchmark.md](definition-extraction-benchmark.md) | Definition extraction: audit, offline benchmark (regular expressions vs spaCy), Phase 2 results on the frozen reference and a new held-out set, the context-enrichment benchmark and the quality audit and benchmark of the defining expression |
 | [definitions-json-proposal.md](definitions-json-proposal.md) | Design record of the definitions proposal before implementation (historical; the published format is Definitions JSON 1.3) |
 | [bedrock-rule-extraction.md](bedrock-rule-extraction.md) | LLM rule extraction: Legal JSON 2.0 → Amazon Bedrock (Claude Sonnet 4.6) → Rule JSON 3.0; configuration, parts and context, answer reading, API, CLI, Docker |
+| [validation-backend-design.md](validation-backend-design.md) | The SHACL validation backend and its design |
+| [shacl-semantic-verification.md](shacl-semantic-verification.md) | When a SHACL result is a verdict: how a generated shape is compared with the logic of its rule, measurements, limitations |
+| [shacl-generation-quality.md](shacl-generation-quality.md) | How SHACL shapes are generated, and how good they are |
+| [shacl-safety-baseline.md](shacl-safety-baseline.md) | What a SHACL result may claim, saved reports, refused shapes |
 | [ci.md](ci.md) | CI jobs and quality gates: PostgreSQL integration tests, Rule JSON contract, browser tests, secret scan, type check, coverage thresholds, no paid Bedrock requests |
 | [parsing.md](parsing.md) | Parsing stages and German/EU profiles |
 | [batch-document-upload.md](batch-document-upload.md) | Batch PDF upload and the document processing queue: frontend, API, restart and retry, `MAX_CONCURRENT_DOCUMENTS`, Docling memory and thread safety, the concurrency benchmark, limitations |

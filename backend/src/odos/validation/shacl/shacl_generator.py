@@ -16,7 +16,8 @@
    that they exist. The other way round, a rule is no less checkable because the twin leaves a condition open. The model is asked once.
    It also has to test a violation that only follows from what the twin records: could an object in this state comply after all? If the requirement stays unrecorded, the rule is not checkable.
 
-None of this verifies the meaning of a shape: `CachedShape.verified` stays false.
+7. **Verification.** None of this verifies the meaning of a shape. `verify` does: it asks once where the twin records the facts of the rule and
+   compares the shape with the logic of the Rule JSON (`shape_verification`). Its result never goes back into the generation.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from dataclasses import asdict
 from typing import Any, Protocol
 
 import pyshacl
@@ -32,7 +34,7 @@ from rdflib import Graph, Namespace
 from odos.validation.shacl.completeness import check_completeness
 from odos.validation.shacl.isolated import run_isolated
 from odos.validation.shacl.missing_values import classes_without_a_check, recheck_violations
-from odos.validation.shacl.models import GeneratedShapeResult, TechnicalGateResult
+from odos.validation.shacl.models import GeneratedShapeResult, ShapeEvidence, TechnicalGateResult
 from odos.validation.shacl.query_checks import query_mistakes, unknown_terms
 from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets, with_forbidden_classes, with_unrecorded_conditions
 from odos.validation.shacl.shape_examples import (
@@ -49,10 +51,12 @@ from odos.validation.shacl.shape_examples import (
     names_open_condition,
     nothing_complies,
     only_possible,
+    opposites,
     read_examples,
     run_examples,
 )
 from odos.validation.shacl.shape_safety import refused_constructs
+from odos.validation.shacl.shape_verification import READING_SYSTEM_PROMPT, VERIFIER, NotReadable, facts_read, reading_request, usable_reading, verify_shape
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.twin_catalog import TwinCatalog, build_twin_catalog
 from odos.validation.shared.models import RuleScoutBundle
@@ -125,7 +129,7 @@ MAX_CATALOG_CHARS = 100_000
 GATE_TIME_LIMIT_S = 30.0
 CORRECTION_ROUNDS = 2
 _PROMPTS = (SHACL_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT, EXAMPLES_SYSTEM_PROMPT, COMPLIANT_PROMPT, RECHECK_PROMPT, DISAGREEMENT_PROMPT,
-            REQUIREMENT_PROMPT, BREACH_PROMPT, CONDITION_PROMPT, PRESENCE_PROMPT)
+            REQUIREMENT_PROMPT, BREACH_PROMPT, CONDITION_PROMPT, PRESENCE_PROMPT, READING_SYSTEM_PROMPT, VERIFIER)
 
 
 def _dry_run(payload: dict[str, str]) -> list[str]:
@@ -264,6 +268,12 @@ def unrecorded(answer: dict[str, Any]) -> list[str]:
     return [str(c["rule"]) for c in rows if c.get("rule") and str(c.get("twin") or "null").strip().lower().startswith("null")]
 
 
+def recorded_conditions(answer: dict[str, Any]) -> set[str]:
+    """The conditions of the rule that the twin records, as the analysis states them."""
+    rows = [c for c in answer.get("conditions") or [] if isinstance(c, dict) and c.get("rule")]
+    return {str(c["rule"]).strip().lower() for c in rows} - {c.strip().lower() for c in unrecorded(answer)}
+
+
 def requirement(answer: dict[str, Any]) -> tuple[list[str], list[str]]:
     """What the rule requires, according to the analysis: the parts that can show a violation in this twin, and the others."""
     rows = [f for f in answer.get("facts") or [] if isinstance(f, dict) and str(f.get("role") or "").strip().lower().startswith("requirement")]
@@ -373,14 +383,14 @@ class BedrockShaclGenerator:
         except Exception as exc:
             return result(success=False, error=f"The classes of the twin could not be selected: {exc}")
 
-        best: tuple[tuple[int, int], dict[str, Any], str, TechnicalGateResult] | None = None  # rank, answer, shape, gate
+        best: tuple[tuple[int, int], dict[str, Any], str, TechnicalGateResult, list[str]] | None = None  # rank, answer, shape, gate, results
         last_gate: TechnicalGateResult | None = None
         error: str | None = None
         examples: list[Example] | None = None
         agreed: list[str] = []  # conditions the twin does not record, according to both calls
-        settled: set[int] = set()
-        forbidden: set[str] = set()
-        asked: set[str] = set()  # each contradiction is put to the model once
+        results: list[str] = []
+        settled: dict[int, str] = {}  # decided in favour of the shape: example → the result this was about
+        asked: set[str] = set()  # each contradiction is put to the model once for each version of the shape
         repairs, rounds, prompt = max_retries, CORRECTION_ROUNDS, rule
         while True:
             try:
@@ -398,11 +408,11 @@ class BedrockShaclGenerator:
                     decisions = [d for d in answer["decisions"] or [] if isinstance(d, dict)]
                     logs.append({"stage": "decisions", "decisions": decisions})
                     decided = {int(d["example"]) for d in decisions if d.get("right") == "shape" and str(d.get("example")).isdigit()}
+                    settled |= {n: results[n - 1] for n in decided if 0 < n <= len(results)}
                     if best is not None and not answer.get("shaclTurtle") and answer.get("checkable") is not False:
                         break  # every example was wrong, or the shape cannot be improved
-                    settled |= decided
                 recorded, missing = requirement(answer)
-                if answer.get("checkable") is False and recorded and not asked:
+                if answer.get("checkable") is False and recorded and "condition" not in asked:
                     logs.append({"stage": "refused_although_recorded", "requirement": recorded})
                     asked.add("condition")
                     prompt = CONDITION_PROMPT.replace("<<facts>>", "\n".join(f"- {r}" for r in recorded))
@@ -410,12 +420,14 @@ class BedrockShaclGenerator:
                 if answer.get("checkable") is False:
                     reason = str(answer.get("reasoning") or "").strip()
                     logs.append({"stage": "not_checkable", "reasoning": reason})
-                    return result(success=False, checkable=False, reasoning=reason or None,
+                    # after a shape that failed the check, or one that worked, it is a way out and no finding about the twin
+                    final = best is None and not recorded and (last_gate is None or last_gate.passed)
+                    return result(success=False, checkable=False, refusalFinal=final, reasoning=reason or None,
                                   error=reason or "The Digital Twin lacks the data this rule needs.")
                 if missing and not recorded:
                     logs.append({"stage": "requirement_not_recorded", "requirement": missing})
                     if "requirement" in asked:
-                        return result(success=False, checkable=False,
+                        return result(success=False, checkable=False, refusalFinal=best is None and (last_gate is None or last_gate.passed),
                                       error="The Digital Twin does not record what the rule requires: " + "; ".join(missing))
                     asked.add("requirement")
                     prompt = REQUIREMENT_PROMPT.replace("<<facts>>", "\n".join(f"- {r}" for r in missing))
@@ -433,8 +445,7 @@ class BedrockShaclGenerator:
                 logs.append({"stage": "technical_gate", "passed": last_gate.passed, "targetCount": last_gate.targetCount,
                              "errors": last_gate.errors, "reasoning": answer.get("reasoning")})
                 if last_gate.passed:
-                    forbidden |= forbidden_classes(answer, catalog)
-                    turtle = with_forbidden_classes(turtle, sorted(forbidden))
+                    turtle = with_forbidden_classes(turtle, sorted(forbidden_classes(answer, catalog)))
                     unread = classes_without_a_check(Graph().parse(data=turtle, format="turtle"))
                     if unread and "presence" not in asked:
                         asked.add("presence")
@@ -452,6 +463,7 @@ class BedrockShaclGenerator:
                         talk.output_tokens += writer.output_tokens
                         if also_open and unrecorded(answer):
                             agreed, examples = unrecorded(answer), only_possible(examples)
+                    agreed = [c for c in agreed if c.strip().lower() not in recorded_conditions(answer)]
                     turtle = with_unrecorded_conditions(turtle, unrecorded(answer) or agreed)
                     results = run_examples(turtle, examples, catalog, data_graph) if examples else []
                     open_cases = disagreements(examples, results, settled)
@@ -459,10 +471,11 @@ class BedrockShaclGenerator:
                     # fewest open disagreements first; a shape that looks at fewer objects has fewer confirmations
                     rank = (len(open_cases), -confirmations(examples, results))
                     if best is None or rank <= best[0]:
-                        best = (rank, answer, turtle, last_gate)
+                        best = (rank, answer, turtle, last_gate, results)
                     if not open_cases or rounds == 0:
                         break
                     rounds -= 1
+                    asked = set()  # the next answer is another analysis with another shape
                     prompt = disagreement_prompt(open_cases)
                     continue
                 error = "; ".join(last_gate.errors)
@@ -474,7 +487,7 @@ class BedrockShaclGenerator:
 
         if best is None:
             return result(success=False, gateResult=last_gate, error=error or "SHACL generation failed after maximum retries.")
-        _, answer, turtle, gate = best
+        _, answer, turtle, gate, results = best
         facts = [f for f in answer.get("facts") or [] if isinstance(f, dict)]
         return result(
             success=True,
@@ -483,7 +496,44 @@ class BedrockShaclGenerator:
             reasoning=str(answer.get("reasoning") or "").strip() or None,
             unitCheck="; ".join(f"{f.get('rule')}: {f.get('calculation')}" for f in facts if f.get("calculation")) or None,
             gateResult=gate,
+            examples=[asdict(e) for e in examples or []],
+            objections=opposites(examples or [], results, settled),
         )
+
+    def verify(self, bundle: RuleScoutBundle, data_graph: Graph, shacl_turtle: str, known: ShapeEvidence) -> tuple[ShapeEvidence, int, int]:
+        """Compares a shape with the logic of its rule (`shape_verification`): the evidence and the tokens it took. `known` holds the
+        examples from the generation. If the request fails, the evidence stays unchecked, so that a later run tries again."""
+        talk = _Conversation(self._client, self._max_tokens, self._temperature)
+        rule = bundle.triagedRule.rawRule
+
+        def unverified(reason: str) -> tuple[ShapeEvidence, int, int]:
+            return known.model_copy(update={"checked": True, "verified": False, "reasons": [reason]}), talk.input_tokens, talk.output_tokens
+
+        if known.objections:
+            return unverified("The shape contradicts an example that was written from the text of the rule: " + known.objections[0])
+        try:
+            data_graph = with_exact_numbers(data_graph)
+            catalog = self._catalog_of(data_graph)
+            question = reading_request(build_shacl_user_prompt(bundle), rule)
+            shown = self._shown(catalog, question, talk, [])
+        except NotReadable as exc:
+            return unverified(f"The logic of the rule cannot be evaluated: {exc}.")
+        except Exception as exc:
+            logger.warning("the shape of rule %s could not be checked: %s", bundle.triagedRule.ruleId, exc)
+            return known, talk.input_tokens, talk.output_tokens
+        try:
+            text = talk.ask(READING_SYSTEM_PROMPT + "\n\nCATALOGUE OF THE TWIN\n\n" + shown, question)
+        except Exception as exc:
+            logger.warning("the shape of rule %s could not be checked: %s", bundle.triagedRule.ruleId, exc)
+            return known, talk.input_tokens, talk.output_tokens
+        try:
+            answer = _extract_json_object(text)
+            reading = usable_reading(answer)
+        except (ValueError, TypeError, AttributeError) as exc:
+            return unverified(f"The answer about the data of the twin was not usable: {exc}")
+        found = verify_shape(shacl_turtle, rule, reading, catalog, data_graph, read_examples({"examples": known.examples}))
+        evidence = known.model_copy(update={**vars(found), "checked": True, "reading": reading, "prefixes": catalog.prefixes, "facts": facts_read(answer)})
+        return evidence, talk.input_tokens, talk.output_tokens
 
     def _catalog_of(self, data_graph: Graph) -> TwinCatalog:
         """The rules of one run ask for the same twin."""

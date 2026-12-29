@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from "react";
 import { Icon } from "../../components/Icon";
 import { ThresholdBar } from "./Overview";
-import { POSSIBLE_VIOLATION, STATUS_META, agreesWith, fmt, plural, statusLabel, twinCounts, type Comparison, type ResultItem, type RowInfo } from "./model";
+import { POSSIBLE_VIOLATION, STATUS_META, agreesWith, fmt, plural, statusLabel, twinCounts, unconfirmedReason, type Comparison, type ResultItem, type RowInfo } from "./model";
 
 /** Text clamped to a few lines, with a toggle when it is long. */
 export function Clamped({ text, lines = 4 }: { text: string; lines?: number }) {
@@ -113,7 +113,7 @@ export function ResultDetail({ item, info, position, count, unitSingular, onStep
       <div className={`cv-assessment cv-${item.status}`}>
         <span className="cv-assessment-sym" aria-hidden="true">{(item.possibleViolation ? POSSIBLE_VIOLATION : STATUS_META[item.status]).symbol}</span>
         <div><strong>{statusLabel(item.status, item.possibleViolation)}</strong><p>{info?.explanation || item.explanation}</p>
-          {item.possibleViolation && <p>Not confirmed: the generated SHACL shape has not been verified against the rule text.</p>}</div>
+          {item.possibleViolation && <p>Not confirmed: {unconfirmedReason(item.finding)}.</p>}</div>
       </div>
 
       {evidence}

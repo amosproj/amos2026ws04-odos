@@ -17,7 +17,7 @@ export interface ResultItem {
   provenanceLabel?: string;
   /** SHACL: every finding of the rule (the row's status is the worst of them) */
   findings?: ValidationFinding[];
-  /** SHACL: undecided, but a shape that is not verified reported a violation */
+  /** SHACL: undecided, but the shape reported a violation that is not confirmed */
   possibleViolation?: boolean;
   /** the engine's finding behind the row */
   finding: ValidationFinding;
@@ -36,9 +36,14 @@ export const STATUS_META: Record<ValidationStatus, { label: string; symbol: stri
   not_applicable: { label: "Not applicable", symbol: "–", hint: "The rule does not apply here" },
 };
 
-/** What an undecided result is called when a shape that is not verified reported a violation: a hint to check, no non-compliance. */
+/** What an undecided result is called when the shape reported a violation that is not confirmed: a hint to check, no non-compliance. */
 export const POSSIBLE_VIOLATION = { label: "Possible violation", symbol: "!" };
 export const isPossibleViolation = (f: Pick<ValidationFinding, "status" | "provenance">) => f.status === "needs_data" && !!f.provenance?.unverifiedViolation;
+/** Why a reported violation is only a possible one. */
+export const unconfirmedReason = (f: Pick<ValidationFinding, "provenance"> | null | undefined) =>
+  !f?.provenance?.shapeVerified ? "the generated SHACL shape has not been verified against the rule"
+    : f.provenance.undecidedReasons?.includes("recommendation") ? "the rule is a recommendation"
+    : "the twin does not settle whether the rule applies to the object or an exception excuses it";
 export const statusLabel = (status: ValidationStatus, possible = false) => (possible ? POSSIBLE_VIOLATION : STATUS_META[status]).label;
 
 export function countStatuses(items: ReadonlyArray<{ status: ValidationStatus }>): StatusCounts {

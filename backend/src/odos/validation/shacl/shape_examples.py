@@ -118,10 +118,10 @@ def run_examples(shacl_turtle: str, examples: list[Example], catalog: TwinCatalo
     """What the shape says about each example: one of the four results, "not targeted" or "not evaluated" if it did not look at the
     object, "error", or "unusable" for an example that is no valid data or uses classes, properties or names the twin does not have.
     In a process of its own, because a query can run forever even on small data."""
-    head = "".join(f"@prefix {p}: <{ns}> .\n" for p, ns in {**catalog.prefixes, EXAMPLE_PREFIX: EXAMPLE_NS}.items())
     payload = {
         "shape": shacl_turtle,
-        "cases": [{"object": e.object, "turtle": head + e.turtle} for e in examples],
+        "cases": [{"object": e.object, "turtle": e.turtle} for e in examples],
+        "prefixes": catalog.prefixes,
         "terms": sorted(catalog.terms),
         "names": [[cls, prop, sorted(found)] for (cls, prop), found in catalog.names.items()],
         "links": sorted(str(p) for p in link_properties(twin)),  # an example is too small to tell values from links
@@ -135,21 +135,28 @@ def run_examples(shacl_turtle: str, examples: list[Example], catalog: TwinCatalo
 def _results(payload: dict[str, Any]) -> list[str]:
     logging.disable(logging.CRITICAL)  # rdflib logs every malformed literal
     links = frozenset(URIRef(p) for p in payload["links"])
-    return [_result(payload["shape"], case, set(payload["terms"]), payload["names"], links) for case in payload["cases"]]
+    return [_result(payload["shape"], case, payload["prefixes"], set(payload["terms"]), payload["names"], links) for case in payload["cases"]]
 
 
-def _result(shacl_turtle: str, case: dict[str, str], terms: set[str], names: list[Any], links: frozenset[Any]) -> str:
+def example_graph(case: dict[str, str], prefixes: dict[str, str], terms: set[str]) -> tuple[Graph, URIRef] | None:
+    """The data of an example and its object; None if it is no valid data or uses classes or properties the twin does not have."""
+    head = "".join(f"@prefix {p}: <{ns}> .\n" for p, ns in {**prefixes, EXAMPLE_PREFIX: EXAMPLE_NS}.items())
     try:
-        graph = Graph().parse(data=case["turtle"], format="turtle")
+        graph = Graph().parse(data=head + case["turtle"], format="turtle")
     except Exception:
-        return "unusable"
-    name = case["object"].strip("<>")
-    prefix, _, local = name.partition(":")
-    node = str(graph.store.namespace(prefix) or f"{prefix}:") + local
+        return None
+    prefix, _, local = case["object"].strip("<>").partition(":")
+    node = URIRef(str(graph.store.namespace(prefix) or f"{prefix}:") + local)
     used = {str(p) for p in graph.predicates()} | {str(c) for c in graph.objects(None, RDF.type)}
-    if (URIRef(node), None, None) not in graph or not used <= terms:
+    return (graph, node) if (node, None, None) in graph and used <= terms else None
+
+
+def _result(shacl_turtle: str, case: dict[str, str], prefixes: dict[str, str], terms: set[str], names: list[Any], links: frozenset[Any]) -> str:
+    found = example_graph(case, prefixes, terms)
+    if found is None:
         return "unusable"
-    if any(str(o) not in found for cls, prop, found in names for s in graph.subjects(RDF.type, URIRef(cls)) for o in graph.objects(s, URIRef(prop))):
+    graph, node = found[0], str(found[1])
+    if any(str(o) not in known for cls, prop, known in names for s in graph.subjects(RDF.type, URIRef(cls)) for o in graph.objects(s, URIRef(prop))):
         return "unusable"
     findings = execute_shacl_for_rule(graph, shacl_turtle, {"id": "example"}, shape_verified=True, links=links)
     provenance = [f.provenance for f in findings if f.provenance]
@@ -183,9 +190,18 @@ def agrees(example: Example, result: str) -> bool | None:
     return result == example.expected
 
 
-def disagreements(examples: list[Example], results: list[str], settled: set[int]) -> list[tuple[Example, str]]:
-    """The examples with another result than expected, without those decided in favour of the shape before (`settled`)."""
-    return [(e, r) for e, r in zip(examples, results, strict=True) if agrees(e, r) is False and e.number not in settled]
+def disagreements(examples: list[Example], results: list[str], settled: dict[int, str]) -> list[tuple[Example, str]]:
+    """The examples with another result than expected, without those decided in favour of the shape before. Such a decision was about one
+    result (`settled`: number of the example → result): a corrected shape that gives another one is questioned again."""
+    return [(e, r) for e, r in zip(examples, results, strict=True) if agrees(e, r) is False and settled.get(e.number) != r]
+
+
+def opposites(examples: list[Example], results: list[str], settled: dict[int, str]) -> list[str]:
+    """The open disagreements in which one side sees a violation and the other none, in words. Whether a violation is certain, possible or
+    undecided is not counted: the comparison of a shape with its rule decides that for each object (`shape_verification`)."""
+    reported = ("violation", "possible violation", _VALUE_MISSING, _NOT_CONFIRMED)
+    return [f"{e.about}: expected {e.expected}, the shape says {r}" for e, r in disagreements(examples, results, settled)
+            if e.expected != "undecided" and r not in ("undecided", "error") and (e.expected == "no violation") == (r in reported)]
 
 
 def confirmations(examples: list[Example], results: list[str]) -> int:

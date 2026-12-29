@@ -30,7 +30,7 @@ const Mark = ({ tone }: { tone: StepTone }) => <span className={`cv-mark cv-tone
 
 // ── "Why this result?" ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const STEP_LABEL: Record<WhyStep["key"], string> = { applies: "Applies?", data: "Data", check: "Checked", outcome: "Result" };
+const STEP_LABEL: Record<WhyStep["key"], string> = { applies: "Applies?", data: "Data", check: "Checked", shape: "Shape", outcome: "Result" };
 
 export function WhyThisResult({ steps }: { steps: WhyStep[] }) {
   return (

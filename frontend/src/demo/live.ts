@@ -796,8 +796,8 @@ export interface TwinExplorerRuleCheck {
   ruleId: string;
   title: string;
   citation?: string | null;
-  status: "pass" | "fail" | "needs_data";
-  /** undecided, but a shape that is not verified reported a violation */
+  status: "pass" | "fail" | "needs_data" | "not_applicable";
+  /** undecided, but the shape reported a violation that is not confirmed */
   unverifiedViolation?: boolean;
   observed?: string | null;
   expected?: string | null;
@@ -810,7 +810,7 @@ export interface TwinExplorerEntity {
   shortId: string;
   label: string;
   classLabel: string;
-  status: "pass" | "fail" | "needs_data" | "unchecked";
+  status: "pass" | "fail" | "needs_data" | "not_applicable" | "unchecked";
   unverifiedViolation?: boolean;
   properties: { key: string; value: string }[];
   ruleChecks: TwinExplorerRuleCheck[];
@@ -821,7 +821,7 @@ export interface TwinExplorerSnapshot {
   ruleSourceName: string;
   totalEntities: number;
   classes: { classLabel: string; count: number }[];
-  checkedRules: { ruleId: string; title: string; citation?: string | null; passCount: number; failCount: number; openCount?: number }[];
+  checkedRules: { ruleId: string; title: string; citation?: string | null; passCount: number; failCount: number; openCount?: number; notApplicableCount?: number }[];
   entities: TwinExplorerEntity[];
 }
 
