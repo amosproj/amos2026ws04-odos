@@ -1194,7 +1194,7 @@ class Generator:
 
         # Build contention components: only entities competing for
         # at least one concrete twin class need joint optimization.
-        graph = {name: set() for name in available}
+        graph: dict[str, set[str]] = {name: set() for name in available}
         names = sorted(available)
 
         for index, left in enumerate(names):

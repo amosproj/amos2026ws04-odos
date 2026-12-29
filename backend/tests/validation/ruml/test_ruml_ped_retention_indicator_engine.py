@@ -12,7 +12,7 @@ import pytest
 from odos.validation.ruml.binding import parse_binding
 from odos.validation.ruml.pipeline import run_ruml_validation
 
-from tests.validation.twin_mapping.test_twin_mapping_ped_retention_integration import (
+from twin_mapping.test_twin_mapping_ped_retention_integration import (
     EXPECTED as MAPPING_EXPECTATIONS,
     load_objects,
 )
