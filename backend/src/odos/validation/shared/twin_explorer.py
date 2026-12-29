@@ -1,7 +1,7 @@
 """Digital Twin Explorer snapshot builder for entity-level compliance inspection.
 
 Builds a compact JSON index of Digital Twin entities, their RDF properties, and
-every rule check (pass/fail/needs_data) that evaluated each entity — enabling bidirectional
+every rule check (pass/fail/needs_data/not_applicable) that evaluated each entity — enabling bidirectional
 navigation between Rule Validation Results and individual Digital Twin nodes.
 """
 
@@ -40,7 +40,7 @@ def object_status(checks: list[dict[str, Any]]) -> dict[str, Any]:
     """The status of a twin object: the most severe of its checks, and whether an unverified shape reported a violation."""
     found = {c["status"] for c in checks}
     return {
-        "status": next((s for s in ("fail", "needs_data", "pass") if s in found), "unchecked"),
+        "status": next((s for s in ("fail", "needs_data", "pass", "not_applicable") if s in found), "unchecked"),
         "unverifiedViolation": any(c.get("unverifiedViolation") for c in checks),
     }
 
@@ -61,6 +61,7 @@ def build_twin_explorer_snapshot(
     rule_meta: dict[str, dict[str, Any]] = {}
     rule_targets: dict[str, list[str]] = {}
     rule_open: dict[str, tuple[bool, set[str], str]] = {}  # nothing confirmed at all, undecided objects, explanation
+    rule_outside: dict[str, set[str]] = {}  # objects the rule does not apply to
 
     for f in findings:
         rid = str(f.get("ruleId") or f.get("id") or "")
@@ -77,14 +78,16 @@ def build_twin_explorer_snapshot(
                 "passCount": 0,
                 "failCount": 0,
                 "openCount": 0,
+                "notApplicableCount": 0,
             }
 
         matched_iris = prov.get("matchedEntityIris") or []
         if matched_iris and rid not in rule_targets:
             rule_targets[rid] = [str(x) for x in matched_iris]
+            rule_outside[rid] = {str(x) for x in prov.get("notApplicableEntityIris") or []}
             reasons = set(prov.get("undecidedReasons") or [])
             rule_open[rid] = (
-                (status == "needs_data" and not prov.get("undecidedEntityIris"))
+                (status == "needs_data" and not prov.get("undecidedEntityIris") and not prov.get("unverifiedViolation"))
                 or bool(reasons & {"unverified_shape", "not_evaluated", "execution_failed", "refused_shape"}),
                 {str(x) for x in prov.get("undecidedEntityIris") or []},
                 "The generated SHACL shape reported no violation here, but it has not been verified."
@@ -118,6 +121,12 @@ def build_twin_explorer_snapshot(
         all_open, open_iris, open_text = rule_open[rid]
         for iri in target_iris:
             if iri in failed_set:
+                continue
+            if not all_open and iri in rule_outside[rid]:
+                checks_by_entity.setdefault(iri, []).append(
+                    {"ruleId": rid, "title": meta["title"], "citation": meta["citation"], "status": "not_applicable", "observed": None,
+                     "expected": meta["expected"], "resultPath": None, "explanation": "The rule does not apply to this object."})
+                meta["notApplicableCount"] += 1
                 continue
             confirmed = not all_open and iri not in open_iris
             checks_by_entity.setdefault(iri, []).append(
@@ -195,12 +204,12 @@ def build_twin_explorer_snapshot(
             }
         )
 
-    # Sort: failed entities first, then undecided (possible violations before the others), passed, unchecked
-    status_order = {"fail": 0, "needs_data": 1, "pass": 2, "unchecked": 3}
+    # Sort: failed entities first, then undecided (possible violations before the others), passed, not applicable, unchecked
+    status_order = {"fail": 0, "needs_data": 1, "pass": 2, "not_applicable": 3, "unchecked": 4}
     entities.sort(key=lambda e: (status_order.get(e["status"], 9), not e["unverifiedViolation"], e["classLabel"], e["label"]))
 
     checked_rules = [
-        m for m in rule_meta.values() if m["passCount"] or m["failCount"] or m["openCount"]
+        m for m in rule_meta.values() if m["passCount"] or m["failCount"] or m["openCount"] or m["notApplicableCount"]
     ]
 
     return {

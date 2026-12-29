@@ -8,10 +8,16 @@ Only a verified shape (`CachedShape.verified`) gives a verdict: `fail` for a vio
 `pass` when pySHACL completed without one and every target had the data the shape reads
 (`completeness`). Everything else is `needs_data` with the reasons in the provenance. The
 violations an unverified shape reports are kept as such (`unverifiedViolation`).
+
+For a shape that was verified automatically, the result of the rule logic for every object is
+passed as well (`expected`, see `shape_verification.expected_results`). A verdict about an object
+then needs both: the shape and the logic of the rule. `not_applicable` exists only here, because
+a shape alone cannot tell "fulfilled" from "does not apply".
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,12 +26,14 @@ from pyshacl.helper.sparql_query_helper import SPARQLQueryHelper
 from rdflib import Graph, Literal, Namespace, RDF, URIRef, Variable
 
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
-from odos.validation.shacl.completeness import Completeness, check_completeness
+from odos.validation.shacl.completeness import NO_TARGET, NOT_APPLICABLE as NOTHING_APPLIED, Completeness, check_completeness
 from odos.validation.shacl.missing_values import FORBIDDEN_CLASS, Recheck, recheck_violations
+from odos.validation.shacl.rule_reading import FULFILLED, NOT_APPLICABLE, POSSIBLY_VIOLATED, UNKNOWN, VIOLATED
 from odos.validation.shacl.shape_safety import refused_constructs
 from odos.validation.shared.models import (
     CacheStatus,
     FindingProvenance,
+    ShapeVerification,
     UndecidedReason,
     ValidationFinding,
     ValidationStatus,
@@ -60,6 +68,14 @@ def with_forbidden_classes(shacl_turtle: str, classes: list[str]) -> str:
 
 def unrecorded_conditions(shape_graph: Graph) -> list[str]:
     return sorted(str(o) for o in shape_graph.objects(None, UNRECORDED_CONDITION))
+
+
+def _short(iri: str) -> str:
+    return iri.rsplit("#", 1)[-1].rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+
+
+def _objects(count: int) -> str:
+    return "one object" if count == 1 else f"{count} objects"
 
 
 class TargetQueryError(Exception):
@@ -184,6 +200,49 @@ def _open_points(completeness: Completeness, target_count: int) -> tuple[list[Un
     return reasons, " ".join(sentences)
 
 
+@dataclass
+class _ByRule:
+    """The results of a run, object by object, where shape and rule logic agree (see the module text)."""
+
+    failed: set[str] = field(default_factory=set)
+    passed: set[str] = field(default_factory=set)
+    not_applicable: set[str] = field(default_factory=set)
+    open: set[str] = field(default_factory=set)
+    contradictions: list[str] = field(default_factory=list)
+    reasons: list[UndecidedReason] = field(default_factory=list)
+    sentences: list[str] = field(default_factory=list)
+
+
+def _compare_with_rule(expected: dict[str, str], targets: list[str], reported: set[str], recheck: Recheck, completeness: Completeness,
+                       conditions: list[str], binding: bool) -> _ByRule:
+    """`expected`: result of the rule logic per object. `binding`: a requirement, not a recommendation."""
+    found = _ByRule()
+    interrupted = bool(set(completeness.not_evaluated) - {NOTHING_APPLIED, NO_TARGET})
+    for iri in sorted({*targets, *expected}):
+        rule, silent = expected.get(iri, UNKNOWN), iri not in completeness.undecided and not interrupted
+        if iri in reported:
+            if rule in (FULFILLED, NOT_APPLICABLE) and recheck.certain(iri):
+                found.contradictions.append(iri)
+            elif rule == VIOLATED and binding and not conditions and recheck.certain(iri):
+                found.failed.add(iri)
+        elif rule == VIOLATED and silent:
+            found.contradictions.append(iri)
+        elif rule == NOT_APPLICABLE:
+            found.not_applicable.add(iri)
+        elif rule == FULFILLED and silent and iri in targets:
+            found.passed.add(iri)
+        else:
+            found.open.add(iri)
+    unsettled = {iri for iri in found.open if expected.get(iri, UNKNOWN) in (UNKNOWN, POSSIBLY_VIOLATED)}
+    if unsettled:
+        found.reasons.append("rule_open")
+        found.sentences.append(f"For {len(unsettled)} of {len({*targets, *expected})} objects the twin does not settle whether the rule applies or is fulfilled.")
+    if reported - found.failed and not binding:
+        found.reasons.append("recommendation")
+        found.sentences.append("The rule is a recommendation, so not following it is no breach.")
+    return found
+
+
 def execute_shacl_for_rule(
     data_graph: Graph,
     shacl_turtle: str,
@@ -193,6 +252,8 @@ def execute_shacl_for_rule(
     cache_status: CacheStatus | None = None,
     shape_verified: bool = False,
     links: frozenset[Any] | None = None,
+    expected: dict[str, str] | None = None,
+    verification: ShapeVerification | None = None,
 ) -> list[ValidationFinding]:
     """Run `pyshacl.validate` on the full Twin graph for one rule and return dual-provenance findings.
 
@@ -200,11 +261,14 @@ def execute_shacl_for_rule(
     `CachedShape.verified`; without it every result is `needs_data`. `links`: see `check_completeness`.
 
     A violation that rests on a value nobody recorded is no violation (`missing_values`). One of a shape with conditions the
-    twin does not record is a possible violation, however well verified the shape is: nobody knows whether the rule applies."""
+    twin does not record is a possible violation, however well verified the shape is: nobody knows whether the rule applies.
+
+    `expected`: the result of the rule logic per object, for a shape that was verified automatically. If the shape contradicts it for one
+    object, the shape counts as unverified for the whole run (`shape_contradicts_rule`)."""
     rule_id = str(rule.get("id") or "unknown-rule")
     title = str((rule.get("classification") or {}).get("summary") or rule.get("text") or rule.get("title") or rule_id)
     citation, pdf_pages, element_ids = extract_rule_provenance(rule)
-    expected = _expected_summary(rule)
+    wanted = _expected_summary(rule)
 
     def finding(suffix: str, status: ValidationStatus, explanation: str, *, observed: str | None = None,
                 **provenance: Any) -> ValidationFinding:
@@ -216,12 +280,13 @@ def execute_shacl_for_rule(
             status=status,
             explanation=explanation,
             observed=observed,
-            expected=expected,
+            expected=wanted,
             provenance=FindingProvenance(
                 pdfPages=pdf_pages,
                 elementIds=element_ids,
                 shapeId=shape_id,
                 cacheStatus=cache_status,
+                verification=verification,
                 **provenance,
             ),
         )
@@ -260,7 +325,7 @@ def execute_shacl_for_rule(
             )
         ]
     target_count = len(target_iris)
-    if target_count == 0:
+    if target_count == 0 and not expected:
         return [
             finding(
                 "no-targets",
@@ -314,7 +379,28 @@ def execute_shacl_for_rule(
     for iri in {str(results_graph.value(res, SH.focusNode)) for res in results}:
         if recheck.certain(iri):  # what it lacks does not matter: it has a finding of its own
             completeness.undecided.pop(iri, None)
+    by_rule: _ByRule | None = None
+    if expected is not None and shape_verified:
+        by_rule = _compare_with_rule(
+            expected, target_iris, {str(results_graph.value(res, SH.focusNode)) for res in results}, recheck, completeness,
+            unrecorded_conditions(shape_graph), rule.get("modality") not in ("should", "should_not"))
+        if by_rule.contradictions:
+            why = f"The shape contradicts the rule for {_short(by_rule.contradictions[0])}, so it was not used for verdicts."
+            unverified = execute_shacl_for_rule(
+                data_graph, shacl_turtle, rule, shape_id=shape_id, cache_status=cache_status, links=links,
+                verification=(verification or ShapeVerification(verified=False)).model_copy(update={"verified": False, "reasons": [why]}))
+            for f in unverified:
+                if f.provenance:
+                    f.provenance.undecidedReasons.insert(0, "shape_contradicts_rule")
+            return unverified
+        completeness.undecided = {iri: known for iri, known in completeness.undecided.items() if iri in by_rule.open}
+        completeness.not_evaluated = [w for w in completeness.not_evaluated if w not in (NOTHING_APPLIED, NO_TARGET)]
+        target_iris = sorted({*target_iris, *expected})
+        target_count = len(target_iris)
     reasons, open_points = _open_points(completeness, target_count)
+    if by_rule is not None:
+        reasons += by_rule.reasons
+        open_points = " ".join([*filter(None, [open_points]), *by_rule.sentences])
     if results and (not recheck.done or recheck.inconclusive):
         reasons.append("not_evaluated")
     conditions = unrecorded_conditions(shape_graph)
@@ -329,8 +415,21 @@ def execute_shacl_for_rule(
         "shapeVerified": shape_verified,
         "undecidedReasons": reasons,
         # in the order of the targets, so that every listed target that stayed undecided is listed here too
-        "undecidedEntityIris": [iri for iri in target_iris if iri in completeness.undecided][:MAX_LISTED_ENTITIES],
+        "undecidedEntityIris": [iri for iri in target_iris if iri in (by_rule.open if by_rule else completeness.undecided)][:MAX_LISTED_ENTITIES],
+        "notApplicableEntityIris": [iri for iri in target_iris if by_rule and iri in by_rule.not_applicable][:MAX_LISTED_ENTITIES],
     }
+
+    if by_rule is not None and conforms and not by_rule.open and not reasons:
+        outside = f"The rule does not apply to {_objects(len(by_rule.not_applicable))}." if by_rule.not_applicable else ""
+        if by_rule.passed:
+            text = f"{_objects(len(by_rule.passed)).capitalize()} checked: all fulfil the rule. {outside}".strip()
+            return [finding("pass", "pass", text, **run_provenance)]
+        return [finding("not-applicable", "not_applicable", outside, **run_provenance)]
+    if by_rule is not None and conforms:
+        text = f"No violation found, but the rule is not decided for every object. {open_points}"
+        if by_rule.passed:
+            text += f" {_objects(len(by_rule.passed)).capitalize()} fulfil{'s' if len(by_rule.passed) == 1 else ''} the rule."
+        return [finding("undecided", "needs_data", text, **run_provenance)]
 
     if conforms and not reasons:
         entities = "entity" if target_count == 1 else "entities"
@@ -361,7 +460,7 @@ def execute_shacl_for_rule(
             if isinstance(focus, URIRef) and focus_str
             else f"entity-{idx}"
         )
-        certain = shape_verified and not conditions and recheck.certain(focus_str or "")
+        certain = focus_str in by_rule.failed if by_rule is not None else shape_verified and not conditions and recheck.certain(focus_str or "")
         findings.append(
             finding(
                 f"{short_focus}-{idx}",

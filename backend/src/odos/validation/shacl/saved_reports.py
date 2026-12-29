@@ -14,8 +14,9 @@ from odos.validation.shared.report import count_rules_by_status
 from odos.validation.shared.twin_explorer import object_status
 
 _WITHHELD_PASS = "An earlier version reported this rule as compliant, but its generated SHACL shape was never verified."
+_WITHHELD_OUTSIDE = "An earlier version reported that this rule does not apply, but its generated SHACL shape was never verified."
 _WITHHELD_OBJECT = "An earlier version reported this object as compliant, but the generated SHACL shape was never verified."
-_VERDICTS = ("pass", "fail")
+_VERDICTS = ("pass", "fail", "not_applicable")
 
 
 def _verified(finding: dict[str, Any]) -> bool:
@@ -23,7 +24,8 @@ def _verified(finding: dict[str, Any]) -> bool:
 
 
 def _withhold_finding(finding: dict[str, Any]) -> dict[str, Any]:
-    if finding.get("status") not in _VERDICTS or _verified(finding):
+    skipped = finding.get("status") == "not_applicable" and not (finding.get("provenance") or {}).get("shapeId")  # no rule to check with a shape
+    if finding.get("status") not in _VERDICTS or skipped or _verified(finding):
         return finding
     violation = finding["status"] == "fail"
     provenance = dict(finding.get("provenance") or {})
@@ -31,7 +33,7 @@ def _withhold_finding(finding: dict[str, Any]) -> dict[str, Any]:
     provenance.update(shapeVerified=False, unverifiedViolation=violation,
                       undecidedReasons=reasons if "unverified_shape" in reasons else ["unverified_shape", *reasons])
     return {**finding, "status": "needs_data", "provenance": provenance,
-            "explanation": finding.get("explanation", "") if violation else _WITHHELD_PASS}
+            "explanation": finding.get("explanation", "") if violation else _WITHHELD_PASS if finding["status"] == "pass" else _WITHHELD_OUTSIDE}
 
 
 def withhold_unverified_verdicts(report: dict[str, Any]) -> dict[str, Any]:
@@ -70,7 +72,8 @@ def withhold_unverified_objects(explorer: dict[str, Any], report: dict[str, Any]
     # from the saved counts, not the listed objects: a snapshot lists only so many of them
     rules = [
         rule if rule.get("ruleId") in verified else {
-            **rule, "passCount": 0, "failCount": 0, "openCount": sum(rule.get(k) or 0 for k in ("passCount", "failCount", "openCount"))}
+            **rule, "passCount": 0, "failCount": 0, "notApplicableCount": 0,
+            "openCount": sum(rule.get(k) or 0 for k in ("passCount", "failCount", "openCount", "notApplicableCount"))}
         for rule in explorer.get("checkedRules") or []
     ]
     return {**explorer, "entities": entities, "checkedRules": rules}
