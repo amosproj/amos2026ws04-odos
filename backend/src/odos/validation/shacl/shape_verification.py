@@ -339,7 +339,7 @@ def expected_results(rule: dict[str, Any], binding: dict[str, Any], prefixes: di
         shown = {URIRef(c) for c in classes}
         found = {str(n): reading.outcome(n) if shown & reading.twin.kinds(n) else UNKNOWN for n in reading.subjects()}
         return {**found, **{str(n): UNKNOWN for n in reading.unsure_objects() | reading.overlooked_objects()}}
-    except (LookupError, TypeError, ValueError, AttributeError, ArithmeticError) as exc:
+    except (LookupError, TypeError, ValueError, AttributeError, ArithmeticError, RecursionError) as exc:
         raise NotReadable(f"{type(exc).__name__}: {exc}") from exc
 
 
@@ -810,7 +810,7 @@ def check_reading(rule: dict[str, Any], binding: dict[str, Any], catalog: TwinCa
         return " ".join(problems)
     except NotReadable as exc:
         return f"{exc}."
-    except (LookupError, TypeError, ValueError, AttributeError, ArithmeticError) as exc:
+    except (LookupError, TypeError, ValueError, AttributeError, ArithmeticError, RecursionError) as exc:
         return f"{type(exc).__name__}: {exc}."
 
 
@@ -871,7 +871,7 @@ def compare_examples(rule: dict[str, Any], binding: dict[str, Any], catalog: Twi
     cases = [{"about": e.about, "object": e.object, "expected": e.expected, "turtle": e.turtle} for e in examples]
     try:
         outcomes = _outcomes_of_examples(rule, binding, catalog.prefixes, set(catalog.terms), cases)
-    except (LookupError, TypeError, ValueError, AttributeError, ArithmeticError) as exc:
+    except (LookupError, TypeError, ValueError, AttributeError, ArithmeticError, RecursionError) as exc:
         raise NotReadable(f"{type(exc).__name__}: {exc}") from exc
     return {e.number: ExampleResult(_example_agrees(e.expected, outcome), None if outcome == UNKNOWN else outcome in _BAD)
             for e, outcome in zip(examples, outcomes, strict=True)}

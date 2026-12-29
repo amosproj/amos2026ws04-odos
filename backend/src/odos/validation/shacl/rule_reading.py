@@ -505,22 +505,20 @@ class _Expressions:
         return {"==": days == 0, "!=": days != 0, "<": days < 0, "<=": days <= 0, ">": days > 0, ">=": days >= 0}[op]
 
     def _calculate_days(self, op: str, values: list[Any]) -> Any:
-        """`day - day` is a period, `day + duration` and `day - duration` are days."""
-        day = _day(values[0]) if isinstance(values[0], str) else None
-        if op == "+" and day is None and len(values) == 2 and isinstance(values[1], str):
-            return self._calculate_days(op, [values[1], values[0]])
-        if op not in ("+", "-") or len(values) != 2 or isinstance(values[1], (bool, Range, Period)):
+        """`day - day` is a period, `day + duration`, `duration + day` and `day - duration` are days. A text that is no day of the calendar is
+        a fault of one object, so the result is only unknown."""
+        if op not in ("+", "-") or len(values) != 2:
             raise NotReadable(f"the operation {op!r} is not supported for {values!r}")
-        if isinstance(values[1], str) and op == "-":
-            other = _day(values[1])
-            return None if day is None or other is None else Period(other, day)
-        if day is None:
-            if _DATE.fullmatch(str(values[0])) is None and isinstance(values[0], str):
-                return None  # a text that states no day
+        left, right = (_day(v) if isinstance(v, str) else v for v in values)
+        if left is None or right is None:
+            return None
+        if op == "-" and isinstance(right, date):
+            return Period(right, left) if isinstance(left, date) else None
+        if op == "+" and isinstance(right, date):
+            left, right = right, left
+        if not isinstance(left, date) or not isinstance(right, Number):
             raise NotReadable(f"the operation {op!r} is not supported for {values!r}")
-        if not isinstance(values[1], Number):
-            raise NotReadable(f"the operation {op!r} is not supported for {values!r}")
-        return _later(day, values[1] if op == "+" else Number(-values[1].value, values[1].dim)).isoformat()
+        return _later(left, right if op == "+" else Number(-right.value, right.dim)).isoformat()
 
     def _calculate(self, op: str, values: list[Any]) -> Any:
         if op in ("min", "max") and any(v is None or isinstance(v, Range) for v in values):

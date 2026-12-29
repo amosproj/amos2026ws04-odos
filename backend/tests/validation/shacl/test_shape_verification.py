@@ -723,6 +723,51 @@ def test_a_period_between_two_dates_is_compared_by_the_calendar(end: str | None,
     assert outcomes(data, KEPT, read) == {"x": expected}
 
 
+NO_DAY = ("soon", "2026-02-30")
+
+
+@pytest.mark.parametrize("op", ["+", "-"])
+@pytest.mark.parametrize(("left", "right"), [*itertools.product(NO_DAY, NO_DAY), *((d, "2026-01-10") for d in NO_DAY), *(("2026-01-10", d) for d in NO_DAY)])
+def test_a_text_that_is_no_day_leaves_only_its_object_open(op: str, left: str, right: str) -> None:
+    """The other objects are still decided. Two such texts used to be swapped for ever."""
+    data = f'ex:x a ex:Door ; ex:until "{left}" ; ex:from "{right}" . ex:y a ex:Door ; ex:until "2030-02-28" ; ex:from "2020-02-29" .'
+    read = binding({"door.period": {"op": op, "args": [{"path": "ex:until"}, {"path": "ex:from"}]}})
+    if op == "-":
+        assert outcomes(data, KEPT, read) == {"x": UNKNOWN, "y": FULFILLED}
+    else:  # two days have no sum, so this reading says nothing about the object with two proper ones
+        assert outcomes(data.split(" ex:y ")[0], KEPT, read) == {"x": UNKNOWN}
+        with pytest.raises(NotReadable):
+            outcomes(data, KEPT, read)
+
+
+@pytest.mark.parametrize("args", [["ex:from", 10], [10, "ex:from"]])
+def test_a_day_that_does_not_exist_has_no_day_after_it(args: list[Any]) -> None:
+    rule = {**ALWAYS, "require": {"op": "<=", "args": [fact("until"), fact("limit")]}}
+    data = "".join(f'ex:{n} a ex:Door ; ex:from "{start}" ; ex:until "2026-01-15" . ' for n, start in (("x", "2026-02-30"), ("y", "2026-01-10"), ("z", "2026-01-01")))
+    limit = {"op": "+", "args": [{"path": a} if isinstance(a, str) else {"value": a, "unit": "d"} for a in args]}
+    assert outcomes(data, rule, binding({"door.until": {"path": "ex:until"}, "door.limit": limit})) == {"x": UNKNOWN, "y": FULFILLED, "z": VIOLATED}
+
+
+def test_malformed_days_do_not_interrupt_the_validation() -> None:
+    """From a cached shape to the report: the rule stays undecided, and the next rule gets its verdict."""
+    dated = {**ALWAYS, "id": "r-days", "text": "Every door is serviced in time.", "require": {"op": "<=", "args": [fact("until"), fact("limit")]}}
+    data = LOW + 'ex:a ex:until "2026-01-15" ; ex:from "soon" ; ex:grace "2026-02-30" .'
+    client = Client({**ANALYSIS, "shaclTurtle": shape('$this ex:until ?day FILTER(?day > "2026-01-20")')}, READING, READING, READING,
+                    {**ANALYSIS, "shaclTurtle": shape(RIGHT)}, READING)
+    cache, generator = InMemoryShapeCache(), BedrockShaclGenerator(client, use_examples=False)
+
+    def statuses() -> list[tuple[str, str]]:
+        report = run_validation_pipeline((PREFIXES + data).encode(), [dated, RULE], twin_name="t.ttl", cache=cache, generator=generator)
+        return [(f.ruleId, f.status) for f in report.findings]
+
+    statuses()  # writes the shapes; the evidence of the first one is replaced by a reading that adds the two values
+    (stored,) = (s for s in cache._shapes.values() if s.ruleId == "r-days")
+    limit = {"op": "+", "args": [{"path": "ex:from"}, {"path": "ex:grace"}]}
+    cache.store_evidence(stored.shapeId, ShapeEvidence(checked=True, verified=True, prefixes={"ex": "http://example.org/"}, classes=["http://example.org/Door"],
+                                                       reading=binding({"door.until": {"path": "ex:until"}, "door.limit": limit})))
+    assert statuses() == [("r-days", "needs_data"), (RULE["id"], "fail")]
+
+
 def test_a_filter_can_name_several_values() -> None:
     lamps = 'ex:r a ex:Room ; ex:windows ex:l, ex:m, ex:n . ex:l ex:kind "a" . ex:m ex:kind "b" . ex:n ex:kind "c" .'
     rule = {**ROOM, "require": {"op": "==", "args": [COUNTED["args"][0], 2]}}  # type: ignore[index]
