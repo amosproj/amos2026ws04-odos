@@ -1,8 +1,9 @@
 # SHACL generation: how a shape is written, and how good the shapes are
 
 Measured on 2026-12-28 with Claude Sonnet 4.6 on Bedrock (`eu-central-1`), against `develop` at `38e8172`. This changes
-which shapes are generated. It does not change what may be concluded from them: a generated shape stays unverified and
-gives no `pass` or `fail`, see [shacl-safety-baseline.md](shacl-safety-baseline.md).
+which shapes are generated. It does not change what may be concluded from them: at the time of these measurements every
+generated shape was unverified and gave no `pass` or `fail`. The check that came later is described in
+[shacl-semantic-verification.md](shacl-semantic-verification.md).
 
 ## Result of the first version
 
@@ -153,7 +154,7 @@ prompts, 30 more only with earlier ones, 7 not at all** (3 of EMC Art. 17 and An
 | **All** | **39 / 42** | **69 / 72** |
 
 - Final prompts: 29 violations found, 4 wrong (one rule), 2 missed (two rules refused as not checkable). $0.10 per rule. All are shown as possible violations,
-  because generated shapes stay unverified.
+  because generated shapes were unverified at that time.
 - The three errors:
   - Machinery Annex I 1.2.4.3 (an emergency stop must not replace other measures): the twin only says that the emergency stop reduces the risk. The model
     took this for the forbidden state in three of five measurements with different versions of the prompts, and refused the rule in the other two.
@@ -176,7 +177,7 @@ prompts, 30 more only with earlier ones, 7 not at all** (3 of EMC Art. 17 and An
     The examples were only corrected if none complies, and here one did, because the rule does not apply to it. **Fixed after these runs**, see below.
   - PED 2.10 and EMC Art. 7(3) also reported further objects (pipes, a generating set) whose scope the expected results leave open. MBO § 35(3) got a shape instead of a refusal; the violation is missed either way.
 - One further rule (MBO § 35(2)) named an open condition in the second run only: the same violations, once with and once without the note.
-- So a single run is no reliable statement about a single rule. This is one reason why generated shapes stay unverified.
+- So a single run is no reliable statement about a single rule. This is one reason why a shape needs a verification of its own.
 
 What the run showed and what was changed:
 
