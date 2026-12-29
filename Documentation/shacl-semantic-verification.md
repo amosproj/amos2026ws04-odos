@@ -29,12 +29,13 @@ contradiction makes the shape unverified for that run and is remembered. RUML an
 
 - **A missing relation is not an empty one.** "No emergency stop" is known only if the twin says so. In JSON that is an empty list
   (`"emergency_stop_devices": []`), which the loader keeps. A machine without the entry stays open, also if other machines have one.
-  A twin in RDF can say it with an empty list `()`; a relation that points to the object can never be recorded as empty. Recorded links count as complete.
+  JSON with an `@context` and RDF lose empty lists; RDF can say it with `()`; a relation that points to the object can never be recorded as empty. Recorded links count as complete.
 - **A forgotten class.** The reading names the classes the rule is about and those it is unsure about. If another class records what the
   requirement asks for, its objects are tried as well. One that does not fulfil the rule leaves the rule open: a violation of another object
   is still reported, but the rule is not Compliant. Objects of a subclass belong to the class.
 - **A malformed or incomplete reading** is refused as a whole, never repaired or skipped. Every condition has to depend on data of the twin, and classes, properties
-  and the texts it filters by have to exist there. A fact without a usable entry is unknown. This is checked in every run, and an error leaves only that rule undecided.
+  and the texts it filters by have to exist there. A fact without a usable entry is unknown. The form is
+  checked again in every run, and an error leaves only that rule undecided.
 
 ## What a result says
 
