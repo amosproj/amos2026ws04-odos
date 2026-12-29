@@ -1137,6 +1137,228 @@ class Generator:
         ea, eb = self.demand.entities.get(a), self.demand.entities.get(b)
         return bool(ea and eb and (b in ea.parents or a in eb.parents))
 
+    def _plan_global_entities(
+        self,
+        assigned: dict[str, list[str]],
+        info: dict[str, dict],
+        taken: dict[str, set[str]],
+    ) -> set[str]:
+        """Resolve small competing entity-class groups jointly.
+
+        This is a conservative bounded planner, not an unrestricted
+        global optimizer. Reviewed choices remain fixed; larger groups,
+        unsupported alternatives, and subtype-sharing groups retain
+        the existing assignment behavior.
+        """
+        from itertools import product
+
+        held_for_review: set[str] = set()
+
+        if self.shared_classes:
+            return held_for_review
+
+        remaining = [
+            name for name in self.demand.entities
+            if name not in assigned
+        ]
+        if len(remaining) < 2:
+            return held_for_review
+
+        candidates = self.entity_candidates(assigned)
+        available: dict[str, list[dict]] = {}
+
+        for name in remaining:
+            original = candidates.get(name, [])[:8]
+
+            # Ontology hints may require a separate human judgement.
+            # Do not resolve such evidence through score addition.
+            if any(option.get("hint") for option in original):
+                continue
+
+            options = []
+            for option in original:
+                classes = option["classes"]
+                if not classes or option["score"] < self.settings.entity_floor:
+                    continue
+
+                blocked = any(
+                    owner != name and not self.related(owner, name)
+                    for cls in classes
+                    for owner in taken.get(cls, ())
+                )
+                if not blocked:
+                    options.append(option)
+
+            if options:
+                available[name] = options
+
+        # Build contention components: only entities competing for
+        # at least one concrete twin class need joint optimization.
+        graph = {name: set() for name in available}
+        names = sorted(available)
+
+        for index, left in enumerate(names):
+            left_classes = {
+                cls for option in available[left]
+                for cls in option["classes"]
+            }
+            for right in names[index + 1:]:
+                right_classes = {
+                    cls for option in available[right]
+                    for cls in option["classes"]
+                }
+                if left_classes & right_classes:
+                    graph[left].add(right)
+                    graph[right].add(left)
+
+        visited: set[str] = set()
+
+        for start in names:
+            if start in visited:
+                continue
+
+            component = []
+            pending = [start]
+
+            while pending:
+                current = pending.pop()
+                if current in visited:
+                    continue
+                visited.add(current)
+                component.append(current)
+                pending.extend(sorted(graph[current] - visited))
+
+            component.sort()
+
+            # Larger groups fall back to the existing greedy path.
+            if not 2 <= len(component) <= 4:
+                continue
+
+            # Subtype/parent class sharing requires the existing
+            # carve-out semantics rather than exclusive matching.
+            if any(
+                self.related(left, right)
+                for index, left in enumerate(component)
+                for right in component[index + 1:]
+            ):
+                continue
+
+            # Relationship-dependent or multi-class entities need
+            # iterative support and subtype-aware class handling.
+            # Only optimize independent, single-class assignments.
+            if any(
+                len(option["classes"]) != 1
+                for name in component
+                for option in available[name]
+            ):
+                continue
+
+            # A relationship can change candidate support once
+            # its other entity has been assigned. Do not freeze
+            # these scores before the iterative rounds.
+            facts = getattr(self.demand, "facts", {})
+
+            if any(
+                fact.type in ("relation", "collection")
+                and fact.items
+                and (
+                    fact.entity in component
+                    or fact.items in component
+                )
+                for fact in facts.values()
+            ):
+                continue
+
+            solutions = []
+
+            for combination in product(
+                *(available[name] for name in component)
+            ):
+                claimed: set[str] = set()
+                compatible = True
+
+                for option in combination:
+                    classes = set(option["classes"])
+                    if claimed & classes:
+                        compatible = False
+                        break
+                    claimed.update(classes)
+
+                if compatible:
+                    total = sum(
+                        option["score"] for option in combination
+                    )
+                    solutions.append((total, combination))
+
+            # Never force an incomplete global assignment.
+            # Leave partially satisfiable groups to the existing
+            # conservative greedy/conflict handling.
+            if not solutions:
+                continue
+
+            solutions.sort(
+                key=lambda solution: (
+                    -round(solution[0], 10),
+                    tuple(
+                        (option["via"], tuple(option["classes"]))
+                        for option in solution[1]
+                    ),
+                )
+            )
+
+            best_score, best_options = solutions[0]
+
+            near_best = [
+                combination
+                for score, combination in solutions
+                if best_score - score <= self.settings.entity_margin
+            ]
+
+            for index, name in enumerate(component):
+                selected = best_options[index]
+
+                ambiguous = any(
+                    alternative[index]["classes"]
+                    != selected["classes"]
+                    for alternative in near_best
+                )
+
+                if ambiguous:
+                    # Do not let tentative global choices occupy classes
+                    # or provide support to later assignment rounds.
+                    held_for_review.add(name)
+                    info[name] = {
+                        "status": "ambiguous",
+                        "classes": [],
+                        "via": None,
+                        "score": selected["score"],
+                        "features": selected["features"],
+                        "note": (
+                            "competing globally compatible assignments "
+                            "are similarly supported; human review required"
+                        ),
+                    }
+                    continue
+
+                assigned[name] = list(selected["classes"])
+
+                for cls in selected["classes"]:
+                    taken.setdefault(cls, set()).add(name)
+
+                info[name] = {
+                    "status": "proposed",
+                    "classes": list(selected["classes"]),
+                    "via": selected["via"],
+                    "score": selected["score"],
+                    "features": selected["features"],
+                    "note": (
+                        "selected from a bounded globally compatible "
+                        "assignment; reviewer confirmation required"
+                    ),
+                }
+
+        return held_for_review
+
     def assign(self) -> tuple[dict[str, list[str]], dict[str, dict]]:
         """One proposal per entity, best supported first. A twin class realises one entity (the mapping contract
         refuses two), except along the rule set's own hierarchy: where a subtype entity's classes lie inside its
@@ -1180,12 +1402,13 @@ class Generator:
             for name in o["entities"]:
                 shared = info[name].setdefault("sharedWith", [])
                 shared += [x for x in o["entities"] if x != name and x not in shared]
+        global_review = self._plan_global_entities(assigned, info, taken)
         conflicts: dict[str, list[str]] = {}
         cands: dict[str, list[dict]] = {}
         for round_ in range(1, self.settings.entity_rounds + 1):
             # each round sees the entities proposed so far: a relation to a proposed class is evidence
             cands = self.entity_candidates(assigned)
-            order = sorted(((s["score"], n, i) for n, ss in cands.items() if n not in assigned for i, s in enumerate(ss[:8])),
+            order = sorted(((s["score"], n, i) for n, ss in cands.items() if n not in assigned and n not in global_review for i, s in enumerate(ss[:8])),
                            key=lambda x: (-x[0], x[1], x[2]))
             added = False
             for score, name, i in order:
@@ -1217,6 +1440,87 @@ class Generator:
                               "note": "; ".join(notes) or None}
             if not added:
                 break
+        # Refine initially ambiguous assignments using only entities
+        # independently proposed in the assignment rounds. Ambiguous
+        # assignments must not provide evidence for one another.
+        stable = {
+            name: assigned[name]
+            for name, result in info.items()
+            if name in assigned and result["status"] == "proposed"
+        }
+        if stable:
+            refined = self.entity_candidates(stable)
+            stable_taken: dict[str, set[str]] = {}
+            for owner, classes in stable.items():
+                for cls in classes:
+                    stable_taken.setdefault(cls, set()).add(owner)
+
+            for name, result in info.items():
+                if result["status"] != "ambiguous" or name not in assigned:
+                    continue
+                # Never change an explicit review or ontology choice.
+                if result.get("reviewed") or result.get("round") is None:
+                    continue
+
+                options = refined.get(name, [])
+                selected = next(
+                    (
+                        option for option in options
+                        if option["via"] == result["via"]
+                        and option["classes"] == assigned[name]
+                    ),
+                    None,
+                )
+                if (
+                    selected is None
+                    or not options
+                    or options[0] is not selected
+                    or selected["score"] < self.settings.entity_floor
+                    or selected.get("hint")
+                ):
+                    continue
+
+                # A rival occupied by a confirmed/proposed entity
+                # cannot be selected. An ambiguous entity does NOT
+                # eliminate a rival.
+                runner = next(
+                    (
+                        option for option in options
+                        if option is not selected
+                        and not (
+                            set(option["classes"])
+                            & set(selected["classes"])
+                        )
+                        and not any(
+                            owner != name
+                            and not self.related(owner, name)
+                            for cls in option["classes"]
+                            for owner in stable_taken.get(cls, ())
+                        )
+                    ),
+                    None,
+                )
+
+                if (
+                    runner is not None
+                    and runner["score"]
+                    >= selected["score"] - self.settings.entity_margin
+                ):
+                    continue
+
+                result.update(
+                    status="proposed",
+                    score=selected["score"],
+                    features=selected["features"],
+                    note=(
+                        "initial ambiguity resolved using independently "
+                        "proposed entity support; reviewer confirmation "
+                        "still required"
+                    ),
+                )
+                # Keep displayed alternatives consistent with the
+                # evidence used for this refinement decision.
+                cands[name] = options
         for name in list(assigned):  # carve the classes of subtype entities out of their supertypes'
             need = self.demand.entities.get(name)
             # a class set gives the classes its subtype entities realise to them, also one a person chose (objects of a
@@ -1488,12 +1792,13 @@ class Generator:
         return [pi.prop.doc for pi in self.paths.from_class(cls) if pi.path == path and pi.prop and pi.prop.doc]
 
     @staticmethod
-    def _height_reference_conflict(need: FactNeed, best: Candidate, cands: list[Candidate]) -> bool:
-        """Do not confuse an unspecified relative height with one of two absolute elevations.
+    def _measurement_reference_conflict(need: FactNeed, best: Candidate, cands: list[Candidate]) -> bool:
+        """Detect competing absolute reference readings for a relative measure.
 
-        Two direct elevation readings using the same unit can describe different reference
-        levels. A semantic match to one of them does not establish whether subtraction is
-        needed. Keep the candidates for review rather than selecting a measurement frame.
+        A direct absolute level or coordinate is not automatically a distance,
+        clearance, depth, or height between reference points. Two plausible
+        same-unit reference readings may require a difference or an explicit
+        reference-frame decision. Preserve both for human review.
         """
         if need.type != "quantity" or best.kind != "direct" or best.hops or best.value.get("derive"):
             return False
@@ -1505,15 +1810,33 @@ class Generator:
         requested = set(words(_humane(need.name.split(".", 1)[-1])))
         requested.update(words(strip_note(need.label)))
 
-        if not requested.intersection({"height", "hohe", "hoehe", "hauteur", "altura"}):
-            return False
-        if requested.intersection({
+        relative_measure_terms = {
+            "height", "hohe", "hoehe", "hauteur", "altura",
+            "clearance", "depth", "distance", "gap", "separation",
+            "thickness", "width", "length", "rise", "drop", "offset",
+            "abstand", "tiefe", "profondeur",
+        }
+
+        explicit_absolute_terms = {
             "elevation", "altitude", "datum", "absolute", "reference",
             "bezugsniveau", "bezugshoehe", "bezugshohe",
-        }):
+        }
+
+        if not requested.intersection(relative_measure_terms):
             return False
 
-        def absolute_elevation(candidate: Candidate) -> bool:
+        # A fact explicitly requesting an absolute reading must not be
+        # converted into a relative measurement merely because another
+        # absolute reading exists in the same unit.
+        if requested.intersection(explicit_absolute_terms):
+            return False
+
+        absolute_reference_terms = {
+            "elevation", "altitude", "level", "datum",
+            "coordinate", "position",
+        }
+
+        def absolute_reference(candidate: Candidate) -> bool:
             path = candidate.value.get("path")
             return (
                 candidate.kind == "direct"
@@ -1522,14 +1845,18 @@ class Generator:
                 and isinstance(path, list)
                 and bool(path)
                 and isinstance(path[-1], str)
-                and "elevation" in words(_humane(path[-1]))
+                and bool(
+                    absolute_reference_terms.intersection(
+                        words(_humane(path[-1]))
+                    )
+                )
             )
 
-        if not absolute_elevation(best):
+        if not absolute_reference(best):
             return False
 
         return any(
-            absolute_elevation(other)
+            absolute_reference(other)
             and other.value.get("path") != best.value.get("path")
             and other.value.get("unit") == unit
             and other.evidence >= 0.7 * best.evidence
@@ -1542,11 +1869,11 @@ class Generator:
             self.scorer.sim is not None
             and status in ("proposed", "ambiguous")
             and best is not None
-            and self._height_reference_conflict(need, best, cands)
+            and self._measurement_reference_conflict(need, best, cands)
         ):
             return (
                 "ambiguous" if status == "ambiguous" else "unresolved",
-                "multiple same-unit absolute elevations could define the requested height; "
+                "multiple same-unit absolute reference readings could define the requested measurement; "
                 "a reference-frame difference may be required; review the calculation",
                 None,
             )
@@ -1572,6 +1899,21 @@ class Generator:
         if best.kind == "derived" and best.hops:
             return "unresolved", ("the best candidate derives the value from another object's data; that changes its "
                                   "meaning too easily to propose it, check it"), None
+        # A partial enum value table is reviewable evidence,
+        # not a complete automatic reading. Unknown categorical
+        # values must not silently pass as a proposed mapping.
+        if (
+            need.type == "enum"
+            and isinstance(best.value.get("values"), dict)
+            and str(best.gates.get("values", "")).startswith("warning:")
+        ):
+            return (
+                "unresolved",
+                "known categorical values remain untranslated; "
+                "review the incomplete value table before choosing "
+                "this mapping",
+                None,
+            )
         if str(best.gates.get("values", "")).startswith("choose"):
             return "unresolved", ("a categorical property may state this, but none of its values is worded like the fact: "
                                   "choose the value that means it, or mark the data as missing"), None
@@ -1636,7 +1978,14 @@ class Generator:
                 relation
                 or unique_typed_direct_relation
                 or (
+                    # Weak scalar evidence cannot establish that a
+                    # property reached through another entity's
+                    # relationships carries the same obligation.
+                    # Strongly evidenced indirect mappings still use
+                    # the normal classification path.
                     need.type not in ("relation", "collection")
+                    and best.kind == "direct"
+                    and best.hops == 0
                     and best.features.get("structure", 0.0) >= 0.6
                     and leads
                     and best.evidence >= self.settings.elimination_floor

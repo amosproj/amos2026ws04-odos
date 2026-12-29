@@ -167,6 +167,35 @@ def test_ped_year_retention_mapping_candidates(filename):
             for candidate in candidates
         ), (filename, fact_id, result)
 
+        # A correct candidate is insufficient: this regression
+        # requires the generator to select and propose it.
+        # Entity classes are supplied explicitly by this test.
+        assert result["status"] == "proposed", (
+            filename, fact_id, result
+        )
+
+        chosen_id = result.get("chosen")
+        assert chosen_id is not None, (
+            filename, fact_id, result
+        )
+
+        selected = [
+            candidate
+            for candidate in candidates
+            if candidate.get("id") == chosen_id
+        ]
+
+        assert len(selected) == 1, (
+            filename, fact_id, chosen_id, selected
+        )
+
+        assert selected[0]["value"] == expected_value, (
+            filename,
+            fact_id,
+            selected[0]["value"],
+            expected_value,
+        )
+
         # A proposed mapping must never point to a different
         # property just because it has the same numeric unit.
         if result["status"] == "proposed":
@@ -180,3 +209,97 @@ def test_ped_year_retention_mapping_candidates(filename):
             )
             assert chosen is not None
             assert chosen["value"] == expected_value
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "PED-Huldra-10-rules-all-pass.ttl",
+        "PED-Huldra-10-rules-half-fail.ttl",
+    ],
+)
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ("hersteller.retention",),
+        ("einfuehrer.retention",),
+        ("hersteller.retention", "einfuehrer.retention"),
+    ],
+    ids=[
+        "missing-manufacturer",
+        "missing-importer",
+        "missing-both",
+    ],
+)
+def test_ped_missing_retention_never_crosses_actor_roles(
+    filename, missing
+):
+    """Do not substitute another actor's retention obligation."""
+
+    objects = load_objects(filename)
+
+    for fact_id in missing:
+        cls, prop = EXPECTED[fact_id]
+
+        matches = [
+            obj
+            for obj in objects
+            if obj.get("@type") == cls
+        ]
+
+        assert len(matches) == 1
+        assert prop in matches[0]
+
+        # In-memory negative scenario only.
+        del matches[0][prop]
+
+    _, proposal = generate(
+        RULESET,
+        objects,
+        entity_classes={
+            "hersteller": ["Manufacturer"],
+            "einfuehrer": ["Importer"],
+        },
+        created="2026-12-26",
+    )
+
+    for fact_id, (_, expected_prop) in EXPECTED.items():
+        result = proposal["facts"][fact_id]
+
+        candidates = (
+            result.get("candidates", [])
+            + result.get("moreCandidates", [])
+        )
+
+        selected = [
+            candidate
+            for candidate in candidates
+            if candidate.get("id") == result.get("chosen")
+        ]
+
+        expected_value = {
+            "path": [expected_prop],
+            "unit": "year",
+        }
+
+        if fact_id in missing:
+            # A missing manufacturer obligation must not be
+            # satisfied by the importer's retention field,
+            # or vice versa.
+            assert result["status"] != "proposed", (
+                filename,
+                missing,
+                fact_id,
+                result,
+            )
+        else:
+            # Removing the other actor's property must not
+            # break a still-valid direct mapping.
+            assert result["status"] == "proposed", (
+                filename,
+                missing,
+                fact_id,
+                result,
+            )
+            assert len(selected) == 1
+            assert selected[0]["value"] == expected_value
