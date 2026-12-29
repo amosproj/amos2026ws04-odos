@@ -7,8 +7,8 @@ is not a model: the logic of the Rule JSON itself, evaluated by `rule_reading`.
    the shape, its analysis or the examples. The answer is a list of paths. It contains no limit, operator, condition or exception: those come from
    the Rule JSON. Units come from the twin.
 2. **Every object of the twin.** For each one, shape and rule must not contradict each other.
-3. **Changed twins.** Objects of the twin are changed one or two values at a time: exactly at a limit and just beside it, true and false, linked and not
-   linked, stated and missing. The changes are searched so that every condition, exception and comparison of the rule decides the result
+3. **Changed twins.** Objects of the twin are changed one or two values at a time: exactly at a limit and just beside it, true and false, linked and recorded
+   as not linked, stated and missing. The changes are searched so that every condition, exception and comparison of the rule decides the result
    at least once. Data that only the shape reads is changed too: it must make no difference.
 4. **The independent examples** (`shape_examples`), written from the text of the rule, must agree with its logic. This finds a Rule JSON that says something else
    than its text.
@@ -44,8 +44,9 @@ from odos.validation.shacl.shape_safety import SH
 from odos.validation.shacl.sparql_semantics import _exact, with_exact_numbers
 from odos.validation.shacl.twin_catalog import TwinCatalog
 from odos.validation.shared.models import FactReading
+from odos.validation.shared.twin_indexer import TwinGraph, recorded_empty
 
-VERIFIER = "1"
+VERIFIER = "2"
 """Raise it when the comparison changes: shapes verified by an older version are then written and checked again."""
 TIME_LIMIT_S = 90.0
 _MAX_STATES = 1200
@@ -98,17 +99,29 @@ def reading_request(rule_text: str, rule: dict[str, Any]) -> str:
 
 
 def usable_reading(answer: dict[str, Any]) -> dict[str, Any]:
-    """The binding in the answer of the model. A fact that the twin records only similarly counts as not recorded."""
-    facts = {str(name): found.get("twin") if isinstance(found, dict) and found.get("meaning") == "same" else None for name, found in (answer.get("facts") or {}).items()}
-    objects = [{"class": str(o["class"]), "where": str(o.get("where") or "")} for o in answer.get("objects") or [] if isinstance(o, dict) and o.get("class")]
-    return {"objects": objects, "unsure": [str(c) for c in answer.get("unsure") or [] if isinstance(c, str)], "facts": facts}
+    """The binding in the answer of the model. A fact that the twin records only similarly counts as not recorded. Raises `ValueError` if a part of the
+    answer cannot be read: a class that is silently left out would not be missed later."""
+    facts, objects, unsure = answer.get("facts"), answer.get("objects") or [], answer.get("unsure") or []
+    if not isinstance(facts, dict):
+        raise ValueError("it does not say where the facts are recorded")
+    if not isinstance(objects, list) or not all(isinstance(o, dict) and isinstance(o.get("class"), str) and isinstance(o.get("where") or "", str) for o in objects):
+        raise ValueError("the classes the rule is about cannot be read")
+    if not isinstance(unsure, list) or not all(isinstance(c, str) for c in unsure):
+        raise ValueError("the classes it is unsure about cannot be read")
+    return {"objects": [{"class": o["class"], "where": o.get("where") or ""} for o in objects], "unsure": unsure,
+            "facts": {name: found["twin"] if _is_recorded(found) else None for name, found in facts.items()}}
+
+
+def _is_recorded(found: Any) -> bool:
+    """Does the twin record exactly this fact? Not if the answer names a case in which it is another one."""
+    return isinstance(found, dict) and found.get("meaning") == "same" and found.get("twin") is not None and not str(found.get("counterexample") or "").strip()
 
 
 def facts_read(answer: dict[str, Any]) -> list[FactReading]:
     """The reading in words, for people."""
     rows = [(str(name), found) for name, found in (answer.get("facts") or {}).items() if isinstance(found, dict)]
-    return [FactReading(fact=name, records=str(f.get("says") or ""), recorded=f.get("meaning") == "same" and f.get("twin") is not None,
-                        difference=str(f.get("counterexample") or "") if f.get("meaning") == "similar" else "") for name, f in rows]
+    return [FactReading(fact=name, records=str(f.get("says") or ""), recorded=_is_recorded(f),
+                        difference=str(f.get("counterexample") or "") if f.get("meaning") in ("same", "similar") else "") for name, f in rows]
 
 
 @dataclass
@@ -126,7 +139,7 @@ def verify_shape(shacl_turtle: str, rule: dict[str, Any], binding: dict[str, Any
                  examples: list[Example]) -> Verification:
     """Compares a shape with its rule (see the module text), in a process of its own with a time limit."""
     payload = {
-        "data": twin.serialize(format="nt"), "shape": shacl_turtle, "rule": rule, "binding": binding, "prefixes": catalog.prefixes, "terms": sorted(catalog.terms),
+        "data": twin.serialize(format="nt"), "empty": [[str(s), str(p)] for s, p in recorded_empty(twin) if isinstance(s, URIRef)], "shape": shacl_turtle, "rule": rule, "binding": binding, "prefixes": catalog.prefixes, "terms": sorted(catalog.terms),
         "examples": [{"about": e.about, "object": e.object, "expected": e.expected, "turtle": e.turtle} for e in examples]}
     try:
         return Verification(**run_isolated(_verify, payload, TIME_LIMIT_S))
@@ -135,11 +148,14 @@ def verify_shape(shacl_turtle: str, rule: dict[str, Any], binding: dict[str, Any
 
 
 def expected_results(rule: dict[str, Any], binding: dict[str, Any], prefixes: dict[str, str], classes: Iterable[str], twin: Graph) -> dict[str, str]:
-    """The result of the rule for every object it may be about, without the shape. Raises `NotReadable`."""
-    reading = RuleReading(rule, binding, TwinData(twin, link_properties(twin), prefixes))
-    shown = {URIRef(c) for c in classes}
-    found = {str(n): reading.outcome(n) if shown & set(twin.objects(n, RDF.type)) else UNKNOWN for n in reading.subjects()}
-    return {**{str(n): UNKNOWN for n in reading.unsure_objects()}, **found}
+    """The result of the rule for every object it may be about, without the shape. Raises only `NotReadable`."""
+    try:
+        reading = RuleReading(rule, binding, TwinData(twin, prefixes))
+        shown = {URIRef(c) for c in classes}
+        found = {str(n): reading.outcome(n) if shown & reading.twin.kinds(n) else UNKNOWN for n in reading.subjects()}
+        return {**found, **{str(n): UNKNOWN for n in reading.unsure_objects() | reading.overlooked_objects()}}
+    except (LookupError, TypeError, ValueError, AttributeError, ArithmeticError) as exc:
+        raise NotReadable(f"{type(exc).__name__}: {exc}") from exc
 
 
 # ── the comparison (runs in a process of its own) ────────────────────────────────────────────────────────────────────
@@ -156,7 +172,8 @@ def _verify(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 Change = tuple[str, Any, Any, Any]
-"""("value", object, property, literal or None) or ("link", object, property, object or None): what an object has instead."""
+"""("value", object, property, literal or None) or ("link", object, property, object or None): what an object has instead. A value
+of None is missing, a link of None is recorded as empty."""
 
 
 @dataclass
@@ -175,10 +192,13 @@ class _Comparison:
     def __init__(self, payload: dict[str, Any], result: Verification) -> None:
         self.result = result
         self.payload = payload
-        self.graph = with_exact_numbers(Graph().parse(data=payload["data"], format="nt"))
+        data = TwinGraph()
+        data.parse(data=payload["data"], format="nt")
+        data.recorded_empty = {(URIRef(s), URIRef(p)) for s, p in payload["empty"]}
+        self.graph = with_exact_numbers(data)
         self.shape = with_exact_numbers(Graph().parse(data=payload["shape"], format="turtle"))
         self.links = link_properties(self.graph)
-        self.twin = TwinData(self.graph, self.links, payload["prefixes"])
+        self.twin = TwinData(self.graph, payload["prefixes"])
         self.reading = RuleReading(payload["rule"], payload["binding"], self.twin)
         self.atoms, self.later_cases = _conditions(payload["rule"])
         self.toggled: dict[int, set[bool | None]] = {}
@@ -204,16 +224,21 @@ class _Comparison:
             self.result.reasons.append(reason)
 
     def _check_terms(self) -> None:
-        """A reading with a class or property that the twin does not have would call everything unknown."""
+        """A reading with a class or property that the twin does not have would call everything unknown. One that looks for a text that the twin uses
+        nowhere would find none of these objects, whatever the twin calls them."""
         if not self.reading.classes():
             self._fail("The twin has no class that the rule is certainly about.")
-        for cls in self.reading.classes():
+        for cls in self.reading.named_classes():
             if str(cls) not in self.payload["terms"]:
                 self._fail(f"The reading of the rule names a class the twin does not have: {_name(cls)}.")
-        for path in _paths(self.payload["binding"]["facts"]):
-            for step in _steps(self.twin.steps(path)):
-                if step.predicate not in (None, RDF.type) and str(step.predicate) not in self.payload["terms"]:
-                    self._fail(f"The reading of the rule names a property the twin does not have: {_name(step.predicate)}.")
+        paths = [self.twin.steps(path) for path in _paths(self.payload["binding"]["facts"])]
+        for step in (s for path in [*paths, *self.reading.filters()] for s in _steps(path)):
+            if step.predicate not in (None, RDF.type) and str(step.predicate) not in self.payload["terms"]:
+                self._fail(f"The reading of the rule names a property the twin does not have: {_name(step.predicate)}.")
+            for inner, wanted in step.filters:
+                known = self.payload["terms"] if inner[-1].predicate == RDF.type else {str(o) for o in self.graph.objects(None, inner[-1].predicate)}
+                if isinstance(wanted, str) and str(wanted) not in known:  # a class, another object or a text
+                    self._fail(f"The reading of the rule looks for something the twin does not have: {_name(wanted)}.")
 
     # -- the twin as it is ----------------------------------------------------------------------------------------------
 
@@ -282,7 +307,7 @@ class _Comparison:
     def _bases(self, cls: Any) -> list[_State]:
         """A few objects of the class that differ in their result and have most of the data."""
         found = []
-        for node in sorted(set(self.graph.subjects(RDF.type, cls)), key=str):
+        for node in self.twin.of_class(cls):
             outcome = self.reading.outcome(node)
             found.append(_State(node, (), outcome, self.twin.trace))
         found.sort(key=lambda s: -len(s.trace.reads))
@@ -322,17 +347,21 @@ class _Comparison:
         return _State(state.node, changes, outcome, self.twin.trace)
 
     def _apply(self, changes: tuple[Change, ...]) -> Callable[[], None]:
-        before = [(s, p, list(self.graph.objects(s, p))) for _, s, p, _ in changes]
-        for _, subject, predicate, new in changes:
+        before, empty = [(s, p, list(self.graph.objects(s, p))) for _, s, p, _ in changes], set(self.twin.empty)
+        for kind, subject, predicate, new in changes:
             self.graph.remove((subject, predicate, None))
+            self.twin.empty.discard((subject, predicate))
             if new is not None:
                 self.graph.add((subject, predicate, new))
+            elif kind == "link":
+                self.twin.empty.add((subject, predicate))
 
         def undo() -> None:
             for subject, predicate, objects in before:
                 self.graph.remove((subject, predicate, None))
                 for value in objects:
                     self.graph.add((subject, predicate, value))
+            self.twin.empty = empty
         return undo
 
     def _possible_changes(self, state: _State) -> list[Change]:
@@ -345,7 +374,7 @@ class _Comparison:
                     continue
                 if predicate in self.links:
                     others = sorted((o for o in set(self.graph.objects(None, predicate)) - set(objects) if not isinstance(o, Literal)), key=str)
-                    found += [("link", subject, predicate, o) for o in ([None, *objects[:1]] if objects else []) + others[:1]]
+                    found += [("link", subject, predicate, o) for o in ([] if (subject, predicate) in self.twin.empty else [None]) + objects[:1] + others[:1]]
                     continue
                 known = objects[0] if objects else self._sample(subject, predicate)
                 if known is not None:
@@ -483,7 +512,7 @@ class _Comparison:
             if found is None or case["expected"] not in ("violation", "no violation"):
                 continue
             graph, node = found
-            reading = RuleReading(self.payload["rule"], self.payload["binding"], TwinData(with_exact_numbers(graph), self.links, self.payload["prefixes"]))
+            reading = RuleReading(self.payload["rule"], self.payload["binding"], TwinData(with_exact_numbers(graph), self.payload["prefixes"]))
             outcome = reading.outcome(node)
             if outcome in (VIOLATED, *_GOOD) and (outcome == VIOLATED) != (case["expected"] == "violation"):
                 self._fail(f"An independent example expects {case['expected']} for \"{case['about']}\", but by its logic the rule {'is' if outcome == VIOLATED else 'is not'} violated.")
@@ -604,4 +633,4 @@ def _name(term: Any) -> str:
 
 def _describe(change: Change) -> str:
     kind, subject, predicate, new = change
-    return f"{_name(predicate)} of {_name(subject)} " + ("missing" if new is None else f"= {new if kind == 'value' else _name(new)}")
+    return f"{_name(predicate)} of {_name(subject)} " + (("missing" if kind == "value" else "empty") if new is None else f"= {new if kind == 'value' else _name(new)}")

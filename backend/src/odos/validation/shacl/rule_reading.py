@@ -10,8 +10,9 @@
 The unit of a number is never taken from the model. It is read from the twin (`stated_unit`), and the calculation is checked for
 dimensions: a height without a stated unit cannot be compared with 2.4 m, and the rule stays unverified.
 
-A value that is not recorded is unknown, never "no". A missing link to another object is an answer, if other objects of the class have one. This is
-the policy of `completeness`. What cannot be evaluated raises `NotReadable`; nothing is guessed.
+What is not recorded is unknown, never "no" and never "none". That holds for links to other objects as well: a room without a link to a window has none
+only if the twin says so (`recorded_empty`). If links are recorded, they are taken as complete. This is stricter than `completeness`, which has to
+judge a shape without knowing the rule. What cannot be evaluated raises `NotReadable`; nothing is guessed.
 """
 
 from __future__ import annotations
@@ -20,16 +21,17 @@ import itertools
 import json
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
-from typing import Any
+from typing import Any, NoReturn
 
-from rdflib import Graph, Literal, RDF, URIRef
+from rdflib import Graph, Literal, RDF, RDFS, URIRef
 
 from odos.rule_json import units
+from odos.validation.shared.twin_indexer import recorded_empty
 
 FULFILLED, VIOLATED, NOT_APPLICABLE, UNKNOWN = "fulfilled", "violated", "not_applicable", "unknown"
 POSSIBLY_VIOLATED = "possibly_violated"
@@ -212,13 +214,12 @@ def _plain(literal: Literal) -> Any:
 
 
 class TwinData:
-    """Reads values from a twin graph and notes what it read. `links`: the properties that lead to other objects. An object without such a link
-    has none ("a room without windows") if other objects of its class have one; otherwise the twin just does not record it."""
+    """Reads values from a twin graph and notes what it read. `empty`: the relations of objects that the twin records as empty."""
 
-    def __init__(self, graph: Graph, links: frozenset[Any], prefixes: dict[str, str]) -> None:
-        self.graph, self.links, self.prefixes = graph, links, prefixes
+    def __init__(self, graph: Graph, prefixes: dict[str, str]) -> None:
+        self.graph, self.prefixes = graph, prefixes
+        self.empty = recorded_empty(graph)
         self.trace = Trace()
-        self._linked = {(kind, p) for s, p, _ in graph if p in links for kind in graph.objects(s, RDF.type)}
         self._paths: dict[str, tuple[Step, ...]] = {}
         self._units: dict[tuple[Any, Any], str | None] = {}
 
@@ -226,6 +227,14 @@ class TwinData:
         if path not in self._paths:
             self._paths[path] = parse_path(path, self.prefixes)
         return self._paths[path]
+
+    def kinds(self, node: Any) -> set[Any]:
+        """The classes of an object, with those they are subclasses of."""
+        return {c for kind in self.graph.objects(node, RDF.type) for c in self.graph.transitive_objects(kind, RDFS.subClassOf)}
+
+    def of_class(self, cls: Any) -> list[Any]:
+        """The objects of a class and of its subclasses."""
+        return sorted({n for kind in self.graph.transitive_subjects(RDFS.subClassOf, cls) for n in self.graph.subjects(RDF.type, kind)}, key=str)
 
     def follow(self, node: Any, path: str) -> list[tuple[Any, Any, Any]] | None:
         """(object, property, value) at the end of a path; None if something on the way is not recorded."""
@@ -241,11 +250,15 @@ class TwinData:
                 if step.predicate is None:
                     reached.append((None, None, here))
                 elif step.inverse:
-                    reached += [(s, step.predicate, s) for s in self.graph.subjects(step.predicate, here)]
+                    linking = [(s, step.predicate, s) for s in self.graph.subjects(step.predicate, here)]
+                    if not linking:
+                        return None
+                    reached += linking
                 else:
                     self.trace.reads[here, step.predicate] = None
-                    found = list(self.graph.objects(here, step.predicate))
-                    if not found and not any((kind, step.predicate) in self._linked for kind in self.graph.objects(here, RDF.type)):
+                    stated = list(self.graph.objects(here, step.predicate))
+                    found = [o for o in stated if o != RDF.nil]  # the empty list of RDF
+                    if not stated and (here, step.predicate) not in self.empty:
                         return None
                     reached += [(here, step.predicate, o) for o in found]
             ends = []
@@ -262,18 +275,24 @@ class TwinData:
         return _all([self._has(node, path, wanted) for path, wanted in step.filters])
 
     def _has(self, node: Any, path: tuple[Step, ...], wanted: Any) -> bool | None:
+        if len(path) == 1 and path[0].predicate == RDF.type and not path[0].inverse:
+            self.trace.reads[node, RDF.type] = None
+            kinds = self.kinds(node)
+            return wanted in kinds if kinds else None
         found = self._walk(node, path)
         if found is None:
-            return False if path[0].predicate == RDF.type else None
-        if wanted is None:
+            return None
+        if wanted is None or not found:
             return bool(found)
         if isinstance(wanted, URIRef):
-            return wanted in {end[2] for end in found}
+            # a value instead of an object says nothing about the object that is looked for
+            return True if wanted in {end[2] for end in found} else None if any(isinstance(end[2], Literal) for end in found) else False
         plain = wanted.value if isinstance(wanted, Number) else wanted
         for owner, predicate, _ in found:
             self.trace.constants.setdefault((owner, predicate), set()).add(str(plain))
-        values = [_plain(end[2]) for end in found if isinstance(end[2], Literal)]
-        return None if None in values else plain in values
+        values = [_plain(end[2]) if isinstance(end[2], Literal) else None for end in found]
+        alike = [v for v in values if type(v) is type(plain)]
+        return True if plain in alike else None if len(alike) < len(values) else False
 
     def value(self, node: Any, path: str) -> Any:
         """The single value at the end of a path; None if it is not recorded or not unique."""
@@ -356,6 +375,8 @@ class _Expressions:
         if "over" in node:
             return self._aggregate(op, node, args, env)
         if op in ("and", "or"):
+            if not args:
+                raise NotReadable(f"{op!r} of nothing is no condition")
             return (_all if op == "and" else _any)([self.truth(a, env) for a in args])
         if op == "not":
             return _not(self.truth(args[0], env))
@@ -495,6 +516,82 @@ class _Bound(_Expressions):
         return None if found is None else [(value, value) for value in dict.fromkeys(e[2] for e in found)]
 
 
+_KEYS = {"path": {"path"}, "stated": {"stated"}, "not_recorded": {"not_recorded"}, "excluded_by": {"excluded_by"}, "value": {"value", "unit"}, "date": {"date"},
+         "op": {"op", "args", "over"}, "cases": {"cases", "else"}}
+_OVER = ("all", "any", "none", "count", "sum", "min", "max")
+
+
+def check_binding(binding: Any, steps: Callable[[str], tuple[Step, ...]]) -> None:
+    """Is a binding complete enough in form to be evaluated? A model wrote it, so nothing about its form is certain. A part with a mistake is refused instead of
+    skipped, because a condition that is left out or always the same would decide results that the twin says nothing about."""
+
+    def refuse(why: str, node: Any) -> NoReturn:
+        raise NotReadable(f"the reading of the twin is not usable, {why}: {json.dumps(node, ensure_ascii=False, default=str)[:120]}")
+
+    def reads(node: Any) -> bool:
+        """Does the value of an expression depend on the twin?"""
+        if isinstance(node, (bool, str, int, float)):
+            return False
+        kind = next((k for k in _KEYS if k in node), None) if isinstance(node, dict) else None
+        if kind is None or set(node) - _KEYS[kind]:
+            refuse("this is no expression", node)
+        if kind in ("value", "date"):
+            return False
+        if kind == "not_recorded":
+            return True  # never an answer
+        if kind == "excluded_by":
+            return condition(node["excluded_by"])
+        if kind in ("path", "stated"):
+            path = node[kind]
+            return moves(path["path"] if kind == "stated" and isinstance(path, dict) and set(path) == {"path"} else path)
+        if kind == "cases":
+            if not isinstance(node["cases"], list) or not node["cases"] or any(not isinstance(c, dict) or set(c) != {"when", "then"} for c in node["cases"]):
+                refuse("these are no cases", node)
+            for value in [*(c["then"] for c in node["cases"]), *([node["else"]] if "else" in node else [])]:
+                reads(value)
+            return all([condition(c["when"]) for c in node["cases"]])
+        op, args = node["op"], node.get("args") or []
+        if not isinstance(args, list):
+            refuse("the arguments are no list", node)
+        if "over" in node:
+            if op not in _OVER or len(args) != 1 and not (op == "count" and not args) or not moves(node["over"]):
+                refuse("this is no question about linked objects", node)
+            if op in ("all", "any", "none") or op == "count" and args not in ([], [True]):
+                return condition(args[0])
+            for value in args:
+                reads(value)
+            return True
+        if op == "not" and len(args) == 1 or op in ("and", "or") and args:
+            return all([condition(a) for a in args])
+        if op == "in" and len(args) == 2 and isinstance(args[1], list) and args[1] and all(isinstance(m, (str, bool, int, float)) for m in args[1]):
+            return reads(args[0])
+        if op in _COMPARISONS and len(args) == 2 or op in ("+", "-", "*", "/", "min", "max", "abs") and args:
+            return any([reads(a) for a in args])
+        refuse("this is no operation", node)
+
+    def moves(path: Any) -> bool:
+        if not isinstance(path, str):
+            refuse("this is no path", path)
+        return any(step.predicate is not None or step.filters for step in steps(path))
+
+    def condition(node: Any) -> bool:
+        if not reads(node):
+            refuse("a condition does not depend on the twin", node)
+        return True
+
+    if not isinstance(binding, dict) or not isinstance(binding.get("facts"), dict):
+        refuse("it has no facts", binding)
+    for key, wanted in (("objects", dict), ("unsure", str)):
+        if not isinstance(binding.get(key) or [], list) or not all(isinstance(entry, wanted) for entry in binding.get(key) or []):
+            refuse("the classes are not listed", binding.get(key))
+    for entry in binding.get("objects") or []:
+        if not isinstance(entry.get("class"), str) or len(steps(f".{_class_filter(entry['class'])}{entry.get('where') or ''}")) != 1:
+            refuse("this names no class with filters", entry)
+    for expression in binding["facts"].values():
+        if expression is not None:
+            condition(expression)
+
+
 @dataclass(frozen=True)
 class Fact:
     """A fact that the rule needs. `key`: its name; for a fact of the objects of a collection, `collection[].fact`."""
@@ -509,8 +606,9 @@ class RuleReading(_Expressions):
 
     def __init__(self, rule: dict[str, Any], binding: dict[str, Any], twin: TwinData) -> None:
         super().__init__(twin)
+        check_binding(binding, twin.steps)
         self.rule = rule
-        self.facts: dict[str, Any] = binding.get("facts") or {}
+        self.facts: dict[str, Any] = binding["facts"]
         self._bound = _Bound(twin)
         self._names = _Names(rule)
         self.good, self.bad = _MODALITIES[rule["modality"]]
@@ -520,23 +618,46 @@ class RuleReading(_Expressions):
 
     # -- the objects ----------------------------------------------------------------------------------------------------
 
+    def named_classes(self) -> set[Any]:
+        return {*(step.kind() for step, _ in self._subjects), *self._unsure}
+
+    def filters(self) -> list[tuple[Step, ...]]:
+        """The filters that decide which objects of a class the rule is about."""
+        return [(step,) for step, _ in self._subjects]
+
     def classes(self) -> list[URIRef]:
-        return list(dict.fromkeys(step.kind() for step, _ in self._subjects))
+        """The classes the rule is certainly about. One that the reading also calls unsure is not."""
+        return [cls for cls in dict.fromkeys(step.kind() for step, _ in self._subjects) if cls not in self._unsure]
 
     def is_subject(self, node: Any) -> bool | None:
         """Is the rule about this object? None: unknown."""
-        kinds = set(self.twin.graph.objects(node, RDF.type))
-        answers = [self.twin.has_all(node, step) for step, _ in self._subjects if step.kind() in kinds]
-        return _any([*answers, *([None] if not answers and kinds & self._unsure else [])])
+        kinds = self.twin.kinds(node)
+        return None if kinds & self._unsure else _any([self.twin.has_all(node, step) for step, _ in self._subjects if step.kind() in kinds])
 
     def unsure_objects(self) -> set[Any]:
         """The objects of classes of which it is unknown whether the rule is about them."""
-        return {n for cls in self._unsure for n in self.twin.graph.subjects(RDF.type, cls)}
+        return {n for cls in self._unsure for n in self.twin.of_class(cls)}
+
+    def overlooked_objects(self) -> set[Any]:
+        """Objects of classes that the reading does not name although they record what the requirement asks for, as far as they do not fulfil the rule: a hatch with
+        the clear width of a door. The reading may have forgotten the class, so it is unknown whether the rule is about them."""
+        def tried(question: Callable[[Any], str], node: Any) -> str:
+            try:
+                return question(node)
+            except NotReadable:  # what the object records under these names is something else
+                return UNKNOWN
+
+        graph, named, found = self.twin.graph, self.named_classes(), set()
+        for cls in set(graph.objects(None, RDF.type)):
+            nodes = [n for n in graph.subjects(RDF.type, cls) if not self.twin.kinds(n) & named]
+            if any(tried(lambda n: self._required(self.rule["require"], {"": n}), n) != UNKNOWN for n in nodes):
+                found |= {n for n in nodes if tried(lambda n: self._judged(n, True), n) not in (FULFILLED, NOT_APPLICABLE)}
+        return found
 
     def subjects(self) -> Iterator[Any]:
         """Every object of the classes the rule is about, also one that a filter takes out again."""
         for cls in self.classes():
-            yield from sorted(set(self.twin.graph.subjects(RDF.type, cls)), key=str)
+            yield from self.twin.of_class(cls)
 
     # -- expressions of the rule ----------------------------------------------------------------------------------------
 
@@ -586,10 +707,11 @@ class RuleReading(_Expressions):
     def outcome(self, node: Any) -> str:
         """`FULFILLED`, `VIOLATED`, `POSSIBLY_VIOLATED`, `NOT_APPLICABLE` or `UNKNOWN` for one object."""
         self.twin.trace = Trace()
-        env = {"": node}
         subject = self.is_subject(node)
-        if subject is False:
-            return NOT_APPLICABLE
+        return NOT_APPLICABLE if subject is False else self._judged(node, subject)
+
+    def _judged(self, node: Any, subject: bool | None) -> str:
+        env = {"": node}
         applies = _all([subject, self.truth(self.rule["when"], env) if "when" in self.rule else True, *self._scopes(env)])
         required = self._required(self.rule["require"], env)
         self.twin.trace.required_reads = frozenset(self.twin.trace.reads)

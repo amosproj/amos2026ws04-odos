@@ -31,6 +31,8 @@ from rdflib.plugins.sparql import operators, parser as sparql_parser
 from rdflib.plugins.sparql.operators import EBV, register_custom_function
 from rdflib.plugins.sparql.sparql import SPARQLError
 
+from odos.validation.shared.twin_indexer import TwinGraph, recorded_empty
+
 _BINARY = {XSD.double, XSD.float}
 _ZONE = r"(Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))"
 _DATE = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}})(T\d{{2}}:\d{{2}}:\d{{2}}(?:\.\d+)?)?{_ZONE}?", re.ASCII)
@@ -54,7 +56,8 @@ def with_exact_numbers(graph: Graph) -> Graph:
     when the graph is written and read again."""
     if not any(_is_inexact(o) for o in graph.objects(None, None)):
         return graph
-    out = Graph()
+    out = TwinGraph()
+    out.recorded_empty = recorded_empty(graph)
     for prefix, uri in graph.namespaces():
         out.bind(prefix, uri)
     for s, p, o in graph:

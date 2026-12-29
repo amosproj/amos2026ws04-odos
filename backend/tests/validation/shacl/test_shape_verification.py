@@ -14,7 +14,6 @@ import pytest
 from rdflib import Graph, URIRef
 
 from odos.validation import run_validation_pipeline
-from odos.validation.shacl.missing_values import link_properties
 from odos.validation.shacl.models import CachedShape, GeneratedShapeResult, ShapeEvidence
 from odos.validation.shacl.rule_reading import (
     FULFILLED, NOT_APPLICABLE, POSSIBLY_VIOLATED, UNKNOWN, VIOLATED, NotReadable, RuleReading, TwinData, facts_of,
@@ -24,11 +23,12 @@ from odos.validation.shacl.shacl_executor import execute_shacl_for_rule, unrecor
 from odos.validation.shacl.shacl_generator import BedrockShaclGenerator, run_technical_gate
 from odos.validation.shacl.shape_cache import InMemoryShapeCache
 from odos.validation.shacl.shape_examples import Example, disagreements, opposites
-from odos.validation.shacl.shape_verification import Verification, reading_request, usable_reading, verify_shape
+from odos.validation.shacl.shape_verification import Verification, expected_results, reading_request, usable_reading, verify_shape
+from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.twin_catalog import build_twin_catalog
 from odos.validation.shared.triage_scout import scout_patterns, triage_rules
 from odos.validation.shared.twin_explorer import build_twin_explorer_snapshot
-from odos.validation.shared.twin_indexer import index_twin
+from odos.validation.shared.twin_indexer import index_twin, load_twin_graph
 from rule_json_v3 import oracle
 
 PREFIXES = """@prefix ex: <http://example.org/> .
@@ -54,7 +54,7 @@ FACTS = {"door.width": {"path": "ex:width_mm"}, "door.external": {"path": "ex:ex
 DOORS = """ex:a a ex:Door ; ex:width_mm 1000 ; ex:external true ; ex:temporary false .
 ex:b a ex:Door ; ex:width_mm 850 ; ex:external false ; ex:temporary false .
 ex:c a ex:Door ; ex:width_mm 900 ; ex:external true ; ex:temporary true .
-ex:w a ex:Window ; ex:width_mm 500 .
+ex:w a ex:Window ; ex:glazed true .
 """
 LOW = DOORS + "ex:d a ex:Door ; ex:width_mm 800 ; ex:external true ; ex:temporary false .\n"
 RIGHT = "$this ex:external true ; ex:width_mm ?w OPTIONAL { $this ex:temporary ?t } FILTER(?w < 900) FILTER(?t = false)"
@@ -89,7 +89,7 @@ def binding(facts: dict[str, Any] = FACTS, cls: str = "ex:Door", unsure: tuple[s
 
 def outcomes(data: str, rule: dict[str, Any], read: dict[str, Any]) -> dict[str, str]:
     twin = graph(data)
-    reading = RuleReading(rule, read, TwinData(twin, link_properties(twin), {"ex": "http://example.org/"}))
+    reading = RuleReading(rule, read, TwinData(twin, {"ex": "http://example.org/"}))
     return {str(n).rsplit("/", 1)[-1]: reading.outcome(n) for n in reading.subjects()}
 
 
@@ -116,6 +116,34 @@ def test_missing_values_leave_a_result_open_unless_it_cannot_depend_on_them(data
 def test_a_fact_the_twin_does_not_record_never_settles_a_result() -> None:
     assert outcomes(LOW, RULE, binding({**FACTS, "door.temporary": None})) == {"a": UNKNOWN, "b": NOT_APPLICABLE, "c": UNKNOWN, "d": POSSIBLY_VIOLATED}
     assert set(outcomes(LOW, RULE, binding({**FACTS, "door.width": None})).values()) <= {UNKNOWN, NOT_APPLICABLE}
+
+
+ROOM: dict[str, Any] = {**RULE, "subject": "room", "exceptions": []}
+ROOM.pop("when")
+COUNTED = {"op": ">=", "args": [{"op": "count", "over": "room.windows", "as": "$w"}, {"value": 1}]}
+GLAZED = {"op": "all", "over": "room.windows", "as": "$w", "args": [{"fact": "$w.glazed"}]}
+WINDOWS = {"room.windows": {"path": "ex:windows"}, "room.windows[].glazed": {"path": "ex:glazed"}}
+
+
+@pytest.mark.parametrize(("require", "with_none"), [(COUNTED, VIOLATED), (GLAZED, FULFILLED), ({"op": "not", "args": [COUNTED]}, FULFILLED)])
+def test_a_relation_that_is_not_recorded_is_not_an_empty_one(require: dict[str, Any], with_none: str) -> None:
+    """Room b states that it has no windows, room c states nothing about windows, although other rooms do."""
+    twin, _ = load_twin_graph(json.dumps([
+        {"@id": "a", "@type": "Room", "windows": ["w"]}, {"@id": "b", "@type": "Room", "windows": []}, {"@id": "c", "@type": "Room", "windows": None},
+        {"@id": "d", "@type": "Room"}, {"@id": "w", "@type": "Window", "glazed": True, "height": 1.5}]).encode(), "t.json")
+    for data in (twin, with_exact_numbers(twin)):  # the copy with exact numbers knows it as well
+        reading = RuleReading({**ROOM, "require": require}, binding(WINDOWS, "ex:Room"), TwinData(data, {"ex": "urn:odos:twin:"}))
+        assert [reading.outcome(URIRef(f"urn:odos:twin:{n}")) for n in "bcd"] == [with_none, UNKNOWN, UNKNOWN]
+
+
+def test_a_relation_in_the_other_direction_is_never_recorded_as_empty() -> None:
+    data = "ex:a a ex:Room . ex:b a ex:Room . ex:w a ex:Window ; ex:room ex:a ."
+    assert outcomes(data, {**ROOM, "require": COUNTED}, binding({"room.windows": {"path": "^ex:room"}}, "ex:Room")) == {"a": FULFILLED, "b": UNKNOWN}
+
+
+def test_the_empty_list_of_rdf_is_a_recorded_empty_relation() -> None:
+    data = "ex:a a ex:Room ; ex:windows ex:w . ex:b a ex:Room ; ex:windows () . ex:w a ex:Window ."
+    assert outcomes(data, {**ROOM, "require": COUNTED}, binding(WINDOWS, "ex:Room")) == {"a": FULFILLED, "b": VIOLATED}
 
 
 def test_a_recorded_state_can_rule_out_an_exception() -> None:
@@ -212,7 +240,7 @@ def test_a_shape_with_one_mistake_is_not_verified(wrong: str) -> None:
 
 
 def test_a_shape_for_other_objects_is_not_verified() -> None:
-    twin = graph(DOORS)
+    twin = graph(DOORS.replace("ex:glazed true", "ex:width_mm 500"))
     found = verify_shape(shape("$this ex:width_mm ?w FILTER(?w < 900)", "ex:Door, ex:Window"), {**RULE, "when": None, "exceptions": []}, binding(),
                          build_twin_catalog(twin), twin, [])
     assert not found.verified and "w" in found.reasons[0]
@@ -225,8 +253,92 @@ def test_a_shape_is_not_verified_if_the_requirement_is_not_recorded() -> None:
 
 def test_a_similar_fact_counts_as_not_recorded() -> None:
     entry = {"says": "nominal width", "twin": {"path": "ex:width_mm"}, "counterexample": "the clear width is smaller", "meaning": "similar"}
-    read = usable_reading({"objects": [{"class": "ex:Door"}], "facts": {"door.width": entry, "door.external": {**entry, "meaning": "same"}}})
-    assert read["facts"] == {"door.width": None, "door.external": {"path": "ex:width_mm"}}
+    read = usable_reading({"objects": [{"class": "ex:Door"}], "facts": {
+        "door.width": entry, "door.external": {**entry, "meaning": "same", "counterexample": ""}, "door.temporary": {**entry, "meaning": "same"}}})
+    assert read["facts"] == {"door.width": None, "door.external": {"path": "ex:width_mm"}, "door.temporary": None}  # the last one contradicts itself
+
+
+TEMPORARILY_NARROW = DOORS + "ex:t a ex:Door ; ex:width_mm 800 ; ex:external true ; ex:temporary true .\n"
+IGNORES_EXCEPTION = "$this ex:external true ; ex:width_mm ?w FILTER(?w < 900)"
+
+
+@pytest.mark.parametrize("temporary", [
+    False, "ex:temporary", {"value": False}, {}, {"path": 5}, {"path": "ex:temporary", "unit": "mm"}, {"path": "ex:temporary", "not_recorded": "x"},
+    {"op": "or", "args": []}, {"op": "or", "args": [False]}, {"op": "not"}, {"op": "==", "args": ["a", "b"]}, {"op": "==", "args": [{"path": "ex:temporary"}]},
+    {"op": "in", "args": [{"path": "ex:temporary"}, "abc"]}, {"op": "in", "args": [{"path": "ex:temporary"}, []]}, {"op": "like", "args": [{"path": "ex:temporary"}]},
+    {"op": "any", "over": "ex:temporary"}, {"op": "any", "over": ".", "args": [False]}, {"cases": []}, {"cases": [{"then": False}]}, {"cases": [{"when": True, "then": False}]},
+    {"excluded_by": True}, {"stated": "."}, {"stated": ".[a=ex:Unknown]"}, {"stated": "ex:unknown"}])
+def test_a_reading_that_does_not_rest_on_the_twin_never_supports_a_shape(temporary: Any) -> None:
+    """Shape and reading share a mistake: both take no door for a temporary one. The shape alone would be found out by a correct reading."""
+    twin = graph(TEMPORARILY_NARROW)
+    found = verify_shape(shape(IGNORES_EXCEPTION), RULE, binding({**FACTS, "door.temporary": temporary}), build_twin_catalog(twin), twin, [])
+    assert not found.verified and "reading of the" in found.reasons[0], found.reasons
+
+
+@pytest.mark.parametrize("kind", ["emergency", "Notleuchte"])
+def test_a_filter_for_a_text_the_twin_never_uses_supports_no_shape(kind: str) -> None:
+    twin = graph("""ex:a a ex:Room ; ex:windows ex:l . ex:b a ex:Room ; ex:windows ex:n . ex:l a ex:Lamp ; ex:kind "Notleuchte" . ex:n a ex:Lamp ; ex:kind "Normal" .""")
+    found = verify_shape(shape(f'FILTER NOT EXISTS {{ $this ex:windows/ex:kind "{kind}" }}', "ex:Room"), {**ROOM, "require": COUNTED},
+                         binding({"room.windows": {"path": f'ex:windows[ex:kind="{kind}"]'}}, "ex:Room"), build_twin_catalog(twin), twin, [])
+    assert found.verified is (kind == "Notleuchte"), found.reasons
+
+
+@pytest.mark.parametrize("change", [
+    {"objects": [{"class": "ex:Door", "where": "[ex:external=true]/ex:width_mm"}]}, {"objects": ["ex:Door"]}, {"objects": [{}]}, {"unsure": "ex:Hatch"},
+    {"unsure": ["ex:Hatch"]}, {"unsure": ["ex:Door"]}, {"facts": None}, {"facts": []}])
+def test_a_reading_with_unusable_classes_or_facts_supports_no_shape(change: dict[str, Any]) -> None:
+    twin = graph(DOORS)  # it has no class ex:Hatch, and ex:Door is not both certain and unsure
+    found = verify_shape(shape(RIGHT), RULE, {**binding(), **change}, build_twin_catalog(twin), twin, [])
+    assert not found.verified and found.reasons and "did not finish" not in found.reasons[0], found.reasons
+
+
+@pytest.mark.parametrize("answer", [
+    {}, {"facts": []}, {"facts": {}, "objects": {"class": "ex:Door"}}, {"facts": {}, "objects": ["ex:Door"]}, {"facts": {}, "objects": [{"where": ""}]},
+    {"facts": {}, "unsure": "ex:Hatch"}, {"facts": {}, "unsure": [{"class": "ex:Hatch"}]}])
+def test_a_part_of_the_answer_that_cannot_be_read_is_not_left_out(answer: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        usable_reading(answer)
+
+
+@pytest.mark.parametrize("found", [None, "ex:width_mm", {"meaning": "same"}, {"meaning": "same", "twin": None}, {"twin": {"path": "ex:width_mm"}}])
+def test_an_incomplete_entry_counts_as_not_recorded(found: Any) -> None:
+    assert usable_reading({"facts": {"door.width": found}})["facts"] == {"door.width": None}
+
+
+@pytest.mark.parametrize("wanted", ['"true"', "ex:yes", "1"])
+def test_a_filter_for_another_kind_of_value_is_no_answer(wanted: str) -> None:
+    facts = {**FACTS, "door.temporary": {"stated": f".[ex:temporary={wanted}]"}}
+    assert outcomes(LOW, RULE, binding(facts)) == {"a": UNKNOWN, "b": NOT_APPLICABLE, "c": UNKNOWN, "d": POSSIBLY_VIOLATED}
+
+
+def test_an_unusable_reading_of_a_stored_shape_raises_only_not_readable() -> None:
+    twin = graph(DOORS)
+    for broken in ({}, {"facts": {}, "objects": 5}, binding({**FACTS, "door.width": {"op": "-", "args": [{"path": "ex:external"}]}}), None):
+        with pytest.raises(NotReadable):
+            expected_results(RULE, broken, {"ex": "http://example.org/"}, ["http://example.org/Door"], twin)  # type: ignore[arg-type]
+
+
+HATCH = "ex:h a ex:Hatch ; ex:width_mm 500 ; ex:external true ; ex:temporary false .\n"
+
+
+@pytest.mark.parametrize(("data", "expected"), [
+    (HATCH, UNKNOWN), (HATCH.replace("ex:external true ; ", ""), UNKNOWN), (HATCH.replace("500", "950"), None), (HATCH.replace("external true", "external false"), None),
+    ("ex:h a ex:Hatch ; ex:external true .\n", None)])
+def test_a_class_that_the_reading_forgot_leaves_the_rule_open(data: str, expected: str | None) -> None:
+    """The hatch records a clear width as a door does, but the reading names it neither as certain nor as unsure. It matters only if it does not fulfil the rule."""
+    found = expected_results(RULE, binding(), {"ex": "http://example.org/"}, ["http://example.org/Door"], graph(DOORS + data))
+    assert found.get("http://example.org/h") == expected and found["http://example.org/a"] == FULFILLED
+
+
+def test_an_object_of_a_subclass_is_an_object_of_the_class() -> None:
+    data = DOORS + "ex:FireDoor <http://www.w3.org/2000/01/rdf-schema#subClassOf> ex:Door . ex:f a ex:FireDoor ; ex:width_mm 600 ; ex:external true ; ex:temporary false ."
+    assert outcomes(data, RULE, binding())["f"] == VIOLATED
+    assert not checked(RIGHT + " FILTER EXISTS { $this a ex:Door }", data=data).verified  # this shape does not report it
+
+
+def test_a_class_that_is_both_certain_and_unsure_is_unsure() -> None:
+    found = expected_results(RULE, binding(unsure=("ex:Door",)), {"ex": "http://example.org/"}, ["http://example.org/Door"], graph(LOW))
+    assert set(found.values()) == {UNKNOWN}
 
 
 def test_the_question_about_the_facts_shows_neither_shape_nor_analysis() -> None:
@@ -297,6 +409,48 @@ def test_a_verified_shape_gives_verdicts_and_is_checked_once() -> None:
     assert [f.status for f in corrected.findings] == ["pass"] and corrected.findings[0].provenance.cacheStatus == "exact_hit"
     outside = pipeline(client, cache, LOW.replace("external true", "external false"))
     assert [f.status for f in outside.findings] == ["not_applicable"] and len(client.requests) == 2
+
+
+def test_a_forgotten_class_prevents_compliant_but_not_a_certain_violation() -> None:
+    client, cache = Client({**ANALYSIS, "shaclTurtle": shape(RIGHT)}, READING), InMemoryShapeCache()
+    found = pipeline(client, cache, LOW + HATCH).findings
+    assert [f.status for f in found] == ["fail"] and "rule_open" in found[0].provenance.undecidedReasons
+    (open_one,) = pipeline(client, cache, LOW.replace("800", "950") + HATCH).findings
+    assert open_one.status == "needs_data" and open_one.provenance.undecidedEntityIris == ["http://example.org/h"]
+    assert [f.status for f in pipeline(client, cache, LOW.replace("800", "950") + HATCH.replace("500", "950")).findings] == ["pass"]
+
+
+def test_only_a_relation_that_the_twin_records_as_empty_gives_a_verdict() -> None:
+    """From the JSON of the twin to the report: "windows": [] is a violation of "has a window", a room without the entry is not."""
+    rule = {**ROOM, "text": "Every room has a window.", "require": COUNTED}
+    turtle = shape("FILTER NOT EXISTS { $this ex:windows ?w }", "ex:Room").replace("http://example.org/", "urn:odos:twin:")
+    reading = {"objects": [{"class": "odos:Room"}], "facts": {"room.windows": {"twin": {"path": "odos:windows"}, "counterexample": "", "meaning": "same"}}}
+    client, cache = Client({**ANALYSIS, "shaclTurtle": turtle}, reading), InMemoryShapeCache()
+
+    def statuses(*rooms: dict[str, Any]) -> list[str]:
+        twin = [{"@id": "w1", "@type": "Window"}, *({"@id": f"r{i}", "@type": "Room", "name": f"r{i}", **room} for i, room in enumerate(rooms))]
+        report = run_validation_pipeline(json.dumps(twin).encode(), [rule], twin_name="t.json", cache=cache, generator=BedrockShaclGenerator(client, use_examples=False))
+        return [f.status for f in report.findings]
+
+    assert statuses({"windows": ["w1"]}, {"windows": []}) == ["fail"]
+    assert statuses({"windows": ["w1"]}, {}) == ["needs_data"]
+    assert statuses({"windows": ["w1"]}, {"windows": ["w1"]}) == ["pass"] and not client.answers
+
+
+@pytest.mark.parametrize("answer", [{**READING, "objects": ["ex:Door"]}, {**READING, "facts": []}, {**READING, "facts": {
+    **READING["facts"], "door.temporary": {"twin": False, "meaning": "same"}}}])
+def test_an_unusable_answer_about_the_twin_gives_no_verdict(answer: dict[str, Any]) -> None:
+    (found,) = pipeline(Client({**ANALYSIS, "shaclTurtle": shape(RIGHT)}, answer), InMemoryShapeCache()).findings
+    assert found.status == "needs_data" and not found.provenance.verification.verified and found.provenance.verification.reasons
+
+
+def test_a_reading_that_fails_on_a_later_twin_does_not_end_the_run() -> None:
+    client, cache = Client({**ANALYSIS, "shaclTurtle": shape(RIGHT)}, READING), InMemoryShapeCache()
+    pipeline(client, cache)
+    (stored,) = cache._shapes.values()
+    broken = stored.evidence.model_copy(update={"reading": {"facts": {"door.width": {"op": "not"}}}})
+    cache._shapes[stored.shapeId] = stored.model_copy(update={"evidence": broken})
+    assert {f.status for f in pipeline(client, cache).findings} == {"needs_data"}
 
 
 def test_a_wrong_shape_reports_possible_violations_only() -> None:
