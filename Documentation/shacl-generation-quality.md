@@ -69,7 +69,8 @@ Development half, one run each. Every row builds on the catalogue.
    right, at most twice. The best version is kept. An example counts as confirmed only if the shape evaluated its object: "no
    violation" for an object that is no target, or that the condition of the query leaves out, is logged as not checked. A violation
    counts only if the recheck of point 7 ended with a clear result for it. Examples
-   with classes, properties or names the twin does not have are not used. Agreement does **not** verify a shape.
+   with classes, properties or names the twin does not have are not used. If the shape finds nothing wrong in an example with a "possible
+   violation", the writer of the examples first decides again, without learning about the shape. Agreement does **not** verify a shape.
 5. **Conditions the twin does not record.** They are no longer taken as met. They stay with the shape, and its violations are reported
    as possible ones that name the condition (`condition_not_recorded`), also with a verified shape. If both calls name such a
    condition, no correction can drop it.
@@ -171,18 +172,27 @@ prompts, 30 more only with earlier ones, 7 not at all** (3 of EMC Art. 17 and An
 
 - Every wrong violation is in one of the 5 rules whose reported objects changed, but the change was not always an error:
   - Machinery 1.2.4.3 turned around: four machines with "reduces the risk" in the first run, the only one without it in the second. The property does not say what the rule asks for.
-  - EMC Art. 9(4) was right in the first run. In the second its shape reports `true`, `false` and a missing value alike, so that no device can comply. **This is
-    the confusion described below, and it is not fixed completely**: the examples are only corrected if none complies, and here one did, because the rule does not apply to it.
+  - EMC Art. 9(4) was right in the first run. In the second its shape reports `true`, `false` and a missing value alike, so that no device can comply.
+    The examples were only corrected if none complies, and here one did, because the rule does not apply to it. **Fixed after these runs**, see below.
   - PED 2.10 and EMC Art. 7(3) also reported further objects (pipes, a generating set) whose scope the expected results leave open. MBO § 35(3) got a shape instead of a refusal; the violation is missed either way.
 - One further rule (MBO § 35(2)) named an open condition in the second run only: the same violations, once with and once without the note.
 - So a single run is no reliable statement about a single rule. This is one reason why generated shapes stay unverified.
 
 What the run showed and what was changed:
 
-- **Requirement and condition were mixed up**, in three places. It still happens, see EMC Art. 9(4) above. The analysis now says for each fact whether it is the requirement or a condition, and
+- **Requirement and condition were mixed up**, in three places. The analysis now says for each fact whether it is the requirement or a condition, and
   whether the twin records it, proves a breach of it, only suggests it, or does not have it. The model is asked once more if a shape is written although the
   requirement is not recorded, if a rule is refused although it is, and if a breach only follows from what the twin records. If no example of the independent call
   complies with the rule, because an open condition was taken for a violation, the examples are corrected once.
+- **The same mistake next to an example the rule does not apply to** was not noticed: EMC Art. 9(4), and five other rules in which it did no harm.
+  Now the writer of the examples also decides again if the independent shape finds nothing wrong in a "possible violation". This adds a request to 9 of the
+  63 generations above. 7 of them were measured again ($0.97 with the 2 below): all as expected, and Art. 9(4) now reports only the device without
+  instructions. The budget ended before the other 2 (MBO § 38(3) and § 39(5), second run) were finished. 53 of the other
+  54 were replayed with the recorded answers and are unchanged (the last one could not be, see the next point). If the writer
+  confirms its example, the model still decides: the mistake is less likely now, not impossible.
+- **The catalogue was not always the same text.** Two examples are shown of a property with many texts, and equally frequent ones came in the order of
+  the triples. The tower got up to four different prompts for the same data. They are sorted now. The catalogue of the biogas plant is the same as in the
+  runs above, that of the school shows two other room names as examples.
 - **Rules that forbid a class.** A query that reads nothing about its objects is undecided, unless the shape states that the rule does not allow such
   objects at all. The model is asked for this once. Tested offline only: none of the 79 rules is of this kind.
 - **A query that starts with an optional value** counted objects without the value as checked. A verified shape would have passed them.

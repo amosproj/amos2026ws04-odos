@@ -160,7 +160,7 @@ def _describe(prop: _Property, count: int, names: _Names, labels: dict[str, str]
         parts.append(f"{low:g}" if low == high else f"{low:g} … {high:g}")
         signature.append(_magnitude(prop.numbers))
     if prop.texts:
-        values = [v for v, _ in prop.texts.most_common()]
+        values = sorted(prop.texts, key=lambda v: (-prop.texts[v], v))  # the same for every run
         if len(values) <= MAX_LISTED_TEXTS:
             parts.append("values " + " | ".join(_short(v) for v in sorted(values)))
         else:

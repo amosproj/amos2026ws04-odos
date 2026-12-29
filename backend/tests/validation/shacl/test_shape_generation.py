@@ -85,6 +85,13 @@ def test_the_names_of_name_value_properties_are_listed() -> None:
     assert 'ex:name → ex:value: "Bauform" → "M12"; "CE-Kennzeichnung" → "ja"' in text
 
 
+def test_the_catalogue_does_not_depend_on_the_order_of_the_data() -> None:
+    """Texts that are equally frequent were shown in the order of the triples: another prompt for the same twin after a restart."""
+    names = [f'"tower {n:02d}"' for n in range(20)]
+    texts = {build_twin_catalog(graph(f"ex:a a ex:Tower ; ex:name {', '.join(order)} .")).text() for order in (names, names[::-1])}
+    assert len(texts) == 1
+
+
 CHANGES: dict[str, Any] = {
     "unit": lambda t: [{**o, "height_m": o["height_m"] * 1000} for o in t],
     "data type": lambda t: [{**o, "height_m": f"{o['height_m']} m"} for o in t],
@@ -649,6 +656,37 @@ def test_an_open_condition_is_no_violation_of_an_object_that_meets_the_requireme
         assert not client.answers and "FILTER(?h < 2.4)" in str(result.shaclTurtle)
         assert client.requests[2].history[0] == ("user", client.requests[1].user) and result.inputTokens == 30
         assert unrecorded_conditions(Graph().parse(data=result.shaclTurtle, format="turtle")) == ["only new tanks"]
+
+
+OUT_OF_SCOPE = {"another kind of object": "sample:b a ex:Other ; ex:unrelatedName 1 .", "same kind, the rule does not apply": "sample:b a ex:Tank ; ex:h 9.0 ."}
+
+
+@pytest.mark.parametrize("case", OUT_OF_SCOPE)
+def test_an_example_the_rule_does_not_apply_to_does_not_hide_the_mistake(case: str) -> None:
+    """Every device with instructions was a possible violation, only a generator was none, and the shape was made to report every device."""
+    condition = {"conditions": [{"rule": "only new tanks", "twin": None}]}
+    low = {**AT_LIMIT, "about": "low", "expected": "possible violation", "turtle": "sample:a a ex:Tank ; ex:h 2.0 ."}
+    outside = {**AT_LIMIT, "about": "outside", "object": "sample:b", "turtle": OUT_OF_SCOPE[case]}
+    confused = {"notRecorded": ["only new tanks"], "examples": [low, {**AT_LIMIT, "expected": "possible violation"}, outside]}
+    all_possible = {"examples": confused["examples"][:2]}
+    for second in ({"examples": [low, AT_LIMIT, outside]}, all_possible):  # corrected, or not used if now nothing complies at all
+        client = Client(answered(RIGHT, **condition), confused, second)
+        result = generate(client)
+        assert not client.answers and "FILTER(?h < 2.4)" in str(result.shaclTurtle) and result.inputTokens == 30
+        asked = client.requests[2]
+        assert asked.history[0] == ("user", client.requests[1].user) and "FILTER" not in asked.user  # it still does not see the shape
+        assert unrecorded_conditions(Graph().parse(data=result.shaclTurtle, format="turtle")) == ["only new tanks"]
+
+
+def test_a_possible_violation_the_writer_confirms_is_put_to_the_model_once() -> None:
+    """The shape can be the one that is wrong. Without a usable second answer the first examples count."""
+    condition = {"conditions": [{"rule": "only new tanks", "twin": None}]}
+    low = {**AT_LIMIT, "about": "low", "expected": "possible violation", "turtle": "sample:a a ex:Tank ; ex:h 2.3 ."}
+    examples = {"notRecorded": ["only new tanks"], "examples": [low, AT_LIMIT]}
+    for second in (examples, "no JSON"):
+        client = Client(answered("$this ex:h ?h FILTER(?h < 2.2)", **condition), examples, second, answered(RIGHT, decisions=decision("example"), **condition))
+        assert "FILTER(?h < 2.4)" in str(generate(client).shaclTurtle) and not client.answers
+        assert "expected for sample:a: possible violation; your shape: no violation" in client.requests[3].user
 
 
 def test_a_breach_that_only_follows_from_the_twin_is_tested_once() -> None:

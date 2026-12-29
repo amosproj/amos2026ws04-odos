@@ -7,7 +7,8 @@
 3. **Technical Gate.** Syntax, refused constructs (`shape_safety`), meta-SHACL, targets, SPARQL that can never report
    anything (`query_checks`), and a run on the twin in a process of its own. Errors go back to the model.
 4. **Independent examples.** A second call writes small test data from the rule without seeing the shape. Where the shape
-   gives another result, the model decides who is right and corrects the shape if need be (`shape_examples`).
+   gives another result, the model decides who is right and corrects the shape if need be (`shape_examples`). If the shape finds
+   nothing wrong in a "possible violation", the writer of the examples decides again first.
 5. **Conditions the twin does not record** stay with the shape as a note. Its violations are possible violations then. If both
    calls name such a condition independently of each other, a later correction cannot drop it.
 6. **Contradictions in the analysis.** A shape whose requirement the twin does not record, by the model's own analysis, would report
@@ -38,10 +39,12 @@ from odos.validation.shacl.shape_examples import (
     COMPLIANT_PROMPT,
     DISAGREEMENT_PROMPT,
     EXAMPLES_SYSTEM_PROMPT,
+    RECHECK_PROMPT,
     Example,
     confirmations,
     disagreement_prompt,
     disagreements,
+    doubtful,
     log_entry,
     names_open_condition,
     nothing_complies,
@@ -121,7 +124,7 @@ MAX_CATALOG_CHARS = 100_000
 """About 35,000 tokens. The catalogue of a larger twin is reduced to the classes the model selects for the rule."""
 GATE_TIME_LIMIT_S = 30.0
 CORRECTION_ROUNDS = 2
-_PROMPTS = (SHACL_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT, EXAMPLES_SYSTEM_PROMPT, COMPLIANT_PROMPT, DISAGREEMENT_PROMPT,
+_PROMPTS = (SHACL_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT, EXAMPLES_SYSTEM_PROMPT, COMPLIANT_PROMPT, RECHECK_PROMPT, DISAGREEMENT_PROMPT,
             REQUIREMENT_PROMPT, BREACH_PROMPT, CONDITION_PROMPT, PRESENCE_PROMPT)
 
 
@@ -439,7 +442,14 @@ class BedrockShaclGenerator:
                         prompt = PRESENCE_PROMPT.replace("<<classes>>", ", ".join(f"<{c}>" for c in sorted(unread)))
                         continue
                     if examples is None:
-                        examples, also_open = self._examples(catalog_text, rule, talk, logs)
+                        writer = _Conversation(self._client, self._max_tokens, self._temperature)
+                        examples, also_open = self._examples(catalog_text, rule, writer, logs)
+                        if examples and doubtful(examples, run_examples(turtle, examples, catalog, data_graph)):
+                            logs.append({"stage": "examples_rechecked"})
+                            again = self._decided_again(catalog_text, RECHECK_PROMPT, writer, logs)
+                            examples = examples if again is None else again
+                        talk.input_tokens += writer.input_tokens
+                        talk.output_tokens += writer.output_tokens
                         if also_open and unrecorded(answer):
                             agreed, examples = unrecorded(answer), only_possible(examples)
                     turtle = with_unrecorded_conditions(turtle, unrecorded(answer) or agreed)
@@ -493,27 +503,31 @@ class BedrockShaclGenerator:
         logs.append({"stage": "class_selection", "classes": sorted(chosen), "of": len(catalog.classes)})
         return catalog.text(chosen)[:MAX_CATALOG_CHARS]
 
-    def _examples(self, catalog_text: str, rule: str, talk: _Conversation, logs: list[dict[str, Any]]) -> tuple[list[Example], bool]:
+    def _examples(self, catalog_text: str, rule: str, writer: _Conversation, logs: list[dict[str, Any]]) -> tuple[list[Example], bool]:
         """The examples, and whether their writer found a condition that the twin does not record. Written from the rule and the catalogue alone. Without examples the shape is used as it is: they only improve it."""
         if not self._use_examples:
             return [], False
-        own = _Conversation(self._client, self._max_tokens, self._temperature)
         try:
-            answer = _extract_json_object(own.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, rule))
-            examples, also_open = read_examples(answer), names_open_condition(answer)
-            if nothing_complies(examples):
-                logs.append({"stage": "examples", "error": "no example complies with the rule"})
-                examples = read_examples(_extract_json_object(own.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, COMPLIANT_PROMPT)))
-                if nothing_complies(examples):
-                    examples = [e for e in examples if e.expected != "possible violation"]
-            return examples, also_open
+            answer = _extract_json_object(writer.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, rule))
+            examples = read_examples(answer)
         except Exception as exc:
             logger.warning("no test examples for a generated shape: %s", exc)
             logs.append({"stage": "examples", "error": str(exc)})
             return [], False
-        finally:
-            talk.input_tokens += own.input_tokens
-            talk.output_tokens += own.output_tokens
+        if nothing_complies(examples):
+            logs.append({"stage": "examples", "error": "no example complies with the rule"})
+            examples = self._decided_again(catalog_text, COMPLIANT_PROMPT, writer, logs) or []
+        return examples, names_open_condition(answer)
+
+    def _decided_again(self, catalog_text: str, question: str, writer: _Conversation, logs: list[dict[str, Any]]) -> list[Example] | None:
+        """The examples after their writer has decided about them again. None: no usable answer."""
+        try:
+            examples = read_examples(_extract_json_object(writer.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, question)))
+        except Exception as exc:
+            logger.warning("the test examples for a generated shape were not decided again: %s", exc)
+            logs.append({"stage": "examples", "error": str(exc)})
+            return None
+        return [e for e in examples if e.expected != "possible violation"] if nothing_complies(examples) else examples
 
 
 class UnconfiguredShaclGenerator:
