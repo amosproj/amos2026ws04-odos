@@ -100,6 +100,22 @@ def _properties(path: Any) -> Iterator[URIRef]:
             yield from _properties(part)
 
 
+def shape_properties(shape_graph: Graph) -> set[Any]:
+    """Every property that the paths and queries of a shapes graph read."""
+    found: set[Any] = {o for term in (SH.equals, SH.disjoint, SH.lessThan, SH.lessThanOrEquals) for o in shape_graph.objects(None, term)}
+    pending = list(shape_graph.objects(None, SH.path))
+    while pending:
+        node = pending.pop()
+        found |= {node} if isinstance(node, URIRef) and node != RDF.nil else set()
+        pending += [] if isinstance(node, URIRef) else list(shape_graph.objects(node, None))
+    prefixes: dict[str, Any] = {p: ns for p, ns in shape_graph.namespaces() if p}
+    prefixes |= {str(p): str(shape_graph.value(node, SH.namespace)) for node, p in shape_graph.subject_objects(SH.prefix)}
+    for select in shape_graph.objects(None, SH.select):
+        algebra = prepareQuery(str(select).replace("$", "?"), initNs=prefixes).algebra
+        found |= {p for node in _everything(algebra) if node.name == "BGP" for t in node.triples for p in _properties(t[1])}
+    return found
+
+
 def unknown_terms(shape_graph: Graph, catalog: TwinCatalog) -> list[str]:
     """Classes, properties and names of name/value nodes that a shape asks for although the twin does not have them. Such a
     question has no answer in the twin, so it cannot be left to the run."""
