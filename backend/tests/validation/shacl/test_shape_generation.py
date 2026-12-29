@@ -17,7 +17,7 @@ from odos.validation import load_twin_graph, run_validation_pipeline
 from odos.validation.shacl import missing_values, shacl_generator, shape_examples
 from odos.validation.shacl.completeness import _OutOfTime
 from odos.validation.shacl.isolated import run_isolated
-from odos.validation.shacl.models import CachedShape, GeneratedShapeResult
+from odos.validation.shacl.models import CachedShape, GeneratedShapeResult, ShapeEvidence
 from odos.validation.shacl.query_checks import query_mistakes, unknown_terms
 from odos.validation.shacl.shacl_executor import execute_shacl_for_rule, with_forbidden_classes, unrecorded_conditions, with_unrecorded_conditions
 from odos.validation.shacl.shacl_generator import BedrockShaclGenerator, run_technical_gate
@@ -486,12 +486,12 @@ def test_an_incomplete_recheck_confirms_no_example(monkeypatch: pytest.MonkeyPat
     def stop(*_: Any) -> None:
         raise stopped
 
-    case = {"object": "ex:a", "turtle": PREFIXES + "ex:a a ex:Tank ; ex:h 1 ."}
+    case, prefixes = {"object": "ex:a", "turtle": "ex:a a ex:Tank ; ex:h 1 ."}, {"ex": "http://example.org/"}
     terms = {str(RDF.type), "http://example.org/Tank", "http://example.org/h"}
     query = shape("$this ex:h ?h FILTER(?h < 2)")
-    assert shape_examples._result(query, case, terms, [], frozenset()) == "violation"
+    assert shape_examples._result(query, case, prefixes, terms, [], frozenset()) == "violation"
     monkeypatch.setattr(missing_values, "_recheck", stop)
-    assert shape_examples._result(query, case, terms, [], frozenset()) == "violation not confirmed"
+    assert shape_examples._result(query, case, prefixes, terms, [], frozenset()) == "violation not confirmed"
 
 
 def test_names_the_twin_does_not_use_are_found_in_examples_and_shapes() -> None:
@@ -894,7 +894,8 @@ def test_the_database_finds_the_same_shapes_as_the_memory(db: Any) -> None:
     from odos.validation.shacl.shape_cache import PostgresShapeCache
 
     with connect() as connection:
-        connection.execute((Path(__file__).resolve().parents[3] / "db" / "004_shape_cache.sql").read_text(encoding="utf-8"))
+        for name in ("004_shape_cache.sql", "006_shape_evidence.sql", "006_shape_evidence.sql"):  # may be applied again
+            connection.execute((Path(__file__).resolve().parents[3] / "db" / name).read_text(encoding="utf-8"))
         connection.execute("TRUNCATE shape_cache")
     memory, stored = InMemoryShapeCache(), PostgresShapeCache()
     for cache in (memory, stored):
@@ -909,3 +910,12 @@ def test_the_database_finds_the_same_shapes_as_the_memory(db: Any) -> None:
         cache.store_refusal("r-1", "h", "k", "no pressure")
         assert cache.find_refusal("h", "k") == "no pressure" and cache.find_refusal("h", "other") is cache.find_refusal("x", "k") is None
         assert [s.shapeId for s in cache.find("h", "k")] == ["s1", "s0"] and len(cache.find_by_rule("h")) == 4
+    evidence = ShapeEvidence(examples=[{"about": "low"}], checked=True, verified=True, reading={"facts": {"h": {"path": "ex:h"}}}, tests=3)
+    for cache in (memory, stored):  # a stored shape ends the refusal for its structure only, and keeps its evidence
+        cache.store_refusal("r-1", "h", "other", "kept")
+        cache.store(CachedShape(shapeId="s4", ruleId="r-1", ruleSha256="h", requiredPaths=[], patternHash="k", shaclTurtle="t"))
+        assert cache.find_refusal("h", "k") is None and cache.find_refusal("h", "other") == "kept"
+        assert cache.find("h", "k")[0].evidence is None
+        cache.store_evidence("s4", evidence)
+        assert cache.find("h", "k")[0].evidence == evidence and cache.find("h", "k")[0].verified
+        cache.store_evidence("unknown", evidence)

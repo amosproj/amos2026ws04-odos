@@ -9,7 +9,8 @@ An earlier version compared only the names of the paths a shape requires. It use
 type and with classes the shape had never seen, and a half-matching old shape kept a new one from being written.
 
 "The twin cannot answer this rule" depends on the same three things and is kept as well (`find_refusal`). Without that, every run would
-ask the model again for each such rule. A failed call, an exhausted quota or an unusable answer is no such decision and is not kept.
+ask the model again for each such rule. A failed call, an exhausted quota or an unusable answer is no such decision and is not kept, and
+neither is a refusal the model contradicted itself (`GeneratedShapeResult.refusalFinal`). A shape stored later replaces the refusal.
 
 The cache holds shapes and refusals, never entity values.
 """
@@ -20,7 +21,7 @@ import hashlib
 import uuid
 from typing import Any, Callable, Protocol
 
-from odos.validation.shacl.models import CachedShape, CacheLookupResult
+from odos.validation.shacl.models import CachedShape, CacheLookupResult, ShapeEvidence
 from odos.validation.shared.models import RuleScoutBundle, TriagedRule
 
 
@@ -33,7 +34,13 @@ class ShapeCacheBackend(Protocol):
         """The shapes for this rule and structure that were not rejected, newest first."""
         ...
 
-    def store(self, shape: CachedShape) -> CachedShape: ...
+    def store(self, shape: CachedShape) -> CachedShape:
+        """Also forgets that the rule was not checkable for the same structure."""
+        ...
+
+    def store_evidence(self, shape_id: str, evidence: ShapeEvidence) -> None:
+        """Keeps what the automatic check of a shape found."""
+        ...
 
     def find_refusal(self, rule_sha256: str, pattern_hash: str) -> str | None:
         """Why a twin of this structure cannot answer the rule, if the model decided that before."""
@@ -75,7 +82,12 @@ class InMemoryShapeCache:
         if not shape.shapeId:
             shape = shape.model_copy(update={"shapeId": f"shape-{uuid.uuid4().hex[:12]}"})
         self._shapes[shape.shapeId] = shape
+        self._refusals.pop((shape.ruleSha256, shape.patternHash), None)
         return shape
+
+    def store_evidence(self, shape_id: str, evidence: ShapeEvidence) -> None:
+        if shape_id in self._shapes:
+            self._shapes[shape_id] = self._shapes[shape_id].model_copy(update={"evidence": evidence})
 
     def set_review_status(
         self,
@@ -95,7 +107,7 @@ class InMemoryShapeCache:
 
 
 class PostgresShapeCache:
-    """PostgreSQL `shape_cache` backend (table of `db/004_shape_cache.sql`). A refusal is a row without a shape, its reason in `notes`."""
+    """PostgreSQL `shape_cache` backend (table of `db/004_shape_cache.sql` and `006_shape_evidence.sql`). A refusal is a row without a shape, its reason in `notes`."""
 
     def __init__(self, connect_fn: Callable[[], Any] | None = None) -> None:
         self._connect_fn = connect_fn
@@ -119,12 +131,13 @@ class PostgresShapeCache:
             reviewStatus=row[6],
             reviewer=row[7],
             notes=row[8],
+            evidence=ShapeEvidence.model_validate(row[9]) if row[9] else None,
         )
 
     def find_by_rule(self, rule_sha256: str) -> list[CachedShape]:
         sql = """
             SELECT shape_id, rule_id, rule_sha256, required_paths, pattern_hash,
-                   shacl_ttl, review_status, reviewer, notes
+                   shacl_ttl, review_status, reviewer, notes, evidence
             FROM shape_cache
             WHERE rule_sha256 = %s AND shacl_ttl <> ''
             ORDER BY updated_at DESC
@@ -136,7 +149,7 @@ class PostgresShapeCache:
     def find(self, rule_sha256: str, pattern_hash: str) -> list[CachedShape]:
         sql = """
             SELECT shape_id, rule_id, rule_sha256, required_paths, pattern_hash,
-                   shacl_ttl, review_status, reviewer, notes
+                   shacl_ttl, review_status, reviewer, notes, evidence
             FROM shape_cache
             WHERE rule_sha256 = %s AND pattern_hash = %s AND review_status <> 'rejected' AND shacl_ttl <> ''
             ORDER BY created_at DESC
@@ -166,9 +179,9 @@ class PostgresShapeCache:
         sql = """
             INSERT INTO shape_cache (
                 shape_id, rule_id, rule_sha256, required_paths, pattern_hash,
-                shacl_ttl, review_status, reviewer, notes
+                shacl_ttl, review_status, reviewer, notes, evidence
             )
-            VALUES (%s, %s, %s, %s::text[], %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s::text[], %s, %s, %s, %s, %s, %s::jsonb)
             ON CONFLICT (shape_id) DO UPDATE SET
                 required_paths = EXCLUDED.required_paths,
                 pattern_hash   = EXCLUDED.pattern_hash,
@@ -176,6 +189,7 @@ class PostgresShapeCache:
                 review_status  = EXCLUDED.review_status,
                 reviewer       = EXCLUDED.reviewer,
                 notes          = EXCLUDED.notes,
+                evidence       = EXCLUDED.evidence,
                 updated_at     = NOW()
         """
         with self._connect() as conn, conn.cursor() as cur:
@@ -191,10 +205,20 @@ class PostgresShapeCache:
                     shape.reviewStatus,
                     shape.reviewer,
                     shape.notes,
+                    shape.evidence.model_dump_json() if shape.evidence else None,
                 ),
             )
+            if shape.shaclTurtle:
+                cur.execute("DELETE FROM shape_cache WHERE rule_sha256 = %s AND pattern_hash = %s AND shacl_ttl = ''",
+                            (shape.ruleSha256, shape.patternHash))
             conn.commit()
         return shape
+
+    def store_evidence(self, shape_id: str, evidence: ShapeEvidence) -> None:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("UPDATE shape_cache SET evidence = %s::jsonb, updated_at = NOW() WHERE shape_id = %s",
+                        (evidence.model_dump_json(), shape_id))
+            conn.commit()
 
     def set_review_status(
         self,
@@ -209,7 +233,7 @@ class PostgresShapeCache:
             SET review_status = %s, reviewer = %s, notes = %s, updated_at = NOW()
             WHERE shape_id = %s
             RETURNING shape_id, rule_id, rule_sha256, required_paths, pattern_hash,
-                      shacl_ttl, review_status, reviewer, notes
+                      shacl_ttl, review_status, reviewer, notes, evidence
         """
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(sql, (status, reviewer, notes, shape_id))
