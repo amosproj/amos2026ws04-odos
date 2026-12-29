@@ -13,6 +13,9 @@ dimensions: a height without a stated unit cannot be compared with 2.4 m, and th
 What is not recorded is unknown, never "no" and never "none". That holds for links to other objects as well: a room without a link to a window has none
 only if the twin says so (`recorded_empty`). If links are recorded, they are taken as complete. This is stricter than `completeness`, which has to
 judge a shape without knowing the rule. What cannot be evaluated raises `NotReadable`; nothing is guessed.
+
+A result does not always need every value. What the missing ones can be is worked out instead: the larger of 23 bar and an unknown pressure is at least
+23 bar (`Range`), and a requirement that is met cannot be violated, whether an unrecorded exception applies or not (`NOT_VIOLATED`).
 """
 
 from __future__ import annotations
@@ -21,9 +24,10 @@ import itertools
 import json
 import math
 import re
+from calendar import monthrange
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any, NoReturn
@@ -35,7 +39,9 @@ from odos.validation.shared.twin_indexer import recorded_empty
 
 FULFILLED, VIOLATED, NOT_APPLICABLE, UNKNOWN = "fulfilled", "violated", "not_applicable", "unknown"
 POSSIBLY_VIOLATED = "possibly_violated"
-"""The rule applies and its requirement is not met, but it is unknown whether an exception excuses that."""
+"""The requirement is not met, but it is unknown whether the rule applies or an exception excuses that."""
+NOT_VIOLATED = "not_violated"
+"""The requirement is met. It is unknown whether the rule applies at all, but it makes no difference."""
 _MODALITIES = {"must": (FULFILLED, VIOLATED), "must_not": (VIOLATED, FULFILLED), "should": (FULFILLED, VIOLATED), "should_not": (VIOLATED, FULFILLED)}
 _LEAVES_FOR_PEOPLE = ("evidence", "judgement", "unresolved", "action", "rule")
 _COMPARISONS = ("==", "!=", "<", "<=", ">", ">=")
@@ -52,6 +58,23 @@ class Number:
 
     value: Fraction
     dim: units.Dim | None = ()
+
+
+@dataclass(frozen=True)
+class Range:
+    """A number of which only a bound is known. At least one of the two is given, and the number can be equal to it."""
+
+    low: Fraction | None
+    high: Fraction | None
+    dim: units.Dim | None = ()
+
+
+@dataclass(frozen=True)
+class Period:
+    """The time from one day to another. It is compared by the calendar: ten years after 2020-02-29 is 2030-02-28."""
+
+    start: date
+    end: date
 
 
 @dataclass
@@ -133,7 +156,7 @@ class Step:
     predicate: URIRef | None  # None: the object itself (".")
     inverse: bool = False
     filters: tuple[tuple[tuple[Step, ...], Any], ...] = ()
-    """(path from the object, value that has to be at its end; None: anything)"""
+    """(path from the object, value that has to be at its end; None: anything; a tuple: one of these)"""
 
     def kind(self) -> Any:
         """The class that a filter `[a=ex:Door]` asks for."""
@@ -141,12 +164,12 @@ class Step:
 
 
 _NAME = r"<[^<>\s]+>|[A-Za-z_][\w\-]*:[A-Za-z_][\w.\-]*|a(?=\s*=)"
-_TOKEN = re.compile(rf'\s*(?:(?P<name>{_NAME})|(?P<text>"(?:[^"\\]|\\.)*")|(?P<number>-?\d+(?:\.\d+)?)|(?P<bool>true|false)|(?P<mark>[\^/\[\]=.]))')
+_TOKEN = re.compile(rf'\s*(?:(?P<in>in(?=\s*\[))|(?P<name>{_NAME})|(?P<text>"(?:[^"\\]|\\.)*")|(?P<number>-?\d+(?:\.\d+)?)|(?P<bool>true|false)|(?P<mark>[\^/\[\]=.,]))')
 
 
 def parse_path(text: str, prefixes: dict[str, str]) -> tuple[Step, ...]:
     """`ex:door/ex:width_mm`, `^ex:rooms` (against the direction of the link), `ex:lamps[ex:kind="safety"]`, `ex:parts[a=ex:Valve]`,
-    `ex:doors[ex:lock]` (those with a lock), `.` (the object itself)."""
+    `ex:lamps[ex:kind in ["safety", "exit"]]`, `ex:doors[ex:lock]` (those with a lock), `.` (the object itself)."""
     tokens: list[tuple[str, str]] = []
     position = 0
     while text[position:].strip():
@@ -172,6 +195,11 @@ def parse_path(text: str, prefixes: dict[str, str]) -> tuple[Step, ...]:
             raise NotReadable(f"the prefix of {found} is not known")
         return URIRef(prefixes[prefix] + local)
 
+    def constant() -> Any:
+        kind = tokens[0][0] if tokens else ""
+        value = json.loads(take(kind)) if kind in ("text", "number", "bool") else name()
+        return Number(units.exact(value)) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+
     def path() -> tuple[Step, ...]:
         steps: list[Step] = []
         while True:
@@ -180,13 +208,22 @@ def parse_path(text: str, prefixes: dict[str, str]) -> tuple[Step, ...]:
             filters: list[tuple[tuple[Step, ...], Any]] = []
             while tokens[:1] == [("mark", "[")]:
                 tokens.pop(0)
-                key, wanted = path(), None
+                key: tuple[Step, ...] = path()
+                wanted: Any = None
                 if tokens[:1] == [("mark", "=")]:
                     tokens.pop(0)
-                    kind = tokens[0][0] if tokens else ""
-                    wanted = json.loads(take(kind)) if kind in ("text", "number", "bool") else name()
+                    wanted = constant()
+                elif tokens[:1] == [("in", "in")]:
+                    tokens.pop(0)
+                    take("mark", "[")
+                    listed = [constant()]
+                    while tokens[:1] == [("mark", ",")]:
+                        tokens.pop(0)
+                        listed.append(constant())
+                    take("mark", "]")
+                    wanted = tuple(listed)
                 take("mark", "]")
-                filters.append((key, Number(units.exact(wanted)) if isinstance(wanted, (int, float)) and not isinstance(wanted, bool) else wanted))
+                filters.append((key, wanted))
             steps.append(Step(predicate, inverse, tuple(filters)))
             if tokens[:1] != [("mark", "/")]:
                 return tuple(steps)
@@ -275,6 +312,8 @@ class TwinData:
         return _all([self._has(node, path, wanted) for path, wanted in step.filters])
 
     def _has(self, node: Any, path: tuple[Step, ...], wanted: Any) -> bool | None:
+        if isinstance(wanted, tuple):
+            return _any([self._has(node, path, one) for one in wanted])
         if len(path) == 1 and path[0].predicate == RDF.type and not path[0].inverse:
             self.trace.reads[node, RDF.type] = None
             kinds = self.kinds(node)
@@ -407,10 +446,14 @@ class _Expressions:
     def _compare(self, op: str, left: Any, right: Any, key: tuple[int, Any] | None = None) -> bool | None:
         if left is None or right is None:
             return None
-        if isinstance(left, Number) and isinstance(right, Number):
+        if isinstance(left, Period) or isinstance(right, Period):
+            return self._compare_period(op, left, right, key)
+        if isinstance(left, (Number, Range)) and isinstance(right, (Number, Range)):
             if None not in (left.dim, right.dim) and left.dim != right.dim:
                 raise NotReadable(f"a value in {units.describe(left.dim)} is compared with one in {units.describe(right.dim)}: "
                                   "the twin does not state the unit, or it is another quantity")
+            if isinstance(left, Range) or isinstance(right, Range):
+                return self._compare_range(op, left, right, key)
             left, right = left.value, right.value
             if key is not None:
                 self.twin.trace.gaps[key] = left - right
@@ -430,9 +473,64 @@ class _Expressions:
         return {"==": left == right, "!=": left != right}[op] if op in ("==", "!=") else {
             "<": left < right, "<=": left <= right, ">": left > right, ">=": left >= right}[op]
 
+    def _compare_range(self, op: str, left: Any, right: Any, key: tuple[int, Any] | None) -> bool | None:
+        """A comparison in which only a bound of a number is known: true or false if it is the same for every possible number."""
+        low, high = _minus(_ends(left), _ends(right))  # of the difference
+        bound = low if low is not None else high
+        if key is not None and bound is not None:
+            self.twin.trace.gaps[key] = bound
+        if op in ("==", "!="):
+            apart = (low is not None and low > 0) or (high is not None and high < 0)
+            return (op == "!=") if apart else None
+        if op in ("<", ">="):
+            less = True if high is not None and high < 0 else False if low is not None and low >= 0 else None
+            return less if op == "<" else _not(less)
+        more = True if low is not None and low > 0 else False if high is not None and high <= 0 else None
+        return more if op == ">" else _not(more)
+
+    def _compare_period(self, op: str, left: Any, right: Any, key: tuple[int, Any] | None) -> bool | None:
+        """The time between two days against a duration or another such time."""
+        if isinstance(right, Period) and isinstance(left, Number):
+            return self._compare({"<": ">", "<=": ">=", ">": "<", ">=": "<="}.get(op, op), right, left, key)
+        if isinstance(left, Period) and isinstance(right, Period):
+            days = (left.end - left.start).days - (right.end - right.start).days
+        elif isinstance(left, Period) and isinstance(right, Number):
+            days = (left.end - _later(left.start, right)).days
+        else:
+            raise NotReadable("the time between two days is compared with something that is no duration")
+        if key is not None:
+            self.twin.trace.gaps[key] = Fraction(days)
+            if abs(days) <= 1:
+                self.twin.trace.close.add(key)
+        return {"==": days == 0, "!=": days != 0, "<": days < 0, "<=": days <= 0, ">": days > 0, ">=": days >= 0}[op]
+
+    def _calculate_days(self, op: str, values: list[Any]) -> Any:
+        """`day - day` is a period, `day + duration` and `day - duration` are days."""
+        day = _day(values[0]) if isinstance(values[0], str) else None
+        if op == "+" and day is None and len(values) == 2 and isinstance(values[1], str):
+            return self._calculate_days(op, [values[1], values[0]])
+        if op not in ("+", "-") or len(values) != 2 or isinstance(values[1], (bool, Range, Period)):
+            raise NotReadable(f"the operation {op!r} is not supported for {values!r}")
+        if isinstance(values[1], str) and op == "-":
+            other = _day(values[1])
+            return None if day is None or other is None else Period(other, day)
+        if day is None:
+            if _DATE.fullmatch(str(values[0])) is None and isinstance(values[0], str):
+                return None  # a text that states no day
+            raise NotReadable(f"the operation {op!r} is not supported for {values!r}")
+        if not isinstance(values[1], Number):
+            raise NotReadable(f"the operation {op!r} is not supported for {values!r}")
+        return _later(day, values[1] if op == "+" else Number(-values[1].value, values[1].dim)).isoformat()
+
     def _calculate(self, op: str, values: list[Any]) -> Any:
+        if op in ("min", "max") and any(v is None or isinstance(v, Range) for v in values):
+            return _extreme(op, values)
         if any(v is None for v in values):
             return None
+        if values and any(isinstance(v, str) for v in values):
+            return self._calculate_days(op, values)
+        if values and any(isinstance(v, Range) for v in values) and all(isinstance(v, (Number, Range)) for v in values):
+            return _calculate_range(op, values)
         if not values or not all(isinstance(v, Number) for v in values):
             raise NotReadable(f"the operation {op!r} is not supported for {values!r}")
         numbers = [v.value for v in values]
@@ -479,6 +577,78 @@ class _Expressions:
         return self._calculate("+" if op == "sum" else op, values)
 
 
+def _ends(number: Any) -> tuple[Fraction | None, Fraction | None]:
+    return (number.value, number.value) if isinstance(number, Number) else (number.low, number.high)
+
+
+def _minus(left: tuple[Fraction | None, Fraction | None], right: tuple[Fraction | None, Fraction | None]) -> tuple[Fraction | None, Fraction | None]:
+    """The lowest and the highest difference of two numbers."""
+    return (None if left[0] is None or right[1] is None else left[0] - right[1], None if left[1] is None or right[0] is None else left[1] - right[0])
+
+
+def _between(low: Fraction | None, high: Fraction | None, dim: units.Dim | None) -> Any:
+    return None if low is None and high is None else Number(low, dim) if low is not None and low == high else Range(low, high, dim)
+
+
+def _one_dim(op: str, values: list[Any]) -> units.Dim | None:
+    dims = {v.dim for v in values if v.dim is not None}
+    if len(dims) > 1:
+        raise NotReadable(f"{op} of values in {' and '.join(sorted(units.describe(d) for d in dims))}")
+    return dims.pop() if dims else None
+
+
+def _extreme(op: str, values: list[Any]) -> Any:
+    """The smallest or largest of some numbers of which one is not known, or only a bound of it. The known ones still give a bound."""
+    known = [v for v in values if v is not None]
+    if not all(isinstance(v, (Number, Range)) for v in known):
+        raise NotReadable(f"the operation {op!r} is not supported for {values!r}")
+    lows, highs = [low for low, _ in map(_ends, known) if low is not None], [high for _, high in map(_ends, known) if high is not None]
+    dim = _one_dim(op, known)
+    if op == "max":  # at least the largest known one; at most the largest possible one, if all are limited
+        return _between(max(lows, default=None), max(highs) if len(highs) == len(values) else None, dim)
+    return _between(min(lows) if len(lows) == len(values) else None, min(highs, default=None), dim)
+
+
+def _calculate_range(op: str, values: list[Any]) -> Any:
+    """`+`, `-` and the multiplication or division by an exact number. Anything else stays unknown."""
+    if op in ("+", "-"):
+        dim, total = _one_dim(op, values), _ends(values[0])
+        if op == "-" and len(values) == 1:
+            return _between(*_minus((Fraction(0), Fraction(0)), total), dim)
+        for other in values[1:]:
+            low, high = _ends(other)
+            total = _minus(total, (low, high) if op == "-" else (None if high is None else -high, None if low is None else -low))
+        return _between(*total, dim)
+    if op in ("*", "/") and len(values) == 2:
+        if op == "*" and isinstance(values[0], Number):
+            values = values[::-1]
+        ranged, exact = values
+        if isinstance(ranged, Range) and isinstance(exact, Number) and exact.value != 0:
+            factor = exact.value if op == "*" else 1 / exact.value
+            low, high = (None if e is None else e * factor for e in _ends(ranged))
+            dim = None if ranged.dim is None or exact.dim is None else units.multiply(ranged.dim, exact.dim, 1 if op == "*" else -1)
+            return _between(low, high, dim) if factor > 0 else _between(high, low, dim)
+    return None
+
+
+_DAYS_DIM, _MONTHS_DIM = units.parse("d").dim, units.parse("month").dim
+
+
+def _later(day: date, duration: Number) -> date:
+    """The day some days, months or years later. A month without this day ends earlier: one year after 29 February is 28 February."""
+    if duration.dim == _DAYS_DIM and (duration.value / units.parse("d").factor).denominator == 1:
+        shift, months = int(duration.value / units.parse("d").factor), 0
+    elif duration.dim == _MONTHS_DIM and duration.value.denominator == 1:
+        shift, months = 0, int(duration.value)
+    else:
+        raise NotReadable(f"a day is compared with a duration of {duration.value} in {units.describe(duration.dim or ())}")
+    try:
+        years, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+        return date(years, month + 1, min(day.day, monthrange(years, month + 1)[1])) + timedelta(shift)
+    except (ValueError, OverflowError) as exc:
+        raise NotReadable("a day is outside of the calendar") from exc
+
+
 def _day(text: str) -> date | None:
     try:
         return date.fromisoformat(text) if _DATE.fullmatch(text) else None
@@ -499,6 +669,8 @@ class _Bound(_Expressions):
             return None
         if "excluded_by" in node:
             return False if self.truth(node["excluded_by"], env) else None
+        if "at_least" in node or "at_most" in node:
+            return self._bounds(node, env)
         if isinstance(node.get("path"), str):
             return self.twin.value(env, node["path"])
         stated = node.get("stated")
@@ -511,12 +683,28 @@ class _Bound(_Expressions):
             return any(not isinstance(value, Literal) or str(value).strip() != "" for _, _, value in found)
         return super().leaf(node, env)
 
+    def _bounds(self, node: dict[str, Any], env: Any) -> Any:
+        """A number of which the twin records only what it is at least, at most, or both."""
+        known = {side: self.value(node[side], env) for side in ("at_least", "at_most") if side in node}
+        for side, value in known.items():
+            if value is not None and not isinstance(value, (Number, Range)):
+                raise NotReadable(f"{side} of something that is no number")
+        found = [value for value in known.values() if value is not None]
+        if not found:
+            return None
+        low = _ends(known["at_least"])[0] if known.get("at_least") is not None else None
+        high = _ends(known["at_most"])[1] if known.get("at_most") is not None else None
+        if low is not None and high is not None and low > high:
+            raise NotReadable("a number is said to be at least more than it is at most")
+        return _between(low, high, _one_dim("the bounds", found))
+
     def items(self, node: dict[str, Any], env: Any) -> list[tuple[Any, Any]] | None:
         found = self.twin.follow(env, str(node["over"]))
         return None if found is None else [(value, value) for value in dict.fromkeys(e[2] for e in found)]
 
 
-_KEYS = {"path": {"path"}, "stated": {"stated"}, "not_recorded": {"not_recorded"}, "excluded_by": {"excluded_by"}, "value": {"value", "unit"}, "date": {"date"},
+_KEYS = {"path": {"path"}, "stated": {"stated"}, "not_recorded": {"not_recorded"}, "excluded_by": {"excluded_by"},
+         "at_least": {"at_least", "at_most"}, "at_most": {"at_most"}, "value": {"value", "unit"}, "date": {"date"},
          "op": {"op", "args", "over"}, "cases": {"cases", "else"}}
 _OVER = ("all", "any", "none", "count", "sum", "min", "max")
 
@@ -541,6 +729,8 @@ def check_binding(binding: Any, steps: Callable[[str], tuple[Step, ...]]) -> Non
             return True  # never an answer
         if kind == "excluded_by":
             return condition(node["excluded_by"])
+        if kind in ("at_least", "at_most"):
+            return all([reads(node[side]) for side in ("at_least", "at_most") if side in node])
         if kind in ("path", "stated"):
             path = node[kind]
             return moves(path["path"] if kind == "stated" and isinstance(path, dict) and set(path) == {"path"} else path)
@@ -651,7 +841,7 @@ class RuleReading(_Expressions):
         for cls in set(graph.objects(None, RDF.type)):
             nodes = [n for n in graph.subjects(RDF.type, cls) if not self.twin.kinds(n) & named]
             if any(tried(lambda n: self._required(self.rule["require"], {"": n}), n) != UNKNOWN for n in nodes):
-                found |= {n for n in nodes if tried(lambda n: self._judged(n, True), n) not in (FULFILLED, NOT_APPLICABLE)}
+                found |= {n for n in nodes if tried(lambda n: self._judged(n, True), n) not in (FULFILLED, NOT_APPLICABLE, NOT_VIOLATED)}
         return found
 
     def subjects(self) -> Iterator[Any]:
@@ -705,16 +895,17 @@ class RuleReading(_Expressions):
     # -- the result -----------------------------------------------------------------------------------------------------
 
     def outcome(self, node: Any) -> str:
-        """`FULFILLED`, `VIOLATED`, `POSSIBLY_VIOLATED`, `NOT_APPLICABLE` or `UNKNOWN` for one object."""
+        """`FULFILLED`, `VIOLATED`, `NOT_APPLICABLE`, `NOT_VIOLATED`, `POSSIBLY_VIOLATED` or `UNKNOWN` for one object."""
         self.twin.trace = Trace()
         subject = self.is_subject(node)
         return NOT_APPLICABLE if subject is False else self._judged(node, subject)
 
     def _judged(self, node: Any, subject: bool | None) -> str:
-        env = {"": node}
-        applies = _all([subject, self.truth(self.rule["when"], env) if "when" in self.rule else True, *self._scopes(env)])
+        env, trace = {"": node}, self.twin.trace
         required = self._required(self.rule["require"], env)
-        self.twin.trace.required_reads = frozenset(self.twin.trace.reads)
+        of_requirement = frozenset(trace.reads)
+        applies = _all([subject, self.truth(self.rule["when"], env) if "when" in self.rule else True, *self._scopes(env)])
+        trace.required_reads = of_requirement if applies is None else frozenset(trace.reads)
         exceptions = [(e, self._applies(e, env)) for e in self.rule.get("exceptions") or []]
         exceptions += [(d, self._derogation(d, env)) for d in (self.rule.get("_v3Context") or {}).get("derogations") or []]
         others = {id(e): self._required(e["require"], env) for e, _ in exceptions if e.get("require") is not None}
@@ -726,14 +917,17 @@ class RuleReading(_Expressions):
             flags = [flag for _, flag in exceptions]
             for i, assumed in zip(open_ones, guess, strict=True):
                 flags[i] = assumed
-            found.add(self._result(applies, required, others, [e for (e, _), flag in zip(exceptions, flags, strict=True) if flag]))
-        return found.pop() if len(found) == 1 else POSSIBLY_VIOLATED if VIOLATED in found else UNKNOWN
+            active = [e for (e, _), flag in zip(exceptions, flags, strict=True) if flag]
+            found |= {self._result(assumed, required, others, active) for assumed in ([True, False] if applies is None else [applies])}
+        if len(found) == 1:
+            return found.pop()
+        return POSSIBLY_VIOLATED if VIOLATED in found else NOT_VIOLATED if found == {FULFILLED, NOT_APPLICABLE} else UNKNOWN
 
-    def _result(self, applies: bool | None, required: str, others: dict[int, str], active: list[dict[str, Any]]) -> str:
+    def _result(self, applies: bool, required: str, others: dict[int, str], active: list[dict[str, Any]]) -> str:
         effects = [e.get("effect") for e in active]
-        if "not_applicable" in effects or applies is False:
+        if "not_applicable" in effects or not applies:
             return NOT_APPLICABLE
-        if applies is None or effects.count("replace") > 1 or set(effects) - {"replace", "alternative"}:
+        if effects.count("replace") > 1 or set(effects) - {"replace", "alternative"}:
             return UNKNOWN
         main = next((others[id(e)] for e in active if e["effect"] == "replace"), required)
         if self.good == VIOLATED and "alternative" in effects:

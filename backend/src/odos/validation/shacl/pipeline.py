@@ -128,14 +128,14 @@ def _run_shape(shape: CachedShape, rule: dict[str, Any], twin_graph: Graph, cach
         except NotReadable as exc:
             verified, summary = False, summary and summary.model_copy(update={"verified": False, "reasons": [f"The logic of the rule could not be evaluated on this twin: {exc}."]})
     findings = execute_shacl_for_rule(twin_graph, shape.shaclTurtle, rule, shape_id=shape.shapeId, cache_status=cache_status, shape_verified=verified,
-                                      expected=expected, verification=summary)
+                                      expected=expected, verification=summary, settled_conditions=evidence.conditions if evidence else None)
     found = findings[0].provenance if findings else None
     if evidence is not None and found and found.verification and "shape_contradicts_rule" in found.undecidedReasons:
         evidence = evidence.model_copy(update={"verified": False, "reasons": found.verification.reasons})
         cache.store_evidence(shape.shapeId, evidence)
     if evidence is not None:
         log["verification"] = {"checked": evidence.checked, "verified": evidence.verified, "tests": evidence.tests, "violations": evidence.violations,
-                               "reasons": evidence.reasons, "classes": evidence.classes, "facts": [f.model_dump() for f in evidence.facts]}
+                               "reasons": evidence.reasons, "conditions": evidence.conditions, "classes": evidence.classes, "facts": [f.model_dump() for f in evidence.facts]}
     return findings
 
 
@@ -354,7 +354,7 @@ def run_validation_pipeline(
                 patternHash=bundle.combinedPatternHash,
                 shaclTurtle=gen.shaclTurtle,
                 reviewStatus="pending_review",
-                evidence=ShapeEvidence(examples=gen.examples, objections=gen.objections),
+                evidence=ShapeEvidence(examples=gen.examples, objections=gen.objections, disputed=gen.disputed),
             )
         )
 

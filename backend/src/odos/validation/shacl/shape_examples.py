@@ -25,10 +25,11 @@ from rdflib import Graph, RDF, URIRef
 from odos.validation.shacl.completeness import NO_TARGET, NOT_APPLICABLE, check_completeness, link_properties
 from odos.validation.shacl.isolated import run_isolated
 from odos.validation.shacl.missing_values import recheck_violations
-from odos.validation.shacl.shacl_executor import SHAPE_FAILURES, execute_shacl_for_rule, find_shape_targets
+from odos.validation.shacl.shacl_executor import SHAPE_FAILURES, TargetQueryError, execute_shacl_for_rule, find_shape_targets
 from odos.validation.shacl.shape_safety import SH
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.twin_catalog import TwinCatalog
+from odos.validation.shared.twin_indexer import TwinGraph
 
 EXAMPLE_PREFIX = "sample"  # not "ex", which twins use themselves
 EXAMPLE_NS = "urn:sample:"
@@ -142,26 +143,54 @@ def example_graph(case: dict[str, str], prefixes: dict[str, str], terms: set[str
     """The data of an example and its object; None if it is no valid data or uses classes or properties the twin does not have."""
     head = "".join(f"@prefix {p}: <{ns}> .\n" for p, ns in {**prefixes, EXAMPLE_PREFIX: EXAMPLE_NS}.items())
     try:
-        graph = Graph().parse(data=head + case["turtle"], format="turtle")
+        graph: Graph = Graph().parse(data=head + case["turtle"], format="turtle")
     except Exception:
         return None
+    graph = _with_empty_relations(graph)
     prefix, _, local = case["object"].strip("<>").partition(":")
     node = URIRef(str(graph.store.namespace(prefix) or f"{prefix}:") + local)
     used = {str(p) for p in graph.predicates()} | {str(c) for c in graph.objects(None, RDF.type)}
     return (graph, node) if (node, None, None) in graph and used <= terms else None
 
 
+def _with_empty_relations(graph: Graph) -> TwinGraph:
+    """The data with `ex:a ex:devices ()` as what it means in a twin: there are none."""
+    out = TwinGraph()
+    for prefix, namespace in graph.namespaces():
+        out.bind(prefix, namespace)
+    for s, p, o in graph:
+        if o == RDF.nil:
+            out.recorded_empty.add((s, p))
+        else:
+            out.add((s, p, o))
+    return out
+
+
+def _object_meant(graph: Graph, node: Any, targets: set[str]) -> Any:
+    """The object an example is about for the shape. If the example names a part of it (a nameplate instead of the machine), the only
+    target that is linked to this part."""
+    if str(node) in targets:
+        return node
+    linked = {str(n) for n in (*graph.subjects(None, node), *graph.objects(node, None)) if str(n) in targets}
+    return URIRef(linked.pop()) if len(linked) == 1 and len(targets) == 1 else node
+
+
 def _result(shacl_turtle: str, case: dict[str, str], prefixes: dict[str, str], terms: set[str], names: list[Any], links: frozenset[Any]) -> str:
     found = example_graph(case, prefixes, terms)
     if found is None:
         return "unusable"
-    graph, node = found[0], str(found[1])
+    graph = found[0]
     if any(str(o) not in known for cls, prop, known in names for s in graph.subjects(RDF.type, URIRef(cls)) for o in graph.objects(s, URIRef(prop))):
         return "unusable"
     findings = execute_shacl_for_rule(graph, shacl_turtle, {"id": "example"}, shape_verified=True, links=links)
     provenance = [f.provenance for f in findings if f.provenance]
     reasons = {r for p in provenance for r in p.undecidedReasons}
     data_graph, shape_graph = with_exact_numbers(graph), with_exact_numbers(Graph().parse(data=shacl_turtle, format="turtle"))
+    try:
+        targets = set(find_shape_targets(data_graph, shape_graph))
+    except TargetQueryError:
+        return "error"
+    node = str(_object_meant(graph, found[1], targets))
     if any(p.focusNodeIri == node for p in provenance):
         if not recheck_violations(data_graph, shape_graph, {URIRef(node)}, links=links).certain(node):
             return _NOT_CONFIRMED
@@ -171,7 +200,7 @@ def _result(shacl_turtle: str, case: dict[str, str], prefixes: dict[str, str], t
         return _VALUE_MISSING if isinstance(report, Graph) and (None, SH.focusNode, URIRef(node)) in report else "undecided"
     if reasons & SHAPE_FAILURES:
         return "error"
-    if node not in find_shape_targets(data_graph, shape_graph):
+    if node not in targets:
         return "not targeted"
     check = check_completeness(data_graph, shape_graph, links=links)
     # another shape or query may have found nothing in so little data; what counts is this object
@@ -196,12 +225,12 @@ def disagreements(examples: list[Example], results: list[str], settled: dict[int
     return [(e, r) for e, r in zip(examples, results, strict=True) if agrees(e, r) is False and settled.get(e.number) != r]
 
 
-def opposites(examples: list[Example], results: list[str], settled: dict[int, str]) -> list[str]:
-    """The open disagreements in which one side sees a violation and the other none, in words. Whether a violation is certain, possible or
+def opposites(examples: list[Example], results: list[str], settled: dict[int, str]) -> dict[int, str]:
+    """The open disagreements in which one side sees a violation and the other none: number of the example → in words. Whether a violation is certain, possible or
     undecided is not counted: the comparison of a shape with its rule decides that for each object (`shape_verification`)."""
     reported = ("violation", "possible violation", _VALUE_MISSING, _NOT_CONFIRMED)
-    return [f"{e.about}: expected {e.expected}, the shape says {r}" for e, r in disagreements(examples, results, settled)
-            if e.expected != "undecided" and r not in ("undecided", "error") and (e.expected == "no violation") == (r in reported)]
+    return {e.number: f"{e.about}: expected {e.expected}, the shape says {r}" for e, r in disagreements(examples, results, settled)
+            if e.expected != "undecided" and r not in ("undecided", "error") and (e.expected == "no violation") == (r in reported)}
 
 
 def confirmations(examples: list[Example], results: list[str]) -> int:

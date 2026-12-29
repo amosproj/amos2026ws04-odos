@@ -28,7 +28,7 @@ from rdflib import Graph, Literal, Namespace, RDF, URIRef, Variable
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.completeness import NO_TARGET, NOT_APPLICABLE as NOTHING_APPLIED, Completeness, check_completeness
 from odos.validation.shacl.missing_values import FORBIDDEN_CLASS, Recheck, recheck_violations
-from odos.validation.shacl.rule_reading import FULFILLED, NOT_APPLICABLE, POSSIBLY_VIOLATED, UNKNOWN, VIOLATED
+from odos.validation.shacl.rule_reading import FULFILLED, NOT_APPLICABLE, NOT_VIOLATED, POSSIBLY_VIOLATED, UNKNOWN, VIOLATED
 from odos.validation.shacl.shape_safety import refused_constructs
 from odos.validation.shared.models import (
     CacheStatus,
@@ -207,6 +207,8 @@ class _ByRule:
     failed: set[str] = field(default_factory=set)
     passed: set[str] = field(default_factory=set)
     not_applicable: set[str] = field(default_factory=set)
+    either_way: set[str] = field(default_factory=set)
+    """Passed, although it is unknown whether the rule applies: the requirement is met."""
     open: set[str] = field(default_factory=set)
     contradictions: list[str] = field(default_factory=list)
     reasons: list[UndecidedReason] = field(default_factory=list)
@@ -214,14 +216,15 @@ class _ByRule:
 
 
 def _compare_with_rule(expected: dict[str, str], targets: list[str], reported: set[str], recheck: Recheck, completeness: Completeness,
-                       conditions: list[str], binding: bool) -> _ByRule:
-    """`expected`: result of the rule logic per object. `binding`: a requirement, not a recommendation."""
+                       conditions: list[str], unchecked: list[str], binding: bool) -> _ByRule:
+    """`expected`: result of the rule logic per object. `conditions`: circumstances that neither shape nor logic can check, so no violation is certain.
+    `unchecked`: demands of the rule that neither can check, so no object is known to comply. `binding`: a requirement, not a recommendation."""
     found = _ByRule()
     interrupted = bool(set(completeness.not_evaluated) - {NOTHING_APPLIED, NO_TARGET})
     for iri in sorted({*targets, *expected}):
         rule, silent = expected.get(iri, UNKNOWN), iri not in completeness.undecided and not interrupted
         if iri in reported:
-            if rule in (FULFILLED, NOT_APPLICABLE) and recheck.certain(iri):
+            if rule in (FULFILLED, NOT_APPLICABLE, NOT_VIOLATED) and recheck.certain(iri):
                 found.contradictions.append(iri)
             elif rule == VIOLATED and binding and not conditions and recheck.certain(iri):
                 found.failed.add(iri)
@@ -229,14 +232,19 @@ def _compare_with_rule(expected: dict[str, str], targets: list[str], reported: s
             found.contradictions.append(iri)
         elif rule == NOT_APPLICABLE:
             found.not_applicable.add(iri)
-        elif rule == FULFILLED and silent and iri in targets:
+        elif rule in (FULFILLED, NOT_VIOLATED) and silent and iri in targets and not unchecked:
             found.passed.add(iri)
+            if rule == NOT_VIOLATED:
+                found.either_way.add(iri)
         else:
             found.open.add(iri)
     unsettled = {iri for iri in found.open if expected.get(iri, UNKNOWN) in (UNKNOWN, POSSIBLY_VIOLATED)}
     if unsettled:
         found.reasons.append("rule_open")
         found.sentences.append(f"For {len(unsettled)} of {len({*targets, *expected})} objects the twin does not settle whether the rule applies or is fulfilled.")
+    if unchecked and any(expected.get(iri) in (FULFILLED, NOT_VIOLATED) for iri in found.open):
+        found.reasons.append("rule_open")
+        found.sentences.append(f"The twin does not record a part of what the rule requires: {'; '.join(unchecked)}.")
     if reported - found.failed and not binding:
         found.reasons.append("recommendation")
         found.sentences.append("The rule is a recommendation, so not following it is no breach.")
@@ -254,6 +262,7 @@ def execute_shacl_for_rule(
     links: frozenset[Any] | None = None,
     expected: dict[str, str] | None = None,
     verification: ShapeVerification | None = None,
+    settled_conditions: dict[str, str] | None = None,
 ) -> list[ValidationFinding]:
     """Run `pyshacl.validate` on the full Twin graph for one rule and return dual-provenance findings.
 
@@ -264,7 +273,10 @@ def execute_shacl_for_rule(
     twin does not record is a possible violation, however well verified the shape is: nobody knows whether the rule applies.
 
     `expected`: the result of the rule logic per object, for a shape that was verified automatically. If the shape contradicts it for one
-    object, the shape counts as unverified for the whole run (`shape_contradicts_rule`)."""
+    object, the shape counts as unverified for the whole run (`shape_contradicts_rule`).
+
+    `settled_conditions`: conditions the shape names as not recorded, but which do not leave a violation open (`shape_verification.read_conditions`). They
+    count only together with `expected`, because the logic of the rule has to ask for them itself."""
     rule_id = str(rule.get("id") or "unknown-rule")
     title = str((rule.get("classification") or {}).get("summary") or rule.get("text") or rule.get("title") or rule_id)
     citation, pdf_pages, element_ids = extract_rule_provenance(rule)
@@ -375,6 +387,10 @@ def execute_shacl_for_rule(
 
     # Also next to a violation: a target without a value was not checked, and nothing else would say so.
     completeness = check_completeness(data_graph, shape_graph, links=links)
+    conditions, unchecked = unrecorded_conditions(shape_graph), []
+    if expected is not None and shape_verified and settled_conditions:
+        unchecked = [c for c in conditions if settled_conditions.get(c) == "requirement"]
+        conditions = [c for c in conditions if c not in settled_conditions]
     completeness.undecided |= {iri: ("missing_value", detail) for iri, detail in recheck.undecided.items()}
     for iri in {str(results_graph.value(res, SH.focusNode)) for res in results}:
         if recheck.certain(iri):  # what it lacks does not matter: it has a finding of its own
@@ -383,7 +399,7 @@ def execute_shacl_for_rule(
     if expected is not None and shape_verified:
         by_rule = _compare_with_rule(
             expected, target_iris, {str(results_graph.value(res, SH.focusNode)) for res in results}, recheck, completeness,
-            unrecorded_conditions(shape_graph), rule.get("modality") not in ("should", "should_not"))
+            conditions, unchecked, rule.get("modality") not in ("should", "should_not"))
         if by_rule.contradictions:
             why = f"The shape contradicts the rule for {_short(by_rule.contradictions[0])}, so it was not used for verdicts."
             unverified = execute_shacl_for_rule(
@@ -403,7 +419,6 @@ def execute_shacl_for_rule(
         open_points = " ".join([*filter(None, [open_points]), *by_rule.sentences])
     if results and (not recheck.done or recheck.inconclusive):
         reasons.append("not_evaluated")
-    conditions = unrecorded_conditions(shape_graph)
     if results and conditions:
         reasons.append("condition_not_recorded")
     if not shape_verified:
@@ -422,7 +437,9 @@ def execute_shacl_for_rule(
     if by_rule is not None and conforms and not by_rule.open and not reasons:
         outside = f"The rule does not apply to {_objects(len(by_rule.not_applicable))}." if by_rule.not_applicable else ""
         if by_rule.passed:
-            text = f"{_objects(len(by_rule.passed)).capitalize()} checked: all fulfil the rule. {outside}".strip()
+            either = (f"For {_objects(len(by_rule.either_way))} the twin leaves open whether the rule applies, but the requirement is met anyway."
+                      if by_rule.either_way else "")
+            text = " ".join(filter(None, [f"{_objects(len(by_rule.passed)).capitalize()} checked: all fulfil the rule.", either, outside]))
             return [finding("pass", "pass", text, **run_provenance)]
         return [finding("not-applicable", "not_applicable", outside, **run_provenance)]
     if by_rule is not None and conforms:

@@ -36,7 +36,7 @@ from odos.validation.shacl.isolated import run_isolated
 from odos.validation.shacl.missing_values import classes_without_a_check, recheck_violations
 from odos.validation.shacl.models import GeneratedShapeResult, ShapeEvidence, TechnicalGateResult
 from odos.validation.shacl.query_checks import query_mistakes, unknown_terms
-from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets, with_forbidden_classes, with_unrecorded_conditions
+from odos.validation.shacl.shacl_executor import TargetQueryError, count_shape_targets, unrecorded_conditions, with_forbidden_classes, with_unrecorded_conditions
 from odos.validation.shacl.shape_examples import (
     COMPLIANT_PROMPT,
     DISAGREEMENT_PROMPT,
@@ -56,7 +56,33 @@ from odos.validation.shacl.shape_examples import (
     run_examples,
 )
 from odos.validation.shacl.shape_safety import refused_constructs
-from odos.validation.shacl.shape_verification import READING_SYSTEM_PROMPT, VERIFIER, NotReadable, facts_read, reading_request, usable_reading, verify_shape
+from odos.validation.shacl.shape_verification import (
+    CONDITIONS_SYSTEM_PROMPT,
+    DIFFERENCES_SYSTEM_PROMPT,
+    JUDGE_SYSTEM_PROMPT,
+    READING_SYSTEM_PROMPT,
+    REVIEW_PROMPT,
+    VERIFIER,
+    NotReadable,
+    check_reading,
+    compare_examples,
+    claimed_differences,
+    conditions_request,
+    confirmed_enough,
+    contradictory_facts,
+    differences_request,
+    facts_read,
+    judge_request,
+    needs_review,
+    read_conditions,
+    reading_request,
+    review_request,
+    unreliable,
+    usable_reading,
+    without_refuted,
+    without_unusable_facts,
+    verify_shape,
+)
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.twin_catalog import TwinCatalog, build_twin_catalog
 from odos.validation.shared.models import RuleScoutBundle
@@ -92,7 +118,7 @@ Deciding `checkable`
 
 Writing the shape
 - Target exactly the objects of the rule: several `sh:targetClass` where several classes are meant, or `sh:target [ a sh:SPARQLTarget ; sh:select "SELECT ?this WHERE {...}" ]`.
-- One value and one limit: `sh:property`. Several values, conditions or exceptions: `sh:sparql` with `sh:select` that returns `$this` (and `?value`) for violating objects only.
+- One value and one limit: `sh:property`. Several values, conditions or exceptions: `sh:sparql` with `sh:select` that returns `$this` (and `?value`) for violating objects only. The target decides which classes are checked: do not repeat the class of `$this` in the query. Target a class also if an exception covers all its objects today: exceptions and conditions that depend on a value belong in the query.
 - Respect limits exactly ("at least" allows equality), the unit of the property, the direction of every link, and every time or order the rule demands.
 - Missing data: a separate step reports an object as undecided when a value that the shape compares is missing. Never report an object only because a value is missing (no `sh:minCount` for that), also if the rule demands that something is stated. An empty text ("") is recorded and says that nothing is stated: that is a violation of such a rule. Read a value that every object needs with a plain triple pattern. Read a value that matters only in some cases (an alternative, an exception, a condition) with OPTIONAL and compare it directly, without BOUND or COALESCE: SPARQL keeps "unknown" apart from true and false. `NOT EXISTS { $this :p true }` would take "not recorded" for "no".
 - The absence of a thing is a violation only if the rule demands that this thing exists and the twin records such things as linked objects; then use `FILTER NOT EXISTS` for the link.
@@ -129,7 +155,8 @@ MAX_CATALOG_CHARS = 100_000
 GATE_TIME_LIMIT_S = 30.0
 CORRECTION_ROUNDS = 2
 _PROMPTS = (SHACL_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT, EXAMPLES_SYSTEM_PROMPT, COMPLIANT_PROMPT, RECHECK_PROMPT, DISAGREEMENT_PROMPT,
-            REQUIREMENT_PROMPT, BREACH_PROMPT, CONDITION_PROMPT, PRESENCE_PROMPT, READING_SYSTEM_PROMPT, VERIFIER)
+            REQUIREMENT_PROMPT, BREACH_PROMPT, CONDITION_PROMPT, PRESENCE_PROMPT, READING_SYSTEM_PROMPT, REVIEW_PROMPT, DIFFERENCES_SYSTEM_PROMPT,
+            CONDITIONS_SYSTEM_PROMPT, JUDGE_SYSTEM_PROMPT, VERIFIER)
 
 
 def _dry_run(payload: dict[str, str]) -> list[str]:
@@ -341,6 +368,10 @@ class _Conversation:
         return text
 
 
+class _Unverified(Exception):
+    """Why a shape cannot be verified, in words for the report."""
+
+
 class BedrockShaclGenerator:
     """Writes the shape of a rule with a language model (see the module text). `use_examples=False` leaves out step 4."""
 
@@ -489,6 +520,7 @@ class BedrockShaclGenerator:
             return result(success=False, gateResult=last_gate, error=error or "SHACL generation failed after maximum retries.")
         _, answer, turtle, gate, results = best
         facts = [f for f in answer.get("facts") or [] if isinstance(f, dict)]
+        against = opposites(examples or [], results, settled)
         return result(
             success=True,
             shaclTurtle=turtle,
@@ -497,43 +529,105 @@ class BedrockShaclGenerator:
             unitCheck="; ".join(f"{f.get('rule')}: {f.get('calculation')}" for f in facts if f.get("calculation")) or None,
             gateResult=gate,
             examples=[asdict(e) for e in examples or []],
-            objections=opposites(examples or [], results, settled),
+            objections=list(against.values()),
+            disputed=list(against),
         )
 
     def verify(self, bundle: RuleScoutBundle, data_graph: Graph, shacl_turtle: str, known: ShapeEvidence) -> tuple[ShapeEvidence, int, int]:
         """Compares a shape with the logic of its rule (`shape_verification`): the evidence and the tokens it took. `known` holds the
-        examples from the generation. If the request fails, the evidence stays unchecked, so that a later run tries again."""
+        examples from the generation. If a request fails, the evidence stays unchecked, so that a later run tries again."""
         talk = _Conversation(self._client, self._max_tokens, self._temperature)
         rule = bundle.triagedRule.rawRule
-
-        def unverified(reason: str) -> tuple[ShapeEvidence, int, int]:
-            return known.model_copy(update={"checked": True, "verified": False, "reasons": [reason]}), talk.input_tokens, talk.output_tokens
-
-        if known.objections:
-            return unverified("The shape contradicts an example that was written from the text of the rule: " + known.objections[0])
         try:
-            data_graph = with_exact_numbers(data_graph)
-            catalog = self._catalog_of(data_graph)
-            question = reading_request(build_shacl_user_prompt(bundle), rule)
-            shown = self._shown(catalog, question, talk, [])
-        except NotReadable as exc:
-            return unverified(f"The logic of the rule cannot be evaluated: {exc}.")
+            evidence = self._evidence(bundle, rule, data_graph, shacl_turtle, known, talk)
+        except _Unverified as exc:
+            evidence = known.model_copy(update={"checked": True, "verified": False, "reasons": [str(exc)]})
         except Exception as exc:
             logger.warning("the shape of rule %s could not be checked: %s", bundle.triagedRule.ruleId, exc)
-            return known, talk.input_tokens, talk.output_tokens
-        try:
-            text = talk.ask(READING_SYSTEM_PROMPT + "\n\nCATALOGUE OF THE TWIN\n\n" + shown, question)
-        except Exception as exc:
-            logger.warning("the shape of rule %s could not be checked: %s", bundle.triagedRule.ruleId, exc)
-            return known, talk.input_tokens, talk.output_tokens
-        try:
-            answer = _extract_json_object(text)
-            reading = usable_reading(answer)
-        except (ValueError, TypeError, AttributeError) as exc:
-            return unverified(f"The answer about the data of the twin was not usable: {exc}")
-        found = verify_shape(shacl_turtle, rule, reading, catalog, data_graph, read_examples({"examples": known.examples}))
-        evidence = known.model_copy(update={**vars(found), "checked": True, "reading": reading, "prefixes": catalog.prefixes, "facts": facts_read(answer)})
+            evidence = known
         return evidence, talk.input_tokens, talk.output_tokens
+
+    def _evidence(self, bundle: RuleScoutBundle, rule: dict[str, Any], data_graph: Graph, shacl_turtle: str, known: ShapeEvidence,
+                  talk: _Conversation) -> ShapeEvidence:
+        try:
+            question = reading_request(build_shacl_user_prompt(bundle), rule)
+        except NotReadable as exc:
+            raise _Unverified(f"The logic of the rule cannot be evaluated: {exc}.") from exc
+        examples, definitions = read_examples({"examples": known.examples}), [d.text for d in bundle.triagedRule.attachedDefinitions]
+        against = {e.number: e for e in examples if e.number in known.disputed}
+        dropped = self._unreliable(rule, definitions, list(against.values()), talk) if against else set()
+        if known.objections and (not against or set(against) - dropped):
+            left = next((o for n, o in zip(known.disputed, known.objections, strict=False) if n not in dropped), known.objections[0])
+            raise _Unverified("The shape contradicts an example that was written from the text of the rule: " + left)
+
+        data_graph = with_exact_numbers(data_graph)
+        catalog = self._catalog_of(data_graph)
+        answer, reading = self._reading(question, self._shown(catalog, question, talk, []), catalog, data_graph, rule, definitions, talk)
+        try:
+            results = compare_examples(rule, reading, catalog, examples)
+        except NotReadable as exc:
+            raise _Unverified(f"The rule could not be evaluated on an example: {exc}.") from exc
+        contradicting = [e for e in examples if e.number not in dropped and results[e.number].agrees is False]
+        if contradicting:
+            dropped = dropped | self._unreliable(rule, definitions, contradicting, talk)
+        examples = [e for e in examples if e.number not in dropped]
+        if dropped and not confirmed_enough(results, dropped):
+            raise _Unverified("Too many examples from the text of the rule are doubtful to confirm its logic with the others.")
+
+        found = verify_shape(shacl_turtle, rule, reading, catalog, data_graph, examples)
+        notes = unrecorded_conditions(Graph().parse(data=shacl_turtle, format="turtle")) if found.verified else []
+        settled = read_conditions(_extract_json_object(talk.ask(CONDITIONS_SYSTEM_PROMPT, conditions_request(rule, notes), remember=False)), rule, notes) if notes else {}
+        return known.model_copy(update={**vars(found), "checked": True, "reading": reading, "prefixes": catalog.prefixes, "facts": facts_read(answer),
+                                        "conditions": settled})
+
+    def _unreliable(self, rule: dict[str, Any], definitions: list[str], examples: list[Example], talk: _Conversation) -> set[int]:
+        """The examples that an independent second look at the case decides the other way round."""
+        text = talk.ask(JUDGE_SYSTEM_PROMPT, judge_request(rule, definitions, examples), remember=False)
+        try:
+            return unreliable(examples, _extract_json_object(text))
+        except (ValueError, TypeError, AttributeError):
+            return set()
+
+    def _reading(self, question: str, shown: str, catalog: TwinCatalog, data_graph: Graph, rule: dict[str, Any], definitions: list[str],
+                 talk: _Conversation) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The blind reading: the answer of the model and what a program can use of it. If it leaves something open, the model looks at it once
+        more, and a last time if a program cannot use the second answer. The differences it still names between the twin and a fact are judged by a request
+        of their own. None of them learns anything about shape, examples or results."""
+        system = READING_SYSTEM_PROMPT + "\n\nCATALOGUE OF THE TWIN\n\n" + shown
+
+        def usable(text: str) -> tuple[dict[str, Any], dict[str, Any], str]:
+            try:
+                answer = _extract_json_object(text)
+                reading = usable_reading(answer, rule)
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise _Unverified(f"The answer about the data of the twin was not usable: {exc}") from exc
+            return answer, reading, " ".join(filter(None, [contradictory_facts(answer), check_reading(rule, reading, catalog, data_graph)]))
+
+        found, asked = None, question
+        for attempt in range(3):
+            try:
+                latest = usable(talk.ask(system, asked))
+            except _Unverified as exc:
+                if found is None and attempt == 2:
+                    raise
+                asked = review_request(str(exc))
+                continue
+            if found is None or found[2] or not latest[2]:
+                found = latest
+            if not latest[2] and (attempt or not needs_review(latest[0])):
+                break
+            asked = review_request(latest[2])
+        assert found is not None
+        answer, reading, _ = found
+        cases = claimed_differences(answer)
+        if cases:
+            try:
+                judged = _extract_json_object(talk.ask(DIFFERENCES_SYSTEM_PROMPT, differences_request(rule, definitions, answer, cases), remember=False))
+                answer = without_refuted(answer, cases, judged)
+                reading = usable_reading(answer, rule)
+            except (ValueError, TypeError, AttributeError) as exc:
+                logger.warning("the differences between twin and facts were not judged, they stay: %s", exc)
+        return answer, without_unusable_facts(rule, reading, catalog, data_graph)
 
     def _catalog_of(self, data_graph: Graph) -> TwinCatalog:
         """The rules of one run ask for the same twin."""

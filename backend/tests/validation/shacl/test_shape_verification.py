@@ -5,6 +5,7 @@ All twins and rules are invented. The expected results are written by hand or co
 
 from __future__ import annotations
 
+import itertools
 import json
 import random
 from types import SimpleNamespace
@@ -16,14 +17,16 @@ from rdflib import Graph, URIRef
 from odos.validation import run_validation_pipeline
 from odos.validation.shacl.models import CachedShape, GeneratedShapeResult, ShapeEvidence
 from odos.validation.shacl.rule_reading import (
-    FULFILLED, NOT_APPLICABLE, POSSIBLY_VIOLATED, UNKNOWN, VIOLATED, NotReadable, RuleReading, TwinData, facts_of,
+    FULFILLED, NOT_APPLICABLE, NOT_VIOLATED, POSSIBLY_VIOLATED, UNKNOWN, VIOLATED, NotReadable, RuleReading, TwinData, facts_of,
 )
 from odos.validation.shacl.saved_reports import withhold_unverified_verdicts
 from odos.validation.shacl.shacl_executor import execute_shacl_for_rule, unrecorded_conditions
 from odos.validation.shacl.shacl_generator import BedrockShaclGenerator, run_technical_gate
 from odos.validation.shacl.shape_cache import InMemoryShapeCache
 from odos.validation.shacl.shape_examples import Example, disagreements, opposites
-from odos.validation.shacl.shape_verification import Verification, expected_results, reading_request, usable_reading, verify_shape
+from odos.validation.shacl.shape_verification import (
+    Verification, claimed_differences, compare_examples, differences_request, expected_results, reading_request, usable_reading, verify_shape, without_refuted,
+)
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.twin_catalog import build_twin_catalog
 from odos.validation.shared.triage_scout import scout_patterns, triage_rules
@@ -107,14 +110,15 @@ def test_the_results_of_a_rule_with_a_condition_an_exception_and_another_unit() 
 @pytest.mark.parametrize(("data", "expected"), [
     ("ex:external true ; ex:temporary false", UNKNOWN),  # no width
     ("ex:width_mm 800 ; ex:external true", POSSIBLY_VIOLATED),  # too narrow, but it may be a temporary door
-    ("ex:width_mm 1000 ; ex:temporary false", UNKNOWN),  # fulfilled only if the rule applies
+    ("ex:width_mm 1000 ; ex:temporary false", NOT_VIOLATED),  # wide enough, whether the rule applies or not
+    ("ex:width_mm 1000", NOT_VIOLATED), ("ex:external true", UNKNOWN),
     ("ex:width_mm 800 ; ex:temporary true", NOT_APPLICABLE)])
 def test_missing_values_leave_a_result_open_unless_it_cannot_depend_on_them(data: str, expected: str) -> None:
     assert outcomes(DOORS + f"ex:x a ex:Door ; {data} .", RULE, binding())["x"] == expected
 
 
 def test_a_fact_the_twin_does_not_record_never_settles_a_result() -> None:
-    assert outcomes(LOW, RULE, binding({**FACTS, "door.temporary": None})) == {"a": UNKNOWN, "b": NOT_APPLICABLE, "c": UNKNOWN, "d": POSSIBLY_VIOLATED}
+    assert outcomes(LOW, RULE, binding({**FACTS, "door.temporary": None})) == {"a": NOT_VIOLATED, "b": NOT_APPLICABLE, "c": NOT_VIOLATED, "d": POSSIBLY_VIOLATED}
     assert set(outcomes(LOW, RULE, binding({**FACTS, "door.width": None})).values()) <= {UNKNOWN, NOT_APPLICABLE}
 
 
@@ -182,13 +186,17 @@ def random_rule(rnd: random.Random) -> dict[str, Any]:
 
 
 def test_random_rules_give_the_results_of_the_reference_oracle() -> None:
-    """The oracle knows no "possibly violated"; it is one of its open results. Where it decides, the results are the same, and nothing
-    is decided here that it leaves open. One difference is meant: an alternative to a prohibition has no clear meaning and stays open."""
+    """The oracle knows no "possibly violated" and no "not violated"; both are open results there. Where it decides, the results are the same. Where it does
+    not, "not violated" is proved: however the missing values are filled in, the oracle never finds a violation. One difference is meant: an alternative to a prohibition has no clear meaning and stays open."""
     names = {"width": ("width_mm", [None, 899, 900, 901]), "height": ("height_mm", [None, 1999, 2000, 2001]),
              "external": ("external", [None, True, False]), "temporary": ("temporary", [None, True, False])}
     expected_of = {"COMPLIANT": FULFILLED, "NON_COMPLIANT": VIOLATED, "NOT_APPLICABLE": NOT_APPLICABLE}
     facts = {f"door.{n}": {"path": f"ex:{p}"} for n, (p, _) in names.items()}
-    rnd, seen = random.Random(7), set()
+    rnd, seen, proved = random.Random(7), set(), 0
+
+    def about(values: dict[str, Any]) -> dict[str, Any]:
+        return {"entity": "door", "facts": {f"door.{n}": {"value": v, "unit": "mm"} if n in ("width", "height") else v for n, v in values.items() if v is not None}}
+
     for _ in range(300):
         rule = random_rule(rnd)
         rules = oracle.RuleSet({"schemaVersion": "3.0", "entities": {"door": {}}, "rules": [rule]})
@@ -197,16 +205,20 @@ def test_random_rules_give_the_results_of_the_reference_oracle() -> None:
             values = {n: rnd.choice(options) for n, (_, options) in names.items()}
             rows.append(f"ex:d{number} a ex:Door" + "".join(
                 f" ; ex:{names[n][0]} {str(v).lower()}" for n, v in values.items() if v is not None) + " .")
-            doors.append({"entity": "door", "facts": {
-                f"door.{n}": {"value": v, "unit": "mm"} if n in ("width", "height") else v for n, v in values.items() if v is not None}})
+            doors.append(values)
         found = outcomes("\n".join(rows), rule, binding(facts))
         for number, door in enumerate(doors):
-            status, here = oracle.evaluate(rules, rule, door)["status"], found[f"d{number}"]
+            status, here = oracle.evaluate(rules, rule, about(door))["status"], found[f"d{number}"]
             seen.add(status)
             unclear = rule["modality"] == "must_not" and any(e["effect"] == "alternative" for e in rule["exceptions"])
             allowed = {expected_of[status]} if status in expected_of else {UNKNOWN, POSSIBLY_VIOLATED}
+            if here == NOT_VIOLATED and status not in expected_of:
+                filled = [dict(zip(names, v, strict=True)) for v in itertools.product(*([door[n]] if door[n] is not None else names[n][1][1:] for n in names))]
+                assert "NON_COMPLIANT" not in {oracle.evaluate(rules, rule, about(values))["status"] for values in filled}, (rule, door)
+                proved += 1
+                continue
             assert here in (allowed | {UNKNOWN, POSSIBLY_VIOLATED} if unclear else allowed), (rule, door, status, here)
-    assert len(seen & set(expected_of)) == 3
+    assert len(seen & set(expected_of)) == 3 and proved > 50
 
 
 # ── comparing a shape with its rule ──────────────────────────────────────────────────────────────────────────────────
@@ -256,6 +268,63 @@ def test_a_similar_fact_counts_as_not_recorded() -> None:
     read = usable_reading({"objects": [{"class": "ex:Door"}], "facts": {
         "door.width": entry, "door.external": {**entry, "meaning": "same", "counterexample": ""}, "door.temporary": {**entry, "meaning": "same"}}})
     assert read["facts"] == {"door.width": None, "door.external": {"path": "ex:width_mm"}, "door.temporary": None}  # the last one contradicts itself
+
+
+AND, OR = ({"op": op, "args": [{"path": "ex:p"}, {"not_recorded": why}]} for op, why in (("and", "what the fact asks beyond this"), ("or", "the other cases of the fact")))
+
+
+@pytest.mark.parametrize(("name", "pair", "opposite", "expected"), [
+    ("door.width", [52, 60], "", {"at_least": {"path": "ex:p"}}), ("door.width", [52, 40], "", {"at_most": {"path": "ex:p"}}),
+    ("door.width", [None, 52], "", {"path": "ex:p"}), ("door.temporary", [None, True], "", {"path": "ex:p"}),  # only a gap in the data
+    ("door.temporary", [True, False], "", AND), ("door.temporary", [False, True], "", OR),
+    # it can go the other way, there is no example, or the fact is of another kind
+    ("door.width", [52, 60], "it could be smaller", None), ("door.width", None, "", None), ("door.width", [52, 52], "", None), ("door.width", ["52", "60"], "", None),
+    ("door.width", [True, False], "", None), ("door.temporary", [1, 2], "", None)])
+def test_a_fact_recorded_on_one_side_keeps_the_other_side_open(name: str, pair: Any, opposite: str, expected: Any) -> None:
+    entry = {"twin": {"path": "ex:p"}, "counterexample": "something is not included", "pair": pair, "opposite": opposite, "meaning": "one-sided"}
+    assert usable_reading({"facts": {name: entry}}, RULE)["facts"] == {name: expected}
+
+
+@pytest.mark.parametrize(("judged", "expected"), [
+    ({1: "wrong data", 2: "gap"}, {"path": "ex:p"}), ({1: "real", 2: "wrong data"}, {"at_least": {"path": "ex:p"}}), ({1: "not asked", 2: "real"}, {"at_most": {"path": "ex:p"}}),
+    ({1: "real", 2: "real"}, None), ({}, None), ({2: "maybe"}, None)])
+def test_only_a_difference_that_can_happen_limits_what_the_twin_records(judged: dict[int, str], expected: Any) -> None:
+    entry = {"says": "peak", "twin": {"path": "ex:p"}, "counterexample": "17 is recorded, it was 19", "pair": [17, 19], "opposite": "it was 15", "meaning": "similar"}
+    answer = {"facts": {"door.width": entry, "door.external": {"twin": None, "counterexample": "x", "meaning": "absent"}}}
+    cases = claimed_differences(answer)
+    assert cases == [("door.width", "counterexample"), ("door.width", "opposite")]
+    assert "sh:" not in differences_request(RULE, ["A door is a door."], answer, cases)
+    left = without_refuted(answer, cases, {"cases": [{"case": n, "result": result} for n, result in judged.items()]})
+    assert usable_reading(left, RULE)["facts"] == {"door.width": expected, "door.external": None}
+
+
+def test_a_difference_that_contradicts_the_data_is_dropped_by_an_independent_look() -> None:
+    doubted = read_as("door.width", meaning="similar", counterexample="800 is recorded, but it was 950", pair=[800, 950], opposite="950 is recorded, but it was 800")
+    judged = {"cases": [{"case": n, "why": "the record is right", "result": "wrong data"} for n in (1, 2)]}
+    client = Client({**ANALYSIS, "shaclTurtle": shape(RIGHT)}, doubted, doubted, judged)
+    (found,) = pipeline(client, InMemoryShapeCache()).findings
+    assert found.status == "fail" and not client.answers and "sh:" not in client.requests[-1].system + client.requests[-1].user
+
+
+BOUND = "ex:a a ex:Door ; ex:width_mm 1000 ; ex:external true ; ex:temporary false . ex:d a ex:Door ; ex:width_mm 800 ; ex:external true ; ex:temporary false ."
+
+
+@pytest.mark.parametrize(("width", "expected"), [
+    ({"at_least": {"path": "ex:width_mm"}}, {"a": FULFILLED, "d": UNKNOWN}),
+    ({"at_most": {"path": "ex:width_mm"}}, {"a": UNKNOWN, "d": VIOLATED}),
+    ({"at_least": {"path": "ex:width_mm"}, "at_most": {"op": "+", "args": [{"path": "ex:width_mm"}, {"value": 50, "unit": "mm"}]}}, {"a": FULFILLED, "d": VIOLATED}),
+    ({"at_least": {"path": "ex:width_mm"}, "at_most": {"op": "+", "args": [{"path": "ex:width_mm"}, {"value": 100, "unit": "mm"}]}}, {"a": FULFILLED, "d": UNKNOWN}),
+    ({"op": "min", "args": [{"path": "ex:width_mm"}, {"path": "ex:second_mm"}]}, {"a": UNKNOWN, "d": VIOLATED}),  # one of two is not known
+    ({"op": "max", "args": [{"path": "ex:width_mm"}, {"path": "ex:second_mm"}]}, {"a": FULFILLED, "d": UNKNOWN}),
+    ({"op": "*", "args": [{"at_least": {"path": "ex:width_mm"}}, 2]}, {"a": FULFILLED, "d": FULFILLED}),
+    ({"op": "*", "args": [{"at_least": {"path": "ex:width_mm"}}, -1]}, {"a": VIOLATED, "d": VIOLATED})])
+def test_a_bound_decides_only_what_it_settles(width: dict[str, Any], expected: dict[str, str]) -> None:
+    assert outcomes(BOUND, RULE, binding({**FACTS, "door.width": width})) == expected
+
+
+def test_bounds_that_contradict_each_other_are_not_used() -> None:
+    with pytest.raises(NotReadable):
+        outcomes(BOUND, RULE, binding({**FACTS, "door.width": {"at_least": {"value": 2, "unit": "m"}, "at_most": {"path": "ex:width_mm"}}}))
 
 
 TEMPORARILY_NARROW = DOORS + "ex:t a ex:Door ; ex:width_mm 800 ; ex:external true ; ex:temporary true .\n"
@@ -308,7 +377,7 @@ def test_an_incomplete_entry_counts_as_not_recorded(found: Any) -> None:
 @pytest.mark.parametrize("wanted", ['"true"', "ex:yes", "1"])
 def test_a_filter_for_another_kind_of_value_is_no_answer(wanted: str) -> None:
     facts = {**FACTS, "door.temporary": {"stated": f".[ex:temporary={wanted}]"}}
-    assert outcomes(LOW, RULE, binding(facts)) == {"a": UNKNOWN, "b": NOT_APPLICABLE, "c": UNKNOWN, "d": POSSIBLY_VIOLATED}
+    assert outcomes(LOW, RULE, binding(facts)) == {"a": NOT_VIOLATED, "b": NOT_APPLICABLE, "c": NOT_VIOLATED, "d": POSSIBLY_VIOLATED}
 
 
 def test_an_unusable_reading_of_a_stored_shape_raises_only_not_readable() -> None:
@@ -437,11 +506,33 @@ def test_only_a_relation_that_the_twin_records_as_empty_gives_a_verdict() -> Non
     assert statuses({"windows": ["w1"]}, {"windows": ["w1"]}) == ["pass"] and not client.answers
 
 
-@pytest.mark.parametrize("answer", [{**READING, "objects": ["ex:Door"]}, {**READING, "facts": []}, {**READING, "facts": {
-    **READING["facts"], "door.temporary": {"twin": False, "meaning": "same"}}}])
+def read_as(name: str, **entry: Any) -> dict[str, Any]:
+    return {**READING, "facts": {**READING["facts"], name: {**READING["facts"][name], **entry}}}
+
+
+@pytest.mark.parametrize("answer", [
+    {**READING, "objects": ["ex:Door"]}, {**READING, "facts": []}, read_as("door.width", twin=False), read_as("door.width", meaning="similar", counterexample="nominal width")])
 def test_an_unusable_answer_about_the_twin_gives_no_verdict(answer: dict[str, Any]) -> None:
-    (found,) = pipeline(Client({**ANALYSIS, "shaclTurtle": shape(RIGHT)}, answer), InMemoryShapeCache()).findings
-    assert found.status == "needs_data" and not found.provenance.verification.verified and found.provenance.verification.reasons
+    client = Client({**ANALYSIS, "shaclTurtle": shape(RIGHT)}, answer, answer, answer, {"cases": []})  # looking again changes nothing
+    (found,) = pipeline(client, InMemoryShapeCache()).findings
+    assert len(client.requests) >= 3 and found.status == "needs_data" and not found.provenance.verification.verified and found.provenance.verification.reasons
+
+
+@pytest.mark.parametrize("first", [
+    {**READING, "facts": []}, read_as("door.width", twin={"path": "ex:breadth_mm"}), read_as("door.width", meaning="similar", counterexample="the door could be broken"),
+    read_as("door.width", meaning="similar", counterexample="it could be wider", pair=[900, 950], opposite=""),
+    read_as("door.width", counterexample="there is none"), {**READING, "objects": [{"class": "ex:Door", "where": "[ex:external=true]"}]}])
+def test_the_model_looks_twice_at_a_reading_that_leaves_something_open(first: dict[str, Any]) -> None:
+    client = Client({**ANALYSIS, "shaclTurtle": shape(RIGHT)}, first, READING)
+    assert [f.status for f in pipeline(client, InMemoryShapeCache()).findings] == ["fail"] and not client.answers
+    assert "sh:" not in client.requests[-1].system + client.requests[-1].user  # still without shape, examples or results
+
+
+def test_one_unusable_fact_is_left_open_and_the_others_are_used() -> None:
+    broken = read_as("door.temporary", twin=False)
+    (found,) = pipeline(Client({**ANALYSIS, "shaclTurtle": shape(RIGHT)}, broken, broken, broken), InMemoryShapeCache()).findings
+    assert found.status == "needs_data" and found.provenance.focusNodeIri == "http://example.org/d"  # it may be a temporary door
+    assert found.provenance.verification.verified
 
 
 def test_a_reading_that_fails_on_a_later_twin_does_not_end_the_run() -> None:
@@ -598,3 +689,155 @@ def test_a_saved_verdict_without_a_verified_shape_is_withheld(status: str) -> No
 
 def test_the_gate_accepts_the_shapes_of_these_tests() -> None:
     assert run_technical_gate(graph(DOORS), shape(RIGHT)).passed and URIRef("http://example.org/a") in set(graph(DOORS).subjects())
+
+
+# ── more rules that can be decided ───────────────────────────────────────────────────────────────────────────────────
+
+ALWAYS = {k: v for k, v in RULE.items() if k not in ("when", "exceptions")}
+LOAD: dict[str, Any] = {**ALWAYS, "require": {"op": ">=", "args": [
+    fact("test"), {"op": "max", "args": [{"op": "*", "args": [fact("load"), 1.25]}, {"op": "*", "args": [fact("limit"), 1.43]}]}]}}
+TANKS = "".join(f"ex:t{i} a ex:Door ; ex:test_bar {test} ; ex:limit_bar {limit} .\n" for i, (test, limit) in enumerate([(143, 100), (120, 100), (200, 110)]))
+ONLY_LIMIT = {"door.test": {"path": "ex:test_bar"}, "door.limit": {"path": "ex:limit_bar"}, "door.load": None}
+
+
+def test_a_known_part_of_a_requirement_can_break_it() -> None:
+    """The load is not recorded. 1.43 x limit is needed in any case, so too little is a violation, but enough of it is no proof."""
+    assert outcomes(TANKS, LOAD, binding(ONLY_LIMIT)) == {"t0": UNKNOWN, "t1": VIOLATED, "t2": UNKNOWN}
+
+
+@pytest.mark.parametrize(("test", "right"), [
+    ("?t < 1.43 * ?l", True), ("?t < 1.4 * ?l", False), ("?t < 1.5 * ?l", False), ("?t <= 1.43 * ?l", False), ("?t > 1.43 * ?l", False), ("?t < 0", False)])
+def test_a_shape_of_a_rule_that_can_only_be_broken_is_compared_at_the_limit(test: str, right: bool) -> None:
+    found = checked(f"$this ex:test_bar ?t ; ex:limit_bar ?l FILTER({test})", data=TANKS, rule=LOAD, facts=ONLY_LIMIT)
+    assert found.verified is right, found.reasons
+
+
+KEPT = {**ALWAYS, "require": {"op": ">=", "args": [fact("period"), {"value": 10, "unit": "a"}]}}
+
+
+@pytest.mark.parametrize(("end", "expected"), [
+    ("2030-02-27", VIOLATED), ("2030-02-28", FULFILLED), ("2030-03-01", FULFILLED), (None, UNKNOWN)])
+def test_a_period_between_two_dates_is_compared_by_the_calendar(end: str | None, expected: str) -> None:
+    data = 'ex:x a ex:Door ; ex:from "2020-02-29"' + (f' ; ex:until "{end}"' if end else "") + " ."
+    read = binding({"door.period": {"op": "-", "args": [{"path": "ex:until"}, {"path": "ex:from"}]}})
+    assert outcomes(data, KEPT, read) == {"x": expected}
+
+
+def test_a_filter_can_name_several_values() -> None:
+    lamps = 'ex:r a ex:Room ; ex:windows ex:l, ex:m, ex:n . ex:l ex:kind "a" . ex:m ex:kind "b" . ex:n ex:kind "c" .'
+    rule = {**ROOM, "require": {"op": "==", "args": [COUNTED["args"][0], 2]}}  # type: ignore[index]
+    assert outcomes(lamps, rule, binding({"room.windows": {"path": 'ex:windows[ex:kind in ["a", "b"]]'}}, "ex:Room")) == {"r": FULFILLED}
+
+
+TWO_VALUES = {**ALWAYS, "require": {"op": "and", "args": [width(0.9, "m"), {"op": ">=", "args": [fact("height"), {"value": 2, "unit": "m"}]}]}}
+SIZES = "ex:a a ex:Door ; ex:width_mm 1000 ; ex:height_mm 2100 . ex:b a ex:Door ; ex:width_mm 850 ; ex:height_mm 2100 ."
+BOTH = {"door.width": {"path": "ex:width_mm"}, "door.height": {"path": "ex:height_mm"}}
+
+
+def test_a_shape_may_be_silent_about_an_object_with_a_missing_value() -> None:
+    """Without a height the door is too narrow all the same. A shape that reads both values first does not report it; that never makes it compliant."""
+    where = "$this ex:width_mm ?w ; ex:height_mm ?h FILTER(?w < 900 || ?h < 2000)"
+    assert checked(where, data=SIZES, rule=TWO_VALUES, facts=BOTH).verified
+    assert not checked(where.replace("?h < 2000", "?h < 1900"), data=SIZES, rule=TWO_VALUES, facts=BOTH).verified
+    (found,) = run("ex:x a ex:Door ; ex:width_mm 850 .", {"x": VIOLATED}, where=where, rule=TWO_VALUES)
+    assert found.status == "needs_data"
+
+
+def test_no_count_below_zero_is_tried() -> None:
+    rule = {**ROOM, "require": {"op": "or", "args": [{"op": "==", "args": [{"fact": "room.count"}, 0]}, {"fact": "room.lit"}]}}
+    data = "ex:a a ex:Room ; ex:window_count 0 ; ex:lit false . ex:b a ex:Room ; ex:window_count 3 ; ex:lit false . ex:c a ex:Room ; ex:window_count 2 ; ex:lit true ."
+    found = verify_shape(shape("$this ex:window_count ?n ; ex:lit false FILTER(?n > 0)", "ex:Room"), rule, binding(
+        {"room.count": {"path": "ex:window_count"}, "room.lit": {"path": "ex:lit"}}, "ex:Room"), build_twin_catalog(graph(data)), graph(data), [])
+    assert found.verified, found.reasons
+
+
+
+
+def test_an_example_about_a_part_is_an_example_about_its_object() -> None:
+    twin = graph(LOW + "ex:q a ex:Plate . ex:a ex:plate ex:q .")
+    examples = [Example(1, "a", "sample:p", expected, "sample:p a ex:Plate .\nsample:m a ex:Door ; ex:plate sample:p ; ex:width_mm 800 ; ex:external true ; ex:temporary false .")
+                for expected in ("violation", "possible violation", "undecided")]
+    agreed = [compare_examples(RULE, binding(), build_twin_catalog(twin), [e])[1].agrees for e in examples]
+    assert agreed == [True, True, None]
+    assert compare_examples(RULE, binding(), build_twin_catalog(twin), [Example(1, "a", "sample:p", "no violation", examples[0].turtle)])[1].agrees is False
+
+
+@pytest.mark.parametrize(("judged", "status"), [("no violation", "fail"), ("violation", "needs_data"), ("open", "needs_data")])
+def test_a_doubtful_example_blocks_a_shape_only_if_a_second_look_confirms_it(judged: str, status: str) -> None:
+    """The first example expects a violation of a door that is exactly wide enough. The judge sees the case, not what anybody expects of it."""
+    wrong = Example(1, "at the limit", "sample:a", "violation", AT_LIMIT["turtle"])
+    right = [Example(2, "narrow", "sample:a", "violation", NARROW["turtle"]), Example(3, "wide", "sample:a", "no violation", AT_LIMIT["turtle"].replace("900", "990"))]
+    known = ShapeEvidence(examples=[vars(e) for e in (wrong, *right)], objections=["the shape reports no violation"], disputed=[1])
+    client = Client({"cases": [{"case": 1, "steps": "900 is not less than 900", "result": judged}]}, READING)
+    evidence, *_ = BedrockShaclGenerator(client).verify(BUNDLE, graph(LOW), shape(RIGHT), known)
+    assert evidence.verified is (status == "fail"), evidence.reasons
+    assert "expect" not in client.requests[0].user and "at the limit" not in client.requests[0].user
+
+
+def test_without_a_reliable_example_on_each_side_the_logic_is_not_confirmed() -> None:
+    wrong = Example(1, "at the limit", "sample:a", "violation", AT_LIMIT["turtle"])
+    known = ShapeEvidence(examples=[vars(wrong)], objections=["the shape reports no violation"], disputed=[1])
+    client = Client({"cases": [{"case": 1, "result": "no violation"}]}, READING)
+    evidence, *_ = BedrockShaclGenerator(client).verify(BUNDLE, graph(LOW), shape(RIGHT), known)
+    assert not evidence.verified and "doubtful" in evidence.reasons[0]
+
+
+@pytest.mark.parametrize(("relation", "facts", "low", "wide"), [
+    ("covered", ["door.temporary"], "fail", "pass"), ("requirement", [], "fail", "needs_data"), ("open", ["door.temporary"], "needs_data", "pass"),
+    ("covered", [], "needs_data", "pass"), ("covered", ["door.age"], "needs_data", "pass")])
+def test_a_note_of_the_shape_holds_back_only_the_verdict_it_concerns(relation: str, facts: list[str], low: str, wide: str) -> None:
+    note = "whether the door is a temporary one"
+    noted = {**ANALYSIS, "conditions": [{"rule": note, "twin": None}], "shaclTurtle": shape(RIGHT)}
+    client, cache = Client(noted, READING, {"notes": [{"note": 1, "relation": relation, "facts": facts}]}), InMemoryShapeCache()
+    assert [f.status for f in pipeline(client, cache).findings] == [low]
+    assert [f.status for f in pipeline(client, cache, LOW.replace("800", "950")).findings] == [wide] and not client.answers
+
+
+def test_an_object_that_meets_the_requirement_passes_although_an_exception_is_open() -> None:
+    """The twin does not say which doors are temporary. A door that is wide enough is right either way, a narrow one may be excused."""
+    absent = read_as("door.temporary", twin=None, meaning="absent")
+    noted = {**ANALYSIS, "conditions": [{"rule": "temporary doors", "twin": None}], "shaclTurtle": shape(IGNORES_EXCEPTION)}
+    client, cache = Client(noted, absent, absent, {"notes": [{"note": 1, "relation": "open"}]}), InMemoryShapeCache()
+    assert [f.status for f in pipeline(client, cache).findings] == ["needs_data"]
+    (found,) = pipeline(client, cache, LOW.replace("800", "950")).findings
+    assert found.status == "pass" and "requirement is met anyway" in found.explanation and not client.answers
+
+
+EXCUSED = "ex:h a ex:Hatch ; ex:width_mm 500 ; ex:external true ; ex:temporary true .\n"
+
+
+def test_a_shape_may_leave_out_a_class_that_is_excepted_as_a_whole() -> None:
+    twin = graph(DOORS + EXCUSED)
+    read = {**binding(), "objects": [{"class": "ex:Door"}, {"class": "ex:Hatch"}]}
+    found = verify_shape(shape(RIGHT), RULE, read, build_twin_catalog(twin), twin, [])
+    assert found.verified and found.classes == ["http://example.org/Door"], found.reasons
+    # an exception that ends is not missed: nothing was shown for hatches
+    later = graph(DOORS + EXCUSED.replace("ex:temporary true", "ex:temporary false"))
+    assert expected_results(RULE, read, {"ex": "http://example.org/"}, found.classes, later)["http://example.org/h"] == UNKNOWN
+    assert not verify_shape(shape(RIGHT), RULE, read, build_twin_catalog(later), later, []).verified  # already violated
+
+
+LOCKED: dict[str, Any] = {**ALWAYS, "when": fact("external"), "require": {"op": "and", "args": [width(0.9, "m"), fact("approved")]}}
+
+
+@pytest.mark.parametrize(("test", "right"), [("?w < 900", True), ("?w <= 900", False), ("?w < 890", False), ("?w < 0", False)])
+def test_a_part_that_can_only_break_a_rule_is_tested_beside_a_condition_that_is_decided_both_ways(test: str, right: bool) -> None:
+    """Whether a door is approved is not recorded: a narrow external door breaks the rule, a wide one stays open, an internal one is not concerned."""
+    facts = {"door.width": FACTS["door.width"], "door.external": FACTS["door.external"], "door.approved": None}
+    found = checked(f"$this ex:external true ; ex:width_mm ?w FILTER({test})", rule=LOCKED, facts=facts)
+    assert found.verified is right, found.reasons
+
+
+PANES = """ex:a a ex:Door ; ex:panes ex:p1, ex:p2 . ex:b a ex:Door ; ex:panes ex:p3 . ex:c a ex:Door ; ex:panes ex:p4 .
+ex:p1 a ex:Pane ; ex:width_mm 500 . ex:p2 a ex:Pane ; ex:width_mm 600 . ex:p3 a ex:Pane ; ex:width_mm 950 . ex:p4 a ex:Pane ; ex:width_mm 910 .
+"""
+
+
+@pytest.mark.parametrize(("read", "right"), [("width_mm", True), ("depth_mm", False)])
+def test_a_shape_that_reads_what_nobody_records_is_not_excused_by_the_missing_value(read: str, right: bool) -> None:
+    """It is silent about every door with a pane. That each of these doors lacks the value it reads is its own mistake."""
+    where = (f"{{ $this a ex:Door FILTER NOT EXISTS {{ $this ex:panes ?any }} }} UNION "
+             f"{{ SELECT $this (SUM(?w) AS ?all) WHERE {{ $this ex:panes ?p . ?p ex:{read} ?w }} GROUP BY $this HAVING(SUM(?w) < 900) }}")
+    facts = {"door.width": {"op": "sum", "over": "ex:panes", "args": [{"path": "ex:width_mm"}]}}
+    found = checked(where, data=PANES, rule={**ALWAYS, "require": width(900)}, facts=facts)
+    assert found.verified is right, found.reasons
