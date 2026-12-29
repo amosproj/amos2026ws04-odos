@@ -142,7 +142,7 @@ AVERAGE = _sparql("$this ex:window/ex:area ?area", select="$this (SUM(?area) AS 
 @pytest.mark.parametrize(("twin", "shape", "reason"), [
     (GOOD + NO_VALUE, _core(), "missing_value"),
     (GOOD + NO_VALUE, HEIGHT_QUERY, "missing_value"),
-    (GOOD + NO_VALUE, _sparql("$this a ex:Room . OPTIONAL { $this ex:height ?value } FILTER(?value < 2.4)"), "unusable_value"),
+    (GOOD + NO_VALUE, _sparql("$this a ex:Room . OPTIONAL { $this ex:height ?value } FILTER(?value < 2.4)"), "missing_value"),
     (GOOD + NO_VALUE, _core("sh:not [ sh:maxExclusive 2.4 ]"), "missing_value"),
     (GOOD + NO_VALUE, _sparql("$this a ex:Room . FILTER EXISTS { $this ex:height ?h . FILTER(?h < 2.4) }", select="$this"),
      "missing_value"),
@@ -152,7 +152,7 @@ AVERAGE = _sparql("$this ex:window/ex:area ?area", select="$this (SUM(?area) AS 
      "unusable_value"),
     (GOOD[:-1] + "; ex:width 2 ; ex:depth 2 . ex:b a ex:Room ; ex:height 2.6 .", _sparql(
         "$this ex:height ?value . OPTIONAL { $this ex:width ?w } OPTIONAL { $this ex:depth ?d } FILTER(?w < 1) FILTER(?d < 1)"),
-     "unusable_value"),
+     "missing_value"),
     (GOOD + TEXT_VALUE, _sparql("$this a ex:Room . OPTIONAL { $this ex:height ?value FILTER(?value < 2.4) } FILTER(bound(?value))"),
      "unusable_value"),
     ("ex:a a ex:Room ; ex:window ex:w . ex:w ex:area 2.0 . ex:b a ex:Room ; ex:window ex:v .", AVERAGE, "missing_value"),

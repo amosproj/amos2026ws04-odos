@@ -1,20 +1,27 @@
-"""Stage 3 & 5 (S5): Per-Rule SHACL Shape Cache & Reuse Judge (`S_required ⊆ S_incoming`).
+"""Stage 3 & 5 (S5): cache of generated SHACL shapes and the decision whether one may be used again.
 
-Caches ONLY verified SHACL shapes and structural path signatures — never entity
-values. Lookup is strictly per-rule (`rule_sha256`) using subset inclusion
-(`required_paths <@ incoming_paths`) without brute-force trial execution.
+A shape is used again only for exactly what it was written for: the same rule with its context and definitions, a twin of the
+same structure, and the same generator. All three are in `patternHash` (`structure_key`) and `ruleSha256`. The structure of a
+twin (`TwinCatalog.fingerprint`) covers classes, properties, data types, links, listed texts and the order of magnitude of
+numbers, not single values: a corrected value uses the shape again, a new class or metres turned into millimetres do not.
 
-TODO (Future): Support cross-regulation reuse via a normalized `logic_fingerprint`
-index (hash of target + requirement semantics independent of state/document ID).
+An earlier version compared only the names of the paths a shape requires. It used shapes again after a change of unit or data
+type and with classes the shape had never seen, and a half-matching old shape kept a new one from being written.
+
+"The twin cannot answer this rule" depends on the same three things and is kept as well (`find_refusal`). Without that, every run would
+ask the model again for each such rule. A failed call, an exhausted quota or an unusable answer is no such decision and is not kept.
+
+The cache holds shapes and refusals, never entity values.
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from typing import Any, Callable, Protocol
 
 from odos.validation.shacl.models import CachedShape, CacheLookupResult
-from odos.validation.shared.models import RuleScoutBundle, TwinIndex
+from odos.validation.shared.models import RuleScoutBundle, TriagedRule
 
 
 class ShapeCacheBackend(Protocol):
@@ -22,14 +29,17 @@ class ShapeCacheBackend(Protocol):
 
     def find_by_rule(self, rule_sha256: str) -> list[CachedShape]: ...
 
-    def find_exact_subset(
-        self,
-        rule_sha256: str,
-        incoming_paths: list[str],
-        pattern_hashes: list[str],
-    ) -> CachedShape | None: ...
+    def find(self, rule_sha256: str, pattern_hash: str) -> list[CachedShape]:
+        """The shapes for this rule and structure that were not rejected, newest first."""
+        ...
 
     def store(self, shape: CachedShape) -> CachedShape: ...
+
+    def find_refusal(self, rule_sha256: str, pattern_hash: str) -> str | None:
+        """Why a twin of this structure cannot answer the rule, if the model decided that before."""
+        ...
+
+    def store_refusal(self, rule_id: str, rule_sha256: str, pattern_hash: str, reason: str) -> None: ...
 
     def set_review_status(
         self,
@@ -42,33 +52,24 @@ class ShapeCacheBackend(Protocol):
 
 
 class InMemoryShapeCache:
-    """Offline / test implementation of `ShapeCacheBackend` with exact per-rule subset lookup."""
+    """`ShapeCacheBackend` that lives as long as the process."""
 
     def __init__(self) -> None:
         self._shapes: dict[str, CachedShape] = {}
+        self._refusals: dict[tuple[str, str], str] = {}
+
+    def find_refusal(self, rule_sha256: str, pattern_hash: str) -> str | None:
+        return self._refusals.get((rule_sha256, pattern_hash))
+
+    def store_refusal(self, rule_id: str, rule_sha256: str, pattern_hash: str, reason: str) -> None:
+        self._refusals[rule_sha256, pattern_hash] = reason
 
     def find_by_rule(self, rule_sha256: str) -> list[CachedShape]:
         return [s for s in self._shapes.values() if s.ruleSha256 == rule_sha256]
 
-    def find_exact_subset(
-        self,
-        rule_sha256: str,
-        incoming_paths: list[str],
-        pattern_hashes: list[str],
-    ) -> CachedShape | None:
-        incoming_set = set(incoming_paths)
-        hash_set = set(pattern_hashes)
-        matches: list[CachedShape] = []
-        for s in self.find_by_rule(rule_sha256):
-            if s.reviewStatus != "approved":
-                continue
-            req = set(s.requiredPaths)
-            if (req and req.issubset(incoming_set)) or s.patternHash in hash_set:
-                matches.append(s)
-        if not matches:
-            return None
-        matches.sort(key=lambda s: len(s.requiredPaths), reverse=True)
-        return matches[0]
+    def find(self, rule_sha256: str, pattern_hash: str) -> list[CachedShape]:
+        found = [s for s in self.find_by_rule(rule_sha256) if s.patternHash == pattern_hash and s.reviewStatus != "rejected"]
+        return found[::-1]  # stored in the order of their creation
 
     def store(self, shape: CachedShape) -> CachedShape:
         if not shape.shapeId:
@@ -94,7 +95,7 @@ class InMemoryShapeCache:
 
 
 class PostgresShapeCache:
-    """PostgreSQL `shape_cache` backend using B-Tree (`rule_sha256`) + GIN (`required_paths <@`)."""
+    """PostgreSQL `shape_cache` backend (table of `db/004_shape_cache.sql`). A refusal is a row without a shape, its reason in `notes`."""
 
     def __init__(self, connect_fn: Callable[[], Any] | None = None) -> None:
         self._connect_fn = connect_fn
@@ -125,37 +126,39 @@ class PostgresShapeCache:
             SELECT shape_id, rule_id, rule_sha256, required_paths, pattern_hash,
                    shacl_ttl, review_status, reviewer, notes
             FROM shape_cache
-            WHERE rule_sha256 = %s
+            WHERE rule_sha256 = %s AND shacl_ttl <> ''
             ORDER BY updated_at DESC
         """
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(sql, (rule_sha256,))
             return [self._row_to_shape(r) for r in cur.fetchall()]
 
-    def find_exact_subset(
-        self,
-        rule_sha256: str,
-        incoming_paths: list[str],
-        pattern_hashes: list[str],
-    ) -> CachedShape | None:
-        """Single-query zero-loop subset lookup (`S_required ⊆ S_incoming`) via PostgreSQL `<@`."""
+    def find(self, rule_sha256: str, pattern_hash: str) -> list[CachedShape]:
         sql = """
             SELECT shape_id, rule_id, rule_sha256, required_paths, pattern_hash,
                    shacl_ttl, review_status, reviewer, notes
             FROM shape_cache
-            WHERE rule_sha256 = %s
-              AND review_status = 'approved'
-              AND (
-                    (cardinality(required_paths) > 0 AND required_paths <@ %s::text[])
-                 OR pattern_hash = ANY(%s::text[])
-              )
-            ORDER BY cardinality(required_paths) DESC, updated_at DESC
-            LIMIT 1
+            WHERE rule_sha256 = %s AND pattern_hash = %s AND review_status <> 'rejected' AND shacl_ttl <> ''
+            ORDER BY created_at DESC
         """
         with self._connect() as conn, conn.cursor() as cur:
-            cur.execute(sql, (rule_sha256, incoming_paths, pattern_hashes))
+            cur.execute(sql, (rule_sha256, pattern_hash))
+            return [self._row_to_shape(r) for r in cur.fetchall()]
+
+    def find_refusal(self, rule_sha256: str, pattern_hash: str) -> str | None:
+        sql = """
+            SELECT notes FROM shape_cache
+            WHERE rule_sha256 = %s AND pattern_hash = %s AND shacl_ttl = ''
+            ORDER BY updated_at DESC LIMIT 1
+        """
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(sql, (rule_sha256, pattern_hash))
             row = cur.fetchone()
-            return self._row_to_shape(row) if row is not None else None
+            return str(row[0]) if row else None
+
+    def store_refusal(self, rule_id: str, rule_sha256: str, pattern_hash: str, reason: str) -> None:
+        self.store(CachedShape(shapeId=f"refusal-{pattern_hash[:24]}-{rule_sha256[:24]}", ruleId=rule_id, ruleSha256=rule_sha256, requiredPaths=[],
+                               patternHash=pattern_hash, shaclTurtle="", reviewStatus="pending_review", notes=reason[:2000]))
 
     def store(self, shape: CachedShape) -> CachedShape:
         if not shape.shapeId:
@@ -217,74 +220,28 @@ class PostgresShapeCache:
             return self._row_to_shape(row)
 
 
+def structure_key(twin_fingerprint: str, triaged: TriagedRule, generator_version: str) -> str:
+    """What a shape depends on besides the rule itself: structure of the twin, attached definitions, generator."""
+    definitions = sorted(f"{d.term}\n{d.text}" for d in triaged.attachedDefinitions)
+    return hashlib.sha256("\0".join((twin_fingerprint, generator_version, *definitions)).encode("utf-8")).hexdigest()
+
+
 def judge_cache_reuse(
     bundle: RuleScoutBundle,
-    twin_index: TwinIndex,
     cache: ShapeCacheBackend,
     *,
-    near_match_threshold: float = 0.5,
     allow_unreviewed: bool = False,
 ) -> CacheLookupResult:
-    """Evaluate per-rule `EXACT HIT` (`S_required ⊆ S_incoming`), `NEAR MATCH`, or `MISS`.
+    """`exact_hit` for a shape of the same rule and the same `combinedPatternHash`, else `miss`: a new shape is written.
 
-    `allow_unreviewed`: a shape waiting for review is an exact hit too, so that a repeated run needs no new model call. It
-    stays unverified (`CachedShape.verified`), and an approved shape always comes first."""
-    incoming_paths = twin_index.allPaths
-    incoming_hashes = sorted({*(c.patternHash for c in twin_index.patternCards), bundle.combinedPatternHash})
-
-    # Fast path: single indexed subset lookup (no brute-force iteration).
-    exact = cache.find_exact_subset(bundle.triagedRule.ruleSha256, incoming_paths, incoming_hashes)
-    if exact is not None:
-        return CacheLookupResult(
-            status="exact_hit",
-            matchedShape=exact,
-            overlapRatio=1.0,
-            reason="Approved per-rule SHACL shape satisfies S_required ⊆ S_incoming (0 generation LLM tokens).",
-        )
-
-    candidates = cache.find_by_rule(bundle.triagedRule.ruleSha256)
-    if not candidates:
-        return CacheLookupResult(status="miss", reason="No cached SHACL shape exists for this rule hash.")
-
-    incoming_set = set(incoming_paths)
-    hash_set = set(incoming_hashes)
-    best_near: tuple[float, CachedShape] | None = None
-
-    if allow_unreviewed:
-        for shape in candidates:
-            required = set(shape.requiredPaths)
-            if shape.reviewStatus == "pending_review" and (
-                (required and required <= incoming_set) or shape.patternHash in hash_set
-            ):
-                return CacheLookupResult(
-                    status="exact_hit",
-                    matchedShape=shape,
-                    overlapRatio=1.0,
-                    reason="Unreviewed per-rule SHACL shape satisfies S_required ⊆ S_incoming (0 generation LLM tokens).",
-                )
-
-    for shape in candidates:
-        if shape.reviewStatus == "rejected":
-            continue
-        required = set(shape.requiredPaths)
-        if required:
-            overlap = len(required & incoming_set) / len(required)
-        else:
-            overlap = 1.0 if shape.patternHash in hash_set else 0.0
-
-        if overlap >= near_match_threshold and (best_near is None or overlap > best_near[0]):
-            best_near = (overlap, shape)
-
-    if best_near is not None:
-        overlap, shape = best_near
-        return CacheLookupResult(
-            status="near_match",
-            matchedShape=shape,
-            overlapRatio=round(overlap, 3),
-            reason=f"Candidate shape matched {overlap * 100:.0f}% of required paths or awaits semantic approval; re-verify.",
-        )
-
-    return CacheLookupResult(
-        status="miss",
-        reason="Existing cached shapes do not match the uploaded Twin's structural paths.",
-    )
+    `allow_unreviewed`: a shape waiting for review is a hit too, so that a repeated run needs no new model call. It stays
+    unverified (`CachedShape.verified`), and an approved shape always comes first."""
+    found = cache.find(bundle.triagedRule.ruleSha256, bundle.combinedPatternHash)
+    usable = [s for s in found if s.reviewStatus == "approved"] or (found if allow_unreviewed else [])
+    if usable:
+        return CacheLookupResult(status="exact_hit", matchedShape=usable[0], overlapRatio=1.0,
+                                 reason="A shape of the same rule, twin structure and generator exists.")
+    known = bool(cache.find_by_rule(bundle.triagedRule.ruleSha256))
+    return CacheLookupResult(status="miss", reason=(
+        "The cached shapes of this rule were written for another twin structure, definition or generator, or are not usable."
+        if known else "No cached SHACL shape exists for this rule hash."))

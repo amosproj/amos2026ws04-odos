@@ -974,6 +974,7 @@ def _run_validation_job(
     run: ValidationRun,
     twin_bytes: bytes,
     rules_payload: dict | list,
+    regenerate: bool = False,
 ) -> None:
     with _lock:
         if run.cancelRequested or run.status == "cancelled":
@@ -1003,6 +1004,7 @@ def _run_validation_job(
             generator=generator,
             evaluator=evaluator,
             run_unreviewed_shapes=True,
+            regenerate=regenerate,
             on_progress=_on_progress,
             should_cancel=_should_cancel,
         )
@@ -1141,11 +1143,13 @@ async def start_validation_run(
     twin_file: UploadFile = File(...),
     rule_file: UploadFile | None = File(None),
     job_id: str | None = Form(None),
+    regenerate: bool = Form(False),
 ) -> dict:
     """Start an asynchronous 08C Digital Twin compliance validation run (supports Rule JSON 2.0 and 3.0).
 
     The rules are the uploaded `rule_file` or, without one, the extracted rules of the document `job_id`. With a file,
-    `job_id` names the document the run was started from, so its saved report can be found (only) with that document."""
+    `job_id` names the document the run was started from, so its saved report can be found (only) with that document.
+    `regenerate` writes the SHACL shapes anew instead of using cached unverified ones (this calls the model again)."""
     twin_name = Path(twin_file.filename or "twin.json").name
     ext = Path(twin_name).suffix.lower()
     if ext not in _ALLOWED_TWIN_EXTENSIONS:
@@ -1197,7 +1201,7 @@ async def start_validation_run(
     )
     with _lock:
         _validation_runs[val_id] = run
-        _validation_executor.submit(_run_validation_job, run, twin_bytes, rules_payload)
+        _validation_executor.submit(_run_validation_job, run, twin_bytes, rules_payload, regenerate)
     return run.model_dump()
 
 

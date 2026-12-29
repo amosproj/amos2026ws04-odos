@@ -129,7 +129,7 @@ backend/
 │       ├── triage_scout.py              # [Week 1 · S2] Rule JSON 2.0 loader, § 2 def linker, triage & Hybrid RAG Scout
 │       ├── shacl_executor.py            # [Week 1 · S4] pySHACL deterministic runner + dual provenance report builder
 │       ├── shacl_generator.py           # [Week 2 · S3] Bedrock SHACL/SHACL-SPARQL synthesis + 3-step Technical Gate
-│       ├── shape_cache.py               # [Week 2 · S5] PostgreSQL cache repo + S_required ⊆ S_incoming Reuse Judge
+│       ├── shape_cache.py               # [Week 2 · S5] Cache of shapes + decision on their reuse
 │       ├── semantic_review.py           # [Week 3 · S6] Human semantic approval state + qualitative fallback
 │       └── validation_jobs.py           # [Week 3 · S7] Async background job runner & disk status persistence
 └── tests/
@@ -200,7 +200,7 @@ flowchart TD
    - Emit `ValidationFinding` records linking:
      - **Legal provenance:** `rule.id`, `rule.source.citation`, `pdfPages`, `elementIds`,
      - **BIM/Twin provenance:** `focusNodeIri`, `observed` literal value, `expected` threshold.
-   - If `conforms == True` AND `target_count > 0` → emit `"pass"` only when the shape is verified (`CachedShape.verified`, see [shacl-safety-baseline.md](shacl-safety-baseline.md)) and `completeness.py` found nothing left open: every target had the values the shape reads, no comparison ended in an error, and every constraint was evaluated. Otherwise emit `"needs_data"` with the reasons in `provenance.undecidedReasons`, the undecided objects and the number of evaluated targets. A failed execution is `"needs_data"` for that rule only; if `conforms == False` → emit `"fail"` findings per violating entity when the shape is verified, else `"needs_data"` findings marked `unverifiedViolation`; if the target query fails → emit `"needs_data"` with `target_query_failed`; if `target_count == 0` → emit `"needs_data"` explaining no matching Twin entities were found.
+   - If `conforms == True` AND `target_count > 0` → emit `"pass"` only when the shape is verified (`CachedShape.verified`, see [shacl-safety-baseline.md](shacl-safety-baseline.md)) and `completeness.py` found nothing left open: every target had the values the shape reads, no comparison ended in an error, and every constraint was evaluated. Otherwise emit `"needs_data"` with the reasons in `provenance.undecidedReasons`, the undecided objects and the number of evaluated targets. A failed execution is `"needs_data"` for that rule only; if `conforms == False` → emit `"fail"` findings per violating entity when the shape is verified, else `"needs_data"` findings marked `unverifiedViolation`; an object whose violation rests only on a value that is not recorded is undecided instead (`missing_values.py`), and violations of a shape with a condition the twin does not record stay `"needs_data"` with `condition_not_recorded`; if the target query fails → emit `"needs_data"` with `target_query_failed`; if `target_count == 0` → emit `"needs_data"` explaining no matching Twin entities were found.
 
 ---
 
@@ -232,8 +232,8 @@ flowchart LR
     subgraph V3["v3 · Current Implemented Engine (Live Verified)"]
         direction TB
         V3A["S1: WKT-Truncated Pattern Index\n(69% token cut: 38.4k → 12.0k)"]
-        V3B["S3: 4-Step Gate + Gate 4b\n(Anti-Empty-SPARQL-Body Probe)"]
-        V3C["S5: Per-Rule PG GIN Cache\n(required_paths <@ incoming)"]
+        V3B["S3: Twin catalogue + analysis\n+ gate + independent examples"]
+        V3C["S5: Per-rule cache\n(same rule, structure, generator)"]
         V3D["LLM Fallback Evaluator\n(qualitative + shacl_fallback)"]
         V3A --> V3B --> V3C --> V3D
     end
@@ -256,32 +256,34 @@ flowchart TD
     S2A -->|"SHACL_CANDIDATE (~17%)"| S2B["triage_scout.py (S2 · Hybrid RAG Scout)\nDE/EN lexical+IDF rank over PatternCards"]
     S1 --> S2B
 
-    S2B --> S5{"shape_cache.py (S5 · Per-Rule Cache)\nPG B-Tree rule_sha256\n+ GIN required_paths <@ incoming"}
+    S2B --> S5{"shape_cache.py (S5 · Per-Rule Cache)\nsame rule, twin structure,\ndefinitions and generator"}
 
     S5 -->|"EXACT HIT\n(0 LLM tokens)"| S4["shacl_executor.py (S4)\npySHACL over 100% full Twin graph\n+ PDF pages & BIM IRI provenance"]
-    S5 -->|"NEAR MATCH"| REV["needs_data\n(Flag for re-verification)"]
     S5 -->|"MISS"| S3["shacl_generator.py (S3)\nBedrock Claude → JSON + SHACL-SPARQL\n(checkable=false → clean needs_data)"]
 
-    S3 --> GATE{"4-Step Technical Gate\n1. Turtle Syntax  2. Meta-SHACL\n3. target_count > 0\n4. Live Dry-Run + Gate 4b SPARQL Probe"}
+    S3 --> GATE{"4-Step Technical Gate\n1. Turtle Syntax  2. Meta-SHACL\n3. target_count > 0\n4. Dry run in a process of its own"}
     GATE -->|"Fail & retries < 2"| S3
     GATE -->|"Exhausted retries\n& Twin has evidence"| EVAL
-    GATE -->|"All 4 Gates Pass"| STORE[("Shape Cache\n004_shape_cache.sql\n(Shapes only, never values)")]
+    GATE -->|"Passes"| EX["shape_examples.py\nIndependent examples, max 2 corrections"]
+    EX --> STORE[("Shape Cache\n004_shape_cache.sql\n(Shapes only, never values)")]
     STORE --> S4
 
     S1 -.->|"Full unmodified rdflib.Graph"| S4
     S4 --> OUT["validation_report.json\n(Aligned with RuleValidationResults.tsx)"]
     EVAL --> OUT
     SKIP --> OUT
-    REV --> OUT
 ```
+
+How a shape is written today, and what that was measured to achieve: [shacl-generation-quality.md](shacl-generation-quality.md).
+Sections 1 to 5 are the original plan. Its subset cache (`required_paths <@ incoming_paths`), near matches and Gate 4b no longer exist.
 
 ### 6.3 Core Problems Solved by the Current Architecture
 
 | Problem / Bottleneck | How Current `dev/ValidationV` Solves It | Verified Evidence |
 | :--- | :--- | :--- |
 | **Pre-authoring SHACL before upload ($N \times M$ bottleneck)** | Late binding: S1 inspects any uploaded `.ttl` / `JSON-LD` / `.json` Twin at runtime; S3 synthesizes tailored `SHACL / SHACL-SPARQL` on demand. | Generated 3-hop `MAX(xWidth, yWidth)` window-width SHACL on `Duplex_LBD.ttl` on Attempt 1. |
-| **Silent false `PASS` on mismatched classes or empty SPARQL paths** | Dual guard: Gate 3 enforces `target_count > 0`; Gate 4b strips `FILTER` and verifies `sh:sparql` `WHERE` binds `> 0` rows on the real Twin. | Caught and verified all 24 `IfcWindow` targets + real bounding-box bindings on `Duplex_LBD.ttl`. |
-| **Brute-force cache scanning & brittle whole-Twin hashing** | Per-rule cache (`004_shape_cache.sql`) indexed by B-Tree `rule_sha256` + GIN `required_paths <@ incoming_paths` (`S_required ⊆ S_incoming`). | Rule A hits cache at `0` LLM tokens on Twin v2 (with added `IfcSolarDevice`) while only Rule B generates. |
+| **Silent false `PASS` on mismatched classes or empty SPARQL paths** | Dual guard: Gate 3 enforces `target_count > 0`; `completeness.py` reports targets without the values a shape reads, and `query_checks.py` refuses filters on variables that are not bound. | Caught and verified all 24 `IfcWindow` targets + real bounding-box bindings on `Duplex_LBD.ttl`. |
+| **Reuse of shapes that no longer fit** | A shape is used again only for the same rule, twin structure, definitions, prompts and model: [shacl-generation-quality.md](shacl-generation-quality.md#stale-shapes). | `test_shape_generation.py` |
 | **Prompt bloat from 3D BIM WKT polygon strings** | `_extract_sample_turtle` truncates giant literals (`> 120` chars) and prioritizes structural/numeric predicates first. | Slashed `Duplex_LBD.ttl` prompt input tokens by **69%** (`38,417 → 11,982` tokens). |
 | **Non-SHACL qualitative clauses & SHACL retry failures** | Automatic two-route `BedrockRuleEvaluator` (`qualitative_review` + `shacl_fallback`) grounded in extracted entity evidence tables + 0-token short-circuit when Twin has no matching properties. | `MBO § 3` short-circuited cleanly at `0` tokens (`insufficient_evidence`); `MBO § 6` honestly returned `checkable=false`. |
 | **Caching stale building values** | Strict separation: `shape_cache` stores only SHACL logic + path signatures; `pySHACL` always executes against 100% of the live uploaded Twin graph. | Same cached shape flips verdict from `fail` (`0.89 m`) to `pass` (`0.95 m`) on Twin v2. |

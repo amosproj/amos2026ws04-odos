@@ -218,10 +218,11 @@ def test_two_documents_at_a_time_when_configured(monkeypatch):
         ids = submit(api, "MBO", "Hamburg", "EU")
         until(lambda: sorted(run.order) == ["Hamburg", "MBO"])
         time.sleep(0.1)
-        assert run.order == ["MBO", "Hamburg"] and run.peak == 2  # the third waits for a free slot
+        # Both start at once, in either order; the third waits for a free slot.
+        assert sorted(run.order) == ["Hamburg", "MBO"] and run.peak == 2
         assert status(api, ids["EU"])["queuePosition"] == 1
         run.gate("Hamburg").set()
-        until(lambda: run.order == ["MBO", "Hamburg", "EU"])
+        until(lambda: run.order[2:] == ["EU"])
         run.gate("MBO").set()
         run.gate("EU").set()
         for job_id in ids.values():

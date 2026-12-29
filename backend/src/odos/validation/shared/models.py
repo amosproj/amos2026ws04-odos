@@ -15,7 +15,7 @@ TriageCategory = Literal["shacl_candidate", "qualitative_review", "skip"]
 CacheStatus = Literal["exact_hit", "near_match", "miss"]
 ValidationStatus = Literal["pass", "fail", "needs_data", "not_applicable"]
 UndecidedReason = Literal[
-    "unverified_shape", "missing_value", "unusable_value", "not_evaluated",
+    "unverified_shape", "missing_value", "unusable_value", "not_evaluated", "condition_not_recorded",
     "refused_shape", "execution_failed", "target_query_failed"]
 """Why a SHACL run gave no verdict (see `shacl.shacl_executor`)."""
 

@@ -25,6 +25,7 @@ from odos.validation import (
 )
 from validation_fixtures import (
     FLAT_WINDOW_FAIL_TTL,
+    FLAT_WINDOW_PASS_TTL,
     FLAT_WINDOW_PASS_WITH_SOLAR_TTL,
     SAMPLE_WINDOW_RULE,
 )
@@ -119,10 +120,9 @@ def test_end_to_end_pipeline_semantic_review_and_subgraph_cache_hit() -> None:
     # Human approves the shape in Semantic Review.
     cache.set_review_status(shape_id, "approved", reviewer="Linfeng.Li")
 
-    # Run 2: Revised building v2 (width fixed 0.89 -> 0.95 AND new IfcSolarDevice class added).
-    # S_required ⊆ S_incoming MUST produce EXACT HIT (0 generator calls) and live PASS verdict!
+    # Run 2: revised building v2 (width fixed 0.89 -> 0.95): the same structure, so the approved shape is used again.
     rep2 = run_validation_pipeline(
-        FLAT_WINDOW_PASS_WITH_SOLAR_TTL,
+        FLAT_WINDOW_PASS_TTL,
         [SAMPLE_WINDOW_RULE],
         twin_name="building_v2.ttl",
         cache=cache,
@@ -136,24 +136,25 @@ def test_end_to_end_pipeline_semantic_review_and_subgraph_cache_hit() -> None:
     assert rep2.findings[0].provenance.cacheStatus == "exact_hit"
 
 
-def test_cache_judge_near_match_when_only_partial_paths_present() -> None:
+def test_a_new_class_in_the_twin_needs_a_new_shape() -> None:
+    """The old shape was written without knowing the class. Whether the rule covers it is a question for the model."""
+    cache, gen = InMemoryShapeCache(), _StubShaclGenerator(WINDOW_SHACL_TTL)
+    for twin, calls in ((FLAT_WINDOW_PASS_TTL, 1), (FLAT_WINDOW_FAIL_TTL, 1), (FLAT_WINDOW_PASS_WITH_SOLAR_TTL, 2), (FLAT_WINDOW_PASS_TTL, 2)):
+        run_validation_pipeline(twin, [SAMPLE_WINDOW_RULE], cache=cache, generator=gen)
+        assert gen.calls == calls
+
+
+def test_an_old_shape_of_the_rule_does_not_keep_a_new_one_from_being_written() -> None:
     cache = InMemoryShapeCache()
     triaged = triage_rules([SAMPLE_WINDOW_RULE])[0]
     _, idx = index_twin(FLAT_WINDOW_FAIL_TTL, twin_name="flat.ttl")
     bundle = scout_patterns(triaged, idx)
-    cache.store(
-        CachedShape(
-            shapeId="shape-partial",
-            ruleId=triaged.ruleId,
-            ruleSha256=triaged.ruleSha256,
-            requiredPaths=[*bundle.candidatePaths, "http://example.org/twin#EscapeWindow|ex:missingExtraProp"],
-            patternHash="different-hash",
-            shaclTurtle=WINDOW_SHACL_TTL,
-            reviewStatus="approved",
-        )
-    )
-    res = judge_cache_reuse(bundle, idx, cache)
-    assert res.status == "near_match"
+    cache.store(CachedShape(shapeId="old", ruleId=triaged.ruleId, ruleSha256=triaged.ruleSha256, requiredPaths=bundle.candidatePaths,
+                            patternHash="another structure", shaclTurtle=WINDOW_SHACL_TTL, reviewStatus="approved", reviewer="A. Person"))
+    assert judge_cache_reuse(bundle, cache).status == "miss"
+    gen = _StubShaclGenerator(WINDOW_SHACL_TTL)
+    report = run_validation_pipeline(FLAT_WINDOW_FAIL_TTL, [SAMPLE_WINDOW_RULE], cache=cache, generator=gen)
+    assert gen.calls == 1 and report.findings[0].observed == "0.89"
 
 
 @dataclass
@@ -176,6 +177,7 @@ class _SequenceConverseClient:
         max_tokens: int | None = None,
         temperature: float | None = None,
         history: list[tuple[str, str]] | None = None,
+        cache_until: int | None = None,
     ) -> _FakeResponse:
         self.calls.append({"user": user, "history_len": len(history or [])})
         return _FakeResponse(text=self._responses.pop(0))
@@ -201,7 +203,7 @@ def test_bedrock_shacl_generator_self_repairs_and_caches_artifacts(tmp_path: Pat
         }
     )
     fake_client = _SequenceConverseClient([bad_json, good_json])
-    gen = BedrockShaclGenerator(fake_client)
+    gen = BedrockShaclGenerator(fake_client, use_examples=False)
     cache = InMemoryShapeCache()
     out_dir = tmp_path / "run_01"
 
@@ -226,7 +228,7 @@ def test_bedrock_shacl_generator_self_repairs_and_caches_artifacts(tmp_path: Pat
 
     # Run 2 on fixed building v2: hits the cache directly with 0 LLM calls, but the shape is not verified: no pass.
     rep2 = run_validation_pipeline(
-        FLAT_WINDOW_PASS_WITH_SOLAR_TTL,
+        FLAT_WINDOW_PASS_TTL,
         [SAMPLE_WINDOW_RULE],
         twin_name="building_v2.ttl",
         cache=cache,
@@ -252,7 +254,7 @@ def test_bedrock_shacl_generator_respects_not_checkable_without_caching() -> Non
             )
         ]
     )
-    gen = BedrockShaclGenerator(fake_client)
+    gen = BedrockShaclGenerator(fake_client, use_examples=False)
     cache = InMemoryShapeCache()
 
     rep = run_validation_pipeline(
@@ -302,17 +304,17 @@ def test_per_rule_cache_reuses_rule_a_while_generating_rule_b_independently() ->
             ),
         ]
     )
-    gen = BedrockShaclGenerator(fake_client)
+    gen = BedrockShaclGenerator(fake_client, use_examples=False)
 
     # Pass 1: Only Rule A on v1 Twin -> 1 LLM call, cached per-rule.
     rep1 = run_validation_pipeline(FLAT_WINDOW_FAIL_TTL, [SAMPLE_WINDOW_RULE], cache=cache, generator=gen)
     assert rep1.summary.llmGenerated == 1
     assert len(fake_client.calls) == 1
 
-    # Pass 2: Rule A + Rule B on v2 Twin (new values + extra IfcSolarDevice class).
+    # Pass 2: Rule A + Rule B on v2 Twin (new values, same structure).
     # Rule A MUST hit per-rule cache (0 LLM calls); ONLY Rule B generates!
     rep2 = run_validation_pipeline(
-        FLAT_WINDOW_PASS_WITH_SOLAR_TTL,
+        FLAT_WINDOW_PASS_TTL,
         [SAMPLE_WINDOW_RULE, rule_b],
         cache=cache,
         generator=gen,

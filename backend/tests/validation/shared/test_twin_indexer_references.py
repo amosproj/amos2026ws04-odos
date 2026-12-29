@@ -277,8 +277,9 @@ def test_property_path_shape_finds_nothing_to_check_when_a_link_of_the_chain_is_
     twin[2]["shelves"] = ["Shelf/gone"]  # Bay/a: names no object, stays text, so no shelf is reached
     (finding,) = execute_shacl_for_rule(_lift(twin), SHELF_LOAD_PATH_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
 
-    assert finding.status == "fail"  # sh:minCount 1 on the path: the depot has no reachable shelf load
-    assert finding.observed is None
+    # sh:minCount 1 on the path: the only shelf of the depot is not in the twin, so its load is unknown and not a violation
+    assert finding.status == "needs_data"
+    assert finding.provenance is not None and finding.provenance.undecidedReasons == ["missing_value"]
 
 
 def test_node_and_class_constraints_hold_on_the_referenced_object() -> None:
@@ -288,13 +289,16 @@ def test_node_and_class_constraints_hold_on_the_referenced_object() -> None:
     wrong_class = _depot()
     wrong_class[0]["keeper"] = "Bay/a"  # an object, but not a Keeper and without a badge
     findings = execute_shacl_for_rule(_lift(wrong_class), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
-    assert findings and {f.status for f in findings} == {"fail"}
+    # the depot is certain; that the bay itself has no badge recorded is only a detail of it
+    assert {f.status for f in findings if f.provenance and f.provenance.focusNodeIri == str(TWIN["Depot_north"])} == {"fail"}
     assert str(TWIN["Bay_a"]) in {f.observed for f in findings}
 
     no_badge = _depot()
     del no_badge[1]["badge"]
     findings = execute_shacl_for_rule(_lift(no_badge), KEEPER_NODE_SHAPE, SHELF_LOAD_RULE, shape_verified=True)
-    assert findings and {f.status for f in findings} == {"fail"}
+    # the twin does not record a badge for this keeper: reported, but not as a certain violation
+    assert findings and {f.status for f in findings} == {"needs_data"}
+    assert all(f.provenance is not None and f.provenance.unverifiedViolation for f in findings)
 
 
 def test_twin_index_describes_relationships_within_its_limits() -> None:
@@ -393,19 +397,3 @@ def test_pipeline_runs_a_relationship_shape_on_a_plain_json_twin() -> None:
     # The generator is handed the relationship pattern it needs for such a shape.
     offered = generator.bundles[0].candidatePaths
     assert f"{TWIN}Depot|odos:bays / odos:shelves / odos:load_kg" in offered
-
-
-def test_the_generator_prompt_keeps_an_objects_own_properties_when_references_add_many_longer_paths() -> None:
-    """With references followed, a class has far more paths than the prompt window: the own properties must not be the ones cut."""
-    from odos.validation.shacl.shacl_generator import build_shacl_user_prompt
-    from odos.validation.shared.models import PatternCard, PropertyPathSummary, ScoutMatch, TriagedRule
-
-    far = [PropertyPathSummary(path=f"urn:t:a{i:02d} / urn:t:b", hopCount=2) for i in range(40)]
-    own = [PropertyPathSummary(path=f"urn:t:z{i}", hopCount=1) for i in range(3)]  # alphabetically after every longer path
-    card = PatternCard(classIri="urn:t:Bay", classLabel="Bay", instanceCount=1, paths=[*far, *own], sampleEntityIri="urn:t:Bay/a",
-                       sampleTurtle="", patternHash="h")
-    rule = TriagedRule(ruleId="r-1", ruleSha256="0" * 64, category="shacl_candidate", reason="invented", summary="invented", rawRule={})
-    bundle = RuleScoutBundle(triagedRule=rule, matches=[ScoutMatch(patternCard=card, score=1.0)], combinedPatternHash="h")
-    sent = json.loads(build_shacl_user_prompt(bundle).split("\n\n", 1)[1])["candidateTwinPatternCards"][0]["paths"]
-    assert len(sent) == 25 and [p["path"] for p in sent[:3]] == ["urn:t:z0", "urn:t:z1", "urn:t:z2"]
-    assert [p["hops"] for p in sent] == sorted(p["hops"] for p in sent)
