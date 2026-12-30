@@ -62,5 +62,4 @@ applicable), replayed without model calls. "All verified" treats every shape as 
 - A shape approved by a reviewer with a wrong limit, unit, property or target still gives a wrong verdict.
 - Only literals count as values. A missing status that the twin records as an IRI is treated like a missing link, so a shape can report it as a violation.
 - A property that leads to no object anywhere in the twin counts as not recorded. If a twin has no emergency stop at all, the result is "undecided", not a violation.
-- pySHACL and target queries have a time limit in the gate, not in the final run on the twin.
-- The shape cache of the application is kept in memory: a restart forgets it, including rejected shapes.
+- Without a database, a restart forgets the shapes, including rejected ones. With one they are kept, see [shacl-performance.md](shacl-performance.md).

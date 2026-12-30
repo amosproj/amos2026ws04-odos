@@ -128,7 +128,6 @@ in about 1 s in the second run. When the token limit was reached in the middle o
 - **Shapes approved by a reviewer** are not compared with the rule. For them a missing link still counts as "none", see [shacl-safety-baseline.md](shacl-safety-baseline.md#known-limits).
 - **Not evaluated:** working days, and durations that depend on something else than two dates.
 - **Not found:** a property that shape and reading misunderstand in the same way, or an error of the Rule JSON that the examples share.
-- The application keeps shapes and evidence in memory: a restart forgets them.
 - The sample is small, and no expert of the domain has reviewed the expected results.
 
 The evaluation is kept outside the repository, because it contains extracts of the development system. The regression tests are
