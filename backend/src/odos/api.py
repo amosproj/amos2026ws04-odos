@@ -260,7 +260,7 @@ async def lifespan(_app: FastAPI):
     _slots = ProcessingSlots(_storage / ".processing-slots", max_concurrent_documents())
     _rule_executor = ThreadPoolExecutor(max_workers=1)
     _validation_executor = ThreadPoolExecutor(max_workers=1)
-    _validation_cache = FallbackShapeCache(PostgresShapeCache()) if _persistent() else InMemoryShapeCache()
+    _validation_cache = FallbackShapeCache(PostgresShapeCache(), _storage / "shape_cache_waiting.json") if _persistent() else InMemoryShapeCache()
     if _persistent():
         try:
             ensure_shape_cache()
@@ -989,15 +989,15 @@ VALIDATION_READ_TIMEOUT_SECONDS = 200.0
 of rules (32,000 tokens): a connection that hangs would hold up a rule for more than an hour with it."""
 
 
-def _build_validation_engines(regenerate: bool = False) -> tuple[ShaclGenerator, BedrockRuleEvaluator | None]:
+def _build_validation_engines(regenerate: bool = False) -> tuple[ShaclGenerator, BedrockRuleEvaluator | None, ModelRequests | None]:
     env = load_bedrock_env()
     if "AWS_BEARER_TOKEN_BEDROCK" in env.present or os.environ.get("AWS_BEARER_TOKEN_BEDROCK"):
         config = BedrockConfig.from_env()
         if not (os.environ.get("ODOS_BEDROCK_READ_TIMEOUT_SECONDS") or "").strip():
             config = replace(config, read_timeout=min(config.read_timeout, VALIDATION_READ_TIMEOUT_SECONDS))
         client = ModelRequests(BedrockClient(config), _validation_answers, reuse=not regenerate)
-        return BedrockShaclGenerator(client), BedrockRuleEvaluator(client)
-    return UnconfiguredShaclGenerator(), None
+        return BedrockShaclGenerator(client), BedrockRuleEvaluator(client), client
+    return UnconfiguredShaclGenerator(), None, None
 
 
 def _run_validation_job(
@@ -1024,7 +1024,7 @@ def _run_validation_job(
             return run.cancelRequested
 
     try:
-        generator, evaluator = _build_validation_engines(regenerate)
+        generator, evaluator, requests = _build_validation_engines(regenerate)
         report = run_validation_pipeline(
             twin_bytes,
             rules_payload,
@@ -1039,7 +1039,8 @@ def _run_validation_job(
             on_progress=_on_progress,
             should_cancel=_should_cancel,
         )
-        _validation_answers.run_completed()
+        if requests is not None:
+            requests.completed()
         report_dict = report.model_dump(by_alias=True)
         _save_validation_report(run, report_dict, twin_bytes)
         with _lock:

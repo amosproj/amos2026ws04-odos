@@ -22,6 +22,7 @@ Every query of a generated shape runs in another process (`isolated.py`), becaus
 
 - The limit is processor time, so a busy machine does not turn a good shape into one that is "too slow". If a process gets too little time
   altogether, the rule needs review and nothing is stored.
+- Handing over the twin counts as well: a process that reads nothing any more is ended when the time is over or the run is stopped.
 - The processes are used again during a run (at most 200 jobs each, 3 GB of address space) and end with it.
 - A query is parsed once per process. rdflib parsed it again for every object, which took longer than running it.
 
@@ -38,14 +39,18 @@ When the server stops, running validations are cancelled in the same way. They a
   every further question repeats it.
 - **An interruption costs nothing.** After a stopped run, a used-up quota or a lost connection, the next run gets the answers that were already paid for (in memory only, the
   last 1,000, for 24 hours). A rule that was finished without a usable shape is really tried again, as before.
+  Every run settles only its own questions. An answer that arrives after a later run has settled its question is dropped.
 - **Too many requests**: three more attempts after 5, 15 and 45 s. **Quota used up or key refused**: no further request in this run.
 - An answer may take 200 s (5,000 tokens at 25 per second) instead of 1,280 s, unless `ODOS_BEDROCK_READ_TIMEOUT_SECONDS` is set.
 
 ## Stored shapes
 
 With `ODOS_DATABASE_ENABLED`, shapes, their evidence and final refusals are kept in the table `shape_cache` and outlive a restart. The server creates the table at its start if it is
-missing (same schema as `backend/db/004_shape_cache.sql` and `006_shape_evidence.sql`). If the database does not answer, the run goes on with the shapes in memory. Without the
-database, shapes live as long as the server.
+missing (same schema as `backend/db/004_shape_cache.sql` and `006_shape_evidence.sql`). Without the database, shapes live as long as the server.
+
+If the database does not answer, the run goes on. New shapes, rejections and lost verifications wait in the server and are delivered before the database is asked for anything
+else. Until then every shape is read with the changes it has not got yet, so a rejected shape does not come back together with the database. The file `shape_cache_waiting.json` in
+`ODOS_STORAGE_DIR` keeps them if the server stops first. Only refusals ("not checkable") wait in memory alone: if one is lost, the model is asked again.
 
 A shape is only stored if the model could also be asked for its examples. Before, a failed request left a shape without this independent check in the cache.
 

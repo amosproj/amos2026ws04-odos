@@ -18,11 +18,15 @@ The cache holds shapes and refusals, never entity values.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import threading
 import uuid
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any, Callable, Protocol
 
+from psycopg import DataError, IntegrityError
 from pydantic import ValidationError
 
 from odos.validation.shacl.models import CachedShape, CacheLookupResult, ShapeEvidence
@@ -91,7 +95,9 @@ class ShapeCacheBackend(Protocol):
         *,
         reviewer: str | None = None,
         notes: str | None = None,
-    ) -> CachedShape: ...
+    ) -> CachedShape | None:
+        """The changed shape. None: the change is kept, but where the shape is stored does not answer at the moment. Raises `KeyError` for an unknown shape."""
+        ...
 
 
 class InMemoryShapeCache:
@@ -127,8 +133,9 @@ class InMemoryShapeCache:
         return shape
 
     def store_evidence(self, shape_id: str, evidence: ShapeEvidence) -> None:
-        if shape_id in self._shapes:
-            self._shapes[shape_id] = self._shapes[shape_id].model_copy(update={"evidence": evidence})
+        with self._lock:  # a rejection by another thread must not be overwritten with the shape as it was before
+            if shape_id in self._shapes:
+                self._shapes[shape_id] = self._shapes[shape_id].model_copy(update={"evidence": evidence})
 
     def set_review_status(
         self,
@@ -138,13 +145,22 @@ class InMemoryShapeCache:
         reviewer: str | None = None,
         notes: str | None = None,
     ) -> CachedShape:
-        if shape_id not in self._shapes:
-            raise KeyError(f"Unknown shape_id: {shape_id}")
-        updated = self._shapes[shape_id].model_copy(
-            update={"reviewStatus": status, "reviewer": reviewer, "notes": notes}
-        )
-        self._shapes[shape_id] = updated
+        with self._lock:
+            if shape_id not in self._shapes:
+                raise KeyError(f"Unknown shape_id: {shape_id}")
+            updated = self._shapes[shape_id].model_copy(
+                update={"reviewStatus": status, "reviewer": reviewer, "notes": notes}
+            )
+            self._shapes[shape_id] = updated
         return updated
+
+    def shapes(self) -> dict[str, CachedShape]:
+        with self._lock:
+            return dict(self._shapes)
+
+    def discard(self, shape_id: str) -> None:
+        with self._lock:
+            self._shapes.pop(shape_id, None)
 
 
 class PostgresShapeCache:
@@ -290,47 +306,181 @@ class PostgresShapeCache:
             return self._row_to_shape(row)
 
 
+@dataclass(frozen=True)
+class _Change:
+    """What a stored shape has yet to be told."""
+
+    status: tuple[str, str | None, str | None] | None = None  # with reviewer and notes
+    evidence: ShapeEvidence | None = None
+
+    def on(self, shape: CachedShape) -> CachedShape:
+        if self.status is not None:
+            shape = shape.model_copy(update=dict(zip(("reviewStatus", "reviewer", "notes"), self.status)))
+        return shape if self.evidence is None else shape.model_copy(update={"evidence": self.evidence})
+
+
 class FallbackShapeCache:
-    """The shapes of a database, and of the memory while the database does not answer: a validation costs money and time, and an unreachable cache must not
-    end it. What the database did not take is found in the memory until the server stops."""
+    """The shapes of a database that may be away for a while: a validation costs money and time, and an unreachable cache must not end it.
 
-    def __init__(self, stored: ShapeCacheBackend) -> None:
-        self._stored = stored
-        self._memory = InMemoryShapeCache()
+    What the database did not take waits here, new shapes as well as changes of stored ones, and is delivered before anything else is asked of it. Until then
+    every shape that is read is shown with the changes it has not got yet. So a shape that was rejected, or that contradicted its rule, does not come back
+    together with the database. `journal`: a file that keeps what is waiting when the server stops before the database is back."""
 
-    def _try(self, name: str, *args: Any, **options: Any) -> tuple[bool, Any]:
+    def __init__(self, stored: ShapeCacheBackend, journal: Path | None = None) -> None:
+        self._stored, self._journal = stored, journal
+        self._memory = InMemoryShapeCache()  # the shapes that wait, and refusals
+        self._changes: dict[str, _Change] = {}  # by shape, only of shapes that do not wait themselves
+        self._lock = threading.RLock()
+        self._journaled = False
+        self._read_journal()
+
+    # ── what waits ──
+
+    def _deliver(self) -> dict[str, CachedShape | None] | None:
+        """The shapes whose status was changed (None: the database does not know the shape). None instead of a result: the database does not answer."""
+        changed: dict[str, CachedShape | None] = {}
+        with self._lock:
+            try:
+                for shape_id, shape in self._memory.shapes().items():
+                    if self._taken(shape_id, lambda: self._stored.store(shape)):
+                        self._memory.discard(shape_id)
+                for shape_id, change in list(self._changes.items()):
+                    if self._taken(shape_id, lambda: changed.update({shape_id: self._apply(shape_id, change)})):
+                        del self._changes[shape_id]
+            except Exception as exc:
+                self._report(exc)
+                return None
+            finally:
+                self._write_journal()
+        return changed
+
+    @staticmethod
+    def _taken(shape_id: str, write: Callable[[], Any]) -> bool:
+        """False: the database answers, but refuses these values. They stay here and do not hold up the others."""
         try:
-            return True, getattr(self._stored, name)(*args, **options)
-        except KeyError:  # a shape it does not know, see `set_review_status`
-            return False, None
-        except Exception as exc:
-            logger.warning("the shape cache in the database does not answer (%s: %s)", name, type(exc).__name__)
-            return False, None
+            write()
+        except (DataError, IntegrityError) as exc:
+            logger.warning("the database does not accept what is new about shape %s (%s)", shape_id, type(exc).__name__)
+            return False
+        return True
+
+    def _apply(self, shape_id: str, change: _Change) -> CachedShape | None:
+        shape = None
+        if change.status is not None:
+            status, reviewer, notes = change.status
+            try:
+                shape = self._stored.set_review_status(shape_id, status, reviewer=reviewer, notes=notes)
+            except KeyError:
+                return None
+        if change.evidence is not None:
+            self._stored.store_evidence(shape_id, change.evidence)
+        return shape
+
+    @staticmethod
+    def _report(exc: Exception) -> None:
+        logger.warning("the shape cache in the database does not answer (%s)", type(exc).__name__)
+
+    def _read_journal(self) -> None:
+        if self._journal is None or not self._journal.exists():
+            return
+        self._journaled = True
+        try:
+            waiting = json.loads(self._journal.read_text(encoding="utf-8"))
+            for shape in waiting["shapes"]:
+                self._memory.store(CachedShape.model_validate(shape))
+            for shape_id, change in waiting["changes"].items():
+                status, evidence = change["status"], change["evidence"]
+                self._changes[shape_id] = _Change((status[0], status[1], status[2]) if status else None, ShapeEvidence.model_validate(evidence) if evidence else None)
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            logger.exception("%s cannot be read: what is new about shapes since the database was away may be lost", self._journal)
+
+    def _write_journal(self) -> None:
+        shapes = self._memory.shapes()
+        if self._journal is None or not (shapes or self._changes or self._journaled):
+            return
+        try:
+            if shapes or self._changes:
+                part = self._journal.with_suffix(".part")
+                part.write_text(json.dumps({
+                    "shapes": [s.model_dump(mode="json") for s in shapes.values()],
+                    "changes": {i: {"status": c.status, "evidence": c.evidence.model_dump(mode="json") if c.evidence else None} for i, c in self._changes.items()},
+                }), encoding="utf-8")
+                part.replace(self._journal)
+            else:
+                self._journal.unlink(missing_ok=True)
+            self._journaled = bool(shapes or self._changes)
+        except OSError:
+            logger.exception("%s cannot be written", self._journal)
+
+    # ── the cache ──
+
+    def _found(self, rule_sha256: str, ask: Callable[[], list[CachedShape]]) -> list[CachedShape]:
+        """All shapes of the rule that wait, then those `ask` finds in the database as they should be there."""
+        with self._lock:
+            reachable = self._deliver() is not None
+            waiting, changes = self._memory.shapes(), dict(self._changes)
+        stored: list[CachedShape] = []
+        if reachable:
+            try:
+                stored = ask()
+            except Exception as exc:
+                self._report(exc)
+        own = [s for s in waiting.values() if s.ruleSha256 == rule_sha256][::-1]  # the newest first
+        return [*own, *(changes.get(s.shapeId, _Change()).on(s) for s in stored if s.shapeId not in waiting)]
 
     def find_by_rule(self, rule_sha256: str) -> list[CachedShape]:
-        return [*self._memory.find_by_rule(rule_sha256), *(self._try("find_by_rule", rule_sha256)[1] or [])]
+        return self._found(rule_sha256, lambda: self._stored.find_by_rule(rule_sha256))
 
     def find(self, rule_sha256: str, pattern_hash: str) -> list[CachedShape]:
-        return [*self._memory.find(rule_sha256, pattern_hash), *(self._try("find", rule_sha256, pattern_hash)[1] or [])]
+        found = self._found(rule_sha256, lambda: self._stored.find(rule_sha256, pattern_hash))
+        return [s for s in found if s.patternHash == pattern_hash and s.reviewStatus != "rejected"]
 
     def store(self, shape: CachedShape) -> CachedShape:
-        done, stored = self._try("store", shape)
-        return stored if done else self._memory.store(shape)
+        with self._lock:
+            shape = self._memory.store(shape)  # its id is known before the database is asked, which may store it and not be able to say so
+            self._changes.pop(shape.shapeId, None)
+            self._deliver()
+        return shape
 
     def store_evidence(self, shape_id: str, evidence: ShapeEvidence) -> None:
-        self._memory.store_evidence(shape_id, evidence)
-        self._try("store_evidence", shape_id, evidence)
+        with self._lock:
+            if shape_id in self._memory.shapes():
+                self._memory.store_evidence(shape_id, evidence)
+            else:
+                self._changes[shape_id] = replace(self._changes.get(shape_id, _Change()), evidence=evidence)
+            self._deliver()
+
+    def set_review_status(self, shape_id: str, status: str, *, reviewer: str | None = None, notes: str | None = None) -> CachedShape | None:
+        with self._lock:
+            if shape_id in self._memory.shapes():
+                shape = self._memory.set_review_status(shape_id, status, reviewer=reviewer, notes=notes)
+                self._deliver()
+                return shape
+            self._changes[shape_id] = replace(self._changes.get(shape_id, _Change()), status=(status, reviewer, notes))
+            changed = self._deliver()
+        if changed is None or shape_id not in changed:
+            return None
+        if changed[shape_id] is None:
+            raise KeyError(f"Unknown shape_id: {shape_id}")
+        return changed[shape_id]
 
     def find_refusal(self, rule_sha256: str, pattern_hash: str) -> str | None:
-        return self._memory.find_refusal(rule_sha256, pattern_hash) or self._try("find_refusal", rule_sha256, pattern_hash)[1]
+        known = self._memory.find_refusal(rule_sha256, pattern_hash)
+        if known is not None:
+            return known
+        try:
+            return self._stored.find_refusal(rule_sha256, pattern_hash)
+        except Exception as exc:
+            self._report(exc)
+            return None
 
     def store_refusal(self, rule_id: str, rule_sha256: str, pattern_hash: str, reason: str) -> None:
-        if not self._try("store_refusal", rule_id, rule_sha256, pattern_hash, reason)[0]:
+        """One the database did not take is kept as long as the server runs. If it is lost, the model is asked again."""
+        try:
+            self._stored.store_refusal(rule_id, rule_sha256, pattern_hash, reason)
+        except Exception as exc:
+            self._report(exc)
             self._memory.store_refusal(rule_id, rule_sha256, pattern_hash, reason)
-
-    def set_review_status(self, shape_id: str, status: str, *, reviewer: str | None = None, notes: str | None = None) -> CachedShape:
-        done, shape = self._try("set_review_status", shape_id, status, reviewer=reviewer, notes=notes)
-        return shape if done else self._memory.set_review_status(shape_id, status, reviewer=reviewer, notes=notes)
 
 
 def structure_key(twin_fingerprint: str, triaged: TriagedRule, generator_version: str) -> str:

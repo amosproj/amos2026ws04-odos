@@ -65,8 +65,24 @@ class _Worker:
         self._process = subprocess.Popen([sys.executable, "-c", "from odos.validation.shacl.isolated import _serve; _serve()"],
                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                                          env={**os.environ, "PYTHONHASHSEED": "0"})
-        self._answers: queue.Queue[str | None] = queue.Queue()  # None: the process has ended
+        self._requests: queue.SimpleQueue[str | None] = queue.SimpleQueue()  # None: there are no more
+        self._sent_at: float | None = None
+        self._answers: queue.SimpleQueue[str | None] = queue.SimpleQueue()  # None: the process has ended
+        threading.Thread(target=self._write, name="shacl-worker-input", daemon=True).start()
         threading.Thread(target=self._read, name="shacl-worker-output", daemon=True).start()
+
+    def _write(self) -> None:
+        """A pipe takes only some kilobytes until the process reads it. A process that does not would hold up a thread that has to notice a cancelled run and the
+        end of the time. This one may wait: it goes on when the process is ended."""
+        assert self._process.stdin is not None
+        try:
+            with self._process.stdin as pipe:
+                while (request := self._requests.get()) is not None:
+                    pipe.write(request + "\n")
+                    pipe.flush()
+                    self._sent_at = time.monotonic()
+        except OSError:
+            pass  # the process has ended, which the answers say as well
 
     def _read(self) -> None:  # a pipe cannot be read with a time limit on every platform, a queue can
         assert self._process.stdout is not None
@@ -76,39 +92,35 @@ class _Worker:
         self._answers.put(None)
 
     def ask(self, request: str, limit_s: float) -> dict[str, Any]:
-        assert self._process.stdin is not None
         self.jobs += 1
-        try:
-            self._process.stdin.write(request + "\n")
-            self._process.stdin.flush()
-        except OSError:
-            pass  # it has ended, which the queue says as well
-        end = time.monotonic() + (limit_s * _PATIENCE + 5 if _CPU_TIMER else limit_s)
+        self._sent_at = None
+        self._requests.put(request)
+        end = time.monotonic() + limit_s * _PATIENCE + 5
         while True:
             check_stopped()
             try:
                 line = self._answers.get(timeout=_POLL_S)
                 break
             except queue.Empty:
-                if time.monotonic() > end:
-                    if not _CPU_TIMER:
-                        raise TimeoutError(f"stopped after {limit_s:.0f} s") from None
+                now, sent_at = time.monotonic(), self._sent_at
+                if not _CPU_TIMER and sent_at is not None and now > sent_at + limit_s:
+                    raise TimeoutError(f"stopped after {limit_s:.0f} s") from None
+                if now > end:
                     raise Overloaded("The server was too busy to finish the check.") from None
-        if line is not None:
+        if line is not None and line.endswith("\n"):  # else it ended in the middle of its answer
             return json.loads(line)
-        code = self._process.wait()
+        try:
+            code = self._process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("process closed its output") from None
         if _CPU_TIMER and code == -signal.SIGPROF:
             raise TimeoutError(f"stopped after {limit_s:.0f} s")
         raise RuntimeError(f"process ended with code {code}")
 
     def close(self) -> None:
-        self._process.kill()
+        self._process.kill()  # also ends a write that is waiting
         self._process.wait()
-        try:
-            if self._process.stdin is not None:
-                self._process.stdin.close()
-        except OSError:  # an unfinished request was still in its buffer
-            pass
+        self._requests.put(None)
 
 
 _slots = threading.BoundedSemaphore(max(1, min(8, os.cpu_count() or 1)))
