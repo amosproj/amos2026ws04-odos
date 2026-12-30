@@ -18,12 +18,16 @@ class ExtractionProfile:
     # (German "soll" binds, EU "should" stands only in recitals)
     recommendation_words: tuple[tuple[str, str], ...] = ()
     binding_words: tuple[tuple[str, str], ...] = ()
+    # modal verbs that everyday language reads as a recommendation and this document type as a duty: a rule quoting one is
+    # binding (`odos.llm.extraction.recovery.binding_modal`)
+    binding_modals: tuple[tuple[str, str], ...] = ()
 
 
 GERMAN_LEGISLATION = ExtractionProfile(
     name="german_legislation",
     document_types=("de_legislation",),
     legal_systems=("de",),
+    binding_modals=(("de", r"\bsoll(?:en)?\b"),),
 )
 
 EU_LEGISLATION = ExtractionProfile(

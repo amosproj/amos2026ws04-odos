@@ -184,7 +184,7 @@
     "declined": 0
    },
    "stopped": false,
-   "workflowVersion": 5,
+   "workflowVersion": 6,
    "ruleJsonVersion": "3.0",
    "strategy": "parallel_provisions",
    "maxWorkers": 1,

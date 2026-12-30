@@ -68,7 +68,8 @@ log = logging.getLogger("odos.llm.extraction.runner")
 
 # 4: one planner within an answer budget, bounded recovery, the executed plan stored (2026-12-09)
 # 5: safe repairs of the answer (`recovery`), a budget of two requests, a cached system prompt (2026-12-23)
-WORKFLOW_VERSION = 5
+# 6: a modal verb that binds in the document type ("soll" in a statute), more findings of undecided logic worth a request (2026-12-30)
+WORKFLOW_VERSION = 6
 CALL_BUDGETS = (1, 2, 3)  # model requests per part, see the module docstring
 MAX_PARALLEL_PARTS = 4
 # bounded recovery: at most this many replacement targets per run, one level (a replacement is never divided again);
@@ -181,13 +182,15 @@ def _reading(record: dict) -> None:
 
 
 def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: set[str],
-             known: Vocabulary | None = None, elsewhere: set[str] | frozenset = frozenset()) -> tuple[Part, list[dict], dict]:
+             known: Vocabulary | None = None, elsewhere: set[str] | frozenset = frozenset(),
+             binding_modal: str | None = None) -> tuple[Part, list[dict], dict]:
     """The model's answer for one part as a `Part`: each rule schema-checked on its own (a rule that is not valid 3.0
     is kept out of the rule set, with its reasons, for the reviewer), declarations checked likewise, `review.status`
     and `review.origin` set by the system. What is written in a wrong form and leaves no doubt about what it says is
     repaired (`odos.llm.extraction.recovery`; `known`: the names declared elsewhere), and `notes.repairs` lists it.
     `elsewhere`: the elements of the document outside the part. What is given as context is no text to extract from: a
-    rule whose wording stands only there is set aside with its reason (`kind` "context"), and so is such a scope."""
+    rule whose wording stands only there is set aside with its reason (`kind` "context"), and so is such a scope.
+    `binding_modal`: the modal verbs that bind in this type of document, whatever they mean elsewhere."""
     data = data if isinstance(data, dict) else {}
     originals = list(rules)
     data, rules, renaming = answer_names.normalise(data, list(rules))
@@ -218,6 +221,8 @@ def finalize(data: dict | None, rules: list, key: str, order: int, target_ids: s
             rejected.append({"index": index, "id": None, "reasons": ["not a JSON object"], "candidate": raw})
             continue
         rule = prepared(rule)
+        if recovery.binding_modal(rule, binding_modal):
+            notes["repairs"].append({"kind": "binding_modal", "records": [rule.get("id")]})
         rule["review"] = {**{k: v for k, v in model.as_dict(rule.get("review")).items() if k not in ("status", "origin")}, "status": "draft", "origin": "llm"}
         if _single_operand_groups(rule):
             notes["singleOperandGroups"].append(rule.get("id"))
@@ -359,6 +364,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
     target_ids = {n["id"] for n in walk(target_structure)}
     elsewhere = {n["id"] for n in walk(legal["structure"])} - target_ids
     header = document_header(legal)
+    binding = dict(profile_for(legal).binding_modals).get(str(legal.get("language") or "").split("-")[0].lower())
     scope = _part_scope(chunk)
     exclude = list(getattr(chunk, "exclude", None) or [])
     report = {"targetId": chunk.id, "ruleJsonVersion": "3.0", "promptVersion": prompt.PROMPT_VERSION,
@@ -416,7 +422,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
             repairs = parsed.repairs
             if parsed.answer_objects > 1:
                 entry["answerObjects"] = parsed.answer_objects  # a draft and a revised answer: the last one was read
-            part, rejected, notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, vocabulary, elsewhere)
+            part, rejected, notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, vocabulary, elsewhere, binding)
             if response.truncated:
                 raise ValueError("Model response reached its output token limit")
             state, incomplete = ("repaired" if repairs else "complete" if _usable(parsed.rules, parsed.data) else "empty"), False
@@ -427,7 +433,8 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                 repairs = error.repairs
                 if error.salvaged and accept_partial and not part.rules:
                     # the declarations and scopes complete before the defect stay with the records that use them
-                    part, rejected, notes = finalize(error.salvaged_data, error.salvaged, chunk.id, order, target_ids, vocabulary, elsewhere)
+                    part, rejected, notes = finalize(error.salvaged_data, error.salvaged, chunk.id, order, target_ids, vocabulary, elsewhere,
+                                                     binding)
                     entry["recoveredRecords"] = len(error.salvaged)
                     entry["recoveredDeclarations"] = sorted(k for k in error.salvaged_data if k in ("entities", "facts", "scopes"))
             incomplete = True
@@ -504,7 +511,7 @@ def extract_part(legal: dict, chunk, *, client, vocabulary: Vocabulary, order: i
                 if response.truncated:
                     raise ValueError("Model response reached its output token limit")
                 declared = Vocabulary({**vocabulary.entities, **part.entities}, {**vocabulary.facts, **part.facts})
-                patch, patch_rejected, patch_notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, declared, elsewhere)
+                patch, patch_rejected, patch_notes = finalize(parsed.data, parsed.rules, chunk.id, order, target_ids, declared, elsewhere, binding)
                 declined = parsed.data.get("unchanged") if isinstance(parsed.data, dict) and isinstance(parsed.data.get("unchanged"), list) else []
                 if parsed.repairs:
                     entry["quoteRepairs"] = parsed.repairs

@@ -1,15 +1,20 @@
 """Gaps between a text and its rules that made later checks undecidable or wrong (found with the SHACL evaluation of
-December 2026): a waiver that no rule takes up or that releases too much, a
+December 2026): a binding "soll" read as a recommendation, a waiver that no rule takes up or that releases too much, a
 limit that only the description states, cases that leave objects undecided, and the wording of another list item counted
 as a rule's own. The texts are invented (a climbing hall); each stands for a way of writing requirements, not for a domain."""
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
+from odos.llm.extraction import correction
+from odos.llm.extraction.runner import extract_document
 from odos.rule_json.validate import validate
 
 from .records import ENTITIES, codes, document, excepted, f, op, q, quantity, rule, yes_no
+from .test_v3_extraction import Fake
 
 PART = "doc/par-1"
 
@@ -35,6 +40,54 @@ def messages(records, facts, *provisions, code, language="de", rule_id="r-1"):
     rs = {"schemaVersion": "3.0", "document": {"id": legal["id"], "title": legal["title"], "language": language}, "entities": ENTITIES,
           "facts": facts, "rules": records}
     return [x["message"] for x in validate(rs, legal).findings if x["code"] == code and x["rule"] == rule_id]
+
+
+def answer(facts, *rules):
+    return {"entities": ENTITIES, "facts": facts, "scopes": [], "rules": [copy.deepcopy(r) for r in rules]}
+
+
+def run(provisions, first, *replies, calls=2, language="de", document_type="de_legislation"):
+    fake = Fake({PART: [first, *replies]})
+    legal = {**document(*provisions, language=language), "documentType": document_type}
+    result = extract_document(legal, client=fake, max_workers=1, max_model_calls=calls)
+    return {r["id"]: r for r in result.rules}, [r["kind"] for r in fake.requests], result
+
+
+# ── "soll" in a statute ───────────────────────────────────────────────────────────────────────────────────────────────
+LENGTH = quantity("halle.laenge", "Länge der Kletterwand", "m")
+SHOULD = "Die Kletterwand der Halle soll nicht länger als 30 m sein."
+
+
+def recommended(text, modal, modality="should", require=None):
+    return rule(text, subject="halle", modality=modality, reading={"modal": modal}, require=require or op("<=", f("halle.laenge"), q(30, "m")))
+
+
+@pytest.mark.parametrize("text, modal", [
+    (SHOULD, "soll nicht länger als 30 m sein"),
+    ("Die Kletterwände sollen höchstens 30 m lang sein.", "sollen … sein"),
+])
+def test_soll_in_a_statute_is_a_duty(text, modal):
+    rules, asked, _ = run([text], answer(LENGTH, recommended(text, modal)), calls=1)
+    assert asked == ["initial"] and rules["r-1"]["modality"] == "must"
+    # the reader is told, and still decides
+    notes = [a["text"] for a in rules["r-1"]["review"]["ambiguities"]]
+    assert len(notes) == 1 and "binds" in notes[0] and modal[:20] in notes[0] and rules["r-1"]["review"]["status"] == "draft"
+
+
+def test_a_prohibition_with_soll_stays_a_prohibition():
+    text = "In der Halle soll nicht gelaufen werden."
+    rules, _, _ = run([text], answer(yes_no(("halle.gelaufen", "gelaufen")), recommended(text, "soll nicht", "should_not", f("halle.gelaufen"))), calls=1)
+    assert rules["r-1"]["modality"] == "must_not"
+
+
+@pytest.mark.parametrize("text, modal, document_type", [
+    ("Die Kletterwand sollte nicht länger als 30 m sein.", "sollte nicht länger als 30 m sein", "de_legislation"),
+    ("Es wird empfohlen, dass die Kletterwand nicht länger als 30 m ist; sie soll hell sein.", "wird empfohlen", "de_legislation"),
+    (SHOULD, "soll nicht länger als 30 m sein", "technical_standard"),
+])
+def test_a_recommendation_stays_one(text, modal, document_type):
+    rules, _, _ = run([text], answer(LENGTH, recommended(text, modal)), calls=1, document_type=document_type)
+    assert rules["r-1"]["modality"] == "should"
 
 
 # ── what another sentence waives ──────────────────────────────────────────────────────────────────────────────────────
@@ -168,6 +221,24 @@ def test_a_table_of_cases_for_every_item_needs_a_default_as_well(monkeypatch):
     assert "cases_without_default" not in codes(covered, WALLS) and "cases_without_default" not in codes(decided, WALLS)
 
 
+def test_a_rule_that_leaves_objects_undecided_is_worth_the_second_request():
+    first = rule(BY_CLASS, subject="halle", require=table("halle"), reading={"modal": "müssen"})
+    right = {**first, "when": op("in", f("halle.klasse"), ["A", "B"])}
+    rules, asked, result = run([BY_CLASS], answer(WALLS, first), {"entities": {}, "facts": {}, "scopes": [], "rules": [right]})
+    assert asked == ["initial", "correction"] and rules["r-1"]["when"] == right["when"]
+    assert "cases_without_default" not in {x["code"] for x in result.report["validation"]["findings"]}
+
+
+def test_a_permitted_case_written_as_a_second_duty_is_worth_the_second_request():
+    text = "Jede Halle muss einen direkten Zugang haben. Sofern der Zugang nicht direkt ist, muss der Vorraum hell sein."
+    direct = rule("Jede Halle muss einen direkten Zugang haben.", subject="halle", require=f("halle.zugang_direkt"), reading={"modal": "muss"})
+    case = {**rule("Sofern der Zugang nicht direkt ist, muss der Vorraum hell sein.", subject="halle", when=op("not", f("halle.zugang_direkt")),
+                   require=f("halle.vorraum_hell"), reading={"modal": "muss", "conditions": ["Sofern der Zugang nicht direkt ist"]}), "id": "r-2"}
+    right = {**direct, "exceptions": [excepted(op("not", f("halle.zugang_direkt")), case["text"], "replace", require=f("halle.vorraum_hell"))]}
+    rules, asked, _ = run([text], answer(WALLS, direct, case), {"entities": {}, "facts": {}, "scopes": [], "rules": [right]})
+    assert asked == ["initial", "correction"] and rules["r-1"]["exceptions"][0]["effect"] == "replace"
+
+
 # ── the wording of a rule about one list item ─────────────────────────────────────────────────────────────────────────
 ITEMS = ("Der Vorraum muss", ["mindestens 2 m breit sein,", "ohne Fenster, ausgenommen zu Fluren, sein,", "höchstens 40 m² groß sein."])
 ROOM = {**quantity("halle.breite", "Breite des Vorraums", "m"), **quantity("halle.groesse", "Größe des Vorraums", "m2"), **yes_no(("halle.fenster", "Fenster im Vorraum"))}
@@ -200,6 +271,19 @@ def test_what_another_list_item_says_is_no_wording_of_this_rule(introduction_cit
 MATS = {**things("halle.matten", "Matten", "matte"), **yes_no(("matte.weich", "weich"), ("matte.geliehen", "geliehen"), ("halle.boden", "Boden"))}
 
 
+def test_a_fact_of_one_of_several_items_is_read_for_an_item():
+    text = "Alle Matten der Halle, ausgenommen geliehene Matten, müssen weich sein."
+    loose = rule(text, subject="halle", require=every("halle.matten", f("$x.weich")), exceptions=[excepted(f("matte.geliehen"), "ausgenommen geliehene Matten")])
+    assert "item_not_named" in codes(loose, MATS)
+    right = rule(text, subject="halle", require=every("halle.matten", op("or", f("$x.geliehen"), f("$x.weich"))))
+    assert "item_not_named" not in codes(right, MATS)
+    # exactly one object is reached: its fact may be read without naming the way
+    only_one = {**MATS, **things("halle.matten", "Matte", "matte", "relation")}
+    single = rule("Die Matte der Halle muss weich sein.", subject="halle", require=f("matte.weich"))
+    assert "item_not_named" not in codes(single, only_one)
+    assert "item_not_named" in correction.DECISIVE
+
+
 def test_the_request_for_an_unbound_item_in_an_exception_says_where_it_belongs():
     text = "Alle Matten der Halle, ausgenommen geliehene Matten, müssen weich sein."
     unbound = rule(text, subject="halle", require=every("halle.matten", f("$x.weich")), exceptions=[excepted(f("$x.geliehen"), "ausgenommen geliehene Matten")])
@@ -208,6 +292,22 @@ def test_the_request_for_an_unbound_item_in_an_exception_says_where_it_belongs()
 
 
 # ── a limit only the description states ───────────────────────────────────────────────────────────────────────────────
+def test_a_limit_of_the_rules_own_sentence_that_the_logic_lacks_is_worth_the_second_request():
+    text = "Die Wand der Halle muss gekennzeichnet sein, sofern sie höher als 4 m ist."
+    facts = {**yes_no(("halle.gekennzeichnet", "gekennzeichnet"), ("halle.hoch", "Wand hoch")), **quantity("halle.wandhoehe", "Höhe der Wand", "m")}
+    first = rule(text, subject="halle", when=f("halle.hoch"), require=f("halle.gekennzeichnet"),
+                 reading={"modal": "muss … sein", "conditions": ["sofern sie höher als 4 m ist"]})
+    right = {**first, "when": op(">", f("halle.wandhoehe"), q(4, "m"))}
+    rules, asked, _ = run([text], answer(facts, first), {"entities": {}, "facts": {}, "scopes": [], "rules": [right]})
+    assert asked == ["initial", "correction"] and rules["r-1"]["when"] == right["when"]
+    # a value the rule keeps where a person reads it is not lost, and one that only the sentence next to it states is a question
+    label = {**facts, "halle.hoch": {"label": "Wand höher als 4 m", "type": "boolean"}}
+    open_point = {**first, "when": {"unresolved": "sofern sie höher als 4 m ist", "reason": "Die Bezugsebene der Höhe fehlt."}}
+    assert run([text], answer(label, first), {"rules": []})[1] == run([text], answer(facts, open_point), {"rules": []})[1] == ["initial"]
+    apart = {**first, "text": "Die Wand der Halle muss gekennzeichnet sein, sofern sie hoch ist."}
+    assert run([text], answer(facts, apart), {"rules": []})[1] == ["initial"]
+
+
 @pytest.mark.parametrize("text, require", [
     # the same limit given once more in brackets, in another unit
     ("Der Schalldruck in der Halle darf 63 Pa (130 dB) nicht überschreiten.", op("<=", f("halle.druck"), q(63, "Pa"))),
@@ -224,7 +324,64 @@ def test_a_limit_stated_in_another_form_is_not_missing(text, require):
     assert codes({**record, "require": op("<=", f("halle.druck"), q(7, "Pa"))}, facts) & {"source_value_missing", "description_only"}
 
 
+# ── a permission written as a definition of itself ────────────────────────────────────────────────────────────────────
+def test_a_definition_in_terms_of_itself_may_be_corrected_into_the_rule_it_is():
+    text = "Der zweite Ausgang kann eine Treppe oder eine Leiter sein."
+    facts = yes_no(("halle.ausgang_treppe", "Ausgang über Treppe"), ("halle.ausgang_leiter", "Ausgang über Leiter"))
+    either = op("or", f("halle.ausgang_treppe"), f("halle.ausgang_leiter"))
+    circular = {"id": "r-1", "type": "definition", "defines": "halle.ausgang_leiter", "means": either, "text": text, "src": ["doc/par-1/abs-1"],
+                "reading": {"modal": "kann … sein"}, "review": {"status": "draft"}}
+    right = rule(text, subject="halle", modality="may", require=either, reading={"modal": "kann … sein"})
+    rules, asked, result = run([text], answer(facts, circular), {"entities": {}, "facts": {}, "scopes": [], "rules": [right]})
+    assert asked == ["initial", "correction"] and rules["r-1"]["type"] == "requirement" and rules["r-1"]["modality"] == "may"
+    assert not [x for x in result.report["validation"]["findings"] if x["category"] == "invalid_logic"]
+
+
 # ── the corrections these findings ask for are taken ──────────────────────────────────────────────────────────────────
+def reply(*rules):
+    return {"entities": {}, "facts": {}, "scopes": [], "rules": list(rules)}
+
+
+def test_what_releases_single_items_may_move_from_an_exception_into_the_requirement():
+    texts = ["Alle Matten der Halle müssen weich sein.", "Dies gilt nicht für geliehene Matten."]
+    released = {**excepted(f("matte.geliehen"), texts[1]), "src": {"element": "doc/par-1/abs-2"}}
+    loose = rule(texts[0], subject="halle", require=every("halle.matten", f("$x.weich")), exceptions=[released],
+                 reading={"modal": "müssen … sein", "exceptions": [texts[1]]})
+    right = {**loose, "require": every("halle.matten", op("or", f("$x.geliehen"), f("$x.weich")))}
+    right.pop("exceptions")
+    for exception in (released, {**released, "when": f("$x.geliehen")}):
+        rules, _, result = run(texts, answer(MATS, {**loose, "exceptions": [exception]}), reply(right))
+        assert rules["r-1"]["require"] == right["require"] and "exceptions" not in rules["r-1"]
+        # the sentence the exception cited stays cited
+        assert "doc/par-1/abs-2" in {s if isinstance(s, str) else s["element"] for s in rules["r-1"]["src"]}
+    # an exception that is simply gone is still refused
+    lost = {**right, "require": loose["require"]}
+    rules, _, _ = run(texts, answer(MATS, loose), reply(lost))
+    assert rules["r-1"]["exceptions"]
+
+
+def test_a_waiver_says_when_it_applies_not_that_its_case_is_absent():
+    text = "Ein zweiter Ausgang ist für kleine Hallen nicht erforderlich."
+    may = waiver(text, when=f("halle.klein"), reading={"modal": "ist … nicht erforderlich", "conditions": ["für kleine Hallen"]})
+    first = {**TWO, "reading": {"modal": "muss … haben"}}
+    right = {**first, "exceptions": [excepted(f("halle.klein"), text, "replace", require=count(1, "halle.ausgaenge"))],
+             "reading": {"modal": "muss … haben", "exceptions": [text]}}
+    rules, _, _ = run([f"{TWO['text']} {text}"], answer(EXITS, first, may), reply(right))
+    assert rules["r-1"]["exceptions"][0]["effect"] == "replace"
+    # the opposite case is not what the sentence waives
+    turned = {**right, "exceptions": [excepted(op("not", f("halle.klein")), text, "replace", require=count(1, "halle.ausgaenge"))]}
+    rules, _, _ = run([f"{TWO['text']} {text}"], answer(EXITS, first, may), reply(turned))
+    assert "exceptions" not in rules["r-1"]
+
+
+def test_a_quote_the_text_does_not_contain_is_left_out_of_a_right_correction():
+    first = rule(BY_CLASS, subject="halle", require=table("halle"), reading={"modal": "müssen"})
+    right = {**first, "when": op("in", f("halle.klasse"), ["A", "B"]), "reading": {"modal": "müssen", "conditions": ["in Hallen der Klassen A oder B"]}}
+    rules, _, result = run([BY_CLASS], answer(WALLS, first), reply(right))
+    assert rules["r-1"]["when"] == right["when"] and not rules["r-1"]["reading"].get("conditions")
+    assert "quote_not_in_source" not in {x["code"] for x in result.report["validation"]["findings"]}
+
+
 def test_an_exception_the_required_fact_names_is_not_left_out():
     text = "Der Vorraum muss ohne Fenster, ausgenommen zu Fluren, sein."
     named = {"halle.ohne_fenster": {"label": "Vorraum ohne Fenster außer zu Fluren", "type": "boolean"}}
@@ -238,6 +395,21 @@ def test_the_request_for_a_definition_of_itself_names_the_rule_it_may_be():
                 "src": ["doc/par-1/abs-1"], "reading": {"modal": "kann … sein"}, "review": {"status": "draft"}}
     said = messages([circular], WALLS, circular["text"], code="cycle")
     assert said and "permits" in said[0] and "requirement" in said[0]
+
+
+def test_a_collection_whose_name_says_what_the_replaced_fact_said_is_no_loss():
+    text = "Trennwände zwischen Kletterwand und Zuschauern sind nur zulässig, wenn eine Rettung möglich ist."
+    facts = {**yes_no(("trennwand.zwischen_wand_und_zuschauern", "Trennwand zwischen Kletterwand und Zuschauern"),
+                      ("halle.rettung_moeglich", "Rettung möglich")),
+             **things("halle.trennwaende", "Trennwände zwischen Kletterwand und Zuschauern", "trennwand"),
+             **things("halle.waende", "Trennwände", "trennwand")}
+    before = rule(text, subject="halle", modality="may", when=f("halle.rettung_moeglich"), require=f("trennwand.zwischen_wand_und_zuschauern"))
+
+    def after(over):
+        return {**before, "modality": "must", "when": {"op": "exists", "over": over}, "require": f("halle.rettung_moeglich")}
+    asked = {"fact_of_other_entity", "restriction_as_permission"}
+    assert correction.regression(before, after("halle.trennwaende"), asked, {}, facts, text) is None
+    assert correction.regression(before, after("halle.waende"), asked, {}, facts, text)  # (between what is lost)
 
 
 def test_parts_per_million_are_a_unit():
