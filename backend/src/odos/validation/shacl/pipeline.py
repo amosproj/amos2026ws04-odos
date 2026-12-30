@@ -7,7 +7,10 @@ Connects:
   4. Stage 4 (S3): Bedrock LLM SHACL Generator + 4-Step Technical Gate (`shacl_generator.py`)
   5. Stage 4b (S6): Semantic verification (`shape_verification`). A shape that is not verified (`CachedShape.verified`) may run
      (`run_unreviewed_shapes`, the default) and report possible violations, but gives no verdict
-  6. Stage 5 (S4): Deterministic pySHACL Executor (`shacl_executor.py`)
+  6. Stage 5 (S4): Deterministic pySHACL Executor (`shacl_executor.py`), in a process of its own (`shape_run.py`)
+
+The rules of a run do not depend on each other, so several are checked at the same time (`workers`). Most of that time is spent waiting for the
+language model. The report has them in the order of the Rule JSON. An error that nobody expected concerns its rule only.
 """
 
 from __future__ import annotations
@@ -15,23 +18,29 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import contextmanager
+from contextvars import copy_context
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from rdflib import Graph
 
+from odos.validation.shacl.cancellation import RunStopped, check_stopped, stop_when
+from odos.validation.shacl.isolated import close_idle_workers
 from odos.validation.shacl.llm_evaluator import RuleEvaluator, llm_eval_to_finding
 from odos.validation.shacl.models import CachedShape, CacheLookupResult, ShapeEvidence
-from odos.validation.shacl.shacl_executor import SHAPE_FAILURES, execute_shacl_for_rule
+from odos.validation.shacl.shacl_executor import SHAPE_FAILURES
 from odos.validation.shacl.shacl_generator import ShaclGenerator, UnconfiguredShaclGenerator, run_technical_gate
-from odos.validation.shacl.rule_reading import NotReadable
-from odos.validation.shacl.shape_verification import expected_results
 from odos.validation.shacl.shape_cache import InMemoryShapeCache, ShapeCacheBackend, judge_cache_reuse, structure_key
+from odos.validation.shacl.shape_run import run_shape
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.twin_catalog import build_twin_catalog
-from odos.validation.shared.models import CacheStatus, RuleScoutBundle, TwinIndex, ValidationFinding, ValidationReport
+from odos.validation.shared.models import CacheStatus, RuleScoutBundle, TriagedRule, TwinIndex, ValidationFinding, ValidationReport
 from odos.validation.shared.report import build_validation_report
 from odos.validation.shared.semantic_review import (
     build_needs_review_finding,
@@ -46,6 +55,9 @@ logger = logging.getLogger(__name__)
 
 class ValidationCancelled(Exception):
     """Raised when a user cancels an in-progress validation run."""
+
+
+_POLL_S = 0.2  # how soon a cancelled run is noticed
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9_.\-]+")
 
@@ -120,90 +132,108 @@ def _run_shape(shape: CachedShape, rule: dict[str, Any], twin_graph: Graph, cach
                log: dict[str, Any]) -> list[ValidationFinding]:
     """Runs a shape. Every result of an automatically verified one is compared with the rule. A shape that contradicts the rule on
     this twin was verified wrongly and is not trusted by later runs either."""
-    verified, expected, evidence = shape.verified, None, shape.evidence
-    summary = evidence.summary() if evidence and not shape.approved else None
-    if verified and not shape.approved and evidence is not None:
-        try:
-            expected = expected_results(rule, evidence.reading or {}, evidence.prefixes, evidence.classes, twin_graph)
-        except NotReadable as exc:
-            verified, summary = False, summary and summary.model_copy(update={"verified": False, "reasons": [f"The logic of the rule could not be evaluated on this twin: {exc}."]})
-    findings = execute_shacl_for_rule(twin_graph, shape.shaclTurtle, rule, shape_id=shape.shapeId, cache_status=cache_status, shape_verified=verified,
-                                      expected=expected, verification=summary, settled_conditions=evidence.conditions if evidence else None)
+    findings, evidence = run_shape(shape, rule, twin_graph, cache_status), shape.evidence
     found = findings[0].provenance if findings else None
     if evidence is not None and found and found.verification and "shape_contradicts_rule" in found.undecidedReasons:
+        # the finding names the object; what is stored outlives this twin and names none
+        cache.store_evidence(shape.shapeId, evidence.model_copy(update={
+            "verified": False, "reasons": ["The shape contradicted the rule on a twin it was run on, so it is not used for verdicts."]}))
         evidence = evidence.model_copy(update={"verified": False, "reasons": found.verification.reasons})
-        cache.store_evidence(shape.shapeId, evidence)
     if evidence is not None:
         log["verification"] = {"checked": evidence.checked, "verified": evidence.verified, "tests": evidence.tests, "violations": evidence.violations,
                                "reasons": evidence.reasons, "conditions": evidence.conditions, "classes": evidence.classes, "facts": [f.model_dump() for f in evidence.facts]}
     return findings
 
 
-def run_validation_pipeline(
-    twin_source: Graph | Path | str | bytes,
-    rules_source: Path | str | dict[str, Any] | list[dict[str, Any]],
-    *,
-    twin_name: str | None = None,
-    rule_source_name: str = "rules.json",
-    cache: ShapeCacheBackend | None = None,
-    generator: ShaclGenerator | None = None,
-    evaluator: RuleEvaluator | None = None,
-    run_unreviewed_shapes: bool = True,
-    regenerate: bool = False,
-    top_k: int = 3,
-    output_dir: Path | None = None,
-    on_progress: Callable[[str], None] | None = None,
-    should_cancel: Callable[[], bool] | None = None,
-) -> ValidationReport:
-    """Execute the full 08C validation pipeline and optionally persist logs, shapes, and report.
+@dataclass
+class _Checked:
+    """What came out for one rule."""
 
-    `regenerate`: write new shapes instead of using cached unverified ones. An approved shape is still used."""
-    active_cache = cache if cache is not None else InMemoryShapeCache()
-    active_generator = generator if generator is not None else UnconfiguredShaclGenerator()
+    findings: list[ValidationFinding] = field(default_factory=list)
+    logs: list[dict[str, Any]] = field(default_factory=list)
+    shape: str | None = None  # Turtle, if one was generated
+    cache_hit: bool = False
 
-    def _emit(msg: str) -> None:
-        if on_progress is not None:
-            on_progress(msg)
 
-    resolved_twin_name = twin_name or (twin_source.name if isinstance(twin_source, Path) else "twin.ttl")
-    _emit("Indexing Digital Twin graph…")
-    twin_graph, twin_index = index_twin(twin_source, twin_name=resolved_twin_name)
-    twin_graph = with_exact_numbers(twin_graph)
-    twin_fingerprint = build_twin_catalog(twin_graph).fingerprint
-    generator_version = str(getattr(active_generator, "version", ""))
-    raw_rules = load_rule_json(rules_source)
-    triaged_list = triage_rules(raw_rules)
+@dataclass
+class _RuleChecker:
+    """Everything the rules of one run have in common. `check` is called from several threads."""
 
-    findings: list[ValidationFinding] = []
-    rule_logs: list[dict[str, Any]] = []
-    generated_shapes: dict[str, str] = {}
-    cache_hits = 0
-    llm_generated = 0
+    twin: Graph
+    twin_index: TwinIndex
+    cache: ShapeCacheBackend
+    generator: ShaclGenerator
+    evaluator: RuleEvaluator | None
+    run_unreviewed_shapes: bool
+    regenerate: bool
+    top_k: int
+    total: int
+    report_progress: Callable[[str], None]
 
-    total_rules = len(triaged_list)
-    for rule_idx, triaged in enumerate(triaged_list, start=1):
-        if should_cancel is not None and should_cancel():
-            raise ValidationCancelled("Validation cancelled by user.")
-        logger.info(
-            "validation progress %d/%d rule=%s triage=%s",
-            rule_idx,
-            total_rules,
-            triaged.ruleId,
-            triaged.category,
-        )
+    def __post_init__(self) -> None:
+        self.fingerprint = build_twin_catalog(self.twin).fingerprint
+        self.generator_version = str(getattr(self.generator, "version", ""))
+        self._lock = threading.Lock()
+        self._same_rule: dict[str, threading.Lock] = {}
+        self._finished = 0
+
+    def check(self, triaged: TriagedRule) -> _Checked:
+        def say(what: str) -> None:
+            with self._lock:
+                if not self._stopping():
+                    self.report_progress(f"{self._finished} of {self.total} rules checked · {triaged.ruleId}: {what}")
+
+        try:
+            check_stopped()
+            with self._one_at_a_time(triaged.ruleSha256):
+                done = self._check(triaged, say)
+        except Exception as exc:
+            logger.exception("the check of rule %s failed", triaged.ruleId)
+            why = f"The check of this rule ended unexpectedly ({type(exc).__name__}), so it was not checked. Start the validation again."
+            done = _Checked(findings=[build_needs_review_finding(triaged, why, cache_status="miss")],
+                            logs=[{"ruleId": triaged.ruleId, "triage": triaged.category, "error": f"{type(exc).__name__}: {exc}"}])
+        with self._lock:
+            self._finished += 1
+            logger.info("validation progress %d/%d rule=%s triage=%s", self._finished, self.total, triaged.ruleId, triaged.category)
+            if not self._stopping():
+                self.report_progress(f"{self._finished} of {self.total} rules checked")
+        return done
+
+    @staticmethod
+    def _stopping() -> bool:
+        try:
+            check_stopped()
+        except RunStopped:
+            return True
+        return False
+
+    @contextmanager
+    def _one_at_a_time(self, rule_sha256: str) -> Iterator[None]:
+        """Rules with the same content use the same shape: the second waits until the first has stored it, instead of paying for another."""
+        with self._lock:
+            lock = self._same_rule.setdefault(rule_sha256, threading.Lock())
+        while not lock.acquire(timeout=_POLL_S):
+            check_stopped()
+        try:
+            yield
+        finally:
+            lock.release()
+
+    def _check(self, triaged: TriagedRule, say: Callable[[str], None]) -> _Checked:
+        done = _Checked()
         if triaged.category == "skip":
-            _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): skipped")
-            findings.append(build_skipped_finding(triaged))
-            rule_logs.append({"ruleId": triaged.ruleId, "triage": "skip", "reason": triaged.reason})
-            continue
+            say("skipped")
+            done.findings.append(build_skipped_finding(triaged))
+            done.logs.append({"ruleId": triaged.ruleId, "triage": "skip", "reason": triaged.reason})
+            return done
 
         if triaged.category == "qualitative_review":
-            _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): LLM qualitative review…")
-            if evaluator is not None:
-                q_bundle = scout_patterns(triaged, twin_index, top_k=top_k)
-                eval_res = evaluator.evaluate(q_bundle, twin_graph, route="qualitative_review")
-                findings.append(llm_eval_to_finding(q_bundle, eval_res))
-                rule_logs.append(
+            say("the model reads the evidence…")
+            if self.evaluator is not None:
+                q_bundle = scout_patterns(triaged, self.twin_index, top_k=self.top_k)
+                eval_res = self.evaluator.evaluate(q_bundle, self.twin, route="qualitative_review")
+                done.findings.append(llm_eval_to_finding(q_bundle, eval_res))
+                done.logs.append(
                     {
                         "ruleId": triaged.ruleId,
                         "triage": "qualitative_review",
@@ -216,38 +246,38 @@ def run_validation_pipeline(
                     }
                 )
             else:
-                findings.append(build_qualitative_review_finding(triaged))
-                rule_logs.append({"ruleId": triaged.ruleId, "triage": "qualitative_review", "reason": triaged.reason})
-            continue
+                done.findings.append(build_qualitative_review_finding(triaged))
+                done.logs.append({"ruleId": triaged.ruleId, "triage": "qualitative_review", "reason": triaged.reason})
+            return done
 
-        bundle = scout_patterns(triaged, twin_index, top_k=top_k).model_copy(
-            update={"combinedPatternHash": structure_key(twin_fingerprint, triaged, generator_version)})
-        reuse_unreviewed = run_unreviewed_shapes and not regenerate
-        lookup = judge_cache_reuse(bundle, active_cache, allow_unreviewed=reuse_unreviewed)
+        bundle = scout_patterns(triaged, self.twin_index, top_k=self.top_k).model_copy(
+            update={"combinedPatternHash": structure_key(self.fingerprint, triaged, self.generator_version)})
+        reuse_unreviewed = self.run_unreviewed_shapes and not self.regenerate
+        lookup = judge_cache_reuse(bundle, self.cache, allow_unreviewed=reuse_unreviewed)
         discarded: dict[str, str] = {}  # cached shapes of this rule that could not be used, and why
         rule_findings: list[ValidationFinding] = []
         checks: dict[str, Any] = {}  # for the log
         while lookup.status == "exact_hit" and lookup.matchedShape is not None:
-            _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): cache hit → pySHACL")
-            shape = _checked(lookup.matchedShape, bundle, twin_graph, active_cache, active_generator, checks)
-            rule_findings = _run_shape(shape, triaged.rawRule, twin_graph, active_cache, "exact_hit", checks)
-            why = _discard_failed_shape(active_cache, shape, rule_findings)
+            say("checking with a stored shape…")
+            shape = _checked(lookup.matchedShape, bundle, self.twin, self.cache, self.generator, checks)
+            rule_findings = _run_shape(shape, triaged.rawRule, self.twin, self.cache, "exact_hit", checks)
+            why = _discard_failed_shape(self.cache, shape, rule_findings)
             if why is None:
                 break
             logger.warning("cached shape %s of rule %s discarded: %s", shape.shapeId, triaged.ruleId, why)
             repeated = shape.shapeId in discarded  # a cache that kept the rejected shape must not keep the run here
             discarded[shape.shapeId] = why
             lookup = (CacheLookupResult(status="miss", reason="The cache still returns a rejected shape.") if repeated
-                      else judge_cache_reuse(bundle, active_cache, allow_unreviewed=reuse_unreviewed))
+                      else judge_cache_reuse(bundle, self.cache, allow_unreviewed=reuse_unreviewed))
         if discarded:
-            rule_logs.append({"ruleId": triaged.ruleId, "triage": "shacl_candidate", "discardedShapes": discarded})
+            done.logs.append({"ruleId": triaged.ruleId, "triage": "shacl_candidate", "discardedShapes": discarded})
         # said wherever no new shape takes the place of the discarded one
         cause = f"A cached SHACL shape was discarded: {list(discarded.values())[-1]} " if discarded else ""
 
         if lookup.status == "exact_hit" and lookup.matchedShape is not None:
-            cache_hits += 1
-            findings.extend(rule_findings)
-            rule_logs.append(
+            done.cache_hit = True
+            done.findings.extend(rule_findings)
+            done.logs.append(
                 {
                     "ruleId": triaged.ruleId,
                     "triage": "shacl_candidate",
@@ -257,31 +287,31 @@ def run_validation_pipeline(
                     **checks,
                 }
             )
-            continue
+            return done
 
-        refusal = None if regenerate else active_cache.find_refusal(triaged.ruleSha256, bundle.combinedPatternHash)
+        refusal = None if self.regenerate else self.cache.find_refusal(triaged.ruleSha256, bundle.combinedPatternHash)
         if refusal is not None:
-            _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): known not to be checkable on this twin")
-            findings.append(build_needs_review_finding(triaged, cause + refusal, cache_status="exact_hit"))
-            rule_logs.append({"ruleId": triaged.ruleId, "triage": "shacl_candidate", "cacheStatus": "exact_hit",
+            say("known not to be checkable on this twin")
+            done.findings.append(build_needs_review_finding(triaged, cause + refusal, cache_status="exact_hit"))
+            done.logs.append({"ruleId": triaged.ruleId, "triage": "shacl_candidate", "cacheStatus": "exact_hit",
                               "checkable": False, "generated": False, "error": refusal})
-            continue
+            return done
 
         # Cache miss → Stage 4 LLM SHACL synthesis + 4-step Technical Gate.
-        _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): generating SHACL + 4-Gate check…")
-        gen = active_generator.generate(bundle, twin_graph)
+        say("writing the shape…")
+        gen = self.generator.generate(bundle, self.twin)
         if not gen.success or not gen.shaclTurtle:
             # If SHACL synthesis failed after retries (not because Twin completely lacked data),
             # degrade cleanly to Evidence-Grounded LLM Evaluator when configured.
-            if evaluator is not None and gen.checkable and bundle.matches:
-                fb_res = evaluator.evaluate(
+            if self.evaluator is not None and gen.checkable and bundle.matches:
+                fb_res = self.evaluator.evaluate(
                     bundle,
-                    twin_graph,
+                    self.twin,
                     route="shacl_fallback",
                     fallback_reason=gen.error,
                 )
-                findings.append(llm_eval_to_finding(bundle, fb_res))
-                rule_logs.append(
+                done.findings.append(llm_eval_to_finding(bundle, fb_res))
+                done.logs.append(
                     {
                         "ruleId": triaged.ruleId,
                         "triage": "shacl_candidate",
@@ -295,18 +325,18 @@ def run_validation_pipeline(
                         "explanation": fb_res.explanation,
                     }
                 )
-                continue
+                return done
 
             if not gen.checkable and gen.error and gen.refusalFinal:
-                active_cache.store_refusal(triaged.ruleId, triaged.ruleSha256, bundle.combinedPatternHash, gen.error)
-            findings.append(
+                self.cache.store_refusal(triaged.ruleId, triaged.ruleSha256, bundle.combinedPatternHash, gen.error)
+            done.findings.append(
                 build_needs_review_finding(
                     triaged,
                     cause + (gen.error or "No usable SHACL shape available and synthesis did not succeed."),
                     cache_status="miss",
                 )
             )
-            rule_logs.append(
+            done.logs.append(
                 {
                     "ruleId": triaged.ruleId,
                     "triage": "shacl_candidate",
@@ -320,18 +350,18 @@ def run_validation_pipeline(
                     "attemptLogs": gen.attemptLogs,
                 }
             )
-            continue
+            return done
 
-        gate = gen.gateResult or run_technical_gate(twin_graph, gen.shaclTurtle)
+        gate = gen.gateResult or run_technical_gate(self.twin, gen.shaclTurtle)
         if not gate.passed:
-            findings.append(
+            done.findings.append(
                 build_needs_review_finding(
                     triaged,
                     f"{cause}Generated SHACL failed Technical Gate: " + "; ".join(gate.errors),
                     cache_status="miss",
                 )
             )
-            rule_logs.append(
+            done.logs.append(
                 {
                     "ruleId": triaged.ruleId,
                     "triage": "shacl_candidate",
@@ -341,11 +371,10 @@ def run_validation_pipeline(
                     "gateErrors": gate.errors,
                 }
             )
-            continue
+            return done
 
-        llm_generated += 1
-        generated_shapes[triaged.ruleId] = gen.shaclTurtle
-        stored = active_cache.store(
+        done.shape = gen.shaclTurtle
+        stored = self.cache.store(
             CachedShape(
                 shapeId="",
                 ruleId=triaged.ruleId,
@@ -358,8 +387,8 @@ def run_validation_pipeline(
             )
         )
 
-        if not run_unreviewed_shapes:
-            findings.append(
+        if not self.run_unreviewed_shapes:
+            done.findings.append(
                 build_needs_review_finding(
                     triaged,
                     "Generated SHACL passed Technical Gate and is not verified yet, so it was not run.",
@@ -367,7 +396,7 @@ def run_validation_pipeline(
                     cache_status="miss",
                 )
             )
-            rule_logs.append(
+            done.logs.append(
                 {
                     "ruleId": triaged.ruleId,
                     "triage": "shacl_candidate",
@@ -380,14 +409,14 @@ def run_validation_pipeline(
                     "outputTokens": gen.outputTokens,
                 }
             )
-            continue
+            return done
 
-        _emit(f"Rule {rule_idx}/{total_rules} ({triaged.ruleId}): comparing the shape with the rule…")
-        stored = _checked(stored, bundle, twin_graph, active_cache, active_generator, checks)
-        rule_findings = _run_shape(stored, triaged.rawRule, twin_graph, active_cache, "miss", checks)
-        rejected = _discard_failed_shape(active_cache, stored, rule_findings) is not None
-        findings.extend(rule_findings)
-        rule_logs.append(
+        say("comparing the shape with the rule…")
+        stored = _checked(stored, bundle, self.twin, self.cache, self.generator, checks)
+        rule_findings = _run_shape(stored, triaged.rawRule, self.twin, self.cache, "miss", checks)
+        rejected = _discard_failed_shape(self.cache, stored, rule_findings) is not None
+        done.findings.extend(rule_findings)
+        done.logs.append(
             {
                 "ruleId": triaged.ruleId,
                 "triage": "shacl_candidate",
@@ -405,15 +434,79 @@ def run_validation_pipeline(
                 **checks,
             }
         )
+        return done
+
+
+def _check_all(checker: _RuleChecker, rules: list[TriagedRule], workers: int, should_cancel: Callable[[], bool] | None) -> list[_Checked]:
+    """The results in the order of the rules. Raises `ValidationCancelled` as soon as the user stops the run: the threads end by themselves, and nobody waits
+    for the answer to a request that is already on its way."""
+    stop = threading.Event()
+    pool = ThreadPoolExecutor(max_workers=max(1, workers), thread_name_prefix="shacl-rule")
+    try:
+        with stop_when(stop.is_set):
+            futures: list[Future[_Checked]] = [pool.submit(copy_context().run, checker.check, rule) for rule in rules]
+        waiting: set[Future[_Checked]] = set(futures)
+        while waiting:
+            if should_cancel is not None and should_cancel():
+                raise ValidationCancelled("Validation cancelled by user.")
+            finished, waiting = wait(waiting, timeout=_POLL_S, return_when=FIRST_COMPLETED)
+        return [f.result() for f in futures]
+    finally:
+        stop.set()
+        pool.shutdown(wait=False, cancel_futures=True)
+        close_idle_workers()
+
+
+def run_validation_pipeline(
+    twin_source: Graph | Path | str | bytes,
+    rules_source: Path | str | dict[str, Any] | list[dict[str, Any]],
+    *,
+    twin_name: str | None = None,
+    rule_source_name: str = "rules.json",
+    cache: ShapeCacheBackend | None = None,
+    generator: ShaclGenerator | None = None,
+    evaluator: RuleEvaluator | None = None,
+    run_unreviewed_shapes: bool = True,
+    regenerate: bool = False,
+    top_k: int = 3,
+    workers: int = 1,
+    output_dir: Path | None = None,
+    on_progress: Callable[[str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+) -> ValidationReport:
+    """Execute the full 08C validation pipeline and optionally persist logs, shapes, and report.
+
+    `regenerate`: write new shapes instead of using cached unverified ones. An approved shape is still used.
+    `workers`: how many rules are checked at the same time. The `generator`, the `evaluator` and the `cache` are then used by several threads."""
+    active_cache = cache if cache is not None else InMemoryShapeCache()
+    active_generator = generator if generator is not None else UnconfiguredShaclGenerator()
+
+    def _emit(msg: str) -> None:
+        if on_progress is not None:
+            on_progress(msg)
+
+    resolved_twin_name = twin_name or (twin_source.name if isinstance(twin_source, Path) else "twin.ttl")
+    _emit("Reading the Digital Twin…")
+    twin_graph, twin_index = index_twin(twin_source, twin_name=resolved_twin_name)
+    twin_graph = with_exact_numbers(twin_graph)
+    raw_rules = load_rule_json(rules_source)
+    triaged_list = triage_rules(raw_rules)
+
+    checker = _RuleChecker(twin=twin_graph, twin_index=twin_index, cache=active_cache, generator=active_generator, evaluator=evaluator,
+                           run_unreviewed_shapes=run_unreviewed_shapes, regenerate=regenerate, top_k=top_k, total=len(triaged_list), report_progress=_emit)
+    if should_cancel is not None and should_cancel():
+        raise ValidationCancelled("Validation cancelled by user.")
+    checked = _check_all(checker, triaged_list, workers, should_cancel)
 
     report = build_validation_report(
         twin_name=resolved_twin_name,
         rule_source_name=rule_source_name,
-        findings=findings,
+        findings=[f for done in checked for f in done.findings],
         total_rules=len(triaged_list),
-        cache_hits=cache_hits,
-        llm_generated=llm_generated,
+        cache_hits=sum(done.cache_hit for done in checked),
+        llm_generated=sum(done.shape is not None for done in checked),
     )
     if output_dir is not None:
-        _write_run_artifacts(output_dir, twin_index, report, rule_logs, generated_shapes)
+        shapes = {rule.ruleId: done.shape for rule, done in zip(triaged_list, checked) if done.shape is not None}
+        _write_run_artifacts(output_dir, twin_index, report, [entry for done in checked for entry in done.logs], shapes)
     return report

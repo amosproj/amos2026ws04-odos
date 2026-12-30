@@ -2,6 +2,8 @@
 own rules or an uploaded file were checked. No language model is configured, so no shape is generated and nothing is sent."""
 
 import json
+import threading
+import time
 from unittest.mock import patch
 
 import pytest
@@ -24,7 +26,7 @@ RULES = [{"schemaVersion": "2.0", "id": "r-1", "source": {"documentId": "d", "ci
 def client(monkeypatch):
     for name in ("ODOS_DATABASE_ENABLED", "ODOS_STORAGE_DIR"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(odos.api, "_build_validation_engines", lambda: (odos.api.UnconfiguredShaclGenerator(), None))
+    monkeypatch.setattr(odos.api, "_build_validation_engines", lambda regenerate=False: (odos.api.UnconfiguredShaclGenerator(), None))
     with patch("odos.api.run_pipeline", side_effect=fake_pipeline()), TestClient(app) as test_client:
         yield test_client
 
@@ -59,6 +61,65 @@ def test_a_run_and_its_saved_report_name_their_document_and_rules(client):
     listed = {r["validationId"]: (r["jobId"], r["rulesUploaded"]) for r in client.get("/api/validation/reports").json()}
     assert listed == expected
     assert uploaded["ruleSourceName"] == "own.rules.json"  # with a file, the document's own rules are not read
+
+
+class _Slow:
+    """A generator that waits for `go`, as for an answer of the model."""
+
+    version = "slow"
+
+    def __init__(self):
+        self.asked, self.go = threading.Event(), threading.Event()
+
+    def generate(self, bundle, twin):
+        self.asked.set()
+        self.go.wait(60)
+        return odos.api.UnconfiguredShaclGenerator().generate(bundle, twin)
+
+
+def _start(client, **data) -> str:
+    return client.post("/api/validation/run", files={"twin_file": ("twin.json", TWIN), "rule_file": ("own.rules.json", json.dumps(RULES))},
+                       data=data).json()["validationId"]
+
+
+def test_a_cancelled_run_ends_without_waiting_for_the_model(client, monkeypatch):
+    slow = _Slow()
+    monkeypatch.setattr(odos.api, "_build_validation_engines", lambda regenerate=False: (slow, None))
+    run_id = _start(client)
+    assert slow.asked.wait(30)
+    assert client.get(f"/api/validation/{run_id}").json()["progress"].startswith("0 of 1 rules checked")
+    started = time.monotonic()
+    assert client.post(f"/api/validation/{run_id}/cancel").json()["cancelRequested"]
+    odos.api._validation_executor.submit(lambda: None).result(timeout=30)
+    assert time.monotonic() - started < 5
+    assert client.get(f"/api/validation/{run_id}").json()["status"] == "cancelled"
+    slow.go.set()
+    assert client.get("/api/validation/reports").json() == []
+
+
+def test_the_server_stops_and_starts_again_during_a_run(monkeypatch):
+    for name in ("ODOS_DATABASE_ENABLED", "ODOS_STORAGE_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    slow = _Slow()
+    monkeypatch.setattr(odos.api, "_build_validation_engines", lambda regenerate=False: (slow, None))
+    with TestClient(app) as first:
+        run_id = _start(first)
+        assert slow.asked.wait(30)
+        started = time.monotonic()
+    assert time.monotonic() - started < 5
+    slow.go.set()
+    with TestClient(app) as second:
+        assert second.get(f"/api/validation/{run_id}").json()["status"] == "cancelled"
+        _run(second, rule_file=RULES)
+
+
+def test_a_validation_does_not_wait_as_long_for_an_answer_as_an_extraction(monkeypatch):
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "not-a-key")
+    monkeypatch.delenv("ODOS_BEDROCK_READ_TIMEOUT_SECONDS", raising=False)
+    client_of = lambda: odos.api._build_validation_engines()[0]._client  # noqa: E731
+    assert client_of().config.read_timeout == odos.api.VALIDATION_READ_TIMEOUT_SECONDS
+    monkeypatch.setenv("ODOS_BEDROCK_READ_TIMEOUT_SECONDS", "900")
+    assert client_of().config.read_timeout == 900
 
 
 def test_a_report_saved_before_this_was_recorded_is_still_listed(client):

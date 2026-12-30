@@ -571,7 +571,9 @@ def test_a_contradiction_found_on_a_later_twin_is_remembered() -> None:
     cache._shapes[stored.shapeId] = stored.model_copy(update={"shaclTurtle": shape(WRONG["operator"])})  # a mistake no test had found
     exact = LOW.replace("800", "900")
     assert {f.status for f in pipeline(client, cache, exact).findings} == {"needs_data"}
-    assert not cache._shapes[stored.shapeId].verified and len(twin)
+    remembered = cache._shapes[stored.shapeId]
+    assert not remembered.verified and len(twin)
+    assert remembered.evidence and remembered.evidence.reasons == ["The shape contradicted the rule on a twin it was run on, so it is not used for verdicts."]
     assert {f.status for f in pipeline(client, cache).findings} == {"needs_data"}
 
 
