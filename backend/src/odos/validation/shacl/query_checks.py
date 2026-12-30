@@ -5,7 +5,8 @@ A `FILTER` sees only what its own group binds. In
     $this ex:drop ?drop . { FILTER(?drop <= 12) ... } UNION { FILTER(?drop > 12) ... }
 
 both filters end in an error, no object is ever reported, and nothing in the result shows why. The model that wrote the query
-does not find such a mistake from "no violation" either, so it is named here.
+does not find such a mistake from "no violation" either, so it is named here. The same holds for a query that names only some of the
+classes that the shape targets: objects of the others are never reported.
 """
 
 from __future__ import annotations
@@ -74,6 +75,57 @@ def _unbound(node: Any, outer: set[Any]) -> Iterator[Variable]:
         yield from _unbound(value, here if key == "expr" else outer)
 
 
+def _types_of_this(node: Any) -> Iterator[URIRef]:
+    """The classes that a pattern asks `$this` to have, in any of its branches."""
+    if isinstance(node, CompValue):
+        if node.name == "BGP":
+            yield from (o for s, p, o in node.triples if s == _THIS and p == RDF.type and isinstance(o, URIRef))
+        for key in ("p", "p1") if node.name in ("Minus", "LeftJoin") else ("p", "p1", "p2"):
+            yield from _types_of_this(node.get(key))
+
+
+def _admits(node: Any, cls: URIRef) -> bool:
+    """Can the pattern match an object that has this class only? What it asks for beside the class does not count."""
+    if not isinstance(node, CompValue):
+        return True
+    if node.name == "BGP":
+        return all(o == cls for s, p, o in node.triples if s == _THIS and p == RDF.type and isinstance(o, URIRef))
+    if node.name == "Union":
+        return _admits(node.p1, cls) or _admits(node.p2, cls)
+    return all(_admits(node.get(key), cls) for key in (("p", "p1") if node.name in ("Minus", "LeftJoin") else ("p", "p1", "p2")))
+
+
+def _targeted(shape_graph: Graph, shape: Any, prefixes: dict[str, Any]) -> set[URIRef]:
+    found = {o for o in shape_graph.objects(shape, SH.targetClass) if isinstance(o, URIRef)}
+    for target in shape_graph.objects(shape, SH.target):
+        for select in shape_graph.objects(target, SH.select):
+            try:
+                found |= set(_types_of_this(prepareQuery(str(select).replace("$", "?"), initNs=prefixes).algebra))
+            except Exception:  # reported by the checks that run the query
+                continue
+    return found
+
+
+def _classes_left_out(shape_graph: Graph, prefixes: dict[str, Any]) -> list[str]:
+    """Targeted classes whose objects a query can never report because it repeats the classes and forgets some. A class that is no
+    target itself, a general one that the objects have in addition, says nothing."""
+    problems = []
+    for shape, constraint in shape_graph.subject_objects(SH.sparql):
+        targeted = _targeted(shape_graph, shape, prefixes)
+        for select in shape_graph.objects(constraint, SH.select):
+            try:
+                algebra = prepareQuery(str(select).replace("$", "?"), initNs=prefixes).algebra
+            except Exception:
+                continue
+            named = set(_types_of_this(algebra))
+            left_out = sorted(c for c in targeted if not _admits(algebra, c)) if named <= targeted else []
+            if left_out:
+                problems.append(
+                    f"SPARQL: the shape targets {', '.join(f'<{c}>' for c in left_out)}, but the query asks $this for another class, so these objects are "
+                    "never reported. The target alone decides which objects are checked: leave the class of $this out of the query.")
+    return problems
+
+
 def query_mistakes(shape_graph: Graph) -> list[str]:
     """What is wrong in the queries of a shapes graph, in words that say how to repair it."""
     problems: list[str] = []
@@ -89,7 +141,7 @@ def query_mistakes(shape_graph: Graph) -> list[str]:
                 f"SPARQL: {', '.join(names)} is read in a FILTER or BIND, but the group in curly brackets around it does not bind it, so "
                 "the comparison always fails and no object is ever reported. Values bound outside of the brackets are not visible "
                 "inside: repeat the triple patterns in every branch of a UNION, or use one FILTER with || instead of the UNION.")
-    return problems
+    return problems + _classes_left_out(shape_graph, prefixes)
 
 
 def _properties(path: Any) -> Iterator[URIRef]:

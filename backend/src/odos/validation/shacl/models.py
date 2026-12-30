@@ -20,6 +20,8 @@ class ShapeEvidence(BaseModel):
 
     examples: list[dict[str, Any]] = Field(default_factory=list)  # written from the text of the rule
     objections: list[str] = Field(default_factory=list)  # examples in which the shape sees a violation and the text none, or the reverse
+    disputed: list[int] = Field(default_factory=list)  # the numbers of these examples
+    conditions: dict[str, str] = Field(default_factory=dict)  # what the shape notes as not recorded, but does not leave a violation open
     checked: bool = False  # False: the check has not been possible yet (for example no quota) and is tried again
     verified: bool = False
     reasons: list[str] = Field(default_factory=list)
@@ -99,6 +101,7 @@ class GeneratedShapeResult(BaseModel):
     error: str | None = None
     examples: list[dict[str, Any]] = Field(default_factory=list)  # the independent examples, for the check of the shape
     objections: list[str] = Field(default_factory=list)  # `shape_examples.opposites`
+    disputed: list[int] = Field(default_factory=list)
     refusalFinal: bool = True
     """Whether "the twin cannot answer this rule" may be kept for later runs. False if it came after a failed or a usable shape, or although
     the model itself had found the data."""

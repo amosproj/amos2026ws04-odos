@@ -409,6 +409,25 @@ def test_correct_queries_are_not_refused(case: str) -> None:
     assert query_mistakes(Graph().parse(data=shape(BOUND[case]), format="turtle")) == []
 
 
+PER_CLASS = """PREFIX ex: <http://example.org/> SELECT $this WHERE { %s }"""
+
+
+@pytest.mark.parametrize(("query", "left_out"), [
+    ("{ $this a ex:Tank } UNION { $this a ex:Pump } $this ex:h ?h FILTER(?h < 1)", "Pipe"), ("$this a ex:Tank ; ex:h ?h FILTER(?h < 1)", "Pipe"),
+    ("$this ex:h ?h FILTER(?h < 1)", None), ("{ $this a ex:Tank } UNION { $this a ex:Pump } UNION { $this a ex:Pipe } $this ex:h 1", None),
+    ("$this a ex:Machine ; ex:h 1", None), ("{ $this a ex:Tank ; ex:h 1 } UNION { $this ex:h 2 }", None),  # a general class; another way in
+    ("$this ex:h 1 FILTER NOT EXISTS { $this a ex:Tank }", None), ("$this ex:h 1 OPTIONAL { $this a ex:Tank ; ex:marked ?m }", None)])
+@pytest.mark.parametrize("target", [
+    "sh:targetClass ex:Tank, ex:Pump, ex:Pipe", """sh:target [ a sh:SPARQLTarget ; sh:select \"\"\"PREFIX ex: <http://example.org/>
+    SELECT ?this WHERE { { ?this a ex:Tank } UNION { ?this a ex:Pump } UNION { ?this a ex:Pipe } }\"\"\" ]"""])
+def test_a_query_that_forgets_a_targeted_class_is_named(target: str, query: str, left_out: str | None) -> None:
+    other = f'ex:Other a sh:NodeShape ; sh:targetClass ex:Room ; sh:sparql [ sh:select """{PER_CLASS % "$this a ex:Room"}""" ] .'  # has a target of its own
+    turtle = f"""@prefix ex: <http://example.org/> . @prefix sh: <http://www.w3.org/ns/shacl#> .
+        ex:S a sh:NodeShape ; {target} ; sh:sparql [ sh:select \"\"\"{PER_CLASS % query}\"\"\" ] . {other}"""
+    found = query_mistakes(Graph().parse(data=turtle, format="turtle"))
+    assert (len(found) == 1 and left_out in found[0]) if left_out else found == []
+
+
 @pytest.mark.parametrize("query", [
     "$this ex:marked false", "FILTER NOT EXISTS { $this ex:part ex:p }", "$this ex:h ?h FILTER((?h * (1 + 1)) < 2)"])
 def test_the_gate_accepts_a_correct_shape_on_a_twin_without_violations(query: str) -> None:
