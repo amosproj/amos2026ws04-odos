@@ -89,9 +89,9 @@
    "findings": [
     {
      "category": "source_mismatch",
-     "code": "source_value_missing",
-     "message": "the cited wording states '900 mm', which no logic of the rule contains",
-     "path": "",
+     "code": "description_only",
+     "message": "'900 mm' is stated in the rule's text but in none of its logic",
+     "path": "/text",
      "element": "doc/par-1/abs-2"
     },
     {
@@ -107,9 +107,9 @@
     {
      "concern": "potential_issue",
      "category": "source_mismatch",
-     "code": "source_value_missing",
-     "message": "the cited wording states '900 mm', which no logic of the rule contains",
-     "path": "",
+     "code": "description_only",
+     "message": "'900 mm' is stated in the rule's text but in none of its logic",
+     "path": "/text",
      "element": "doc/par-1/abs-2"
     },
     {
