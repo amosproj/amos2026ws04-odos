@@ -218,10 +218,8 @@ A new property leads to new requests, a changed value does not. On 8 changed twi
   A changed short text (a status, a note) makes a shape stale as well, because it cannot be told apart from a unit.
 - Only literals count as missing values, see [shacl-safety-baseline.md](shacl-safety-baseline.md#known-limits).
 - **Cost and time**: about 1.5 to 1.9 times the cost of develop and twice the time per rule, on the short new rules four times.
-  Rules are still generated one after the other. The questions about contradictions add requests, mostly for rules that rest on a missing part.
-- The time limit covers the gate and the examples, not the final run of a shape on the twin.
+  Several rules are generated at the same time, see [shacl-performance.md](shacl-performance.md). The questions about contradictions add requests, mostly for rules that rest on a missing part.
 - The selection of classes for very large twins is tested only with a stand-in for the model. No existing twin is that large.
-- The application keeps shapes in memory: a restart forgets them.
 - 55 checkable rules are a small sample, and the expected outcomes were written by the author of the evaluation, not by an expert of the domain.
 
 The evaluation (cases, runner, answers) is kept outside the repository, because it contains extracts of the development

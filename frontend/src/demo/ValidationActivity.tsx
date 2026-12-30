@@ -20,7 +20,7 @@ function RunProgress({ job }: { job: ValidationJob }) {
   const counted = typeof done === "number" && !!total;
   return (
     <div className="run-progress">
-      <p className="run-progress-text" role="status">{job.stopping ? "Stopping after the current rule…" : job.progress.text}</p>
+      <p className="run-progress-text" role="status">{job.stopping ? "Stopping…" : job.progress.text}</p>
       <div className={`run-bar${counted ? "" : " indeterminate"}`} role="progressbar" aria-label={`Progress of the ${ENGINE_NAME[job.engine]} validation`}
            aria-valuemin={counted ? 0 : undefined} aria-valuemax={counted ? total : undefined} aria-valuenow={counted ? done : undefined}>
         <span style={counted ? { width: `${(done / total) * 100}%` } : undefined} />

@@ -28,12 +28,12 @@ from pyshacl.shapes_graph import ShapesGraph
 from rdflib import BNode, Graph, Literal, RDF, URIRef
 from rdflib.collection import Collection
 from rdflib.paths import AlternativePath, Path, SequencePath
-from rdflib.plugins.sparql import prepareQuery
 
 from odos.validation.shacl.completeness import (
     _THIS, TIME_LIMIT_S, _Clock, _copy, _everything, _label, _OutOfTime, _property_shapes_within, _Query, lacking_value, link_properties,
 )
 from odos.validation.shacl.shape_safety import SH
+from odos.validation.shacl.sparql_semantics import prepare_query
 
 _EXTREMES = (Decimal(0), Decimal(10) ** 12)
 _MONOTONE = {"Aggregate_Sum", "Aggregate_Avg", "Aggregate_Min", "Aggregate_Max", "Aggregate_Sample"}
@@ -169,7 +169,7 @@ class _Violations(_Query):
 def _classes_only(query: str) -> set[Any] | None:
     """The classes of `$this` that the query names, if it asks for nothing else. With a filter or another variable
     it may ask whether some other object exists."""
-    nodes = list(_everything(prepareQuery(query.replace("$", "?")).algebra))
+    nodes = list(_everything(prepare_query(query.replace("$", "?")).algebra))
     triples = [t for n in nodes if n.name == "BGP" for t in n.triples]
     if any(n.name == "Filter" or "EXISTS" in n.name for n in nodes):
         return None

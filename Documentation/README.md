@@ -20,6 +20,7 @@ Documentation for the simplified live PDF-processing prototype. Start with the a
 | [bedrock-rule-extraction.md](bedrock-rule-extraction.md) | LLM rule extraction: Legal JSON 2.0 → Amazon Bedrock (Claude Sonnet 4.6) → Rule JSON 3.0; configuration, parts and context, answer reading, API, CLI, Docker |
 | [validation-backend-design.md](validation-backend-design.md) | The SHACL validation backend and its design |
 | [shacl-semantic-verification.md](shacl-semantic-verification.md) | When a SHACL result is a verdict: how a generated shape is compared with the logic of its rule, measurements, limitations |
+| [shacl-performance.md](shacl-performance.md) | How long a SHACL validation takes and what it costs: parallel rules, processes and time limits, cancellation, stored shapes, errors, measurements |
 | [shacl-generation-quality.md](shacl-generation-quality.md) | How SHACL shapes are generated, and how good they are |
 | [shacl-safety-baseline.md](shacl-safety-baseline.md) | What a SHACL result may claim, saved reports, refused shapes |
 | [ci.md](ci.md) | CI jobs and quality gates: PostgreSQL integration tests, Rule JSON contract, browser tests, secret scan, type check, coverage thresholds, no paid Bedrock requests |

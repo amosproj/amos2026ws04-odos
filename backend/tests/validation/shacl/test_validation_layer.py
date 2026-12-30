@@ -178,6 +178,7 @@ class _SequenceConverseClient:
         temperature: float | None = None,
         history: list[tuple[str, str]] | None = None,
         cache_until: int | None = None,
+        cache_history: bool = False,
     ) -> _FakeResponse:
         self.calls.append({"user": user, "history_len": len(history or [])})
         return _FakeResponse(text=self._responses.pop(0))

@@ -56,6 +56,7 @@ import urllib.parse
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -80,15 +81,17 @@ from odos.pipeline import Outcome, run_pipeline
 from odos import rule_extraction_jobs as rx
 from odos import rule_reviews as rv
 from odos import legal_structure_reviews as lsr
-from odos.llm.bedrock import BedrockClient, load_bedrock_env
+from odos.llm.bedrock import BedrockClient, BedrockConfig, load_bedrock_env
 from odos.validation import workspace as vw
 from odos.validation.ruml.router import create_router as create_ruml_router
 from odos.validation.ruml.service import RumlInputError
 from odos.validation.shacl.llm_evaluator import BedrockRuleEvaluator
+from odos.validation.shacl.isolated import close_idle_workers
+from odos.validation.shacl.model_requests import AnswerMemory, ModelRequests
 from odos.validation.shacl.pipeline import ValidationCancelled, run_validation_pipeline
 from odos.validation.shacl.saved_reports import withhold_unverified_envelope, withhold_unverified_objects
 from odos.validation.shacl.shacl_generator import BedrockShaclGenerator, ShaclGenerator, UnconfiguredShaclGenerator
-from odos.validation.shacl.shape_cache import InMemoryShapeCache
+from odos.validation.shacl.shape_cache import FallbackShapeCache, InMemoryShapeCache, PostgresShapeCache, ShapeCacheBackend, ensure_shape_cache
 from odos.validation.shared.twin_explorer import build_twin_explorer_snapshot
 from odos.validation.shared.twin_indexer import index_twin
 from odos.validation.twin_mapping.router import create_router as create_twin_mapping_router
@@ -222,19 +225,26 @@ def max_queued_documents() -> int:
     return _setting("MAX_QUEUED_DOCUMENTS", 50, 1000)
 
 
+def validation_workers() -> int:
+    """How many rules of a SHACL validation are checked at the same time: ODOS_VALIDATION_WORKERS, default 4, at most 8. More of them
+    finish a run sooner and cost the same, but reach the request limits of the Bedrock account earlier."""
+    return _setting("ODOS_VALIDATION_WORKERS", 4, 8)
+
+
 _executor = ThreadPoolExecutor(max_workers=1)
 _slots = ProcessingSlots(Path(), 1)
 _rule_executor = ThreadPoolExecutor(max_workers=1)  # paid Bedrock calls: one at a time, never alongside each other
-_validation_executor = ThreadPoolExecutor(max_workers=1)
+_validation_executor = ThreadPoolExecutor(max_workers=1)  # one run at a time; its rules are checked side by side (`validation_workers`)
 _validation_runs: dict[str, ValidationRun] = {}
-_validation_cache = InMemoryShapeCache()
+_validation_cache: ShapeCacheBackend = InMemoryShapeCache()  # the database with database persistence, see `lifespan`
+_validation_answers = AnswerMemory()
 _rule_run_ids: dict[str, str] = {}  # job_id -> active runId; used by should_stop to detect superseded runs
 _doc_futures: dict[str, Future] = {}  # job_id -> document processing future, in queue order; cancels queued jobs at once
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    global _storage, _executor, _rule_executor, _slots
+    global _storage, _executor, _rule_executor, _validation_executor, _validation_cache, _slots
     configured = os.environ.get("ODOS_STORAGE_DIR")
 
     if _persistent() and not configured:
@@ -249,6 +259,13 @@ async def lifespan(_app: FastAPI):
     _executor = ThreadPoolExecutor(max_workers=max_concurrent_documents())
     _slots = ProcessingSlots(_storage / ".processing-slots", max_concurrent_documents())
     _rule_executor = ThreadPoolExecutor(max_workers=1)
+    _validation_executor = ThreadPoolExecutor(max_workers=1)
+    _validation_cache = FallbackShapeCache(PostgresShapeCache(), _storage / "shape_cache_waiting.json") if _persistent() else InMemoryShapeCache()
+    if _persistent():
+        try:
+            ensure_shape_cache()
+        except Exception:  # best effort: without the table, the shapes live as long as the server
+            log.exception("could not prepare the shape cache; apply backend/db/004_shape_cache.sql and 006_shape_evidence.sql")
 
     with _lock:
         _jobs.clear()
@@ -271,6 +288,11 @@ async def lifespan(_app: FastAPI):
     finally:
         # queued jobs are cancelled here (with the database they stay queued and are resumed at the next start); with
         # the database the running job is awaited so that its result is stored
+        with _lock:  # a validation is not resumed, but the shapes it has written and paid for are in the cache
+            for run in _validation_runs.values():
+                run.cancelRequested = run.cancelRequested or run.status in ("queued", "processing")
+        _validation_executor.shutdown(wait=True, cancel_futures=True)  # takes a moment only: a run stops without waiting for the model
+        close_idle_workers()
         _executor.shutdown(wait=_persistent(), cancel_futures=True)
         _rule_executor.shutdown(wait=_persistent(), cancel_futures=True)
 
@@ -962,12 +984,20 @@ def get_approved_rules(job_id: str, download: bool = False,
     return JSONResponse(body, headers=headers)
 
 
-def _build_validation_engines() -> tuple[ShaclGenerator, BedrockRuleEvaluator | None]:
+VALIDATION_READ_TIMEOUT_SECONDS = 200.0
+"""The answers of a validation have at most 5,000 tokens, which take 200 s at a slow 25 tokens per second. The general limit is made for the extraction
+of rules (32,000 tokens): a connection that hangs would hold up a rule for more than an hour with it."""
+
+
+def _build_validation_engines(regenerate: bool = False) -> tuple[ShaclGenerator, BedrockRuleEvaluator | None, ModelRequests | None]:
     env = load_bedrock_env()
     if "AWS_BEARER_TOKEN_BEDROCK" in env.present or os.environ.get("AWS_BEARER_TOKEN_BEDROCK"):
-        client = BedrockClient()
-        return BedrockShaclGenerator(client), BedrockRuleEvaluator(client)
-    return UnconfiguredShaclGenerator(), None
+        config = BedrockConfig.from_env()
+        if not (os.environ.get("ODOS_BEDROCK_READ_TIMEOUT_SECONDS") or "").strip():
+            config = replace(config, read_timeout=min(config.read_timeout, VALIDATION_READ_TIMEOUT_SECONDS))
+        client = ModelRequests(BedrockClient(config), _validation_answers, reuse=not regenerate)
+        return BedrockShaclGenerator(client), BedrockRuleEvaluator(client), client
+    return UnconfiguredShaclGenerator(), None, None
 
 
 def _run_validation_job(
@@ -994,7 +1024,7 @@ def _run_validation_job(
             return run.cancelRequested
 
     try:
-        generator, evaluator = _build_validation_engines()
+        generator, evaluator, requests = _build_validation_engines(regenerate)
         report = run_validation_pipeline(
             twin_bytes,
             rules_payload,
@@ -1005,9 +1035,12 @@ def _run_validation_job(
             evaluator=evaluator,
             run_unreviewed_shapes=True,
             regenerate=regenerate,
+            workers=validation_workers(),
             on_progress=_on_progress,
             should_cancel=_should_cancel,
         )
+        if requests is not None:
+            requests.completed()
         report_dict = report.model_dump(by_alias=True)
         _save_validation_report(run, report_dict, twin_bytes)
         with _lock:

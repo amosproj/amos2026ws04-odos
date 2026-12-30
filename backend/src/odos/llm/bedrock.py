@@ -18,7 +18,8 @@ connection where the operating system sends keep-alive packets early enough.
 
 Prompt caching: a request that names how much of its system prompt other requests share (``cache_until``) marks that part
 and the whole system prompt with a cache point. AWS then bills a repeated prefix at its cache-read price for five minutes
-and does not count it towards the token quotas. The text the model reads is the same with and without it. A model or
+and does not count it towards the token quotas. With ``cache_history``, the conversation so far is marked as well, for a next
+turn that repeats it. The text the model reads is the same with and without it. A model or
 region that refuses cache points is asked again without them, and the client sends none from then on;
 ``ODOS_BEDROCK_PROMPT_CACHE=off`` turns them off.
 """
@@ -28,6 +29,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import threading
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -288,13 +290,15 @@ class BedrockClient:
         self.config = config or BedrockConfig.from_env(environ)
         self._environ = os.environ if environ is None else environ
         self._client = client
+        self._creating = threading.Lock()  # boto3 clients can be shared by threads, but not created by several at once
         self._prompt_cache = self.config.prompt_cache  # off once the model has refused a cache point
 
     @property
     def client(self) -> Any:
-        if self._client is None:
-            self._client = self._create_client()
-        return self._client
+        with self._creating:
+            if self._client is None:
+                self._client = self._create_client()
+            return self._client
 
     def _create_client(self) -> Any:
         if not (self._environ.get(API_KEY_ENV) or "").strip():
@@ -313,18 +317,22 @@ class BedrockClient:
         return boto3.client(SERVICE, config=boto_config)
 
     def converse(self, system: str, user: str, *, max_tokens: int | None = None, temperature: float | None = None,
-                 history: list[tuple[str, str]] | None = None, cache_until: int | None = None) -> BedrockResponse:
+                 history: list[tuple[str, str]] | None = None, cache_until: int | None = None, cache_history: bool = False) -> BedrockResponse:
         """One request: `history` are earlier (role, text) turns before the user message `user` (roles alternate,
         starting with "user"). `cache_until`: how many characters of `system` other requests share (see the module
-        text; None: nothing is cached). Raises `BedrockError` (never a boto exception)."""
+        text; None: nothing is cached). `cache_history`: a next request will continue this conversation. Raises
+        `BedrockError` (never a boto exception)."""
         cfg = self.config
-        messages = [{"role": role, "content": [{"text": text}]} for role, text in history or []]
         cached = self._prompt_cache and cache_until is not None
+        messages: list[dict[str, Any]] = [{"role": role, "content": [{"text": text}]} for role, text in [*(history or []), ("user", user)]]
+        if cached and cache_history:  # the last turn is written, the one before it is read: with the system prompt at most four points
+            for message in [m for m in messages if m["role"] == "user"][-2:]:
+                message["content"].append(_CACHE_POINT)
         request = {
             "modelId": cfg.model_id,
             "system": [block for text in (system[:cache_until], system[cache_until:]) if text.strip()
                        for block in ({"text": text}, _CACHE_POINT)] if cached else [{"text": system}],
-            "messages": [*messages, {"role": "user", "content": [{"text": user}]}],
+            "messages": messages,
             "inferenceConfig": {
                 "maxTokens": max_tokens or cfg.max_tokens,
                 "temperature": cfg.temperature if temperature is None else temperature,

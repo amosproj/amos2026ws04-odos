@@ -14,7 +14,7 @@ import pytest
 from rdflib import RDF, Graph
 
 from odos.validation import load_twin_graph, run_validation_pipeline
-from odos.validation.shacl import missing_values, shacl_generator, shape_examples
+from odos.validation.shacl import missing_values, shape_examples, shape_run
 from odos.validation.shacl.completeness import _OutOfTime
 from odos.validation.shacl.isolated import run_isolated
 from odos.validation.shacl.models import CachedShape, GeneratedShapeResult, ShapeEvidence
@@ -446,7 +446,7 @@ def test_an_endless_query_is_stopped_also_on_a_small_twin() -> None:
 
 def test_an_error_in_the_other_process_is_reported() -> None:
     with pytest.raises(RuntimeError, match="KeyError"):
-        run_isolated(shacl_generator._dry_run, {}, 20)
+        run_isolated(shape_run._run, {}, 20)
 
 
 # ── independent examples ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -553,8 +553,9 @@ class Client:
         self.answers, self.requests = list(answers), []
 
     def converse(self, system: str, user: str, *, max_tokens: int | None = None, temperature: float | None = None,
-                 history: list[tuple[str, str]] | None = None, cache_until: int | None = None) -> Any:
-        self.requests.append(SimpleNamespace(system=system, user=user, history=history, cache_until=cache_until))
+                 history: list[tuple[str, str]] | None = None, cache_until: int | None = None,
+                 cache_history: bool = False) -> Any:
+        self.requests.append(SimpleNamespace(system=system, user=user, history=history, cache_until=cache_until, cache_history=cache_history))
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -743,9 +744,24 @@ def test_a_shape_that_reads_nothing_about_a_class_is_questioned_once() -> None:
     assert "http://example.org/Tank" in client.requests[1].user
 
 
-@pytest.mark.parametrize("answer", [RuntimeError("no connection"), "no JSON", {"examples": []}])
+@pytest.mark.parametrize("answer", ["no JSON", {"examples": []}])
 def test_a_shape_is_usable_without_examples(answer: Any) -> None:
     assert generate(Client(answered(RIGHT), answer)).success
+
+
+def test_only_a_conversation_that_goes_on_is_kept_in_the_prompt_cache() -> None:
+    client = Client(answered(WRONG), {"examples": [AT_LIMIT]}, answered(RIGHT), {"decisions": decision("yes")})
+    generate(client)
+    assert client.requests and all(r.cache_history or r.history is None for r in client.requests)
+    assert client.requests[0].cache_history
+
+
+def test_a_shape_whose_examples_could_not_be_asked_for_is_not_kept() -> None:
+    """The examples are its independent check. Once cached, it would be used without them in all later runs."""
+    cache = InMemoryShapeCache()
+    report = run_validation_pipeline((PREFIXES + "ex:t a ex:Tank ; ex:h 3.0 .").encode(), [RULE], cache=cache,
+                                     generator=BedrockShaclGenerator(Client(answered(RIGHT), RuntimeError("no connection"))))
+    assert "LLM call failed: no connection" in report.findings[0].explanation and not cache._shapes
 
 
 def test_examples_never_verify_a_shape() -> None:

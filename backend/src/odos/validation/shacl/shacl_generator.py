@@ -85,6 +85,7 @@ from odos.validation.shacl.shape_verification import (
 )
 from odos.validation.shacl.sparql_semantics import with_exact_numbers
 from odos.validation.shacl.twin_catalog import TwinCatalog, build_twin_catalog
+from odos.validation.shacl.twin_transfer import as_payload, from_payload
 from odos.validation.shared.models import RuleScoutBundle
 from odos.validation.shared.triage_scout import is_rule_v3
 
@@ -159,18 +160,19 @@ _PROMPTS = (SHACL_SYSTEM_PROMPT, SELECT_SYSTEM_PROMPT, EXAMPLES_SYSTEM_PROMPT, C
             CONDITIONS_SYSTEM_PROMPT, JUDGE_SYSTEM_PROMPT, VERIFIER)
 
 
-def _dry_run(payload: dict[str, str]) -> list[str]:
+def _dry_run(data_graph: Graph, shape_graph: Graph) -> list[str]:
     """The shape on the twin, with the check for missing data, as the executor runs them afterwards. pySHACL returns some
     failures (e.g. an invalid sub-select) instead of raising them."""
-    data_graph = with_exact_numbers(Graph().parse(data=payload["data"], format="nt"))
-    shape_graph = with_exact_numbers(Graph().parse(data=payload["shape"], format="turtle"))
-    _, report, text = pyshacl.validate(
-        data_graph=data_graph, shacl_graph=shape_graph, inference="none", abort_on_first=False, meta_shacl=False, advanced=True)
-    if not isinstance(report, Graph):
-        return [f"Gate 4 (pySHACL runtime dry-run failed): {text}"]
-    check_completeness(data_graph, shape_graph)
-    recheck_violations(data_graph, shape_graph, set(report.objects(None, SH.focusNode)))
-    return []
+    try:
+        _, report, text = pyshacl.validate(
+            data_graph=data_graph, shacl_graph=shape_graph, inference="none", abort_on_first=False, meta_shacl=False, advanced=True)
+        if not isinstance(report, Graph):
+            return [f"Gate 4 (pySHACL runtime dry-run failed): {text}"]
+        check_completeness(data_graph, shape_graph)
+        recheck_violations(data_graph, shape_graph, set(report.objects(None, SH.focusNode)))
+        return []
+    except Exception as exc:
+        return [f"Gate 4 (pySHACL runtime dry-run failed): {type(exc).__name__}: {exc}"]
 
 
 def run_technical_gate(
@@ -179,13 +181,26 @@ def run_technical_gate(
     *,
     dry_run_timeout_s: float = GATE_TIME_LIMIT_S,
 ) -> TechnicalGateResult:
-    """The technical checks before a shape may enter the cache. They say nothing about its meaning."""
+    """The technical checks before a shape may enter the cache, in a process of their own: the query that selects the targets can run forever as well as
+    the one that checks them. They say nothing about its meaning. Raises `Overloaded`, which is no result about the shape."""
+    try:
+        return TechnicalGateResult.model_validate(
+            run_isolated(_gate, {"twin": as_payload(data_graph, prefixes=False), "shape": shacl_turtle}, dry_run_timeout_s))
+    except TimeoutError:
+        problem = (f"Gate 4 (Timeout): pySHACL / SPARQL dry-run exceeded {dry_run_timeout_s:.0f}s "
+                   "(likely unbounded SPARQL Cartesian product). Simplify the SPARQL query or use sh:property.")
+    except RuntimeError as exc:
+        problem = f"Gate 4 (pySHACL runtime dry-run failed): {exc}"
+    return TechnicalGateResult(passed=False, syntaxValid=True, metaShaclValid=True, errors=[problem])
+
+
+def _gate(payload: dict[str, Any]) -> dict[str, Any]:
     errors: list[str] = []
     shape_graph = Graph()
 
     # Gate 1: Turtle syntax parse
     try:
-        shape_graph.parse(data=shacl_turtle, format="turtle")
+        shape_graph.parse(data=payload["shape"], format="turtle")
     except Exception as exc:
         return TechnicalGateResult(
             passed=False,
@@ -194,7 +209,7 @@ def run_technical_gate(
             dryRunValid=False,
             targetCount=0,
             errors=[f"Gate 1 (Turtle syntax error): {exc}"],
-        )
+        ).model_dump()
 
     # Untrusted input: nothing of it is executed (not even its target query) before this check.
     refused = refused_constructs(shape_graph)
@@ -206,9 +221,9 @@ def run_technical_gate(
             dryRunValid=False,
             targetCount=0,
             errors=[f"Refused construct: {problem}" for problem in refused],
-        )
+        ).model_dump()
 
-    data_graph, shape_graph = with_exact_numbers(data_graph), with_exact_numbers(shape_graph)
+    data_graph, shape_graph = from_payload(payload["twin"]), with_exact_numbers(shape_graph)
 
     # Gate 2: W3C Meta-SHACL structural validation
     meta_ok = True
@@ -238,20 +253,11 @@ def run_technical_gate(
 
     errors.extend(query_mistakes(shape_graph))
 
-    # Gate 4: a run on the twin in a process of its own
+    # Gate 4: a run on the twin
     dry_run_ok = False
     if meta_ok and target_count > 0 and not errors:
-        payload = {"data": data_graph.serialize(format="nt"), "shape": shape_graph.serialize(format="turtle")}
-        try:
-            errors.extend(run_isolated(_dry_run, payload, dry_run_timeout_s))
-            dry_run_ok = not errors
-        except TimeoutError:
-            errors.append(
-                f"Gate 4 (Timeout): pySHACL / SPARQL dry-run exceeded {dry_run_timeout_s:.0f}s "
-                "(likely unbounded SPARQL Cartesian product). Simplify the SPARQL query or use sh:property."
-            )
-        except RuntimeError as exc:
-            errors.append(f"Gate 4 (pySHACL runtime dry-run failed): {exc}")
+        errors.extend(_dry_run(data_graph, shape_graph))
+        dry_run_ok = not errors
 
     return TechnicalGateResult(
         passed=meta_ok and target_count > 0 and dry_run_ok and not errors,
@@ -260,7 +266,7 @@ def run_technical_gate(
         dryRunValid=dry_run_ok,
         targetCount=target_count,
         errors=errors,
-    )
+    ).model_dump()
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
@@ -332,6 +338,7 @@ class ConverseClient(Protocol):
         temperature: float | None = None,
         history: list[tuple[str, str]] | None = None,
         cache_until: int | None = None,
+        cache_history: bool = False,
     ) -> Any: ...
 
 
@@ -347,6 +354,10 @@ class ShaclGenerator(Protocol):
     ) -> GeneratedShapeResult: ...
 
 
+class RequestFailed(Exception):
+    """The model gave no answer. That says nothing about the rule or its shape."""
+
+
 class _Conversation:
     """The requests for one rule, with their token counts."""
 
@@ -356,10 +367,14 @@ class _Conversation:
         self.input_tokens = self.output_tokens = 0
 
     def ask(self, system: str, user: str, *, remember: bool = True) -> str:
-        """One request. `remember`: part of the running conversation about the shape, not a question on its own."""
-        response = self._client.converse(
-            system, user, max_tokens=self._max_tokens, temperature=self._temperature,
-            history=(self.history or None) if remember else None, cache_until=len(system))
+        """One request. `remember`: part of the running conversation about the shape, not a question on its own. The next question of a conversation repeats
+        all of it, so it is kept in the prompt cache. Raises `RequestFailed`."""
+        try:
+            response = self._client.converse(
+                system, user, max_tokens=self._max_tokens, temperature=self._temperature,
+                history=(self.history or None) if remember else None, cache_until=len(system), cache_history=remember)
+        except Exception as exc:
+            raise RequestFailed(str(exc)) from exc
         self.input_tokens += int(getattr(response, "input_tokens", 0) or 0)
         self.output_tokens += int(getattr(response, "output_tokens", 0) or 0)
         text = str(getattr(response, "text", ""))
@@ -387,7 +402,7 @@ class BedrockShaclGenerator:
         self._max_tokens = max_tokens
         self._temperature = temperature
         self._use_examples = use_examples
-        self._catalog: tuple[Graph, TwinCatalog] | None = None
+        self._catalog: tuple[Graph, TwinCatalog] | None = None  # replaced as a whole: the rules of a run ask from several threads
         model = getattr(getattr(client, "config", None), "model_id", "")
         self.version = hashlib.sha256("\n".join((*_PROMPTS, str(model), str(use_examples))).encode("utf-8")).hexdigest()[:16]
 
@@ -485,13 +500,19 @@ class BedrockShaclGenerator:
                         continue
                     if examples is None:
                         writer = _Conversation(self._client, self._max_tokens, self._temperature)
-                        examples, also_open = self._examples(catalog_text, rule, writer, logs)
-                        if examples and doubtful(examples, run_examples(turtle, examples, catalog, data_graph)):
-                            logs.append({"stage": "examples_rechecked"})
-                            again = self._decided_again(catalog_text, RECHECK_PROMPT, writer, logs)
-                            examples = examples if again is None else again
-                        talk.input_tokens += writer.input_tokens
-                        talk.output_tokens += writer.output_tokens
+                        try:
+                            examples, also_open = self._examples(catalog_text, rule, writer, logs)
+                            if examples and doubtful(examples, run_examples(turtle, examples, catalog, data_graph)):
+                                logs.append({"stage": "examples_rechecked"})
+                                again = self._decided_again(catalog_text, RECHECK_PROMPT, writer, logs)
+                                examples = examples if again is None else again
+                        except RequestFailed as exc:  # without the examples, a wrong shape would be kept for all later runs
+                            error = f"LLM call failed: {exc}"
+                            logs.append({"stage": "llm_call", "error": error})
+                            break
+                        finally:
+                            talk.input_tokens += writer.input_tokens
+                            talk.output_tokens += writer.output_tokens
                         if also_open and unrecorded(answer):
                             agreed, examples = unrecorded(answer), only_possible(examples)
                     agreed = [c for c in agreed if c.strip().lower() not in recorded_conditions(answer)]
@@ -631,9 +652,10 @@ class BedrockShaclGenerator:
 
     def _catalog_of(self, data_graph: Graph) -> TwinCatalog:
         """The rules of one run ask for the same twin."""
-        if self._catalog is None or self._catalog[0] is not data_graph:
-            self._catalog = (data_graph, build_twin_catalog(data_graph))
-        return self._catalog[1]
+        known = self._catalog
+        if known is None or known[0] is not data_graph:
+            known = self._catalog = (data_graph, build_twin_catalog(data_graph))
+        return known[1]
 
     def _shown(self, catalog: TwinCatalog, rule: str, talk: _Conversation, logs: list[dict[str, Any]]) -> str:
         """The catalogue, or the part of a very large one that the model selects for the rule."""
@@ -648,12 +670,15 @@ class BedrockShaclGenerator:
         return catalog.text(chosen)[:MAX_CATALOG_CHARS]
 
     def _examples(self, catalog_text: str, rule: str, writer: _Conversation, logs: list[dict[str, Any]]) -> tuple[list[Example], bool]:
-        """The examples, and whether their writer found a condition that the twin does not record. Written from the rule and the catalogue alone. Without examples the shape is used as it is: they only improve it."""
+        """The examples, and whether their writer found a condition that the twin does not record. Written from the rule and the catalogue alone. If the answer
+        is not usable, the shape is used without them."""
         if not self._use_examples:
             return [], False
         try:
             answer = _extract_json_object(writer.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, rule))
             examples = read_examples(answer)
+        except RequestFailed:
+            raise
         except Exception as exc:
             logger.warning("no test examples for a generated shape: %s", exc)
             logs.append({"stage": "examples", "error": str(exc)})
@@ -667,6 +692,8 @@ class BedrockShaclGenerator:
         """The examples after their writer has decided about them again. None: no usable answer."""
         try:
             examples = read_examples(_extract_json_object(writer.ask(EXAMPLES_SYSTEM_PROMPT + catalog_text, question)))
+        except RequestFailed:
+            raise
         except Exception as exc:
             logger.warning("the test examples for a generated shape were not decided again: %s", exc)
             logs.append({"stage": "examples", "error": str(exc)})

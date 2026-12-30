@@ -1,7 +1,11 @@
 """SHACL validation runs over HTTP: each run and its saved report name the document they were started from, and whether its
 own rules or an uploaded file were checked. No language model is configured, so no shape is generated and nothing is sent."""
 
+import hashlib
 import json
+import threading
+import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -18,13 +22,14 @@ RULES = [{"schemaVersion": "2.0", "id": "r-1", "source": {"documentId": "d", "ci
           "applicability": {"targets": [{"entity": "Fenster", "entityType": "window"}]},
           "requirements": [{"kind": "numeric", "fact": "clear_width", "operator": ">=", "value": 0.9, "unit": "m"}],
           "review": {"status": "approved", "machineCheckable": True}}]
+_BUILD_ENGINES = odos.api._build_validation_engines
 
 
 @pytest.fixture
 def client(monkeypatch):
     for name in ("ODOS_DATABASE_ENABLED", "ODOS_STORAGE_DIR"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(odos.api, "_build_validation_engines", lambda: (odos.api.UnconfiguredShaclGenerator(), None))
+    monkeypatch.setattr(odos.api, "_build_validation_engines", lambda regenerate=False: (odos.api.UnconfiguredShaclGenerator(), None, None))
     with patch("odos.api.run_pipeline", side_effect=fake_pipeline()), TestClient(app) as test_client:
         yield test_client
 
@@ -59,6 +64,149 @@ def test_a_run_and_its_saved_report_name_their_document_and_rules(client):
     listed = {r["validationId"]: (r["jobId"], r["rulesUploaded"]) for r in client.get("/api/validation/reports").json()}
     assert listed == expected
     assert uploaded["ruleSourceName"] == "own.rules.json"  # with a file, the document's own rules are not read
+
+
+class _Slow:
+    """A generator that waits for `go`, as for an answer of the model."""
+
+    version = "slow"
+
+    def __init__(self):
+        self.asked, self.go = threading.Event(), threading.Event()
+
+    def generate(self, bundle, twin):
+        self.asked.set()
+        self.go.wait(60)
+        return odos.api.UnconfiguredShaclGenerator().generate(bundle, twin)
+
+
+def _start(client, **data) -> str:
+    return client.post("/api/validation/run", files={"twin_file": ("twin.json", TWIN), "rule_file": ("own.rules.json", json.dumps(RULES))},
+                       data=data).json()["validationId"]
+
+
+def test_a_cancelled_run_ends_without_waiting_for_the_model(client, monkeypatch):
+    slow = _Slow()
+    monkeypatch.setattr(odos.api, "_build_validation_engines", lambda regenerate=False: (slow, None, None))
+    run_id = _start(client)
+    assert slow.asked.wait(30)
+    assert client.get(f"/api/validation/{run_id}").json()["progress"].startswith("0 of 1 rules checked")
+    started = time.monotonic()
+    assert client.post(f"/api/validation/{run_id}/cancel").json()["cancelRequested"]
+    odos.api._validation_executor.submit(lambda: None).result(timeout=30)
+    assert time.monotonic() - started < 5
+    assert client.get(f"/api/validation/{run_id}").json()["status"] == "cancelled"
+    slow.go.set()
+    assert client.get("/api/validation/reports").json() == []
+
+
+def test_the_server_stops_and_starts_again_during_a_run(monkeypatch):
+    for name in ("ODOS_DATABASE_ENABLED", "ODOS_STORAGE_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    slow = _Slow()
+    monkeypatch.setattr(odos.api, "_build_validation_engines", lambda regenerate=False: (slow, None, None))
+    with TestClient(app) as first:
+        run_id = _start(first)
+        assert slow.asked.wait(30)
+        started = time.monotonic()
+    assert time.monotonic() - started < 5
+    slow.go.set()
+    with TestClient(app) as second:
+        assert second.get(f"/api/validation/{run_id}").json()["status"] == "cancelled"
+        _run(second, rule_file=RULES)
+
+
+class _Model:
+    """Bedrock for several runs: it notes every question by the text of its rule, and answers those in `held` only when `go` is set."""
+
+    def __init__(self, *_):
+        self.config, self.asked, self.held, self.go, self.waiting = SimpleNamespace(model_id="m"), [], set(), threading.Event(), threading.Event()
+
+    def converse(self, system, user, **options):
+        rule = "A" if "Rule A." in str(user) + str(options.get("history")) else "B"
+        number = len([a for a in self.asked if a[0] == rule])
+        self.asked.append((rule, hashlib.sha256(json.dumps([system, user, options.get("history")]).encode()).hexdigest()))
+        if (rule, number) in self.held:
+            self.waiting.set()
+            self.go.wait(60)
+        return SimpleNamespace(text="This is no usable answer.", input_tokens=1, output_tokens=1)
+
+    def of(self, rule, since=0):
+        return [question for r, question in self.asked[since:] if r == rule]
+
+
+@pytest.fixture
+def model(client, monkeypatch):
+    """The real way from the request to the client of Bedrock, with `_Model` instead of the latter."""
+    monkeypatch.setattr(odos.api, "_build_validation_engines", _BUILD_ENGINES)
+    monkeypatch.setattr(odos.api, "_validation_answers", odos.api.AnswerMemory())
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "not-a-key")
+    fake = _Model()
+    monkeypatch.setattr(odos.api, "BedrockClient", lambda *_: fake)
+    yield fake
+    fake.go.set()
+
+
+def _named(name) -> list:
+    return [{**RULES[0], "id": f"r-{name}", "classification": {**RULES[0]["classification"], "summary": f"Rule {name}."}}]
+
+
+def _cancelled(client, model, name) -> None:
+    """A run that is stopped while a question is on its way."""
+    started = client.post("/api/validation/run", files={"twin_file": ("twin.json", TWIN), "rule_file": ("own.rules.json", json.dumps(_named(name)))})
+    assert model.waiting.wait(30)
+    client.post(f"/api/validation/{started.json()['validationId']}/cancel")
+    odos.api._validation_executor.submit(lambda: None).result(timeout=30)
+    assert client.get(f"/api/validation/{started.json()['validationId']}").json()["status"] == "cancelled"
+
+
+def _late_answer(model) -> None:
+    model.go.set()
+    for thread in threading.enumerate():
+        if thread.name.startswith("shacl-rule"):
+            thread.join(30)
+
+
+def test_another_run_does_not_take_the_answers_of_a_cancelled_one(client, model):
+    model.held = {("A", 1)}
+    _cancelled(client, model, "A")
+    _late_answer(model)
+    paid = model.of("A")
+    assert len(paid) == 2
+    _run(client, rule_file=_named("B"))
+    before = len(model.asked)
+    _run(client, rule_file=_named("A"))
+    again = model.of("A", before)
+    assert again and not set(paid) & set(again)  # it went on where the cancelled run was
+
+
+def test_an_answer_that_comes_after_the_next_run_does_not_settle_the_one_after_it(client, model):
+    """A rule without a usable shape gets a new chance in every run. The late answer used to be taken for a new one."""
+    model.held = {("A", 0)}
+    _cancelled(client, model, "A")
+    _run(client, rule_file=_named("A"))
+    complete = model.of("A")[1:]
+    _late_answer(model)
+    before = len(model.asked)
+    _run(client, rule_file=_named("A"))
+    assert model.of("A", before) == complete
+
+
+def test_an_answer_that_comes_before_the_next_run_is_used_by_it(client, model):
+    model.held = {("A", 0)}
+    _cancelled(client, model, "A")
+    _late_answer(model)
+    _run(client, rule_file=_named("A"))
+    assert len(set(model.of("A"))) == len(model.of("A"))
+
+
+def test_a_validation_does_not_wait_as_long_for_an_answer_as_an_extraction(monkeypatch):
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "not-a-key")
+    monkeypatch.delenv("ODOS_BEDROCK_READ_TIMEOUT_SECONDS", raising=False)
+    client_of = lambda: odos.api._build_validation_engines()[0]._client  # noqa: E731
+    assert client_of().config.read_timeout == odos.api.VALIDATION_READ_TIMEOUT_SECONDS
+    monkeypatch.setenv("ODOS_BEDROCK_READ_TIMEOUT_SECONDS", "900")
+    assert client_of().config.read_timeout == 900
 
 
 def test_a_report_saved_before_this_was_recorded_is_still_listed(client):

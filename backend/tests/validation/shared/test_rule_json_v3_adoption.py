@@ -48,6 +48,7 @@ class _FakeV3BedrockClient:
         temperature: float | None = None,
         history: list[tuple[str, str]] | None = None,
         cache_until: int | None = None,
+        cache_history: bool = False,
     ) -> _FakeBedrockResponse:
         self.calls += 1
         if "Evaluate the following normative rule" in user:
