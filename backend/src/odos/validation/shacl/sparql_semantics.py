@@ -20,16 +20,23 @@ from __future__ import annotations
 
 import math
 import re
+import threading
+from collections import OrderedDict
+from functools import lru_cache
 from datetime import date, datetime
 from decimal import Decimal
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from typing import Any
 
 from pyshacl.constraints.core.value_constraints import DatatypeConstraintComponent
 from rdflib import Graph, Literal, XSD, term
 from rdflib.plugins.sparql import operators, parser as sparql_parser
+from rdflib.plugins.sparql.algebra import translateQuery
+from rdflib.plugins.sparql.evaluate import evalQuery
 from rdflib.plugins.sparql.operators import EBV, register_custom_function
-from rdflib.plugins.sparql.sparql import SPARQLError
+from rdflib.plugins.sparql.parserutils import CompValue
+from rdflib.plugins.sparql.processor import SPARQLProcessor
+from rdflib.plugins.sparql.sparql import Query, SPARQLError
 
 from odos.validation.shared.twin_indexer import TwinGraph, recorded_empty
 
@@ -143,6 +150,63 @@ def _and(expr: Any, ctx: Any) -> Any:
     if unknown is not None:
         raise unknown
     return Literal(True)
+
+
+# ── parsing a query once ─────────────────────────────────────────────────────────────────────────────────────────────
+# Parsing takes rdflib ten to a hundred times as long as running a query on a twin, and the same text is needed again for every object.
+
+_parser_lock = threading.Lock()  # the grammar of rdflib is one object for all threads and changes while it is used for the first time
+
+
+def parse_query(text: str) -> Any:
+    """The parse tree of a query, as rdflib's `parseQuery` returns it."""
+    with _parser_lock:
+        return sparql_parser.parseQuery(text)
+
+
+@lru_cache(maxsize=256)
+def _parsed(text: str, base: str | None, namespaces: tuple[tuple[str, str], ...]) -> Query:
+    return translateQuery(parse_query(text), base, dict(namespaces))
+
+
+def _names(namespaces: Any) -> tuple[tuple[str, str], ...]:
+    return tuple(sorted((str(prefix), str(uri)) for prefix, uri in (namespaces or {}).items()))
+
+
+def prepare_query(text: str, namespaces: Any = None) -> Query:
+    """rdflib's `prepareQuery` with a copy of its own for the caller, who may change it."""
+    known = _parsed(text, None, _names(namespaces))
+    return Query(known.prologue, _copied(known.algebra, {}))
+
+
+def _copied(value: Any, done: dict[int, Any]) -> Any:
+    """A copy of the nodes of a query. A node that stands in two places is one node in the copy as well. Terms are never changed, so they stay."""
+    if isinstance(value, CompValue):
+        if id(value) not in done:
+            new = done[id(value)] = CompValue.__new__(type(value))
+            for key, held in vars(value).items():  # an expression holds the function that evaluates it, bound to itself
+                own = isinstance(held, MethodType) and held.__self__ is value
+                vars(new)[key] = MethodType(held.__func__, new) if own else _copied(held, done)
+            for key in value:
+                OrderedDict.__setitem__(new, key, _copied(OrderedDict.__getitem__(value, key), done))
+        return done[id(value)]
+    if isinstance(value, dict):
+        return {key: _copied(held, done) for key, held in value.items()}
+    if type(value) in (list, tuple, set):
+        return type(value)(_copied(held, done) for held in value)
+    return value
+
+
+def _query(processor: SPARQLProcessor, query: Any, initBindings: Any = None, initNs: Any = None, base: Any = None, DEBUG: bool = False) -> Any:
+    if isinstance(query, str):
+        query = _parsed(query, base, _names(initNs))
+    return evalQuery(processor.graph, query, initBindings, base)
+
+
+def reuse_parsed_queries() -> None:
+    """From now on, pySHACL too has a query parsed only once: it hands rdflib the text again for every object. Only for a process with a single
+    thread (`isolated`), because a parsed query holds state while it is evaluated."""
+    SPARQLProcessor.query = _query  # type: ignore[method-assign,assignment]
 
 
 def _actual_datatype(component: Any, literal: Any, datatype: Any) -> bool:

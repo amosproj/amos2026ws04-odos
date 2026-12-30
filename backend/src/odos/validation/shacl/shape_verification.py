@@ -386,6 +386,7 @@ class _Comparison:
         self.stated_empty = {p for _, p in data.recorded_empty}
         self.targets = set(find_shape_targets(self.graph, self.shape))
         self.twin = TwinData(self.graph, payload["prefixes"])
+        self.numbers = self._kinds_of_numbers()
         self.reading = RuleReading(payload["rule"], payload["binding"], self.twin)
         self.atoms, self.later_cases = _conditions(payload["rule"])
         self.toggled: dict[int, set[bool | None]] = {}
@@ -613,6 +614,27 @@ class _Comparison:
         texts += sorted(wanted - set(texts)) + ["", *(others or ["something else"])]
         return [Literal(t, datatype=known.datatype, lang=known.language) for t in texts if t != str(known)]
 
+    def _kinds_of_numbers(self) -> tuple[dict[Any, set[Any]], dict[Any, set[Any]]]:
+        """Per property of the unchanged twin, the objects with a value that is no whole number, and those with a negative one."""
+        broken: dict[Any, set[Any]] = {}
+        negative: dict[Any, set[Any]] = {}
+        for subject, predicate, value in self.graph:
+            if isinstance(value, Literal):
+                if value.datatype != XSD.integer:
+                    broken.setdefault(predicate, set()).add(subject)
+                if (number := self._as_number(value)) is not None and number < 0:
+                    negative.setdefault(predicate, set()).add(subject)
+        return broken, negative
+
+    def _any_number(self, state: _State, predicate: Any, kind: int) -> bool:
+        """Has any object such a value (`_kinds_of_numbers`: 0 or 1) while the changes of `state` are applied? Only the objects it changes are looked at
+        again: reading the whole twin for every value that is tried took most of the time of a comparison."""
+        changed = {subject for _, subject, changed_predicate, _ in state.changes if changed_predicate == predicate}
+        if self.numbers[kind].get(predicate, set()) - changed:
+            return True
+        now = [o for subject in changed for o in self.graph.objects(subject, predicate) if isinstance(o, Literal)]
+        return any(o.datatype != XSD.integer if kind == 0 else (n := self._as_number(o)) is not None and n < 0 for o in now)
+
     @staticmethod
     def _as_number(literal: Literal) -> Fraction | None:
         value = literal.value
@@ -625,7 +647,7 @@ class _Comparison:
         -1 windows."""
         others = [c for c in state.changes if c[1:3] != (subject, predicate)]
         # JSON writes 25 and 42.5 in one column: whole numbers only if no object has another value there
-        whole = all(o.datatype == XSD.integer for o in (known, *self.graph.objects(None, predicate)) if isinstance(o, Literal))
+        whole = known.datatype == XSD.integer and not self._any_number(state, predicate, 0)
         base = _State(state.node, tuple(others), state.outcome, state.trace)
         moved = [self._evaluated(base, ("value", subject, predicate, _exact(_number_like(known, number + step)))).trace.gaps for step in (0, 1)]
         points: set[Fraction] = set()
@@ -639,7 +661,7 @@ class _Comparison:
             exact = point if _finite(point) and (not whole or point.denominator == 1) else None
             middle = Fraction(round(point / step)) * step if exact is None else exact
             found |= {middle - step, middle, middle + step}
-        signed = any((n := self._as_number(o)) is not None and n < 0 for o in self.graph.objects(None, predicate) if isinstance(o, Literal))
+        signed = self._any_number(state, predicate, 1)
         return [_number_like(known, v) for v in sorted(found or {number * 2 + 1, Fraction(0)}) if v != number and (v >= 0 or signed)]
 
     def _days(self, state: _State, known: Literal) -> list[Literal]:

@@ -16,10 +16,10 @@ from typing import Any
 
 from rdflib import Graph, Literal, Namespace, RDF, RDFS, URIRef, Variable
 from rdflib.paths import Path
-from rdflib.plugins.sparql import prepareQuery
 from rdflib.plugins.sparql.parserutils import CompValue
 
 from odos.validation.shacl.completeness import _children, _everything
+from odos.validation.shacl.sparql_semantics import prepare_query
 from odos.validation.shacl.twin_catalog import TwinCatalog
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
@@ -100,7 +100,7 @@ def _targeted(shape_graph: Graph, shape: Any, prefixes: dict[str, Any]) -> set[U
     for target in shape_graph.objects(shape, SH.target):
         for select in shape_graph.objects(target, SH.select):
             try:
-                found |= set(_types_of_this(prepareQuery(str(select).replace("$", "?"), initNs=prefixes).algebra))
+                found |= set(_types_of_this(prepare_query(str(select).replace("$", "?"), prefixes).algebra))
             except Exception:  # reported by the checks that run the query
                 continue
     return found
@@ -114,7 +114,7 @@ def _classes_left_out(shape_graph: Graph, prefixes: dict[str, Any]) -> list[str]
         targeted = _targeted(shape_graph, shape, prefixes)
         for select in shape_graph.objects(constraint, SH.select):
             try:
-                algebra = prepareQuery(str(select).replace("$", "?"), initNs=prefixes).algebra
+                algebra = prepare_query(str(select).replace("$", "?"), prefixes).algebra
             except Exception:
                 continue
             named = set(_types_of_this(algebra))
@@ -132,7 +132,7 @@ def query_mistakes(shape_graph: Graph) -> list[str]:
     prefixes = {p: ns for p, ns in shape_graph.namespaces() if p}
     for select in shape_graph.objects(None, SH.select):
         try:
-            algebra = prepareQuery(str(select).replace("$", "?"), initNs=prefixes).algebra
+            algebra = prepare_query(str(select).replace("$", "?"), prefixes).algebra
         except Exception:
             continue  # reported by the checks that run the query
         names = sorted({f"?{v}" for v in _unbound(algebra, {_THIS})})
@@ -163,7 +163,7 @@ def shape_properties(shape_graph: Graph) -> set[Any]:
     prefixes: dict[str, Any] = {p: ns for p, ns in shape_graph.namespaces() if p}
     prefixes |= {str(p): str(shape_graph.value(node, SH.namespace)) for node, p in shape_graph.subject_objects(SH.prefix)}
     for select in shape_graph.objects(None, SH.select):
-        algebra = prepareQuery(str(select).replace("$", "?"), initNs=prefixes).algebra
+        algebra = prepare_query(str(select).replace("$", "?"), prefixes).algebra
         found |= {p for node in _everything(algebra) if node.name == "BGP" for t in node.triples for p in _properties(t[1])}
     return found
 
@@ -178,7 +178,7 @@ def unknown_terms(shape_graph: Graph, catalog: TwinCatalog) -> list[str]:
     prefixes = {p: ns for p, ns in shape_graph.namespaces() if p}
     for select in shape_graph.objects(None, SH.select):
         try:
-            algebra = prepareQuery(str(select), initNs=prefixes).algebra
+            algebra = prepare_query(str(select), prefixes).algebra
         except Exception:  # reported by the gate
             continue
         for _, predicate, value in (t for node in _everything(algebra) if node.name == "BGP" for t in node.triples):

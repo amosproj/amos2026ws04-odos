@@ -36,7 +36,6 @@ from pyshacl.helper.sparql_query_helper import SPARQLQueryHelper
 from pyshacl.shapes_graph import ShapesGraph
 from rdflib import BNode, Graph, Literal, RDF, URIRef, Variable
 from rdflib.collection import Collection
-from rdflib.plugins.sparql import prepareQuery
 from rdflib.paths import AlternativePath, SequencePath
 from rdflib.plugins.sparql.evalutils import _eval
 from rdflib.plugins.sparql.operators import EBV
@@ -44,6 +43,7 @@ from rdflib.plugins.sparql.parserutils import CompValue, Expr, value as _value
 from rdflib.plugins.sparql.sparql import SPARQLError
 
 from odos.validation.shacl.shape_safety import CONSTRAINT_TERMS, SH
+from odos.validation.shacl.sparql_semantics import prepare_query
 from odos.validation.shared.models import UndecidedReason
 
 TIME_LIMIT_S = 10.0
@@ -93,10 +93,10 @@ class _OutOfTime(Exception):
 
 class _Clock:
     def __init__(self, limit_s: float) -> None:
-        self._end = time.monotonic() + limit_s
+        self._end = time.thread_time() + limit_s  # processor time: other work of the machine must not leave a rule undecided
 
     def check(self) -> None:
-        if time.monotonic() > self._end:
+        if time.thread_time() > self._end:
             raise _OutOfTime
 
 
@@ -286,7 +286,7 @@ class _Query:
         self._projected = {str(v) for v in self._algebra.get("PV") or []}
 
     def _prepare(self) -> Any:
-        return prepareQuery(self._text, initNs=self._namespaces)
+        return prepare_query(self._text, self._namespaces)
 
     def check(self, focus: set[Any], result: Completeness) -> set[Any]:
         """Adds what stayed undecided. Returns the targets the query applied to."""

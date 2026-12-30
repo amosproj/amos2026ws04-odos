@@ -19,8 +19,9 @@ from typing import Any
 import rdflib.plugins.sparql as rdflib_sparql
 from pyparsing import ParseResults
 from rdflib import Graph, Namespace, URIRef
-from rdflib.plugins.sparql.parser import parseQuery
 from rdflib.plugins.sparql.parserutils import CompValue
+
+from odos.validation.shacl.sparql_semantics import parse_query
 
 SH = Namespace("http://www.w3.org/ns/shacl#")
 
@@ -51,7 +52,7 @@ def _nodes(tree: Any) -> Iterator[Any]:
 
 def _query_problem(query: str) -> str | None:
     try:
-        tree = parseQuery(query)
+        tree = parse_query(query)
     except Exception as exc:
         return f"a SPARQL query cannot be parsed ({exc})"
     for node in _nodes(tree):

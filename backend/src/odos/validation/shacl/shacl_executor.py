@@ -50,12 +50,18 @@ UNRECORDED_CONDITION = URIRef("urn:odos:shacl:unrecordedCondition")
 """Stated in the shapes graph for every condition of the rule that the twin does not record, so that it stays with the shape."""
 
 
+def _with_note(shacl_turtle: str, note: Graph) -> str:
+    """In a fixed order: the same answers of the model give the same text."""
+    lines = "\n".join(sorted(note.serialize(format="nt").split("\n"))).strip()
+    return f"{shacl_turtle.rstrip()}\n\n{lines}\n" if lines else shacl_turtle
+
+
 def with_unrecorded_conditions(shacl_turtle: str, conditions: list[str]) -> str:
     """The shape with a note of the conditions its query cannot check."""
     note = Graph()
     for condition in conditions:
         note.add((URIRef("urn:odos:shacl:rule"), UNRECORDED_CONDITION, Literal(condition)))
-    return f"{shacl_turtle.rstrip()}\n\n{note.serialize(format='nt').strip()}\n" if conditions else shacl_turtle
+    return _with_note(shacl_turtle, note)
 
 
 def with_forbidden_classes(shacl_turtle: str, classes: list[str]) -> str:
@@ -63,7 +69,7 @@ def with_forbidden_classes(shacl_turtle: str, classes: list[str]) -> str:
     note = Graph()
     for iri in classes:
         note.add((URIRef("urn:odos:shacl:rule"), FORBIDDEN_CLASS, URIRef(iri)))
-    return f"{shacl_turtle.rstrip()}\n\n{note.serialize(format='nt').strip()}\n" if classes else shacl_turtle
+    return _with_note(shacl_turtle, note)
 
 
 def unrecorded_conditions(shape_graph: Graph) -> list[str]:
@@ -251,6 +257,20 @@ def _compare_with_rule(expected: dict[str, str], targets: list[str], reported: s
     return found
 
 
+def undecided_run(rule: dict[str, Any], why: str, shacl_turtle: str, *, shape_id: str | None, cache_status: CacheStatus | None) -> ValidationFinding:
+    """The result of a rule whose shape was stopped before it had one. It is no reason to discard the shape (`SHAPE_FAILURES`)."""
+    citation, pdf_pages, element_ids = extract_rule_provenance(rule)
+    return ValidationFinding(
+        id=f"finding-{rule.get('id') or 'unknown-rule'}-stopped", ruleId=str(rule.get("id") or "unknown-rule"), title=_title(rule), citation=citation,
+        status="needs_data", explanation=why, expected=_expected_summary(rule),
+        provenance=FindingProvenance(pdfPages=pdf_pages, elementIds=element_ids, shapeId=shape_id, cacheStatus=cache_status, shaclTurtle=shacl_turtle,
+                                     undecidedReasons=["not_evaluated"]))
+
+
+def _title(rule: dict[str, Any]) -> str:
+    return str((rule.get("classification") or {}).get("summary") or rule.get("text") or rule.get("title") or rule.get("id") or "unknown-rule")
+
+
 def execute_shacl_for_rule(
     data_graph: Graph,
     shacl_turtle: str,
@@ -278,7 +298,7 @@ def execute_shacl_for_rule(
     `settled_conditions`: conditions the shape names as not recorded, but which do not leave a violation open (`shape_verification.read_conditions`). They
     count only together with `expected`, because the logic of the rule has to ask for them itself."""
     rule_id = str(rule.get("id") or "unknown-rule")
-    title = str((rule.get("classification") or {}).get("summary") or rule.get("text") or rule.get("title") or rule_id)
+    title = _title(rule)
     citation, pdf_pages, element_ids = extract_rule_provenance(rule)
     wanted = _expected_summary(rule)
 
