@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from odos.rule_json.document_profiles import profile_for
+from odos.rule_json.list_coverage import LIST_TYPES, other_items
+from odos.rule_json.model import default_parent
 from odos.rule_json.source_units import same_quantity, unit_code
 
 NON_NORMATIVE_TYPES = {"heading", "recital", "recitalsIntro", "preamble", "preambleFormula", "enactingFormula",
@@ -71,7 +73,7 @@ MONTHS = {
     "en": ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"],
 }
 DATE_OF_ANOTHER_ACT = re.compile(r"(?:\bvom|\bof|\bdu)\s*$", re.IGNORECASE)
-UNIT_WORDS = (r"kN/m²|kN/m2|N/mm²|N/mm2|m|cm|mm|km|m2|m²|m3|m³|%|‰|°C|°|kg|t|kN|N|Pa|kPa|MPa|dB|dB\(A\)|lx|K|W|kW|V|A|s|min|h|deg|"
+UNIT_WORDS = (r"v\.\s?H\.|vom\s+Hundert|kN/m²|kN/m2|N/mm²|N/mm2|m|cm|mm|km|m2|m²|m3|m³|%|‰|ppm|°C|°|kg|t|kN|N|Pa|kPa|MPa|dB|dB\(A\)|lx|K|W|kW|V|A|s|min|h|deg|"
               r"Meter|Metern|Zentimeter|Millimeter|Kilometer|Quadratmeter|Kubikmeter|Prozent|Grad|Kilogramm|Tonnen|"
               r"Sekunden?|Minuten?|Stunden?|Tag(?:e|en|es)?|Wochen?|Monat(?:e|en|s)?|Jahr(?:e|en|es)?|"
               r"metres?|meters?|percent|degrees?|seconds?|minutes?|hours?|days?|weeks?|months?|years?")
@@ -121,7 +123,9 @@ class Quantity:
     unit: str | None = None  # unit code (`odos.rule_json.source_units`) when the text names a known unit
 
     def matches(self, values: set[float]) -> bool:
-        candidates = {self.value, self.value / 100} if "%" in self.text or "rozent" in self.text or "ercent" in self.text else {self.value}
+        # 10 % may be written as 0.1, and as the factor of what exceeds or falls short of something by 10 % (1.1, 0.9)
+        share = self.value / 100
+        candidates = {self.value, share, 1 + share, 1 - share} - {0} if self.unit == "%" else {self.value}
         # a fraction named in words ("ein Drittel") may be written rounded (0.33); a stated number is that number (245 is not 246)
         rounded = not math.isclose(self.value, round(self.value, 6), rel_tol=0, abs_tol=1e-9)
         return any(math.isclose(c, v, rel_tol=0.01 if rounded else 1e-9, abs_tol=1e-9) for c in candidates for v in values)
@@ -315,10 +319,15 @@ class SourceText:
     numbers: frozenset[str] = frozenset()  # the numbers of the document's structural units ("3.1", "A.2", "5")
     profile_words: str | None = None  # binding or recommending wording of the document type, for `is_normative`
     tables: dict[str, str] = field(default_factory=dict)  # table ID -> its rows as text (a coverage unit of its own)
+    parts: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)  # sentence ID -> (element ID, its part of the sentence)
+    items: frozenset[str] = frozenset()  # the list items of the document
+    parent: dict[str, str | None] = field(default_factory=dict)
 
     @classmethod
     def of(cls, document: dict, scope: list[str] | None = None, exclude: list[str] | None = None) -> "SourceText":
         nodes = list(_nodes(document.get("structure", [])))
+        items = frozenset(n["id"] for n in nodes if n.get("type") in LIST_TYPES)
+        parent = {child["id"]: n["id"] for n in nodes for child in n.get("children") or [] if isinstance(child, dict) and isinstance(child.get("id"), str)}
         categories = _categories(document.get("structure", []))
         numbers = frozenset(str(n["number"]) for n in nodes if n.get("number") not in (None, ""))
         if scope:
@@ -336,7 +345,7 @@ class SourceText:
         tables = {n["id"]: "; ".join(" | ".join(str(c) for c in row) for row in n["rows"] if isinstance(row, list))
                   for n in nodes if n.get("type") == "table" and isinstance(n.get("rows"), list) and n["rows"]
                   and n["id"] not in elements}
-        sentences, sentence_elements, sentences_of = {}, {}, {}
+        sentences, sentence_elements, sentences_of, sentence_parts = {}, {}, {}, {}
         for s in document.get("sentences", []):
             ranges = [r for r in s.get("ranges", []) if isinstance(r, dict)]
             if not ranges or not all(r.get("elementId") in elements for r in ranges):
@@ -348,8 +357,9 @@ class SourceText:
                 start, end = r.get("start", 0), r.get("end", len(text))
                 if marker.get("elementId") == r["elementId"] and marker.get("start") == start:
                     start = max(start, marker.get("end", start))
-                parts.append(text[start:end])
-            sentences[s["id"]] = " ".join(p.strip() for p in parts)
+                parts.append((r["elementId"], text[start:end].strip()))
+            sentences[s["id"]] = " ".join(text for _, text in parts)
+            sentence_parts[s["id"]] = tuple(parts)
             sentence_elements[s["id"]] = tuple(dict.fromkeys(r["elementId"] for r in ranges))
             for r in ranges:
                 sentences_of.setdefault(r["elementId"], []).append(s["id"])
@@ -357,7 +367,8 @@ class SourceText:
         language = _language(document.get("language"))
         words = [w for w in (dict(profile.binding_words).get(language), dict(profile.recommendation_words).get(language)) if w]
         return cls(document.get("language"), elements, sentences, sentence_elements, sentences_of,
-                   {e: categories.get(e, "provision") for e in [*elements, *tables]}, numbers, "|".join(words) or None, tables)
+                   {e: categories.get(e, "provision") for e in [*elements, *tables]}, numbers, "|".join(words) or None, tables,
+                   sentence_parts, items, parent)
 
     def element_of(self, unit: str) -> str:
         """The element a sentence starts on (an element ID stands for itself)."""
@@ -397,6 +408,18 @@ class SourceText:
     def text_of(self, unit: str) -> str:
         """The running text of a sentence or element; a table has none, see `display_text`."""
         return self.sentences.get(unit) or self.elements.get(unit, {}).get("text", "")
+
+    def wording(self, citations: Iterable[Citation]) -> str:
+        """The text the primary `citations` cite: of a sentence that runs through a list, without the items they do not name
+        (`list_coverage.other_items`)."""
+        citations = list(citations)
+        named = [c.element for c in citations if c.role == "primary" and isinstance(c.element, str)]
+        texts = []
+        for unit in sorted(self.units_cited(citations)):
+            parts = self.parts.get(unit, ())
+            others = other_items([e for e, _ in parts], named, self.items, lambda e: self.parent.get(e, default_parent(e))) if len(parts) > 1 else set()
+            texts.append(" ".join(text for e, text in parts if e not in others) if others else self.text_of(unit))
+        return " ".join(texts)
 
     def display_text(self, unit: str) -> str:
         return self.text_of(unit) or self.tables.get(unit, "")

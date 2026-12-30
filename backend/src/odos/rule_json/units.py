@@ -182,7 +182,8 @@ for _code, _dimv, _factor, _pre in [
     ("W", _dim(mass=1, length=2, time=-3), 1, True), ("Wh", _dim(mass=1, length=2, time=-2), 3600, True),
     ("V", _dim(mass=1, length=2, time=-3, current=-1), 1, True), ("ohm", _dim(mass=1, length=2, time=-3, current=-2), 1, True),
     ("Hz", _dim(time=-1), 1, True), ("lm", _dim(luminous_intensity=1), 1, True), ("lx", _dim(luminous_intensity=1, length=-2), 1, True),
-    ("%", DIMENSIONLESS, Fraction(1, 100), False), ("‰", DIMENSIONLESS, Fraction(1, 1000), False), ("1", DIMENSIONLESS, 1, False),
+    ("%", DIMENSIONLESS, Fraction(1, 100), False), ("‰", DIMENSIONLESS, Fraction(1, 1000), False),
+    ("ppm", DIMENSIONLESS, Fraction(1, 1000000), False), ("1", DIMENSIONLESS, 1, False),
     ("dB", _dim(decibel=1), 1, False), ("dB(A)", _dim(decibel_a=1), 1, False),
 ]:
     register(_code, _dimv, _factor, prefixable=_pre)

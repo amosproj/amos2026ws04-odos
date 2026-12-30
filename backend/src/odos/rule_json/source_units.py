@@ -7,6 +7,7 @@ compared by their code alone, never converted by guess. Temperatures (offset sca
 from __future__ import annotations
 
 import math
+import re
 
 # code -> (dimension, factor to the dimension's base unit)
 UNITS: dict[str, tuple[str, float]] = {
@@ -19,13 +20,13 @@ UNITS: dict[str, tuple[str, float]] = {
     "kN/m2": ("pressure", 1e3), "bar": ("pressure", 1e5),
     "s": ("time", 1.0), "min": ("time", 60.0), "h": ("time", 3600.0), "d": ("time", 86400.0),
     "W": ("power", 1.0), "kW": ("power", 1e3), "MW": ("power", 1e6),
-    "deg": ("angle", 1.0), "%": ("ratio", 1e-2), "‰": ("ratio", 1e-3), "1": ("ratio", 1.0),
+    "deg": ("angle", 1.0), "%": ("ratio", 1e-2), "‰": ("ratio", 1e-3), "ppm": ("ratio", 1e-6), "1": ("ratio", 1.0),
 }
 # how the units are written in source text (German and English), as they map to codes
 WRITTEN = {
     "m²": "m2", "m³": "m3", "mm²": "mm2", "cm²": "cm2", "°": "deg", "grad": "deg", "degree": "deg", "degrees": "deg",
     "meter": "m", "metern": "m", "metre": "m", "metres": "m", "meters": "m", "zentimeter": "cm", "millimeter": "mm",
-    "kilometer": "km", "quadratmeter": "m2", "kubikmeter": "m3", "prozent": "%", "percent": "%", "kilogramm": "kg",
+    "kilometer": "km", "quadratmeter": "m2", "kubikmeter": "m3", "prozent": "%", "percent": "%", "v.h.": "%", "vomhundert": "%", "kilogramm": "kg",
     "tonnen": "t", "sekunde": "s", "sekunden": "s", "second": "s", "seconds": "s", "minute": "min", "minuten": "min",
     "minutes": "min", "stunde": "h", "stunden": "h", "hour": "h", "hours": "h",
 }
@@ -38,7 +39,7 @@ def unit_code(written: str | None) -> str | None:
     text = written.strip()
     if text in UNITS:
         return text
-    return WRITTEN.get(text.lower()) or WRITTEN.get(text) or next((code for code in UNITS if code.lower() == text.lower()), None)
+    return WRITTEN.get(text.lower()) or WRITTEN.get(re.sub(r"\s+", "", text.lower())) or WRITTEN.get(text) or next((code for code in UNITS if code.lower() == text.lower()), None)
 
 
 def to_base(value: float, unit: str | None) -> tuple[str, float] | None:

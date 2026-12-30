@@ -259,7 +259,7 @@ def test_a_condition_held_as_an_implication_inside_the_requirement_has_its_place
                 {"modal": "müssen … haben", "conditions": ["wenn sie höher als 3 m sind"]})
     assert not {"condition_not_in_logic", "condition_only_quoted"} & codes(tower)
     every = {**tower, "require": fact("turm.gelaender")}
-    assert {"condition_not_in_logic", "source_value_missing"} & codes(every)
+    assert {"condition_not_in_logic", "description_only"} & codes(every)
 
 
 def test_a_condition_carried_on_from_the_sentence_before_is_not_invented_one_from_nowhere_is():

@@ -62,7 +62,7 @@ from odos.definitions.text import sentences
 from odos.rule_json.fidelity import conjuncts, grounded, norm
 from odos.rule_json.list_coverage import LIST_TYPES
 from odos.rule_json.model import (
-    OPPOSITE, TURNED, governing_scopes, opening, primary_elements, scope_exceptions, scope_parts, scope_reaches, sources, walk,
+    OPPOSITE, TURNED, as_list, governing_scopes, opening, primary_elements, scope_exceptions, scope_parts, scope_reaches, sources, walk,
 )
 from odos.rule_json.review import read_facts
 
@@ -348,7 +348,8 @@ def _alternative_as_rule(v) -> None:
 def _cases_without_default(v) -> None:
     """A requirement that is one table of cases without `else`, in a rule without a condition: an object no case covers
     is left undecided, although a text that lists the cases usually demands nothing of the others. Reported so that
-    the rule says which it is: a condition (the rule applies where a case applies) or an `else`."""
+    the rule says which it is: a condition (the rule applies where a case applies) or an `else`. The same of a table for the
+    items of an aggregate, where a case reads the item or the rule has no condition."""
     for rule in v.rules:
         require = rule.get("require")
         if (rule.get("type") == "requirement" and isinstance(require, dict) and isinstance(require.get("cases"), list)
@@ -358,6 +359,17 @@ def _cases_without_default(v) -> None:
                   "covers stays undecided. If the text demands nothing of such objects, give the rule the condition that "
                   "one of the cases applies (`when`: the cases' conditions joined by `or`); if it demands something, "
                   "state it as `else`", ("require",), rule=rule.get("id"))
+        for node, path in walk(rule.get("require")) if rule.get("type") == "requirement" else []:
+            table = next(iter(as_list(node.get("args"))), None) if node.get("op") in ("all", "any", "none") else None
+            if not isinstance(table, dict) or not isinstance(table.get("cases"), list) or "else" in table:
+                continue
+            reads_item = any(str(n.get(k) or "").startswith(f"{node.get('as')}.") for c in table["cases"] if isinstance(c, dict)
+                             for n, _ in walk(c.get("when")) for k in ("fact", "over"))
+            if table["cases"] and (reads_item or rule.get("when") is None):
+                v.add("potential_issue", "cases_without_default",
+                      f"what each item of {node.get('over')} must meet is a table of cases without `else`: an item that no case covers stays "
+                      "undecided. If the text demands nothing of such items, add `else`: true; if it demands something, state it as `else`",
+                      ("require", *path, "args", 0), rule=rule.get("id"))
 
 
 def logic(v) -> None:

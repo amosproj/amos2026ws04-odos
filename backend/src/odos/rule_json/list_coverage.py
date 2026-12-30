@@ -24,9 +24,10 @@ patterns are German and English; for other languages an item is normative when t
 from __future__ import annotations
 
 import re
+from collections.abc import Container
 from dataclasses import dataclass, field
 
-from odos.rule_json.model import Source
+from odos.rule_json.model import ParentOf, Source, default_parent, within
 
 # list items of the Legal JSON (`number` "1.", `letter` "a)", `point`/`subpoint` of EU acts, items of standards), for
 # every check that looks at lists
@@ -74,6 +75,25 @@ NORMATIVE_KINDS = frozenset(KIND_LABEL)
 
 
 BULLET = re.compile(r"\s*[-–—•▪·]\s+\S")  # an item of a list that the document structure holds as ordinary text
+
+
+def other_items(elements: list[str], cited: list[str], items: Container[str], parent_of: ParentOf = default_parent) -> set[str]:
+    """Of the elements a sentence runs through, those of the list items that `cited` does not name, when it names other items
+    of the list: what they say is no wording of a rule about the named ones, also when it cites the introduction with them."""
+    held = {e: set(items_above(e, items, parent_of)) for e in {*elements, *cited}}
+    named = [e for e in cited if held[e] and not any(c != e and within(c, e, parent_of) for c in cited)]
+    return {e for e in elements if held[e] and not any(within(e, n, parent_of) or held[e] <= held[n] for n in named)} if named else set()
+
+
+def items_above(element: str, items: Container[str], parent_of: ParentOf = default_parent) -> list[str]:
+    """The list items an element is or stands in, from the inside out."""
+    out: list[str] = []
+    current: str | None = element
+    while current is not None:
+        if current in items:
+            out.append(current)
+        current = parent_of(current)
+    return out
 
 
 def introducing(structure) -> dict[str, dict]:

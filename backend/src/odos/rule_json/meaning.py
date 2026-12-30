@@ -74,7 +74,8 @@ WAIVER = {
     "de": re.compile(rf"\bohne\s+{_X}\s+(?:(?:sind|ist|dürfen|darf|können|kann)\b|zulässig|gestattet|erlaubt)|"
                      r"\b(?:(?:kann|darf)\s+)?auf\s+(?P<y>[^.;:,]{3,140}?)\s+(?:(?:kann|darf)\s+)?verzichtet\s+werden|"
                      # what is waived stands before the verb, or after it when a condition opens the sentence
-                     r"(?:^|[,;:.]\s+)(?P<z>[^.;:,]{3,140}?)\s+(?:(?:ist|sind)\s+(?P<after>[^.;:,]{0,80}?)\s*\bnicht\s+(?:erforderlich|notwendig)|"
+                     r"(?:^|[,;:.]\s+)(?P<z>[^.;:,]{3,140}?)\s+(?:(?:ist|sind)\s+"
+                     r"(?P<after>(?:(?!\b(?:ist|sind|muss|müssen|darf|dürfen|wenn|falls|sofern|soweit)\b)[^.;:]){0,140}?)\s*\bnicht\s+(?:erforderlich|notwendig)|"
                      r"(?:kann|können|darf|dürfen)\s+(?:entfallen|unterbleiben|wegfallen))|"
                      r",\s+(?:(?:ist|sind)\s+(?P<v>[^.;:,]{3,140}?)\s+nicht\s+(?:erforderlich|notwendig)|(?:kann|können|darf|dürfen)\s+(?P<w>[^.;:,]{3,140}?)\s+(?:entfallen|unterbleiben|wegfallen))", re.I),
     "en": re.compile(r"\b(?:permitted|allowed|may\s+be\s+\w+)\s+without\s+(?P<x>[^.;:,]{3,140})|\bneed\s+not\s+(?!be\b)(?P<y>[^.;:,]{3,140})|"
@@ -86,12 +87,20 @@ WAIVED_LIST = {
     "de": re.compile(r"^(?P<z>[^.;:]{3,240}?)\s+(?:(?:ist|sind)\s+nicht\s+(?:erforderlich|notwendig)|(?:kann|können|darf|dürfen)\s+(?:entfallen|unterbleiben|wegfallen))", re.I),
     "en": re.compile(r"^(?P<z>[^.;:]{3,240}?)\s+(?:(?:is|are)\s+not\s+(?:required|necessary|needed)|may\s+be\s+(?:omitted|waived|dispensed\s+with))\b", re.I),
 }
+# what a sentence permits in the place of something else: "statt Matten sind Netze zulässig", "instead of mats, nets may be used"
+REPLACED = {
+    "de": re.compile(r"(?:^|[.;:]\s+)(?:statt|anstatt|anstelle)\s+(?:von\s+)?(?P<x>[^.;:,]{3,80}?)\s+"
+                     r"(?:(?:ist|sind)\b[^.;:]{0,160}?\b(?:zulässig|gestattet|erlaubt)\b|(?:darf|dürfen|kann|können)\b)", re.I),
+    "en": re.compile(r"(?:^|[.;:]\s+)instead\s+of\s+(?P<x>[^.;:,]{3,80}?),?\s+(?:[^.;:,]{0,160}?\b(?:is|are)\s+(?:permitted|allowed)\b|"
+                     r"[^.;:,]{0,120}?\b(?:may|can)\b)", re.I),
+}
 # a sentence that begins with a circumstance names its subject after the verb
 ADVERBIAL = re.compile(r"(?:in|im|bei|beim|für|unter|nach|ab|bis|auf|an|am|mit|ohne|abweichend|dort|hier|dann|dabei|hierbei|insoweit|aus|außer|außerhalb|"
                        r"durch|gegen|gegenüber|gemäß|hinter|innerhalb|neben|oberhalb|seit|statt|anstelle|trotz|über|um|unterhalb|unbeschadet|von|vom|vor|"
                        r"während|wegen|zu|zum|zur|zwischen|wenn|falls|sofern|soweit|at|on|for|under|with|during|if|when|where|who|which|that|after|before|"
                        r"besides|between|by|despite|from|inside|instead|next|outside|to|within)\b", re.I)
 ORDINAL = re.compile(r"\b(?:erste|zweite|dritte|vierte)[nrsm]?\b|\b(?:first|second|third|fourth)\b", re.I)
+PLACE = {"erst": 1, "zwei": 2, "drit": 3, "vier": 4, "firs": 1, "seco": 2, "thir": 3, "four": 4}  # by the first four letters
 EITHER = re.compile(r"\bentweder\b.{2,}?\boder\b|\beither\b(?!\s+(?:of|side|end|hand|direction|way|case)\b).{2,}?\bor\b", re.I | re.S)
 OR = re.compile(r"\b(?:oder|bzw|or)\b", re.I)
 CHOICES = frozenset({"or", "any", "none", "in", "not_in", "count", "min", "max"})
@@ -332,10 +341,19 @@ def _exception(v, rule: dict, e: dict, words: str, path: tuple, language: str) -
                   "its own (with its trigger as `when`), not an `alternative`.", path)
 
 
-def exceptions_of_parts(v, rule: dict, nodes: dict) -> None:
+def _parts(require) -> list:
+    """What a requirement demands side by side: its conjuncts, or those of what each (`all`) or one (`any`) of several
+    items must meet ("one lift that takes a wheelchair and stops on every level")."""
+    parts = conjuncts(require)
+    if len(parts) == 1 and isinstance(parts[0], dict) and parts[0].get("op") in ("all", "any") and len(as_list(parts[0].get("args"))) == 1:
+        return conjuncts(parts[0]["args"][0])
+    return parts
+
+
+def exceptions_of_parts(v, rule: dict, nodes: dict, language: str) -> None:
     """Called with the elements of the Legal JSON. An exception of a requirement with several parts whose words, or whose
-    list item, belong to one of them."""
-    parts = conjuncts(rule.get("require"))
+    list item, belong to one of them. A waiver ("stops in the cellar are not required if …") is about what it waives."""
+    parts = _parts(rule.get("require"))
     if len(parts) < 2 or rule.get("modality") not in ("must", "should"):
         return
     subject = _subject_words(v, rule)
@@ -344,14 +362,15 @@ def exceptions_of_parts(v, rule: dict, nodes: dict) -> None:
     for i, e in enumerate(rule.get("exceptions") or []):
         if e.get("effect") != "not_applicable" or e.get("when") in (None, True):
             continue
-        named = _words_of(v, e["when"]) - subject if not WHOLE.search(norm(e.get("text"))) else set()
+        named = (_waived_words(norm(e.get("text")), language) or _words_of(v, e["when"])) - subject if not WHOLE.search(norm(e.get("text"))) else set()
         about = [n for n, part in enumerate(parts) if _shares(named, _words_of(v, part) - subject)]
         lists = {s.element.rsplit("/", 1)[0] for s in sources(e.get("src")) if (nodes.get(s.element) or {}).get("type") in LIST_TYPES}
         if len(about) == 1 or sum(item.rsplit("/", 1)[0] in lists for item in items) > 1:
             what = f"part {about[0] + 1}" if len(about) == 1 else "the list item it cites"
             v.add("potential_issue", "exception_wider_than_part",
                   f"the exception releases all {len(parts)} parts of the requirement, and its wording is about {what} only: write the "
-                  "case into that part (`or`: the case does not apply, or the part holds), or give the part a rule of its own.",
+                  "case into that part (`or`: the case applies, or the part holds), or let the exception `replace` the requirement by the "
+                  "parts that stay required, or give the part a rule of its own.",
                   ("exceptions", i))
 
 
@@ -439,22 +458,24 @@ def neighbours(v, parent: dict, source, language: str) -> None:
     # an object and the objects of one of its relations ("die Halle muss Matten haben", "Matten im Lager sind nicht erforderlich")
     parts = {frozenset((name.split(".", 1)[0], d["items"])) for name, d in v.facts.items() if isinstance(d, dict) and isinstance(d.get("items"), str)}
     for other in v.rules:
-        waived = _waived(other, language)
+        waived, replaced = _waived(other, language), _replaced(other, language)
         special = other in duties and other.get("when") not in (None, True) and limits[id(other)]
-        if not waived and not special:
+        if not waived and not replaced and not special:
             continue
         for rule in duties:
-            if rule is other or not places[id(rule)] & places[id(other)] or _excepts(rule, other) or not (
-                    related(v.entities, rule.get("subject"), other.get("subject")) or frozenset((rule.get("subject"), other.get("subject"))) in parts):
+            if rule is other or not places[id(rule)] & places[id(other)] or _excepts(rule, other):
                 continue
             subject = _subject_words(v, rule) | _subject_words(v, other)
-            left_out, demanded = ({w for w in words if not _shares({w}, subject)} for words in (waived, _words_of(v, rule["require"])))
-            if _shares(left_out, demanded) \
-                    and {o.lower() for o in ORDINAL.findall(str(rule.get("text")))} >= {o for o in waived if ORDINAL.fullmatch(o)}:
+            left_out, demanded = ({w for w in words if not _shares({w}, subject)} for words in (waived or replaced, _words_of(v, rule["require"])))
+            # (what may take the place of a thing is another kind of object: the permission is about that one)
+            if not replaced and not (related(v.entities, rule.get("subject"), other.get("subject"))
+                                     or frozenset((rule.get("subject"), other.get("subject"))) in parts):
+                continue
+            if _shares(left_out, demanded) and (replaced or _waives_of(rule, waived)):
                 v.add("potential_issue", "waiver_not_excepted",
                       f"{other.get('id')} of the same provision allows doing without what this rule requires, but this rule still fails "
-                      f"every such object. Give it an exception for that case (`when`: the condition of {other.get('id')}, effect "
-                      "`not_applicable`), citing that sentence.", ("exceptions",), rule=rule.get("id"))
+                      f"every such object. {_exception_for(v, rule, other, waived, replaced, subject)}, citing that sentence.",
+                      ("exceptions",), rule=rule.get("id"))
             elif special and any(related(v.entities, name.split(".", 1)[0], other.get("subject")) for name in read_facts(rule["require"], v.rs)) \
                     and (weaker := _weaker(limits[id(rule)], limits[id(other)], _same_property(rule, other))) \
                     and (rule.get("when") in (None, True) or implies(other["when"], rule["when"])) and not implies(rule.get("when", True), other["when"]):
@@ -483,14 +504,55 @@ def _subject_words(v, rule: dict) -> set[str]:
     return _roots(f"{(v.entities.get(subject) or {}).get('label') or ''} {subject.replace('_', ' ')}")
 
 
+def _demanded_count(rule: dict) -> int:
+    """How many of a thing a rule demands (`count` over it `>= 2`: 2), the largest number of its requirement; 0 without one."""
+    most = 0
+    for node, _ in walk(rule.get("require")):
+        args = as_list(node.get("args"))
+        if node.get("op") in (">=", ">", "==") and len(args) == 2 and isinstance(args[0], dict) and args[0].get("op") == "count" and type(args[1]) is int:
+            most = max(most, args[1] + (node["op"] == ">"))
+    return most
+
+
+def _waives_of(rule: dict, waived: set[str]) -> bool:
+    """Whether what a sentence waives is what this rule demands, by the number it names: "a second exit is not required"
+    concerns the rule about the second exit and the one that demands two of them, not the one about the first, and not one
+    that names the second exit only as its condition."""
+    numbered = {o for o in waived if ORDINAL.fullmatch(o)}
+    if not numbered:
+        return True
+    named = {o.lower() for o in ORDINAL.findall(_statement(rule))}
+    return named >= numbered or not named and _demanded_count(rule) >= max(PLACE[o[:4]] for o in numbered)
+
+
+def _exception_for(v, rule: dict, other: dict, waived: set[str], replaced: set[str], subject: set[str]) -> str:
+    """The exception that takes up what another rule waives, or permits instead: it releases what is waived and no more."""
+    case = f"`when`: the condition of {other.get('id')}"
+    if replaced:
+        return (f"Give it an exception with the effect `alternative` ({case}, `true` without one), whose `require` is what {other.get('id')} "
+                "permits instead")
+    numbered = [PLACE[o[:4]] for o in waived if ORDINAL.fullmatch(o)]
+    if numbered and max(numbered) > 1 and _demanded_count(rule) >= max(numbered):
+        return (f"Give it an exception for that case ({case}, effect `replace`): only number {max(numbered)} is waived, so its `require` "
+                f"still demands at least {max(numbered) - 1}")
+    demanded = _parts(rule["require"])
+    left_out = waived - subject
+    if len(demanded) > 1 and any(not _shares(left_out, _words_of(v, part) - subject) for part in demanded):
+        return (f"Give it an exception for that case ({case}, effect `replace`): only a part of the requirement is waived, so its `require` "
+                "still demands every other part")
+    return f"Give it an exception for that case ({case}, effect `not_applicable`)"
+
+
 def _excepts(rule: dict, other: dict) -> bool:
-    """Whether a rule already sets the case of another one apart: it cites its wording in an exception, or reads one of
-    the facts of its condition. A sentence that the other rule cites for its own exceptions is not the wording of its case."""
-    read, facts = ({n["fact"] for n, _ in walk(node) if isinstance(n.get("fact"), str)}
-                   for node in ([rule.get("when"), rule.get("exceptions")], other.get("when")))
+    """Whether a rule already sets the case of another one apart: it cites its wording in an exception, or reads one of the
+    facts of its condition; an exception also one of what a permission holds as `require` ("without a shaft is permitted in …":
+    its cases). A sentence that the other rule cites for its own exceptions is not the wording of its case."""
+    read, excepted, case, permitted = ({n["fact"] for n, _ in walk(node) if isinstance(n.get("fact"), str)} for node in (
+        [rule.get("when"), rule.get("exceptions")], rule.get("exceptions"), other.get("when"),
+        other.get("require") if other.get("modality") == "may" else None))
     theirs = {s.sentence for s in sources(other.get("src"))} \
         - {s.sentence for e in as_list(other.get("exceptions")) if isinstance(e, dict) for s in sources(e.get("src"))}
-    return bool(read & facts) or any(
+    return bool(read & case or excepted & permitted) or any(
         s.sentence and s.sentence in theirs or s.element in set(primary_elements(other)) - set(primary_elements(rule))
         for e in as_list(rule.get("exceptions")) if isinstance(e, dict) for s in sources(e.get("src")))
 
@@ -500,13 +562,26 @@ def _waived(rule: dict, language: str) -> set[str]:
     in a permission ("must work without interference" does not)."""
     if language not in WAIVER or rule.get("type") != "requirement":
         return set()
-    text = norm(rule.get("text"))
+    return _waived_words(norm(rule.get("text")), language, permitted=rule.get("modality") == "may")
+
+
+def _replaced(rule: dict, language: str) -> set[str]:
+    """The words of what a permission names something else for ("statt Matten sind Netze zulässig": "matten")."""
+    if language not in REPLACED or rule.get("type") != "requirement" or rule.get("modality") != "may":
+        return set()
+    match = REPLACED[language].search(norm(rule.get("text")))
+    return _roots(match["x"]) if match else set()
+
+
+def _waived_words(text: str, language: str, permitted: bool = True) -> set[str]:
+    if language not in WAIVER:
+        return set()
     match, listed = WAIVER[language].search(text), WAIVED_LIST[language].search(text)
-    if match and match["x"] and rule.get("modality") != "may":
+    if match and match["x"] and not permitted:
         return set()
     named = match.groupdict() if match else {}
     if named.get("z") and ADVERBIAL.match(named["z"]):
-        named["z"] = named.get("after")  # "in diesem Fall sind Matten nicht erforderlich"
+        named["z"] = str(named.get("after") or "").rsplit(",", 1)[-1]  # "in diesem Fall sind Matten nicht erforderlich"
     waived = next((named[k] for k in ("x", "y", "z", "v", "w") if named.get(k)), "")
     if not waived and listed and not ADVERBIAL.match(listed["z"]):
         waived = listed["z"].split(",")[0]
