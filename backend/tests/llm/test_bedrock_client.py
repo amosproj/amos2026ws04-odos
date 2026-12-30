@@ -180,6 +180,26 @@ def test_a_prompt_that_is_shared_as_a_whole_has_one_cache_point():
     assert fake.calls[0]["system"] == [{"text": "instructions"}, CACHE_POINT]
 
 
+def test_a_conversation_that_goes_on_is_cached_up_to_its_last_two_questions():
+    """Bedrock allows four points: the system prompt has at most two of them. The last question is written, the one before it is read."""
+    fake = FakeBoto(CACHED_BODY)
+    history = [("user", "q1"), ("assistant", "a1"), ("user", "q2"), ("assistant", "a2")]
+    client = BedrockClient(BedrockConfig(), client=fake)
+    client.converse("instructions vocabulary", "q3", history=history, cache_until=13, cache_history=True)
+    sent = fake.calls[0]
+    assert [CACHE_POINT in m["content"] for m in sent["messages"]] == [False, False, True, False, True]
+    assert sum(b == CACHE_POINT for m in [{"content": sent["system"]}, *sent["messages"]] for b in m["content"]) == 4
+    client.converse("instructions vocabulary", "q3", history=history, cache_until=13)
+    assert not any(CACHE_POINT in m["content"] for m in fake.calls[1]["messages"])  # as for the extraction of rules
+
+
+def test_without_the_prompt_cache_a_conversation_has_no_point_either():
+    fake = FakeBoto(OK_BODY)
+    client = BedrockClient(BedrockConfig(prompt_cache=False), client=fake)
+    client.converse("s", "q", history=[("user", "q1"), ("assistant", "a1")], cache_until=1, cache_history=True)
+    assert "cachePoint" not in json.dumps(fake.calls[0])
+
+
 @pytest.mark.parametrize("environ, cache_until", [({}, None), ({"ODOS_BEDROCK_PROMPT_CACHE": "off"}, 6), ({"ODOS_BEDROCK_PROMPT_CACHE": "0"}, 6)])
 def test_nothing_is_cached_unless_the_request_says_what_is_shared_and_the_cache_is_on(environ, cache_until):
     fake = FakeBoto(result=OK_BODY)
