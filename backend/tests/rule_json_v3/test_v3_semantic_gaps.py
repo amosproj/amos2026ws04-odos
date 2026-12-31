@@ -11,6 +11,7 @@ import pytest
 
 from odos.llm.extraction import correction
 from odos.llm.extraction.runner import extract_document
+from odos.rule_json.source_text import stated_quantities
 from odos.rule_json.validate import validate
 
 from .records import ENTITIES, codes, document, excepted, f, op, q, quantity, rule, yes_no
@@ -366,6 +367,59 @@ def test_a_limit_of_its_own_in_brackets_is_missing(language, text, require, lost
 def test_a_limit_given_once_more_in_brackets_is_not_missing(language, text, require):
     record = rule(text, subject="halle", require=require)
     assert not codes(record, IN_BRACKETS, language=language) & VALUE_LOST
+
+
+# ── pressures in bar ──────────────────────────────────────────────────────────────────────────────────────────────────
+PRESSURE = {**quantity("halle.druck", "Druck", "bar"), **quantity("halle.breite", "Breite", "m")}
+
+
+@pytest.mark.parametrize("language, text, require, lost", [
+    ("de", "Der Druck in der Halle muss mindestens 2 bar und darf höchstens 5 bar betragen.", op(">=", f("halle.druck"), q(2, "bar")), "5 bar"),
+    ("en", "The pressure in the hall shall be at least 2 bar and at most 5 bar.", op(">=", f("halle.druck"), q(2, "bar")), "5 bar"),
+    ("de", "Der Druck in der Halle darf 0,5 bar über dem Umgebungsdruck nicht überschreiten.", op("<=", f("halle.druck"), q(5, "bar")), "0,5 bar"),
+    ("de", "Der Druck in der Halle darf 1 000 bar nicht überschreiten.", op("<=", f("halle.druck"), q(100, "bar")), "1 000 bar"),
+    # a limit of its own in brackets, and a conversion that is wrong
+    ("de", "Der Durchgang der Halle muss mindestens 2 m (bei höchstens 5 bar) breit sein.", op(">=", f("halle.breite"), q(2, "m")), "5 bar"),
+    ("de", "Der Druck in der Halle darf 5 bar nicht überschreiten.", op("<=", f("halle.druck"), q(50, "kPa")), "5 bar"),
+])
+def test_a_missing_pressure_in_bar_is_reported(language, text, require, lost):
+    legal = document(text, language=language)
+    for own_text, code in ((text, "description_only"), ("Halle", "source_value_missing")):
+        rs = {"schemaVersion": "3.0", "document": {"id": legal["id"], "title": legal["title"], "language": language}, "entities": ENTITIES,
+              "facts": PRESSURE, "rules": [rule(own_text, subject="halle", require=require)]}
+        assert [x["code"] for x in validate(rs, legal).findings if x["code"] in VALUE_LOST and f"'{lost}'" in x["message"]] == [code]
+
+
+@pytest.mark.parametrize("stated, value, unit", [
+    ("5 bar", 5, "bar"), ("5 bar", 500, "kPa"), ("5 bar", 500000, "Pa"), ("5 bar", 0.5, "MPa"), ("0,5 bar", 50, "kPa"), ("0,5 bar", 50000, "Pa"),
+    ("500 kPa", 5, "bar"), ("50000 Pa", 0.5, "bar"),
+    ("5 bar (500 kPa)", 5, "bar"), ("500 kPa (5 bar)", 500000, "Pa"), ("5 bar (= 500 kPa)", 0.5, "MPa"),
+])
+def test_a_pressure_held_in_another_unit_is_not_missing(stated, value, unit):
+    text = f"Der Druck in der Halle darf {stated} nicht überschreiten."
+    record = rule(text, subject="halle", require=op("<=", f("halle.druck"), q(value, unit)))
+    assert not codes(record, PRESSURE) & VALUE_LOST
+
+
+@pytest.mark.parametrize("language, text, found", [
+    ("de", "Der Druck darf 0,5 bar über dem Umgebungsdruck betragen.", [(0.5, "bar")]),
+    ("en", "The hall shall have 10 bar hoses and a gauge up to 16 bar.", [(10, "bar"), (16, "bar")]),
+    ("en", "The pressure shall not exceed 5 bar/500 kPa.", [(5, "bar"), (500, "kPa")]),
+    # a room, a thing or cash
+    ("de", "Die Halle darf höchstens 1 Bar haben.", []),
+    ("de", "Die Halle darf höchstens 2 Bars und 5 Barhocker haben.", []),
+    ("de", "Die Halle muss 5 barrierefreie Plätze haben.", []),
+    ("de", "Ein bar gezahlter Eintritt muss quittiert werden.", []),
+    ("en", "The hall shall have a bar and not more than two bar counters.", []),
+    ("en", "The label shall show 2 bar codes or 3 bar-codes.", []),
+    ("en", "The hall shall have 5 bars.", []),
+    # a product with a volume, a rate
+    ("de", "Das Produkt darf 50 bar·L, 60 bar · l oder 500 bar L nicht überschreiten.", []),
+    ("de", "Das Produkt darf 50 bar\u0387L nicht überschreiten.", []),  # the dot of the Official Journal
+    ("en", "The pressure shall not rise by more than 3 bar/min.", []),
+])
+def test_bar_is_a_pressure_only_as_the_symbol_after_a_figure(language, text, found):
+    assert [(x.value, x.unit) for x in stated_quantities(text, language)] == found
 
 
 # ── a permission written as a definition of itself ────────────────────────────────────────────────────────────────────

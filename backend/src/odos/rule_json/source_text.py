@@ -73,7 +73,11 @@ MONTHS = {
     "en": ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"],
 }
 DATE_OF_ANOTHER_ACT = re.compile(r"(?:\bvom|\bof|\bdu)\s*$", re.IGNORECASE)
-UNIT_WORDS = (r"v\.\s?H\.|vom\s+Hundert|kN/m²|kN/m2|N/mm²|N/mm2|m|cm|mm|km|m2|m²|m3|m³|%|‰|ppm|°C|°|kg|t|kN|N|Pa|kPa|MPa|dB|dB\(A\)|lx|K|W|kW|V|A|s|min|h|deg|"
+# the symbol after a figure ("0,5 bar"). No pressure are the word ("1 Bar", "a bar", "2 bar codes"), a product ("50 bar·L", with
+# any of the dots documents write) and a rate ("3 bar/min")
+_BAR = (r"(?:(?<=\d)|(?<=\d\s))(?-i:bar)(?!\s*[·\u0387\u2219\u22c5\u30fb×*]|/[^\W\d]|\s+l\b|"
+        r"[\s-]+(?:codes?|charts?|graphs?|counters?|stools?|tables?|seats?|areas?|staff)\b)")
+UNIT_WORDS = (_BAR + r"|v\.\s?H\.|vom\s+Hundert|kN/m²|kN/m2|N/mm²|N/mm2|m|cm|mm|km|m2|m²|m3|m³|%|‰|ppm|°C|°|kg|t|kN|N|Pa|kPa|MPa|dB|dB\(A\)|lx|K|W|kW|V|A|s|min|h|deg|"
               r"Meter|Metern|Zentimeter|Millimeter|Kilometer|Quadratmeter|Kubikmeter|Prozent|Grad|Kilogramm|Tonnen|"
               r"Sekunden?|Minuten?|Stunden?|Tag(?:e|en|es)?|Wochen?|Monat(?:e|en|s)?|Jahr(?:e|en|es)?|"
               r"metres?|meters?|percent|degrees?|seconds?|minutes?|hours?|days?|weeks?|months?|years?")
