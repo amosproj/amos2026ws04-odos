@@ -252,18 +252,23 @@ def test_height_reference_frame_is_not_guessed_from_absolute_elevations():
     status, _, chosen = generator.classify(absolute, [top, surface])
     assert status == "proposed" and chosen is top
 
-    # Unrelated measurements are not mistaken for competing elevations.
+    # An unrelated width cannot make a single absolute elevation
+    # a valid relative height. No second elevation is required
+    # to trigger reference-frame review.
     width = SimpleNamespace(
         kind="direct", hops=0, evidence=0.8,
         value={"path": ["clear_width_mm"], "unit": "mm"},
     )
-    status, _, chosen = generator.classify(relative, [top, width])
-    assert status == "proposed" and chosen is top
+    status, reason, chosen = generator.classify(relative, [top, width])
+    assert status == "unresolved" and chosen is None
+    assert "reference-frame difference" in reason
 
-    # Lexical-only matching retains its previous classification.
+    # Lexical-only matching must also enforce reference-frame safety.
+    # An absolute elevation cannot automatically become relative height.
     generator.scorer = SimpleNamespace(sim=None)
-    status, _, chosen = generator.classify(relative, [top, surface])
-    assert status == "proposed" and chosen is top
+    status, reason, chosen = generator.classify(relative, [top, surface])
+    assert status == "unresolved" and chosen is None
+    assert "reference-frame difference" in reason
 
     # An ambiguous result should not preselect the wrong reference level.
     generator.scorer = SimpleNamespace(sim=object())

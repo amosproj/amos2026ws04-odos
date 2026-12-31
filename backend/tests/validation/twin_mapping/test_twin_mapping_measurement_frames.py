@@ -42,14 +42,16 @@ def candidate(path, *, evidence=0.9, derive=None):
     )
 
 
-def classify(need, options):
+def classify(need, options, *, semantic_enabled=True):
     """Test the real frame safeguard without loading an AI model."""
 
     generator = object.__new__(Generator)
 
-    # A non-None sentinel activates the existing semantic-mode
-    # safety branch without downloading or invoking a model.
-    generator.scorer = SimpleNamespace(sim=object())
+    # Exercise both lexical-only and semantic-assisted classification
+    # without downloading or invoking an embedding model.
+    generator.scorer = SimpleNamespace(
+        sim=object() if semantic_enabled else None
+    )
 
     # Isolate reference-frame behavior from candidate ranking.
     generator._classify = lambda need, cands: (
@@ -144,7 +146,8 @@ def test_direct_relative_measurement_is_not_blocked():
     assert chosen.value["path"] == ["measured_clearance_mm"]
 
 
-def test_weak_alternative_does_not_create_frame_conflict():
+def test_weak_alternative_does_not_make_absolute_elevation_relative():
+    """A weak second reading cannot validate one absolute elevation."""
     status, reason, chosen = classify(
         quantity("height", "Guard height"),
         [
@@ -153,8 +156,9 @@ def test_weak_alternative_does_not_create_frame_conflict():
         ],
     )
 
-    assert status == "proposed"
-    assert chosen is not None
+    assert status != "proposed"
+    assert chosen is None
+    assert "reference" in reason.lower()
 
 
 def test_existing_derived_reading_is_not_blocked():
@@ -175,3 +179,51 @@ def test_existing_derived_reading_is_not_blocked():
 
     assert status == "proposed"
     assert chosen is not None
+
+@pytest.mark.parametrize("semantic_enabled", [False, True])
+@pytest.mark.parametrize(
+    "name,label,property_name",
+    [
+        (
+            "height",
+            "Guard height",
+            "top_elevation_mm",
+        ),
+        (
+            "clearance",
+            "Vertical clearance",
+            "roof_elevation_mm",
+        ),
+        (
+            "depth",
+            "Excavation depth",
+            "ground_level_mm",
+        ),
+        (
+            "distance",
+            "Distance to property boundary",
+            "boundary_coordinate_mm",
+        ),
+        (
+            "distance",
+            "Distance from reference point",
+            "reference_coordinate_mm",
+        ),
+    ],
+)
+def test_single_absolute_reference_never_auto_maps_relative_measure(
+    semantic_enabled, name, label, property_name
+):
+    """One absolute reading is not itself a relative measurement."""
+    status, reason, chosen = classify(
+        quantity(name, label),
+        [candidate(property_name)],
+        semantic_enabled=semantic_enabled,
+    )
+
+    assert status != "proposed", (
+        f"{name}: {property_name} was automatically selected "
+        f"(semantic_enabled={semantic_enabled})"
+    )
+    assert chosen is None
+    assert "reference" in reason.lower()

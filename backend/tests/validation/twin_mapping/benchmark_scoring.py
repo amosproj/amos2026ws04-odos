@@ -190,7 +190,31 @@ def score(
             )
         )
 
-        if correct:
+        # Top-1 measures the first ranked entity candidate,
+        # independently of the selected class and proposal status.
+        alternatives = entity.get("alternatives") or []
+        first = (
+            alternatives[0]
+            if isinstance(alternatives, list) and alternatives
+            else None
+        )
+        top_classes = (
+            first.get("classes") or []
+            if isinstance(first, dict)
+            else []
+        )
+        top_set = set(top_classes)
+        top_live = normalized(top_classes)
+
+        top_correct = bool(top_set) and (
+            top_set == expected_set
+            or (
+                bool(top_live)
+                and top_live == expected_live
+            )
+        )
+
+        if top_correct:
             counts["entity_top1_correct"] += 1
 
         if entity.get("status") != "proposed":

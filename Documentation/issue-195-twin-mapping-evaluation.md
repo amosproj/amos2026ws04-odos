@@ -8,14 +8,15 @@ the improvements prepared for PR #198.
 The comparison uses:
 
 - Develop baseline: `111d2c8`.
-- Feature committed HEAD: `affb9a2`, plus local uncommitted changes.
+- Historical feature snapshot (2026-12-29): `affb9a2` plus the local changes evaluated then.
 - Seven identical reviewed benchmark datasets.
 - Matching input SHA-256 hashes for all seven datasets.
 - The same pinned `potion-multilingual-128M` semantic model.
 - The same generator settings and status-aware scoring implementation.
 
-The feature figures below describe the evaluated local working tree,
-not merely the committed HEAD.
+The historical develop-versus-feature figures below describe the
+working tree evaluated on 2026-12-29, not the latest local changes.
+A separate follow-up comparison appears below.
 
 The benchmark was rerun on 2026-12-29 after correcting the
 status-aware scorer. Both revisions ran in isolated Python processes
@@ -79,6 +80,166 @@ The one remaining feature structural discrepancy is the
 gold `present`. The gold interpretation depends on accepted
 closed-world assumption A-2. The generator does not automatically
 infer that assumption.
+
+### Follow-up: circular-confirmation safety benchmark (2026-12-31)
+
+This is a separate comparison from the historical `develop` baseline
+above. It compares committed `958ca49` against the local, uncommitted
+circular-confirmation safeguard.
+
+Both generators were evaluated in separate Python processes, using
+the same seven reviewed datasets, identical inputs (7/7 SHA-256
+matches), the pinned `potion-multilingual-128M` model, and the same
+corrected scorer.
+
+Corrected scorer SHA-256:
+`0ef88c7174cbd6e67ab1577cb9c542133071e974c1a826ce5bad8a9f10b435db`
+
+| Metric | Committed `958ca49` | Circular safety fix |
+|---|---:|---:|
+| Active positive gold facts | 104 | 104 |
+| Active negative gold facts | 14 | 14 |
+| Correct first-ranked fact candidates | 53 | 52 |
+| Correct first-ranked entity candidates | 32 | 32 |
+| Correct automatic fact proposals (structural) | 37 | 36 |
+| Incorrect automatic fact proposals (structural) | 1 | 1 |
+| Positive facts withheld | 66 | 67 |
+| Correct automatically proposed entities | 22 | 20 |
+| Incorrect automatically proposed entities | 0 | 0 |
+| Entities withheld | 14 | 16 |
+| Fully matched reviewed fact metadata | 29 | 29 |
+| Structural matches with metadata conflicts | 8 | 7 |
+| Negative facts incorrectly proposed | 0 | 0 |
+
+Automatic structural proposal precision changed from 37/38
+(97.37%) to 36/37 (97.30%). Correct automatic fact coverage
+changed from 37/104 (35.58%) to 36/104 (34.62%).
+
+The change was concentrated in `gewaesser-en`, where correct
+automatic fact proposals fell from 3 to 2 and correct automatic
+entity proposals fell from 3 to 1. No new incorrect automatic
+fact or entity proposals were observed in the seven-dataset benchmark.
+
+This is a measurable safety-versus-coverage tradeoff, not evidence
+of improved total mapping accuracy or coverage. An explicit,
+simulated reviewer confirmation of `gewaesser -> WaterBody`
+allowed `flaeche -> Parcel` to become proposed without
+circular tentative support. The `ordnung -> order` enum mapping
+remained reviewable but not automatically chosen because only
+two of three observed values matched.
+
+The scorer's `entity_top1_correct` metric now evaluates the
+first-ranked entity alternative independently of the selected
+assignment and proposal status.
+
+After these local changes, the Windows Twin Mapping suite
+reported 340 passed and 8 skipped, with Ruff and Git diff checks
+passing. The skipped tests require a configured RUML engine and
+are not evidence of engine execution.
+
+
+### Follow-up: single absolute-reference safety benchmark (2026-12-31)
+
+The measurement reference-frame safeguard was evaluated separately
+from the circular-confirmation change above. The baseline is the
+circular-safety working tree before the single absolute-reference fix;
+the new run includes the measurement safeguard.
+
+Both runs used seven identical reviewed datasets (7/7 matching input
+SHA-256 fingerprints), the same pinned `potion-multilingual-128M`
+model, and the same corrected benchmark scorer.
+
+Scorer SHA-256: `0ef88c7174cbd6e67ab1577cb9c542133071e974c1a826ce5bad8a9f10b435db`.
+
+| Metric | Before measurement fix | After measurement fix |
+|---|---:|---:|
+| Active positive gold facts | 104 | 104 |
+| Active negative gold facts | 14 | 14 |
+| Correct first-ranked facts | 52 | 52 |
+| Correct first-ranked entities | 32 | 32 |
+| Correct automatic fact mappings | 36 | 36 |
+| Incorrect automatic fact mappings | 1 | 1 |
+| Positive facts withheld | 67 | 67 |
+| Correct automatic entity mappings | 20 | 20 |
+| Incorrect automatic entity mappings | 0 | 0 |
+| Entities withheld | 16 | 16 |
+| Fully matched fact metadata | 29 | 29 |
+| Fact metadata conflicts | 7 | 7 |
+| Negative facts incorrectly proposed | 0 | 0 |
+
+All thirteen metrics shown above were unchanged within each of the
+seven datasets. Automatic structural precision remained 36/37
+(97.30%), and correct automatic fact coverage remained 36/104
+(34.62%). No benchmark dataset showed a change in those metrics.
+
+The focused measurement tests demonstrate that a single direct
+absolute elevation, level, or coordinate cannot be automatically
+selected as a relative height, clearance, depth, or distance
+in the tested lexical-only and semantic-assisted cases.
+The specific reviewer warning for a property describing a
+measurement reference is preserved. Explicit absolute
+measurements and direct relative-measurement candidates remain
+eligible in the tested scenarios.
+
+This is evidence of improved safety for the covered regression
+cases without a measured change in the seven-dataset benchmark.
+It does not establish a general accuracy or coverage improvement,
+and the existing one incorrect structural automatic proposal
+remains.
+
+The local full Twin Mapping suite after the change reported
+350 passed, 8 skipped. The skipped tests require a configured
+RUML engine and are not counted as passed.
+
+Local benchmark JSON evidence fingerprints (SHA-256):
+
+- Before measurement fix: `f36eaf7edae951944c7b94c9e9cc705f6065c3ce66022919cc104372a37f366f`
+- After measurement fix: `09190edc8b48bed246bece529cf11946ea303cf84de90193e0d839a81314264d`
+
+The two benchmark result files were saved outside the repository
+in the local temporary directory; their full JSON content is
+not included in this report.
+
+
+
+### Follow-up: real RUML engine verification (2026-12-31)
+
+The real-engine integration tests were run separately in the
+local-only Docker image `odos-backend-ruml:local-only`,
+using `ODOS_RUML_ENGINE_TESTS=required`.
+
+The current working-tree backend source, tests, and fictional
+fixtures were mounted read-only. The preflight verified that
+the container imported the current local `generate.py` rather
+than the older generator copied into the Docker image.
+
+- Generator SHA-256:
+  `cd1f85ca019915080637f93d12c6d7c64baa6aa9b0ec0f23f5f3e28c38b480ec`
+- RUML CLI SHA-256:
+  `5d1173b46b020aaecaf196af222710a626f85825c08cfbfa3390553813ed459a`
+- RUML binary provenance: `verified`.
+- Docker image ID:
+  `sha256:cb5f8589a9e30d8334e6c3f3dc3c80ddd6810dd24475391caa77fd36f1b39e2c`
+- Docker test result: **8 passed in 21.88 seconds**.
+- Test command:
+  `python -m pytest -p no:cacheprovider -vv -ra tests/validation/twin_mapping/test_twin_mapping_engine.py`
+
+Seven parameterized tests exercised generated and reviewed mappings
+for `clinic-nl`, `electrical-de`, `fts1-twin03`, `gewaesser-en`,
+`rack-it`, `records-fr`, and `robot-twin02`. An eighth test
+verified that an invalid reviewed mapping is refused.
+
+This is separate from the Windows full Twin Mapping suite
+result of 350 passed and 8 skipped; it is not presented as
+a single combined 358-test run.
+
+The experimental RUML Docker image remains local-only because
+the third-party `ruml-parser` licensing notice is unresolved.
+It must not be pushed or distributed.
+
+These results do not replace the outstanding Biogas-specific
+end-to-end validation or establish improved mapping coverage.
+
 
 ## Mapping safety regression
 

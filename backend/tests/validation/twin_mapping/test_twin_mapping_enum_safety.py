@@ -35,13 +35,25 @@ def test_incomplete_observed_enum_requires_review(
     rules, twin, schema, gold = case(dataset)
     _, gold_facts, _ = gold_sets(gold)
 
+    # The Gewaesser enum is evaluated after an explicit
+    # reviewer choice; the decision is not inferred.
+    reviewed_classes = (
+        {"gewaesser": ["WaterBody"]}
+        if dataset == "gewaesser-en"
+        else None
+    )
+
     _, proposal = generate(
         rules,
         twin,
         schema,
         similarity=similarity,
+        entity_classes=reviewed_classes,
         created="2026-12-27",
     )
+
+    if dataset == "gewaesser-en":
+        assert proposal["entities"]["gewaesser"]["reviewed"] is True
 
     fact = proposal["facts"][fact_id]
     expected = gold_facts[fact_id]

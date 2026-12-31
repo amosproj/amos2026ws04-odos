@@ -1406,8 +1406,15 @@ class Generator:
         conflicts: dict[str, list[str]] = {}
         cands: dict[str, list[dict]] = {}
         for round_ in range(1, self.settings.entity_rounds + 1):
-            # each round sees the entities proposed so far: a relation to a proposed class is evidence
-            cands = self.entity_candidates(assigned)
+            # Only independently proposed or reviewed assignments
+            # can provide relational evidence in later rounds.
+            # Ambiguous assignments remain tentative.
+            evidence_assignments = {
+                name: classes
+                for name, classes in assigned.items()
+                if info.get(name, {}).get("status") == "proposed"
+            }
+            cands = self.entity_candidates(evidence_assignments)
             order = sorted(((s["score"], n, i) for n, ss in cands.items() if n not in assigned and n not in global_review for i, s in enumerate(ss[:8])),
                            key=lambda x: (-x[0], x[1], x[2]))
             added = False
@@ -1792,13 +1799,12 @@ class Generator:
         return [pi.prop.doc for pi in self.paths.from_class(cls) if pi.path == path and pi.prop and pi.prop.doc]
 
     @staticmethod
-    def _measurement_reference_conflict(need: FactNeed, best: Candidate, cands: list[Candidate]) -> bool:
-        """Detect competing absolute reference readings for a relative measure.
+    def _measurement_reference_conflict(need: FactNeed, best: Candidate) -> bool:
+        """Prevent absolute readings from automatically satisfying relative facts.
 
-        A direct absolute level or coordinate is not automatically a distance,
-        clearance, depth, or height between reference points. Two plausible
-        same-unit reference readings may require a difference or an explicit
-        reference-frame decision. Preserve both for human review.
+        One absolute level, elevation, or coordinate is not itself a
+        distance, clearance, depth, or height between reference points.
+        Keep the candidate available for human review.
         """
         if need.type != "quantity" or best.kind != "direct" or best.hops or best.value.get("derive"):
             return False
@@ -1818,7 +1824,7 @@ class Generator:
         }
 
         explicit_absolute_terms = {
-            "elevation", "altitude", "datum", "absolute", "reference",
+            "elevation", "altitude", "datum", "absolute",
             "bezugsniveau", "bezugshoehe", "bezugshohe",
         }
 
@@ -1855,26 +1861,42 @@ class Generator:
         if not absolute_reference(best):
             return False
 
-        return any(
-            absolute_reference(other)
-            and other.value.get("path") != best.value.get("path")
-            and other.value.get("unit") == unit
-            and other.evidence >= 0.7 * best.evidence
-            for other in cands[1:]
-        )
+        # A second elevation is not required to establish the risk.
+        # One absolute reading cannot define a relative measurement.
+        return True
 
     def classify(self, need: FactNeed, cands: list[Candidate]) -> tuple[str, str, Candidate | None]:
         status, reason, best = self._classify(need, cands)
         if (
-            self.scorer.sim is not None
-            and status in ("proposed", "ambiguous")
+            status in ("proposed", "ambiguous")
             and best is not None
-            and self._measurement_reference_conflict(need, best, cands)
+            and self._measurement_reference_conflict(need, best)
         ):
+            # Preserve the specific reviewer warning when the property
+            # describes what the measurement is taken from.
+            # Minimal synthetic test generators may have no profile.
+            if (
+                getattr(self, "profile", None) is not None
+                and getattr(best, "object_ids", None)
+                and (ref := self.reference_only(need, best))
+            ):
+                best.gates["reference"] = (
+                    f"warning: worded like what the fact is measured from ({ref!r}), not like the "
+                    "measure itself; it may record that reference, and the measure a difference"
+                )
+                return (
+                    "ambiguous",
+                    f"the leading property is worded like what the fact is measured from ({ref!r}), not like the "
+                    "measure itself: check that it records the measure (a difference of two values may be meant)",
+                    None,
+                )
+
+            # Even one absolute elevation or coordinate cannot, by
+            # itself, establish a requested relative measurement.
             return (
                 "ambiguous" if status == "ambiguous" else "unresolved",
-                "multiple same-unit absolute reference readings could define the requested measurement; "
-                "a reference-frame difference may be required; review the calculation",
+                "a direct absolute reference reading does not establish the requested relative "
+                "measurement; a reference-frame difference may be required; review the calculation",
                 None,
             )
         if status == "proposed" and best is not None and (found := self.other_property(need, best)):

@@ -9,10 +9,16 @@ def example():
             "guard": {
                 "status": "proposed",
                 "classes": ["Guardrail"],
+                "alternatives": [
+                    {"classes": ["Guardrail"], "score": 0.90},
+                ],
             },
             "cell": {
                 "status": "ambiguous",
                 "classes": ["RobotCell"],
+                "alternatives": [
+                    {"classes": ["RobotCell"], "score": 0.80},
+                ],
             },
         },
         "twinProfile": {
@@ -239,3 +245,71 @@ def test_extra_metadata_prevents_full_metadata_match():
     assert result["additional_proposal_fields"] == 1
     assert result["gold_metadata_complete"] == 0
     assert result["gold_metadata_conflicts"] == 1
+
+def test_entity_top1_uses_first_ranked_alternative_not_selected_class():
+    """A correct selected class does not make a wrong rank-1 correct."""
+    proposal = {
+        "entities": {
+            "asset": {
+                "status": "proposed",
+                "classes": ["CorrectClass"],
+                "alternatives": [
+                    {"classes": ["WrongClass"], "score": 0.90},
+                    {"classes": ["CorrectClass"], "score": 0.80},
+                ],
+            }
+        },
+        "twinProfile": {
+            "classes": {
+                "CorrectClass": {"instances": ["correct-1"]},
+                "WrongClass": {"instances": ["wrong-1"]},
+            }
+        },
+        "facts": {},
+    }
+
+    result = score(
+        proposal,
+        {"asset": ["CorrectClass"]},
+        {},
+        set(),
+        set(),
+    )
+
+    assert result["entity_proposed_correct"] == 1
+    assert result["entity_top1_correct"] == 0
+
+
+def test_entity_top1_can_be_correct_when_entity_is_withheld():
+    """Correct rank-1 remains correct even if selection differs."""
+    proposal = {
+        "entities": {
+            "asset": {
+                "status": "ambiguous",
+                "classes": ["WrongClass"],
+                "alternatives": [
+                    {"classes": ["CorrectClass"], "score": 0.90},
+                    {"classes": ["WrongClass"], "score": 0.85},
+                ],
+            }
+        },
+        "twinProfile": {
+            "classes": {
+                "CorrectClass": {"instances": ["correct-1"]},
+                "WrongClass": {"instances": ["wrong-1"]},
+            }
+        },
+        "facts": {},
+    }
+
+    result = score(
+        proposal,
+        {"asset": ["CorrectClass"]},
+        {},
+        set(),
+        set(),
+    )
+
+    assert result["entity_withheld"] == 1
+    assert result["entity_proposed_correct"] == 0
+    assert result["entity_top1_correct"] == 1

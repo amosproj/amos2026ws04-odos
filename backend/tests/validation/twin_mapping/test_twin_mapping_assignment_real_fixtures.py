@@ -84,15 +84,41 @@ def test_fts_guard_and_direct_relation_are_proposed(similarity):
     assert proposal["facts"]["guard.platform_height"]["status"] != "proposed"
 
 
-def test_gewaesser_parcel_is_correctly_proposed(similarity):
-    proposal, gold = run_case("gewaesser-en", similarity)
-
+def test_gewaesser_parcel_needs_independent_reviewed_support(similarity):
+    rules, twin, schema, gold = case("gewaesser-en")
     gold_entities, _, _ = gold_sets(gold)
-    entity = proposal["entities"]["flaeche"]
 
     assert gold_entities["flaeche"] == ["Parcel"]
-    assert entity["status"] == "proposed"
-    assert entity["classes"] == ["Parcel"]
+
+    # Without independent confirmation, the Parcel/Farm
+    # choice must not become proposed through a circular chain.
+    _, unreviewed = generate(
+        rules,
+        twin,
+        schema,
+        similarity=similarity,
+        created="2026-12-27",
+    )
+
+    unreviewed_parcel = unreviewed["entities"]["flaeche"]
+    assert unreviewed_parcel["status"] != "proposed"
+    assert unreviewed_parcel["classes"] == ["Parcel"]
+
+    # A genuine reviewer decision is independent support.
+    _, reviewed = generate(
+        rules,
+        twin,
+        schema,
+        similarity=similarity,
+        entity_classes={"gewaesser": ["WaterBody"]},
+        created="2026-12-27",
+    )
+
+    assert reviewed["entities"]["gewaesser"]["reviewed"] is True
+
+    parcel = reviewed["entities"]["flaeche"]
+    assert parcel["status"] == "proposed"
+    assert parcel["classes"] == ["Parcel"]
 
 
 def test_robot_multiclass_entity_is_not_forced(similarity):

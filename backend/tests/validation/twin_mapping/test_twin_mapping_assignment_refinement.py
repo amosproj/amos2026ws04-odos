@@ -144,3 +144,43 @@ def test_ambiguous_entities_cannot_confirm_each_other():
 
     assert info["other"]["status"] == "ambiguous"
     assert info["guard"]["status"] == "ambiguous"
+
+
+def test_tentative_entity_support_cannot_form_circular_confirmation():
+    """A tentative assignment cannot make B stable and then use B
+    to resolve A's original ambiguity.
+    """
+
+    def candidates(assigned):
+        a_sees_b = "beta" in assigned
+        b_sees_a = "alpha" in assigned
+
+        return {
+            "alpha": [
+                candidate("AlphaMain", 0.94 if a_sees_b else 0.80),
+                candidate("AlphaOther", 0.52 if a_sees_b else 0.76),
+            ],
+            "beta": [
+                candidate("BetaMain", 0.91 if b_sees_a else 0.40),
+                candidate("BetaOther", 0.55 if b_sees_a else 0.30),
+            ],
+        }
+
+    generator = make_generator(
+        entities=["alpha", "beta"],
+        classes=[
+            "AlphaMain",
+            "AlphaOther",
+            "BetaMain",
+            "BetaOther",
+        ],
+        candidates=candidates,
+    )
+
+    assigned, info = generator.assign()
+
+    # Alpha has no independent evidence to resolve its ambiguity.
+    assert info["alpha"]["status"] == "ambiguous"
+
+    # Beta's apparent confidence comes only from tentative Alpha.
+    assert info["beta"]["status"] != "proposed"
