@@ -1476,3 +1476,98 @@ def test_additional_entity_candidates_keep_fact_support_diagnostics():
 
     # Generating proposals must not confirm any mapping.
     assert not mapping["reviews"]
+
+def test_ambiguous_target_entity_withholds_direct_relation_suggestion(monkeypatch):
+    """An ambiguous target class must not justify a selected relation fact."""
+    from odos.validation.twin_mapping.generate import Generator
+
+    rules = {
+        "schemaVersion": "3.0",
+        "document": {"id": "ambiguous-target-test"},
+        "entities": {
+            "part": {"label": "part"},
+            "unit": {"label": "unit"},
+        },
+        "facts": {
+            "part.unit": {
+                "label": "unit",
+                "type": "relation",
+                "items": "unit",
+            },
+            "unit.mass": {
+                "label": "mass",
+                "type": "quantity",
+                "unit": "kg",
+            },
+        },
+        "rules": [
+            {
+                "id": "r1",
+                "type": "requirement",
+                "modality": "must",
+                "subject": "part",
+                "src": ["ambiguous-target-test"],
+                "require": {
+                    "op": ">=",
+                    "args": [
+                        {"fact": "part.unit.mass"},
+                        {"value": 1, "unit": "kg"},
+                    ],
+                },
+            }
+        ],
+    }
+
+    twin = [
+        {
+            "@type": "Part",
+            "@id": "Part/1",
+            "unit": "Unit/1",
+        },
+        {
+            "@type": "Unit",
+            "@id": "Unit/1",
+            "mass_kg": 5,
+        },
+    ]
+
+    entity_classes = {
+        "part": ["Part"],
+        "unit": ["Unit"],
+    }
+
+    # Control: an unambiguous target permits the correct direct relation.
+    _, baseline = generate(
+        rules, twin, None, entity_classes=entity_classes
+    )
+
+    assert baseline["facts"]["part.unit"]["status"] == "proposed"
+    assert baseline["facts"]["part.unit"]["chosen"] is not None
+
+    # Simulate the target entity becoming ambiguous while retaining
+    # its tentative class assignment.
+    original_assign = Generator.assign
+
+    def assign_with_ambiguous_target(self):
+        assigned, info = original_assign(self)
+        info["unit"] = {
+            **info["unit"],
+            "status": "ambiguous",
+        }
+        return assigned, info
+
+    monkeypatch.setattr(
+        Generator, "assign", assign_with_ambiguous_target
+    )
+
+    _, proposal = generate(
+        rules, twin, None, entity_classes=entity_classes
+    )
+
+    fact = proposal["facts"]["part.unit"]
+
+    assert proposal["entities"]["unit"]["status"] == "ambiguous"
+    assert fact["status"] == "ambiguous"
+    assert fact["chosen"] is None
+    assert fact["candidateCount"] > 0
+    assert "target entity" in fact["reason"]

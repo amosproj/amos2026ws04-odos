@@ -108,6 +108,14 @@ def _known(symbol: str) -> str | None:
 def unit_from_name(prop: str) -> str | None:
     """The unit a property name's suffix states by convention (`NAME_SUFFIX_UNITS`), or None. Two unit suffixes in a
     row name a unit per unit (`dosis_mg_l` mg/l, `tempo_km_h` km/h), never the last one alone."""
+    # An explicit plural "Years" terminal token names a time
+    # unit, unlike singular "Year" which may be a calendar year.
+    # This is a naming hint, not a confirmed ontology mapping.
+    if (
+        re.search(r"(?<=[a-z0-9])Years$", prop)
+        or prop.lower().endswith("_years")
+    ):
+        return _known("year")
     parts = prop.lower().split("_")
     if len(parts) < 2 or not parts[0]:
         return None

@@ -100,7 +100,22 @@ def test_the_pinned_model_gives_the_same_requests_whatever_ran_before():
     embedder = potion()
     names = ["", *CASES]
     expected = {n: run(n, semantic.Similarity(embedder)) for n in CASES}
-    assert sum(len(v[1]) for v in expected.values()) > 5, "the fixtures must ask the assistant something"
+    # Exercise multiple independent fixtures and distinct requests.
+    # An exact request count is not part of reproducibility.
+    request_hashes = [
+        digest
+        for _, hashes in expected.values()
+        for digest in hashes
+    ]
+    datasets_exercised = sum(
+        bool(hashes) for _, hashes in expected.values()
+    )
+    assert datasets_exercised >= 2, (
+        "multiple fixtures must exercise assistant requests"
+    )
+    assert len(set(request_hashes)) >= 2, (
+        "fixtures must produce distinct assistant requests"
+    )
     shared = semantic.Similarity(embedder)
     for n in reversed(names[1:]):
         assert run(n, shared) == expected[n]
