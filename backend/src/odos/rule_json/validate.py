@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -1138,12 +1139,40 @@ def logic_dates(rule: dict) -> set[str]:
     return out
 
 
+# what a text writes between a bracket and a quantity to say that it is the one before the bracket ("(= 100 cm³/m³)")
+_EQUATED = re.compile(r"(?i)\s*(?:=|≙|entspricht|entsprechend|equal to|equivalent to|correspond(?:s|ing) to)\s*(?:etwa|rund|ca\.|about|approx\.|approximately)?\s*")
+# units that `source_units` has no code for, read only to compare two statements of one quantity
+_WRITTEN_UNITS = ((re.compile(r"dB$", re.I), "dB"), (re.compile(r"\b(?:Tage?n?|days?)$", re.I), "d"), (re.compile(r"\b(?:Wochen?|weeks?)$", re.I), "wk"))
+_SOUND_REFERENCE = 20e-6  # Pa: the sound pressure of 0 dB
+
+
 def _not_held(stated: list, text: str, values: list[tuple[float, str | None]]) -> list:
-    """The quantities of a text that the logic does not hold. One that only gives a held one once more in brackets, in
-    another unit ("63 Pa (130 dB)"), is no value of its own."""
+    """The quantities of a text that the logic does not hold. One that gives a held one once more in brackets is no value
+    of its own (`_repeats`)."""
     held = [q for q in stated if _matches(q, values)]
-    return [q for q in stated if q not in held and not any(
-        re.search(rf"{re.escape(h.text)}\s*\([^()]{{0,20}}?{re.escape(q.text)}", text) for h in held if h.unit and q.unit != h.unit and not q.text.isdigit())]
+    return [q for q in stated if q not in held and not any(_repeats(q, h, text) for h in held)]
+
+
+def _repeats(q, held, text: str) -> bool:
+    """Whether `q` stands in brackets after `held` and is the same quantity: the text says so ("100 ppm (= 100 cm³/m³)"),
+    the amounts are equal ("72 Stunden (3 Tage)"), or it is the level of that sound pressure ("63 Pa (130 dB)"). Any other
+    quantity there is a limit of its own ("200 kPa (80 °C)", "2 m (Schwelle höchstens 3 cm)")."""
+    bracket = re.search(rf"{re.escape(held.text)}\s*\(([^()]{{0,20}}?){re.escape(q.text)}", text)
+    if not bracket:
+        return False
+    if _EQUATED.fullmatch(bracket.group(1)):
+        return True
+    first, again = _in_base_units(held), _in_base_units(q)
+    if first is None or again is None:
+        return False
+    if again[1] == U.parse("dB").dim and first[1] == U.parse("Pa").dim and first[0] > 0:
+        return abs(20 * math.log10(float(first[0]) / _SOUND_REFERENCE) - float(again[0])) <= 0.5  # levels are written rounded
+    return first == again
+
+
+def _in_base_units(q) -> tuple[Fraction, tuple] | None:
+    unit = q.unit or next((code for written, code in _WRITTEN_UNITS if written.search(q.text)), None)
+    return U.to_base(q.value, unit) if unit and U.is_known(unit) else None
 
 
 def _matches(q, values: list[tuple[float, str | None]]) -> bool:

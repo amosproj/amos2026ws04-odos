@@ -324,6 +324,50 @@ def test_a_limit_stated_in_another_form_is_not_missing(text, require):
     assert codes({**record, "require": op("<=", f("halle.druck"), q(7, "Pa"))}, facts) & {"source_value_missing", "description_only"}
 
 
+IN_BRACKETS = {**quantity("halle.druck", "Druck", "kPa"), **quantity("halle.schalldruck", "Schalldruck", "Pa"), **quantity("halle.breite", "Breite", "m"),
+               **quantity("halle.last", "Last", "kg"), **quantity("halle.frist", "Frist", "h"), **quantity("halle.anteil", "Anteil", "%")}
+VALUE_LOST = {"source_value_missing", "description_only"}
+
+
+@pytest.mark.parametrize("language, text, require, lost", [
+    ("de", "Der Druck in der Halle darf 200 kPa (80 °C) nicht überschreiten.", op("<=", f("halle.druck"), q(200, "kPa")), "80 °C"),
+    ("de", "Der Druck in der Halle darf 200 kPa (bei höchstens 80 °C) nicht überschreiten.", op("<=", f("halle.druck"), q(200, "kPa")), "80 °C"),
+    ("en", "The pressure in the hall shall not exceed 200 kPa (at most 80 °C).", op("<=", f("halle.druck"), q(200, "kPa")), "80 °C"),
+    # "=" gives the value of a symbol, not the pressure once more
+    ("de", "Der Druck in der Halle darf 200 kPa (T = 80 °C) nicht überschreiten.", op("<=", f("halle.druck"), q(200, "kPa")), "80 °C"),
+    ("de", "Der Druck in der Halle darf 200 kPa (höchstens 30 min) nicht überschreiten.", op("<=", f("halle.druck"), q(200, "kPa")), "30 min"),
+    # another length, period or level than the one before the bracket
+    ("de", "Der Durchgang der Halle muss mindestens 2 m (Schwelle höchstens 3 cm) breit sein.", op(">=", f("halle.breite"), q(2, "m")), "3 cm"),
+    ("de", "Die Halle muss binnen 36 Stunden (höchstens 2 Tage) geräumt sein.", op("<=", f("halle.frist"), q(36, "h")), "2 Tage"),
+    ("de", "Der Schalldruck in der Halle darf 63 Pa (am Eingang 85 dB) nicht überschreiten.", op("<=", f("halle.schalldruck"), q(63, "Pa")), "85 dB"),
+    # a factor
+    ("de", "Der Durchgang der Halle muss mindestens 3 m (0,4 H) breit sein.", op(">=", f("halle.breite"), q(3, "m")), "0,4 H"),
+])
+def test_a_limit_of_its_own_in_brackets_is_missing(language, text, require, lost):
+    legal = document(text, language=language)
+    # stated in the text of the rule, or only in the wording it cites
+    for own_text, code in ((text, "description_only"), ("Halle", "source_value_missing")):
+        rs = {"schemaVersion": "3.0", "document": {"id": legal["id"], "title": legal["title"], "language": language}, "entities": ENTITIES,
+              "facts": IN_BRACKETS, "rules": [rule(own_text, subject="halle", require=require)]}
+        assert [x["code"] for x in validate(rs, legal).findings if x["code"] in VALUE_LOST and f"'{lost}'" in x["message"]] == [code]
+
+
+@pytest.mark.parametrize("language, text, require", [
+    ("de", "Der Schalldruck in der Halle darf 63 Pa (130 dB bezogen auf 20 µPa) nicht überschreiten.", op("<=", f("halle.schalldruck"), q(63, "Pa"))),
+    ("de", "Der Schalldruck in der Halle darf 0,2 kPa (höchstens 140 dB(C)) nicht überschreiten.", op("<=", f("halle.schalldruck"), q(200, "Pa"))),
+    ("en", "The sound pressure in the hall shall not exceed 112 Pa (135 dB(C) in relation to 20 µPa).", op("<=", f("halle.schalldruck"), q(112, "Pa"))),
+    ("de", "Die Halle muss binnen 72 Stunden (drei Tagen) geräumt sein.", op("<=", f("halle.frist"), q(72, "h"))),
+    ("en", "The hall shall be cleared within 336 hours (2 weeks).", op("<=", f("halle.frist"), q(336, "h"))),
+    ("de", "Die Last der Halle darf 200 kg (0,2 t) nicht überschreiten.", op("<=", f("halle.last"), q(200, "kg"))),
+    # the text says that both are the same
+    ("de", "Der Anteil in der Halle darf 100 ppm (= 100 cm³/m³) nicht überschreiten.", op("<=", f("halle.anteil"), q(0.01, "%"))),
+    ("de", "Die Last der Halle darf 200 kg (entspricht rund 1962 N) nicht überschreiten.", op("<=", f("halle.last"), q(200, "kg"))),
+])
+def test_a_limit_given_once_more_in_brackets_is_not_missing(language, text, require):
+    record = rule(text, subject="halle", require=require)
+    assert not codes(record, IN_BRACKETS, language=language) & VALUE_LOST
+
+
 # ── a permission written as a definition of itself ────────────────────────────────────────────────────────────────────
 def test_a_definition_in_terms_of_itself_may_be_corrected_into_the_rule_it_is():
     text = "Der zweite Ausgang kann eine Treppe oder eine Leiter sein."
