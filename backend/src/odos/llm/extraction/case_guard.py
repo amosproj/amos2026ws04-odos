@@ -34,6 +34,10 @@ FORBIDDING = ("must_not", "should_not")
 # words by which a clause may say something of before or of others: whether it negates is not read
 OPEN_SENSE = re.compile(r"\b(?:ander\w*|sonst\w*|other\w*|vor|bevor|bis|noch|before|until|yet|prior|und|oder|sowie|and|or)\b")
 
+# the words by which a clause releases from a duty: their "not" is said of the duty, not of the case ("für kleine Hallen nicht erforderlich")
+RELEASING = re.compile(r"\bnicht\s+(?:erforderlich|notwendig|nötig)\b|\b(?:gilt|gelten)\s+nicht\b|\bnot\s+(?:be\s+)?(?:required|necessary|needed)\b|"
+                       r"\bneed\s+not\b|\b(?:do|does|shall)\s+not\s+apply\b")
+
 
 def quoted_clauses(record: dict, key: str) -> set[str]:
     reading = model.as_dict(record.get("reading"))
@@ -198,7 +202,7 @@ def unclear(before: dict, after: dict, asked: set[str], facts: dict, language: s
             negated = _reads_negated(node, facts, language)
             if negated is None or not naming or any(OPEN_SENSE.search(q) for q, _ in naming):
                 continue
-            wanted = {any(in_language(p, language).search(q) for p in (NEG, ABSENT)) ^ (kind != releases) for q, kind in naming}
+            wanted = {any(in_language(p, language).search(RELEASING.sub(" ", q)) for p in (NEG, ABSENT)) ^ (kind != releases) for q, kind in naming}
             if wanted == {not negated}:
                 return f"states {_name(node)} the other way round than the clause {naming[0][0][:70]!r}"
     return None

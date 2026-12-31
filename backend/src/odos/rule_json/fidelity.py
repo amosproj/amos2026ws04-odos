@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import re
 
+from odos.rule_json.list_coverage import LIST_TYPES, other_items
 from odos.rule_json.model import all_sources, as_list, is_a, sources, walk
 from odos.rule_json.source_text import Quantity, stated_values
 
@@ -134,6 +135,7 @@ class Wording:
                     self.parent[n["id"]] = parent
                     visit(n.get("children"), n["id"])
         visit(legal.get("structure"), None)
+        self.items = {e for e, n in self.nodes.items() if n.get("type") in LIST_TYPES}
         self.sentences: dict[str, str] = {}
         self.parts: dict[str, list[tuple[str, str]]] = {}  # sentence -> (element, its part of the sentence)
         self.before: dict[str, list[str]] = {}  # sentence -> the sentences before it in the same provision
@@ -167,17 +169,19 @@ class Wording:
             element = self.parent.get(element)
         return out
 
-    def _sentence(self, sentence: str, elements: list[str]) -> tuple[str, bool]:
-        """The text of a sentence as cited through `elements`, and whether that is less than the whole sentence. Of a
+    def _sentence(self, sentence: str, elements: list[str]) -> tuple[str, list[str]]:
+        """The text of a sentence as cited through `elements`, and the elements it stands in when that is less than the whole sentence. Of a
         sentence that runs through a list ("Hierzu sind a) …, b) …, c) …"), sources that name some items cite the
-        introduction and those items, not the other items: what they say is no wording of this record."""
+        introduction and those items, not the other items: what they say is no wording of this record, also when they cite
+        the introduction itself with the items."""
         parts = self.parts[sentence]
         if all(e in self.nodes for e in elements):
             above = set().union(*(self._line(e) for e in elements))
-            own = [text for element, text in parts if element in above or any(e in self._line(element) for e in elements)]
+            others = other_items([element for element, _ in parts], elements, self.items, self.parent.get)
+            own = [(element, text) for element, text in parts if element not in others and (element in above or any(e in self._line(element) for e in elements))]
             if own and len(own) < len(parts):
-                return " ".join(own), True
-        return self.sentences[sentence], False
+                return " ".join(text for _, text in own), [element for element, _ in own]
+        return self.sentences[sentence], []
 
     def units(self, cited: list) -> list[tuple[str, str, str]]:
         """(key, element, text) of what the sources cite, in their order: one unit per sentence (through all the
@@ -195,7 +199,8 @@ class Wording:
         for is_sentence, ident in order:
             if is_sentence:
                 text, narrowed = self._sentence(ident, elements[ident])
-                out.append((f"{ident}@{'+'.join(sorted(set(elements[ident])))}" if narrowed else ident, elements[ident][0], text))
+                # the same part of a sentence is one unit, whichever of its elements the sources name
+                out.append((f"{ident}@{'+'.join(sorted(set(narrowed)))}" if narrowed else ident, elements[ident][0], text))
             else:
                 out.append((ident, ident, self._own(self.nodes.get(ident) or {})))
         return out
@@ -631,14 +636,15 @@ def _left_open(rule: dict) -> bool:
 
 def _in_name_of_fact(text: str, rule: dict, facts: dict, language: str) -> bool:
     """Whether a required fact states a conditional clause in its own name or label ("bleibt_verbunden_wenn_geoeffnet"):
-    the fact is only true or false about that case."""
-    words = _roots(_plain(text)) - NOT_NAMING
+    the fact is only true or false about that case. The same of an exception ("ohne_fenster_ausser_zu_fluren")."""
+    exception = any(kind == "exception" and p.search(text) for kind, p in MARKERS.get(language, []))
+    words = _roots(_plain(EXCEPTING.sub(" ", text))) - NOT_NAMING
     for node, _ in walk({"require": rule.get("require")}):
         if words and isinstance(node.get("fact"), str):
             prop = node["fact"].rsplit(".", 1)[-1]  # of the subject, or of a member of its list ("$v.offen")
             declared = facts.get(node["fact"]) or next((d for n, d in facts.items() if n.endswith("." + prop)), None) or {}
             said = norm(f"{declared.get('label') or ''} {node['fact'].split('.', 1)[-1].replace('_', ' ')}")
-            if any(p.search(said) for kind, p in MARKERS.get(language, []) if kind == "condition") \
+            if (EXCEPTING.search(said) if exception else any(p.search(said) for kind, p in MARKERS.get(language, []) if kind == "condition")) \
                     and all(_shares({w}, _roots(_plain(said))) for w in words):
                 return True
     return False
@@ -658,6 +664,8 @@ MARKERS = {
                                   r"\bif\s+(?:necessary|appropriate|applicable|required)\b|\bas\s+(?:appropriate|necessary)\b")),
            ("exception", re.compile(r"\bunless\b|\bexcept\b|\bsave\s+(?:where|as)\b|\bwith\s+the\s+exception\s+of\b"))],
 }
+# the words by which the name or label of a fact sets a case apart
+EXCEPTING = re.compile(r"\b(?:ausgenommen|mit\s+ausnahme|außer|ausser|except|other\s+than|unless)\b")
 # a phrase that says by what a requirement is measured or how it is met ("entsprechend ihrer Belegungszahl", "in
 # Abhängigkeit von der Nutzung", "depending on the number of persons"): part of the requirement, never a condition of
 # its applicability (the requirement applies whatever the value is, and a missing value leaves it undecided)

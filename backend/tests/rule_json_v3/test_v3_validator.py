@@ -56,7 +56,7 @@ FAULTS = [
     ("table rows as unconditional OR (v8 c-5_1_1)", "invalid_logic", "or_of_thresholds",
      mutate("r-5.1.1", lambda r: r.__setitem__("require", {"op": "or", "args": [
          {"op": ">=", "args": [{"fact": "stair.clear_width"}, MM(v)]} for v in (870, 1030, 1190)]}))),
-    ("bound only in text (v8 5.2.2: 790/850 in descriptions)", "source_mismatch", "source_value_missing",  # one finding per value
+    ("bound only in text (v8 5.2.2: 790/850 in descriptions)", "source_mismatch", "description_only",  # one finding per value
      mutate("r-5.2.2", lambda r: (r["require"]["args"][0].update({"op": ">=", "args": [{"op": "+", "args": [
          {"op": "*", "args": [3, {"fact": "$s.riser_height"}]}, {"fact": "$s.tread_depth"}]}, MM(790)]}), r["require"]["args"][0].pop("bounds")))),
     ("undefined artificial fact (v8 step_formula_value)", "invalid_logic", "undeclared_fact",

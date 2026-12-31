@@ -192,6 +192,6 @@ def test_a_decimal_comma_in_an_english_text_supports_the_value_of_the_rule():
     facts = quantity("rope.diameter", "diameter", "mm")
     right = rule(text, subject="rope", require=op(">=", f("rope.diameter"), q(8.5, "mm")), reading={"modal": "shall have"})
     wrong = rule(text, subject="rope", require=op(">=", f("rope.diameter"), q(85, "mm")), reading={"modal": "shall have"})
-    number_codes = {"value_not_in_source", "source_value_missing", "threshold_not_in_source", "value_unsupported"}
+    number_codes = {"value_not_in_source", "source_value_missing", "description_only", "threshold_not_in_source", "value_unsupported"}
     assert not codes(right, facts, language="en") & number_codes
     assert codes(wrong, facts, language="en") & number_codes

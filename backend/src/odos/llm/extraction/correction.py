@@ -90,13 +90,15 @@ DECISIVE = frozenset({
     # a part of the wording the logic leaves out or turns around, and a passage no rule states
     "necessity_not_in_logic", "condition_only_quoted", "exception_only_quoted", "exception_left_out", "restriction_as_permission",
     "convention_not_applied", "uncited_normative",
+    # a limit of the rule's own sentence that its logic lacks, and objects or items the logic leaves undecided
+    "description_only", "alternative_as_rule", "cases_without_default", "item_not_named",
 })
 # findings of the deterministic checks that a correction request carries besides invalid logic
 CORRECTABLE = DECISIVE | frozenset({
     "negated_prohibition", "condition_as_requirement", "condition_not_in_logic", "condition_only_as_question", "condition_not_grounded",
     "exception_not_in_logic", "quote_not_in_source", "quote_outside_sources", "modality_wording", "convention_as_duty",
     "known_relation", "exclusion_unresolved", "boolean_for_object", "list_not_in_logic", "source_value_missing",
-    "description_only", "alternative_not_integrated", "quantifier_not_expressed", "unconditional_derogation",
+    "alternative_not_integrated", "quantifier_not_expressed", "unconditional_derogation",
     "scope_as_obligation", "cardinality_fixed",
     # since 2026-12-04 (`odos.rule_json.completeness`)
     "exclusions_incomplete", "exclusion_not_stated", "exclusion_fact_as_condition", "list_item_not_in_logic",
@@ -104,7 +106,7 @@ CORRECTABLE = DECISIVE | frozenset({
     # the form of a scope (stabilization 2026-12-04)
     "scope_governs_own_provision", "scope_allow_list_missing", "scope_condition_without_class", "scope_class_without_condition",
     # since 2026-12-12: what the wording states beside the requirement
-    "alternative_as_rule", "qualifier_not_in_logic", "cases_without_default",
+    "qualifier_not_in_logic",
 })
 # findings of word patterns: a claim about the wording that the source check may confirm (`CONFIRMED_BY`)
 CONFIRMED_BY = {
@@ -147,8 +149,10 @@ MAY_CHANGE_MODALITY = frozenset({"modality_wording", "negated_prohibition", "inv
                                  "convention_as_duty", "wrong_modality", "reversed_polarity", "scope_as_obligation",
                                  "alternative_not_integrated", "restriction_inverted", "restriction_as_permission",
                                  "negation_counted_twice", "schema"})
-MAY_CHANGE_TYPE = frozenset({"convention_as_duty", "wrong_modality", "scope_as_obligation", "alternative_not_integrated", "schema"})
+MAY_CHANGE_TYPE = frozenset({"cycle", "convention_as_duty", "wrong_modality", "scope_as_obligation", "alternative_not_integrated", "schema"})
 MAY_DROP_SOURCE = frozenset({"unknown_element", "unknown_sentence", "informative_primary", "quote_outside_sources", "schema"})
+# an exception read an item of an aggregate: what releases single items belongs into that aggregate
+ITEM_READ_OUTSIDE = frozenset({"item_not_named", "unbound_variable"})
 MAY_CHANGE_VALUE = frozenset({"wrong_value", "or_of_thresholds", "constant", "empty_interval", "dimension_mismatch", "unknown_unit",
                               "lookup_key", "lookup_values", "enum_value", "schema"})
 # what a scope reaches is changed only when a problem is about exactly that
@@ -355,6 +359,15 @@ def _bare_existence(node) -> list[str]:
     return out
 
 
+def _says_all(over: str, before: dict, after: dict, facts: dict) -> bool:
+    """Whether the name of a relation or collection says what every fact said that the correction no longer reads: "partitions
+    between lane and seats" as things of a hall, where the original read "partition between lane and seats" as yes or no."""
+    gone = model.facts_used(_body(before)) - model.facts_used(_body(after))
+    named = condition_words({"over": over}, facts, {})[0]
+    said = [condition_words({"fact": name}, facts, {})[0] for name in gone]
+    return bool(said) and all(words and all(_shares({w}, named) for w in words) for words in said)
+
+
 def _negation_of(x, y) -> bool:
     """True if `x` is `not y`."""
     return isinstance(x, dict) and x.get("op") == "not" and isinstance(x.get("args"), list) and len(x["args"]) == 1 \
@@ -431,7 +444,8 @@ def condition_regression(before: dict, after: dict, codes: set[str], facts: dict
             return (f"drops a condition that its provision states ({carried[0][:70]!r}): a condition carried from another "
                     "sentence of the provision is no invention")
     for key, what in (("when", "a condition"), ("require", "what the rule requires")):
-        bare = sorted(set(_bare_existence(after.get(key))) - set(_bare_existence(before.get(key))))
+        bare = sorted(over for over in set(_bare_existence(after.get(key))) - set(_bare_existence(before.get(key)))
+                      if not _says_all(over, before, after, facts))
         if bare and _leaves(after.get(key)) < _leaves(before.get(key)):
             return (f"replaces {what} by the mere existence of {', '.join(bare[:2])}: what the wording says about it is no "
                     "longer stated")
@@ -532,7 +546,8 @@ def regression(before: dict, after: dict, codes: set[str], added_facts: dict, fa
             has = len(after.get(key) or []) if key == "unless" else len(conjuncts(after.get(key))) + len(conjuncts(after.get("for")))
             if has < had:
                 return f"drops {had - has} {what} of the original, which no problem asks for"
-        kept = [e for e in before.get("exceptions") or [] if not _stated_beside(e, after, beside)]
+        kept = [e for e in before.get("exceptions") or [] if not _stated_beside(e, after, beside)
+                and not (codes & ITEM_READ_OUTSIDE and _released_in_aggregate(e, after))]
         if len(after.get("exceptions") or []) < len(kept):
             return "drops an exception of the original, which no problem asks for"
     if not codes & MAY_REMOVE and before.get("type") == after.get("type"):
@@ -567,6 +582,40 @@ def _with_exceptions_of_cases(record: dict) -> dict:
         return e if e.get("when") not in (None, True) or stated & _numbers({"require": e.get("require")}) \
             else {k: v for k, v in e.items() if k != "require"}
     return {**record, "exceptions": [required_by_case(e) for e in record.get("exceptions") or []]} if record.get("exceptions") else record
+
+
+def _released_in_aggregate(exception: dict, after: dict) -> bool:
+    """Whether the case of an exception now releases the single item: it stands as an alternative (`or`) inside an
+    aggregate of the requirement. What it reads is compared by the names of the properties, not by how the item is reached."""
+    def by_property(node):
+        if isinstance(node, list):
+            return [by_property(n) for n in node]
+        if not isinstance(node, dict):
+            return node
+        return {k: v.rsplit(".", 1)[-1] if k in ("fact", "over") and isinstance(v, str) else by_property(v) for k, v in node.items()}
+    case = logic(by_property(exception.get("when")))
+    return any(way.get("op") == "or" and any(logic(by_property(a)) == case for a in model.as_list(way.get("args")))
+               for node, _ in model.walk(after.get("require")) if node.get("op") in ("all", "any", "none") and "over" in node
+               for way, _ in model.walk(node.get("args")))
+
+
+def _with_sources_taken_over(before: dict, after: dict) -> dict:
+    """A corrected rule that also cites what an exception cited that it now states inside its requirement."""
+    held = {(s.element, s.sentence) for s, _ in model.all_sources(after)}
+    moved = [e for e in before.get("exceptions") or [] if isinstance(e, dict) and e not in (after.get("exceptions") or []) and _released_in_aggregate(e, after)]
+    more = [src for e in moved for src in (e["src"] if isinstance(e.get("src"), list) else [e.get("src")])
+            if src and any((s.element, s.sentence) not in held for s in model.sources(src))]
+    own = after.get("src")
+    return {**after, "src": [*(own if isinstance(own, list) else [own] if own else []), *copy.deepcopy(more)]} if more else after
+
+
+def _without_new_quotes(before: dict, after: dict) -> dict:
+    """A corrected rule without the conditions and exceptions it quotes anew. A quote documents the logic and does not carry it:
+    one that the text does not contain is no reason to refuse a logic that passes every check without it."""
+    reading = model.as_dict(after.get("reading"))
+    kept = {key: [q for q in model.as_list(reading.get(key)) if q in model.as_list(model.as_dict(before.get("reading")).get(key))]
+            for key in ("conditions", "exceptions") if key in reading}
+    return {**after, "reading": {**{k: v for k, v in reading.items() if k not in kept}, **{k: v for k, v in kept.items() if v}}}
 
 
 def _stated_beside(exception: dict, after: dict, beside: Sequence[dict]) -> bool:
@@ -734,7 +783,7 @@ COMPLETING = frozenset({"condition_not_in_logic", "condition_only_as_question", 
                         "alternative_as_rule", "qualifier_not_in_logic", "cases_without_default", "list_item_not_in_logic",
                         "list_not_in_logic", "special_case_not_excepted", "waiver_not_excepted", "necessity_not_in_logic",
                         "condition_only_quoted", "exception_only_quoted", "exception_left_out",
-                        "source_value_missing", "missing_condition", "incomplete_exception", "missing_requirement"})
+                        "source_value_missing", "description_only", "missing_condition", "incomplete_exception", "missing_requirement"})
 
 
 def _embeds(old, new) -> bool:
@@ -957,12 +1006,18 @@ def apply(part: Part, patch: Part, patch_rejected: list[dict], declined: list, r
             continue
         own = beside(original) if original is not None and kind == "rule" and (
             codes & MAY_SPLIT or len(record.get("exceptions") or []) < len(original.get("exceptions") or [])) else []
-        candidate = swapped(base, kind, target, record)
-        candidate = replace(candidate, rules=[*candidate.rules, *own])
-        findings, ruleset = check(candidate)
         before = codes_of(base_findings, target, kind, base_ruleset) if original is not None else [("invalid", "schema")]
-        after = codes_of(findings, target, kind, ruleset)
-        introduced = sorted({code for _, code in after} - {code for _, code in before})
+        if original is not None and kind == "rule" and codes & ITEM_READ_OUTSIDE:
+            record = _with_sources_taken_over(original, record)
+        for attempt in (record, _without_new_quotes(original, record) if original is not None and kind == "rule" else record):
+            candidate = swapped(base, kind, target, attempt)
+            candidate = replace(candidate, rules=[*candidate.rules, *own])
+            findings, ruleset = check(candidate)
+            after = codes_of(findings, target, kind, ruleset)
+            introduced = sorted({code for _, code in after} - {code for _, code in before})
+            if introduced != ["quote_not_in_source"]:
+                record = attempt
+                break
         resolved = sorted({code for _, code in before} - {code for _, code in after})
         if original is None:
             # a candidate the schema had rejected: a valid rule is kept unless its logic is invalid; what the checks

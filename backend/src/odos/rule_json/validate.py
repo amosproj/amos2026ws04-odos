@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -26,7 +27,7 @@ from fractions import Fraction
 from odos.rule_json import completeness, fidelity, list_coverage, meaning, semantics, statement_coverage
 from odos.rule_json import units as U
 from odos.rule_json.model import (
-    LEAVES, ParentOf, Source, Targets, all_sources, default_parent, derived_facts, fact_of, facts_used, governing_scopes, is_a, lineage,
+    LEAVES, ParentOf, Source, Targets, all_sources, as_dict, as_list, default_parent, derived_facts, fact_of, facts_used, governing_scopes, is_a, lineage,
     scope_exceptions, scope_parts, scope_relations, within,
     node_ids, pointer, primary_elements, related, replace_conflicts, resolve_targets, rules_by_id, rules_referenced,
     sources, walk,
@@ -169,7 +170,7 @@ class Validator:
         parts = name.split(".")
         if parts[0].startswith("$"):
             if parts[0] not in env:
-                self.add("invalid_logic", "unbound_variable", f"{parts[0]} is not bound by an enclosing aggregate", path, node=node)
+                self.add("invalid_logic", "unbound_variable", f"{parts[0]} is not bound by an enclosing aggregate" + self._bound_in_require(parts[0], path), path, node=node)
                 return None, None
             owner, rest = env[parts[0]], parts[1:]
             if owner is None:
@@ -191,6 +192,11 @@ class Validator:
                              f"declare the relation the text names or presupposes between them (a fact of {subject} with type relation and "
                              f"items {owner}) and read the fact through it ({subject}.<relation>.{'.'.join(name.split('.')[1:])}). Only when the "
                              f"rule demands something of the {owner} itself, make {owner} the subject", path, node=node)
+            elif subject and not related(self.entities, subject, owner) and (many := self._collection_of(subject, owner)):
+                self.add("potential_issue", "item_not_named",
+                         f"fact {name} is a fact of one {owner}, and {subject} may have several of them ({many}): the logic does not say which one is "
+                         f"meant. Read it for an item, inside `all`, `any`, `none` or `count` over {many} (`as` \"$x\", then $x.{'.'.join(rest)}). What "
+                         "releases single items belongs into that aggregate, as `or` beside what every other item must meet", path, node=node)
         if not parts[0].startswith("$") and len(rest) > 1 and name in self.facts:
             self.used.add(name)  # declared as written (a dotted name such as machine.control_system.safe)
             return name, self.facts[name]
@@ -225,6 +231,20 @@ class Validator:
                     and is_a(self.entities, decl.get("items"), owner):
                 return True
         return False
+
+    def _collection_of(self, subject: str, owner: str) -> str | None:
+        """The collection through which alone the subject reaches `owner`: no relation leads to exactly one."""
+        ways = [(decl.get("type"), name) for name, decl in self.facts.items() if isinstance(decl, dict) and decl.get("type") in ("relation", "collection")
+                and related(self.entities, subject, name.split(".", 1)[0]) and is_a(self.entities, decl.get("items"), owner)]
+        return next((name for _, name in ways), None) if ways and all(kind == "collection" for kind, _ in ways) else None
+
+    def _bound_in_require(self, variable: str, path: tuple) -> str:
+        """Where an exception reads an item that only the requirement names: what to do with it."""
+        over = next((n.get("over") for n, _ in walk((self._rule or {}).get("require")) if n.get("as") == variable), None)
+        if not over or path[:1] != ("exceptions",):
+            return ""
+        return (f": it names an item of {over} in `require` only. What releases single items belongs into that aggregate, as `or` beside what every "
+                "other item must meet; an exception can only release the whole rule")
 
     def infer(self, x, path: tuple, subject: str | None, env: dict) -> Type:
         if isinstance(x, bool):
@@ -509,18 +529,7 @@ class Validator:
         meaning.check(self)
         if self.legal:
             self._sources()
-        self._one_finding_per_value()
         return self.report
-
-    def _one_finding_per_value(self) -> None:
-        """A value of the wording that the logic lacks is one problem: `source_value_missing` (the cited wording) and
-        `description_only` (the rule's own text) name the same value, so the value is reported once, by the first."""
-        missing: dict[object, set[str]] = {}
-        for f in self.report.findings:
-            if f["code"] == "source_value_missing":
-                missing.setdefault(f["rule"], set()).update(re.findall(r"(?:states |, )'([^']+)'", f["message"]))
-        self.report.findings[:] = [f for f in self.report.findings if not (
-            f["code"] == "description_only" and set(re.findall(r"^'([^']+)'", f["message"])) & missing.get(f["rule"], set()))]
 
     def _check_rule(self, rule: dict) -> None:
         kind, subject = rule.get("type"), rule.get("subject")
@@ -589,7 +598,9 @@ class Validator:
                      + (". A class given value by value is one definition: `means` {\"cases\": [{\"when\": the criteria, \"then\": the "
                         "value}, …]}, all its values together" if decl.get("type") == "enum" and kind.kind == "bool" else ""), ("means",))
         if name in facts_used(rule["means"]):
-            self.add("invalid_logic", "cycle", f"{name} is defined in terms of itself", ("means",))
+            self.add("invalid_logic", "cycle", f"{name} is defined in terms of itself: a definition says when its term "
+                     "applies by other facts. A sentence that permits or demands something of the object is no definition of it but a "
+                     "requirement (`may`, `must`) with this logic as `require`", ("means",))
 
     def _exception(self, rule: dict, e: dict, path: tuple) -> None:
         subject = rule.get("subject")
@@ -675,7 +686,11 @@ class Validator:
 
     def _wording(self, rule: dict) -> None:
         """Thresholds that the rule's own text states but no logic contains (a requirement that appears only in a
-        description). Section numbers, citations and examples are not thresholds."""
+        description). Section numbers, citations and examples are not thresholds. One that the rule keeps where a person
+        reads it (a point it leaves open, the label of a fact, a listed value) is not lost, and a definition without `means`
+        holds nothing: `_sources` reports both by the cited wording."""
+        if self.legal and rule.get("type") == "definition" and rule.get("means") is None:
+            return
         from odos.rule_json.source_text import stated_quantities
         language = (self.rs.get("document") or {}).get("language")
         values = logic_numbers(rule)
@@ -683,17 +698,34 @@ class Validator:
         own = {id(e) for e in self._own_exceptions(rule)}
         texts += [(("exceptions", i, "text"), e.get("text")) for i, e in enumerate(rule.get("exceptions", [])) if id(e) in own]
         missing = []
+        kept = self._kept_in_words(rule) if self.legal else ""
         for path, text in texts:
             if not isinstance(text, str):
                 continue
-            for q in stated_quantities(text, language):
+            for q in _not_held(stated_quantities(text, language), text, values):
                 position = text.find(q.text)
                 if position >= 0 and EXAMPLE.search(text[:position]):
                     continue
-                if not _matches(q, values):
+                if q.text not in kept:
                     missing.append((path, q.text))
         for path, text in missing:
             self.add("source_mismatch", "description_only", f"{text!r} is stated in the rule's text but in none of its logic", path)
+
+    def _kept_in_words(self, rule: dict) -> str:
+        """What the logic of a rule says in words: its open points and questions, the listed values it compares with and the
+        labels of the facts it reads."""
+        logic = {k: rule.get(k) for k in ("when", "require", "exceptions", "means")}
+        said = [str(as_dict(self.facts.get(name)).get("label") or "") for name in facts_used(rule)]
+        for node, _ in walk(logic):
+            said += [str(node[k]) for k in ("unresolved", "judgement", "evidence", "action") if k in node]
+            for arg in as_list(node.get("args")):
+                said += [value for value in (arg if isinstance(arg, list) else [arg]) if isinstance(value, str)]
+        return " ".join(said)
+
+    def _told(self, rule: dict) -> set[str]:
+        """The values of a rule's own text that `_wording` reported: a value the logic lacks is one problem, reported once."""
+        return {m.group(1) for f in self.report.findings if f["code"] == "description_only" and f["rule"] == rule.get("id")
+                if (m := re.match(r"'([^']+)'", f["message"]))}
 
     # ── rule set ──────────────────────────────────────────────────────────────────────────────────────────────────────
     def _vocabulary(self) -> None:
@@ -852,7 +884,7 @@ class Validator:
         cited = source.units_cited(_citations(rule))
         if not cited:
             return
-        text = " ".join(source.text_of(u) for u in sorted(cited))
+        text = source.wording(_citations(rule))
         values = logic_numbers(rule)
         for name in facts_used(rule):
             definition = self.by_id.get(derived_facts(self.rs).get(name))
@@ -862,7 +894,7 @@ class Validator:
                   if r is not rule and id(r) in cited_by and cited_by[id(r)] & cited]
         others += [(units, logic_numbers(r)) for r in self.rules if r is not rule and r.get("type") == "definition"
                    for units in [source.units_cited(_citations(r)) & cited] if units]
-        missing = [q.text for q in stated_quantities(text, language, source) if not _code(q, text, language) and not _matches(q, values)
+        missing = [q.text for q in _not_held(stated_quantities(text, language, source), text, values) if not _code(q, text, language) and q.text not in self._told(rule)
                    and not any(_matches(q, numbers) and any(q.text in source.text_of(u) for u in units) for units, numbers in others)]
         missing += [t for d, t in dates(text, language) if d not in logic_dates(rule)]
         if missing:
@@ -931,19 +963,19 @@ class Validator:
                 definition = self.by_id.get(derived_facts(self.rs).get(name))
                 if definition:
                     values += logic_numbers(definition)
-            text = " ".join(source.text_of(u) for u in sorted(cited))
+            text = source.wording(_citations({**rule, "exceptions": self._own_exceptions(rule)}))
             semantics.alternative_wording(self, rule, text, lang)
             semantics.list_items(self, rule, {k: rule.get(k) for k in ("when", "require", "exceptions")}, nodes, ())
             semantics.condition_as_requirement(self, rule, cited, source, nodes, lang)
             semantics.inverted_limit(self, rule, cited, source, lang)
             semantics.condition_not_in_logic(self, rule, cited, source, lang)
-            meaning.exceptions_of_parts(self, rule, nodes)
+            meaning.exceptions_of_parts(self, rule, nodes, lang)
             meaning.examples(self, rule, introducing)
             meaning.limit_boundary(self, rule, cited, source, lang)
             # a sentence several rules share: each holds its part of the values ("h mindestens …, a mindestens …")
             shared = [(cited_by[id(r)] & cited, numbers_of[id(r)]) for r in requirements if r is not rule and cited_by[id(r)] & cited]
-            missing = [q.text for q in stated_quantities(text, language, source) if not _matches(q, values)
-                       and not any(_matches(q, numbers) and any(q.text in source.text_of(u) for u in units) for units, numbers in shared)]
+            missing = [q.text for q in _not_held(stated_quantities(text, language, source), text, values)
+                       if q.text not in self._told(rule) and not any(_matches(q, numbers) and any(q.text in source.text_of(u) for u in units) for units, numbers in shared)]
             missing += [t for d, t in dates(text, language) if d not in iso]
             if missing:
                 self.add("source_mismatch", "source_value_missing", f"the cited wording states {', '.join(map(repr, dict.fromkeys(missing)))}, which no logic of the rule contains")
@@ -1105,6 +1137,42 @@ def logic_dates(rule: dict) -> set[str]:
             if isinstance(node.get(key), str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", node[key]):
                 out.add(node[key])
     return out
+
+
+# what a text writes between a bracket and a quantity to say that it is the one before the bracket ("(= 100 cm³/m³)")
+_EQUATED = re.compile(r"(?i)\s*(?:=|≙|entspricht|entsprechend|equal to|equivalent to|correspond(?:s|ing) to)\s*(?:etwa|rund|ca\.|about|approx\.|approximately)?\s*")
+# units that `source_units` has no code for, read only to compare two statements of one quantity
+_WRITTEN_UNITS = ((re.compile(r"dB$", re.I), "dB"), (re.compile(r"\b(?:Tage?n?|days?)$", re.I), "d"), (re.compile(r"\b(?:Wochen?|weeks?)$", re.I), "wk"))
+_SOUND_REFERENCE = 20e-6  # Pa: the sound pressure of 0 dB
+
+
+def _not_held(stated: list, text: str, values: list[tuple[float, str | None]]) -> list:
+    """The quantities of a text that the logic does not hold. One that gives a held one once more in brackets is no value
+    of its own (`_repeats`)."""
+    held = [q for q in stated if _matches(q, values)]
+    return [q for q in stated if q not in held and not any(_repeats(q, h, text) for h in held)]
+
+
+def _repeats(q, held, text: str) -> bool:
+    """Whether `q` stands in brackets after `held` and is the same quantity: the text says so ("100 ppm (= 100 cm³/m³)"),
+    the amounts are equal ("72 Stunden (3 Tage)"), or it is the level of that sound pressure ("63 Pa (130 dB)"). Any other
+    quantity there is a limit of its own ("200 kPa (80 °C)", "2 m (Schwelle höchstens 3 cm)")."""
+    bracket = re.search(rf"{re.escape(held.text)}\s*\(([^()]{{0,20}}?){re.escape(q.text)}", text)
+    if not bracket:
+        return False
+    if _EQUATED.fullmatch(bracket.group(1)):
+        return True
+    first, again = _in_base_units(held), _in_base_units(q)
+    if first is None or again is None:
+        return False
+    if again[1] == U.parse("dB").dim and first[1] == U.parse("Pa").dim and first[0] > 0:
+        return abs(20 * math.log10(float(first[0]) / _SOUND_REFERENCE) - float(again[0])) <= 0.5  # levels are written rounded
+    return first == again
+
+
+def _in_base_units(q) -> tuple[Fraction, tuple] | None:
+    unit = q.unit or next((code for written, code in _WRITTEN_UNITS if written.search(q.text)), None)
+    return U.to_base(q.value, unit) if unit and U.is_known(unit) else None
 
 
 def _matches(q, values: list[tuple[float, str | None]]) -> bool:

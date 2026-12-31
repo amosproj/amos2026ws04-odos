@@ -258,7 +258,7 @@ def test_a_value_the_logic_lacks_is_reported_once():
                {"op": "all", "over": "treppe.stufen", "as": "$s", "args": [{"op": ">=", "args": [{"fact": "$s.steigung"}, MM(145)]}]},
                "Bei jeder Stufe muss die Steigung mindestens 145 mm und höchstens 195 mm betragen.", {"modal": "muss"})
     found = [f for f in validate(ruleset([rule]), LEGAL).findings if f["rule"] == "r-1" and "195" in f["message"]]
-    assert [f["code"] for f in found] == ["source_value_missing"]
+    assert [f["code"] for f in found] == ["description_only"]
 
 
 # ── classification ────────────────────────────────────────────────────────────────────────────────────────────────────

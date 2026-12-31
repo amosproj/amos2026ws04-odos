@@ -11,6 +11,7 @@ The form of an answer, before the schema check:
   format has no key for (a record "for ten years"), kept in its label; a limit on a fact written as the definition of
   that fact, where the quoted modal words are a duty; "above the limit A, otherwise B" with B as a `replace` exception
   outside the rule's own condition;
+* `binding_modal`: a recommendation quoting a modal verb that binds in this type of document (the "soll" of a statute);
 * `qualify_facts`: a fact named without its object, read only by records about one object;
 * `unique_ids`: one ID given to several rules of an answer.
 
@@ -24,7 +25,7 @@ How the rules use their facts, when the declarations are known:
 
 Everything else stays as written and is rejected or reported with its place. A repair never decides between two
 readings and never removes a finding about what a rule states. Where it reads the answer rather than its form (the
-limit, the two cases, the subject, the value, the detail in a label, and the undeclared fact, by `vocabulary.merge`) the
+limit, the binding verb, the two cases, the subject, the value, the detail in a label, and the undeclared fact, by `vocabulary.merge`) the
 rule gets an open point: a person confirms it, and the rule is not shown as free of findings."""
 
 from __future__ import annotations
@@ -160,6 +161,23 @@ def _limit_as_requirement(rule: dict) -> bool:
     rule.update({"type": "requirement", "subject": rule.get("subject") or fact.split(".", 1)[0], "modality": readings.pop(), "require": limit})
     open_point(rule, f"The answer wrote this as a definition of {fact} that compares {fact} with a limit. It is read as the "
                      "requirement that this limit is kept. Check the limit and what it applies to.", "other")
+    return True
+
+
+def binding_modal(rule: dict, pattern: str | None) -> bool:
+    """A recommendation whose modal words the document type binds with (`ExtractionProfile.binding_modals`: "soll" in a
+    German statute): a duty, or a prohibition. The quoted modal words decide, else the rule's own text."""
+    if not pattern or rule.get("type") != "requirement" or rule.get("modality") not in ("should", "should_not"):
+        return False
+    modal = model.as_dict(rule.get("reading")).get("modal")
+    words = norm(modal if isinstance(modal, str) and modal.strip() else str(rule.get("text") or ""))
+    readings = [set(plain) for language in MODALS for form, plain, _ in MODALS[language] if re.search(form, words)]
+    if not re.search(pattern, words) or {"should"} in readings:
+        return False
+    rule["modality"] = {"should": "must", "should_not": "must_not"}[rule["modality"]]
+    open_point(rule, f"Written as a recommendation, but {words[:40]!r} binds in this kind of document: read as a "
+                     f"{'prohibition' if rule['modality'] == 'must_not' else 'duty'}. It may leave room for a justified deviation in an "
+                     "unusual case.", "other")
     return True
 
 
