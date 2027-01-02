@@ -6,6 +6,7 @@
 # The thin web API (odos.api) adds fastapi, python-multipart, starlette and uvicorn (2026-11-03).
 # The Amazon Bedrock client (odos.llm) adds boto3, botocore, jmespath and s3transfer (2026-11-18). botocore requires
 # python-dateutil<3, so python-dateutil is pinned to 2.9.0.post0 (pandas only needs >=2.8.2).
+# setuptools is required by torch. Without a pin, the PyTorch package index installs 78.1.0, which has known vulnerabilities (2027-01-02).
 accelerate==1.15.0
 coverage==7.17.4
 
@@ -102,6 +103,7 @@ s3transfer==0.19.3
 safetensors==0.8.0
 scipy==1.18.1
 semchunk==3.2.5
+setuptools==84.2.1
 shapely==2.2.0
 shellingham==1.5.4
 six==1.17.0

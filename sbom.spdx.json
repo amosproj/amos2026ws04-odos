@@ -9,7 +9,7 @@
     "creators": [
       "Tool: ODOS lockfile-to-SPDX generator (local script, not part of the repository)"
     ],
-    "comment": "Generated from backend/requirements.lock, frontend/package-lock.json, the Dockerfiles and compose.yaml of develop at e600640. Python licenses and requirements come from PyPI metadata plus manual license review; npm data comes from package-lock.json. Docker images are listed by tag only and the five apt packages have no pinned version; operating-system packages inside the images are not enumerated. setuptools and websockets are not pinned in requirements.lock; their versions were observed in locally built backend images. licenseConcluded is NOASSERTION throughout. Scope: every package in frontend/package-lock.json and every pin in backend/requirements.lock (with setuptools and websockets, which the lock leaves out), the three Docker base images by tag and the apt packages backend/Dockerfile installs. These are inventory entries from lockfiles: development dependencies and platform-specific optional packages are listed and marked in each package's comment, and are not necessarily installed in any deployed image. Deliberately not listed: the operating-system packages and runtime software inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages vendored inside other packages. See frontend/notices/README.md. The npm development entries of @vitest/coverage-v8, @playwright/test and the packages they add were appended later from frontend/package-lock.json. Tesseract OCR and English data were appended on 2026-12-14 to match backend/Dockerfile, with Apache-2.0 notices from official Debian metadata. On 2026-12-22 the Python entries changed by the Transformers security update (CVE-2026-145808) were updated from backend/requirements.lock and PyPI metadata."
+    "comment": "Generated from backend/requirements.lock, frontend/package-lock.json, the Dockerfiles and compose.yaml of develop at e600640. Python licenses and requirements come from PyPI metadata plus manual license review; npm data comes from package-lock.json. Docker images are listed by tag only and the five apt packages have no pinned version; operating-system packages inside the images are not enumerated. websockets is not pinned in requirements.lock; its version was observed in locally built backend images. licenseConcluded is NOASSERTION throughout. Scope: every package in frontend/package-lock.json and every pin in backend/requirements.lock (with websockets, which the lock leaves out), the three Docker base images by tag and the apt packages backend/Dockerfile installs. These are inventory entries from lockfiles: development dependencies and platform-specific optional packages are listed and marked in each package's comment, and are not necessarily installed in any deployed image. Deliberately not listed: the operating-system packages and runtime software inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages vendored inside other packages. See frontend/notices/README.md. The npm development entries of @vitest/coverage-v8, @playwright/test and the packages they add were appended later from frontend/package-lock.json. Tesseract OCR and English data were appended on 2026-12-14 to match backend/Dockerfile, with Apache-2.0 notices from official Debian metadata. On 2026-12-22 the Python entries changed by the Transformers security update (CVE-2026-145808) were updated from backend/requirements.lock and PyPI metadata. On 2027-01-02 setuptools was pinned in backend/requirements.lock and its entry updated in the same way."
   },
   "packages": [
     {
@@ -2602,24 +2602,24 @@
       "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     },
     {
-      "SPDXID": "SPDXRef-pypi-setuptools",
+      "SPDXID": "SPDXRef-pypi-setuptools-84.2.1",
       "name": "setuptools",
-      "versionInfo": "78.1.0",
+      "versionInfo": "84.2.1",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
-      "homepage": "NOASSERTION",
+      "homepage": "https://github.com/pypa/setuptools",
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT",
-      "licenseComments": "reviewed override: setuptools 78.1.0 in the built image ships an MIT license text and the MIT classifier",
+      "licenseComments": "PyPI license_expression",
       "copyrightText": "NOASSERTION",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:pypi/setuptools@78.1.0"
+          "referenceLocator": "pkg:pypi/setuptools@84.2.1"
         }
       ],
-      "comment": "Python, NOT pinned in backend/requirements.lock. Required by torch. Version 78.1.0 is OBSERVED in the locally built backend image (images built 2026-11-17 and 2026-11-20 from this repository; pre-installed in the python base image), not pinned by the repository; a rebuild may differ."
+      "comment": "Python, backend/requirements.lock; transitive runtime dependency"
     },
     {
       "SPDXID": "SPDXRef-pypi-websockets",
@@ -7880,7 +7880,7 @@
     {
       "spdxElementId": "SPDXRef-pypi-torch-2.14.1",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-pypi-setuptools"
+      "relatedSpdxElement": "SPDXRef-pypi-setuptools-84.2.1"
     },
     {
       "spdxElementId": "SPDXRef-pypi-torch-2.14.1",
