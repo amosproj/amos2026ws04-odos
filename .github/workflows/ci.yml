@@ -416,6 +416,15 @@ jobs:
             http://localhost:5173/ > /dev/null
           echo "Frontend OK"
 
+      # Dependency Security audits what requirements.lock names, not what the image holds: the base image and the PyTorch
+      # index bring packages of their own (pip, for example). Like the findings there, these are reported and do not block.
+      - name: Audit the Python packages installed in the backend image
+        shell: bash  # with pipefail: an unreadable package list must not pass as a clean one
+        run: |
+          docker run --rm odos-backend:ci pip freeze --all --exclude-editable | sed 's/+cpu$//' > "$RUNNER_TEMP/image-packages.txt"
+          pipx run pip-audit -r "$RUNNER_TEMP/image-packages.txt" --no-deps --disable-pip \
+            || echo "::warning title=Python packages of the backend image::pip-audit reported a finding or could not run. See Documentation/ci.md, Dependencies."
+
       - name: Collect logs on failure
         if: failure()
         run: |

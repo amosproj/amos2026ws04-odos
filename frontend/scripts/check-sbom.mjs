@@ -14,8 +14,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(fileURLToPath(new URL("..", import.meta.url)), "..");
-/** Python packages the SBOM lists although requirements.lock does not pin them (setuptools: required by torch; websockets: an extra of docling). */
-export const UNPINNED_PYTHON = ["setuptools", "websockets"];
+/** Python packages the SBOM lists although requirements.lock does not pin them (websockets: an extra of docling). */
+export const UNPINNED_PYTHON = ["websockets"];
 const norm = (n) => n.toLowerCase().replace(/[-_.]+/g, "-");
 const purlOf = (p) => p.externalRefs?.find((r) => r.referenceType === "purl")?.referenceLocator ?? "";
 const typeOf = (p) => /^pkg:([^/]+)\//.exec(purlOf(p))?.[1] ?? "root";

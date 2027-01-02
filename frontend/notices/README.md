@@ -8,14 +8,14 @@ licenses. This folder holds the evidence behind the license texts in `THIRD-PART
 | Ecosystem | Count | Source |
 |---|---:|---|
 | npm | 155 | every package in `frontend/package-lock.json`, including transitive ones (137 development-only, 66 optional/platform-specific) |
-| Python | 130 | every pin in `backend/requirements.lock` (124 runtime, 4 development) plus `setuptools` and `websockets`, which the lock leaves out |
+| Python | 130 | every pin in `backend/requirements.lock` (125 runtime, 4 development) plus `websockets`, which the lock leaves out |
 | Docker base images | 3 | `node:22-bookworm-slim`, `python:3.12-slim-bookworm`, `postgres:17-alpine`, by tag (no single license is assigned to an image) |
 | apt packages | 5 | `libgl1`, `libglib2.0-0`, `fonts-liberation`, `tesseract-ocr`, `tesseract-ocr-eng`, installed by `backend/Dockerfile` |
 
 These are **inventory entries from lockfiles, not a list of what runs in production**: development tools and platform-specific optional packages are included and marked in each package's `comment`
 (the linux/arm64 frontend image, for example, installs 94 of the 155 npm packages). `relationships` record which package depends on which.
 
-**Deliberately excluded:** the tools only CI installs, outside the lockfiles (ruff, mypy, pip-audit, gitleaks, the Chromium of Playwright), the operating-system packages and runtime software (Node.js, CPython, PostgreSQL, ...) inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages
+**Deliberately excluded:** the tools only CI installs, outside the lockfiles (ruff, mypy, pip-audit, gitleaks, the Chromium of Playwright), the operating-system packages and runtime software (Node.js, CPython with pip, PostgreSQL, ...) inside the Docker images, Rust crates and libraries embedded in Python wheels, and packages
 vendored inside other packages. The SBOM is the lockfile inventory, not a complete inventory of everything in the images.
 
 ## Legal Notices page
