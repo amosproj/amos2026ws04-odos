@@ -88,6 +88,14 @@ def test_both_dependency_audits_run_whatever_the_other_one_finds():
         assert steps[index]["if"].strip("${} ") == "!cancelled()", steps[index]["name"]
 
 
+def test_no_finding_is_excluded_from_the_dependency_audits():
+    """Every finding is reported. A temporary exception needs an assessment in Documentation/ and a change of this test."""
+    commands = [line.strip() for step in JOBS["dependency-security"]["steps"] for line in step.get("run", "").splitlines()]
+    assert [c for c in commands if c.startswith(("pip-audit", "npm audit"))] == [
+        "pip-audit -r backend/requirements.lock", "npm audit --package-lock-only"]
+    assert "--ignore-vuln" not in WORKFLOW.read_text(encoding="utf-8")
+
+
 def test_the_job_graph_has_no_cycle_and_no_unknown_dependency():
     state = {}
 

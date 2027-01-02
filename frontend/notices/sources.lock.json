@@ -1131,10 +1131,10 @@
  "images": {
   "backend": {
    "architecture": "arm64/linux",
-   "id": "sha256:f1a660a3db6337fb2ff17353907546cce550026f117e484c9c898e9db3671e25",
-   "image": "odos-depfix-backend:check",
+   "id": "sha256:6c69cb9252d5ef8405c3971c621bf0d942fd1ca4092a29933cbdef8002a0f3db",
+   "image": "odos-190-backend:new",
    "repoDigests": [
-    "odos-depfix-backend@sha256:f1a660a3db6337fb2ff17353907546cce550026f117e484c9c898e9db3671e25"
+    "odos-190-backend@sha256:6c69cb9252d5ef8405c3971c621bf0d942fd1ca4092a29933cbdef8002a0f3db"
    ]
   }
  },
