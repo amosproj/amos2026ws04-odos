@@ -15,7 +15,7 @@ The workflows are in `.github/workflows/`. `ci.yml` runs on pushes and pull requ
 | Browser End-to-End (Playwright, offline) | type check of `frontend/e2e/`, three browser tests against the real API | PostgreSQL 17 |
 | Secret Scan (gitleaks) | the whole history of the checked-out commit | |
 | Docker Build | `docker compose config`, backend and frontend images | |
-| Docker Compose Smoke Test | starts the stack, checks API, database connection and frontend (after Docker Build) | |
+| Docker Compose Smoke Test | after Docker Build: starts the stack, checks API, database connection and frontend; audits the Python packages installed in the backend image (reported, does not block) | |
 | SBOM Validation | `sbom.spdx.json` exists and has the SPDX 2.3 structure | |
 | Dependency Security | `pip-audit` and `npm audit`, each also when the other one fails (reported, does not block); one finding is excluded until 2 January 2027, see `security-cve-2026-137940.md` | |
 
@@ -213,6 +213,19 @@ python -m pytest -m "not slow and not postgres" --numprocesses=logical --dist=wo
 An npm package added to the frontend must also appear in `sbom.spdx.json` and the license notices
 (`frontend/notices/`), or the frontend tests fail. ruff, mypy, the pytest plugins in `backend/requirements-ci.txt`, pip-audit,
 gitleaks and Playwright's browser are CI tools: they are not shipped and not part of the SBOM.
+
+`pip-audit` runs twice, because the lockfile and the backend image can differ:
+
+- *Dependency Security* audits `requirements.lock`. For packages the lock does not pin, pip-audit resolves the newest
+  version, which need not be the installed one.
+- *Docker Compose Smoke Test* audits the Python packages installed in the built image. A finding appears as a warning.
+
+On 2 January 2027 only the audit of the image showed two outdated packages: `pip` 25.0.1 from the base image, and
+`setuptools` 78.1.0, the newest version in the PyTorch package index, from which `backend/Dockerfile` installs torch. The
+Dockerfile now pins pip, and `requirements.lock` pins setuptools. Nothing updates these pins automatically; raise them when
+an audit reports them.
+
+The Debian packages of the image are not audited: 433 of the 465 known records for them had no fix in Debian 12 on that day.
 
 ## Limitations
 

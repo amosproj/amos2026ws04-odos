@@ -1,7 +1,9 @@
 """Structure of .github/workflows/ci.yml: the job graph that the change detection and the CI gate rely on."""
 
 import importlib.util
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -69,6 +71,22 @@ def test_the_checks_that_always_run_have_no_condition_and_do_not_wait_for_change
 def test_the_smoke_test_still_follows_the_docker_build():
     assert {"changes", "docker-build"} <= set(needs_of("smoke-test"))
     assert "needs.docker-build.result == 'success'" in JOBS["smoke-test"]["if"]
+
+
+@pytest.mark.parametrize("docker, pipx, code, warned", [
+    ("echo pip==1.0", "exit 0", 0, False),
+    ("echo pip==1.0", "exit 1", 0, True),  # a finding is reported and does not block
+    ("exit 1", "exit 0", 1, False),  # without the packages of the image there is nothing to call clean
+], ids=["clean", "finding", "unreadable image"])
+def test_the_smoke_test_audits_the_packages_installed_in_the_backend_image(tmp_path, docker, pipx, code, warned):
+    step = next(step for step in JOBS["smoke-test"]["steps"] if "pip-audit" in step.get("run", ""))
+    for name, command in {"docker": docker, "pipx": pipx}.items():
+        (tmp_path / name).write_text(f"#!/bin/bash\n{command}\n")
+        (tmp_path / name).chmod(0o755)
+    env = {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path)}
+    assert step["shell"] == "bash"  # which GitHub runs as below
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True, text=True, check=False)
+    assert (result.returncode, "::warning " in result.stdout) == (code, warned)
 
 
 def test_the_only_job_that_may_fail_without_failing_the_run_is_the_informational_dependency_check():
